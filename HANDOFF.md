@@ -1,8 +1,92 @@
-# Seidar — handoff (updated 2026-10-31, third session)
+# Seidar — handoff (updated 2026-11-13)
 
 Read this whole file before touching code. It explains what Seidar is, where it came from, how
 the repo and production are laid out, what was built and verified, the rules the owner holds
 you to, and exactly where work stopped.
+
+**Start with §0 (current state, 2026-11-13).** Sections 1–11 are the long-form reference; where
+they disagree with §0, §0 wins.
+
+---
+
+## 0. Current state (2026-11-13)
+
+### What changed since the 2026-10-31 handoff
+- **Home is gone** (removed 2026-11-13, commit `0a55fb6`). `/` is the Portfolio, always. The
+  `NEXT_PUBLIC_ENABLE_HOME` flag no longer exists. The shared market data Home used
+  (`useMarketAssets`, `assetHref`, `compactUsd`, categories…) lives in `components/market/marketData.tsx`.
+  The API's `/market/*` routes stay (the token page, Tokens tab, feed and Explore read them).
+- **Token page** (`/asset?asset=CODE:ISSUER|XLM|C…`, `components/asset/*`) is its own page and is no
+  longer behind a flag: it **ships with the next app deploy**. Three columns: left = token + watchlist
+  star, about/links, buys/sells/volume/traders by window (`useTrades.ts`, Horizon trades), details;
+  centre = price, chart (`PriceChart.tsx`, 1H–1Y), buy pressure, Swaps / Earn / Your holding / Thesis;
+  right = Buy/Sell (`AssetTrade.tsx`, market orders only) and news. No nav item lights up on it.
+- **Token names link to the token page** everywhere it's reasonable (`components/common/TokenName.tsx`:
+  faint underline on hover, Ctrl/⌘/middle-click opens a tab; navigates by itself so it can sit inside
+  rows that are already links; a bare symbol is resolved through the market list, unknown stays text).
+  Used by `TokenComponent linked`, portfolio tables, pool trades, history, and (uncommitted) the lending
+  index, Tokens tab and feed.
+- **Wallet sign-in + profiles + token watchlist** (commit `7cacf45`, API): `GET /auth/challenge`,
+  `POST /auth/verify` (SEP-53 signed message → 7-day bearer session, `auth.ts`, portable SQL),
+  `GET /profiles`, `GET /profile/available`, `PUT /profile`, `GET|PUT /watchlist` (`profiles.ts`).
+  Tables `auth_nonces`, `auth_sessions`, `profiles`, `token_watchlist` (both schemas in `db.ts`).
+  App: `lib/session.ts` (`ensureSession`, `authJson`), `lib/tokenWatchlist.ts` (stars kept in
+  localStorage and synced to the wallet when a session exists), `kitSignMessage` in `lib/wallets.ts`.
+  **Deploy the API before (or with) the app**, or the token page's star can't save to the wallet
+  (it still works locally).
+- **Explore** (`/explore`) has its own flag `NEXT_PUBLIC_ENABLE_EXPLORE`: 1 in `.env.development`,
+  0 in `.env.production`. Its nav item follows the flag.
+- **Automations are back in scope** (owner, 2026-11-03 / 2026-11-12) — on Seidar's **own** contracts,
+  not Privy. See "Uncommitted work" below and memory note `automation-coming-back`.
+- **API, committed and deployed before this handoff:** realised fee APY for Soroswap, Phoenix and
+  Sushi V3 pools (`pool-apy.ts`); swap price impact measured against the market, not our fees; XOXNO
+  swap aggregator next to Soroswap's (best net quote); Stellar Index replaces Stellar Expert where
+  Stellar Expert went 402; Lumen Loop news; vault depositors/history.
+
+### Commits in this session (local, NOT pushed, NOT deployed)
+- `7cacf45` api: wallet sign-in, profiles and token watchlist
+- `0a55fb6` app: token page of its own, token names link to it, Home removed
+- (this handoff update)
+
+The owner said: **don't push or deploy yet.** When they say go: push `main`, deploy the API, then the
+app — from a clean worktree (memory `deploy-from-clean-tree`), because the uncommitted work below is
+in the same files.
+
+### Uncommitted work in the tree (each awaiting the owner)
+1. **Portfolio redesign** (`components/portfolio/*`): the action card (Swap / Send / Receive + **Tokens**
+   + **Feed** tabs, `SwapWidget extraTabs`) on the left, the profile on the right: `ProfileHeader`
+   (avatar, name with an **Edit** pill → `EditProfileDialog`, address, stats, portfolio switcher),
+   `ProfileTabs` (Overview live; Positions / PnL / Activity / Transfer / Watchlist / More = "coming
+   soon"), `PortfolioBalance` with net worth + 24h move as its header, `TokensList` (category chips incl.
+   Currencies and Watchlist, hover detail card), `feed/Feed.tsx` + `useFeed.ts` (Latest / Top / Watching;
+   Aquarius swaps, whale trades, busy pools, 24h moves, news; ranked significance × freshness). Also
+   `lib/profile.ts`, `WalletContext` signs in right after connect (`signInOnConnect`; owner asked for the
+   signature at connect, not at first save), sliding pill in `common/Tabs.tsx`, `SwapWidget` tweaks.
+   `next.config.ts` has a dev-only `/live-api` rewrite to preview against production data.
+2. **Lend & Borrow pool-first index** (`earn/LendBorrow.tsx`, `RowAction small`, `TopList action` in
+   `EarnUI.tsx`): memory `lending-index-redesign`. Owner said "leave that one for now".
+3. **Automations port** (dev-only, inert in production): `contracts/automation/*` (account, guard,
+   strategy, receiver, router, iface; fork suite `fork/tests/automation`), audit log appended to
+   `contracts/AUDIT.md` (A1–A10, incl. two criticals that worked against real_seidar's code, now fixed
+   and tested), `contracts/automation/SECURITY.md`, `contracts/scripts/deploy-automation.mjs`; API
+   `automation.ts`, `automation-rules.ts`, `smart-account-tx.ts`, `keeper*.ts` (separate process,
+   `npm run keeper`), `/automation/*` routes, automation tables in `db.ts`, `invokeFor` accepting C…
+   callers only while automations are live; app `/automations` (`components/automations/*`,
+   `lib/automation.ts`, flag `NEXT_PUBLIC_ENABLE_AUTOMATIONS=0` everywhere), dev testnet mode
+   (`DEV_TESTNET` in `lib/wallets.ts`, `lib/tx.ts`, `TxDialog`). The owner stopped the audit mid-way
+   on 2026-11-12 (token budget); **not deployed to mainnet, not externally audited.** Testnet
+   addresses in `contracts/automation/networks.json`.
+4. Small leftovers: Explore ticker eases to a stop on hover (`explore/Ticker.tsx`), `FIAT` export in
+   `explore/AssetPanels.tsx` (used by the Tokens tab), `SwapLockedWidget` nowrap.
+5. Root `package.json` has a corepack `packageManager` line again — **revert it before any commit**
+   that touches that file (rule 7).
+
+### Product direction (owner, 2026-11-11/12)
+Stay an aggregator, add quiet protection for leveraged positions (automations), and give the app life:
+a meaningful feed (not noise), token watchlist (tokens only for now; no following/followers yet), a
+profile per wallet. Reference products looked at: fomo, Jupiter (portfolio/profile layout), folio.market.
+Tokenised stocks: Soroswap's app lists them via SODAX; a message to the Soroswap team about routing them
+through the aggregator was drafted. Bridge stays on Allbridge.
 
 ---
 
@@ -22,8 +106,9 @@ everything a user holds across Stellar protocols:
 - **History**: decoded transactions across the portfolio's wallets, CSV export.
 - **Settings**: named portfolios and linked wallets.
 
-The wallet signs every transaction; Seidar builds and simulates them. No automation, no smart
-accounts, no keeper — those were deliberately removed (see §2).
+The wallet signs every transaction; Seidar builds and simulates them. Automation, smart accounts
+and the keeper were removed at the rewrite (see §2); since 2026-11-03 they are coming back on Seidar's
+own audited contracts, dev-only until deployed (§0).
 
 Live:
 - `https://seidar.xyz` — marketing site (apps/web)
@@ -70,7 +155,8 @@ history; backend separated from the frontend like real_seidar.
 
 ## 3. Owner rules (non-negotiable)
 
-1. **Commit and push to `main`** when a unit of work is done and verified. End commit messages with
+1. **Commit, push and deploy only when the owner asks** (since 2026-11; earlier sessions committed and
+   pushed on their own). End commit messages with
    `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Message style: `area: summary`.
 2. **No "Cropr" text anywhere.** Everything is Seidar.
 3. **Stellar mainnet only. Dark theme only.** No chain pickers, no theme toggle, no testnet UI.
@@ -107,9 +193,9 @@ docker-compose.yml  local Postgres :5434 and Redis :6380
 ```
 
 ### apps/app (the product UI)
-- Routes (`src/app`): `/` **Home** (market overview, `components/home/*`), `/portfolio` (the former
-  Dashboard, `components/portfolio/*`; `/dashboard` redirects there), `/asset?asset=CODE:ISSUER|XLM`
-  (asset page, linked from Home), `/trade-swap/dex` (`?buy=CODE:ISSUER` preselects the token to buy),
+- Routes (`src/app`): `/` and `/portfolio` = **Portfolio** (`components/portfolio/*`; `/dashboard`
+  redirects there), `/asset?asset=CODE:ISSUER|XLM` (token page, linked from every token name),
+  `/explore` (dev-only flag), `/discover` (off), `/automations` (off), `/trade-swap/dex` (`?buy=CODE:ISSUER` preselects the token to buy),
   `/trade-swap/perps`, `/earn/lending&borrow[/view]`, `/earn/pools[/view]`, `/earn/vaults[/view]`, `/bridge`,
   `/transactions`, `/settings`, `/wallets`.
   Detail pages read their target from the URL (`?address=…`) and are wrapped in `<Suspense>`
@@ -152,7 +238,8 @@ docker-compose.yml  local Postgres :5434 and Redis :6380
   - `lib/tx.ts`, `components/tx/useTxRunner.ts`, `TxDialog.tsx` — build → sign → submit flow.
   - `lib/tokens.ts`, `components/common/TokenLogo.tsx` — token icon resolution.
   - `portfolio/usePortfolio.ts`, `useSeries.ts` — portfolio aggregation and chart series.
-  - `components/home/*` — **Home** (market overview, public): NetworkHero (DefiLlama Stellar TVL + chart),
+  - *(Removed 2026-11-13 — Home no longer exists; the market data notes below still apply to
+    `components/market/marketData.tsx` and `services/api/src/market.ts`.)* `components/home/*` was **Home** (market overview, public): NetworkHero (DefiLlama Stellar TVL + chart),
     PortfolioCard, MarketKpis, Leaderboards (reuses Earn `TopList`), AssetsTable (category chips, search, sparklines,
     Swap → `?buy=`), ActivityChart (Stellar Index daily throughput: transactions, operations, Soroban contract events), Protocols (DefiLlama, links to our Earn
     pages or out); hooks in `marketData.tsx`. Data from `services/api/src/market.ts`: **categories come from
@@ -325,7 +412,8 @@ laptop show as `ENTERPRISE-BENIN`, NG. The 504s with `requestSource: earlyHintsC
   Only built + simulated on mainnet so far (no signed run). `/pools` Blend assets now carry `lFactor`, `priceUsd`.
 - Agent (`POST /agent/chat`): built but switched off in the UI (header pill says "Coming soon"). Needs the
   `ANTHROPIC_API_KEY` secret before it answers.
-- **Home is dev-only (feature flag, owner's call 2026-10-30):** `NEXT_PUBLIC_ENABLE_HOME=1` lives in
+- *(Historical — Home was removed 2026-11-13; the token page now ships unflagged. `MARKET_WARM` in
+  wrangler.toml still decides whether the cron warms `/market/*`.)* **Home was dev-only (feature flag, owner's call 2026-10-30):** `NEXT_PUBLIC_ENABLE_HOME=1` lives in
   `apps/app/.env.development` only, so `next dev` shows Home at `/` and production builds don't (`/` = Portfolio,
   no Home in the nav or search; `lib/features.ts` `HOME_ENABLED`). Its docs page is `draft: true` and unlinked.
   The API's `/market/*` routes ship but the cron warms them only with `MARKET_WARM=1`. `.env.production` sets it to `0` on purpose: a defined value lets the bundler drop Home and the
@@ -582,7 +670,7 @@ Session of 2026-10-29/30 (all pushed, app + API deployed):
 7. Perps chart: confirmed drawing by the owner (2026-10-30).
 7b. Soroswap / Phoenix indexers answer 429 to `[dex-activity]` reads at times (seen in logs 2026-10-30);
    LP positions still load (activity is best-effort), but watch it.
-8. **Asset page** (`/asset`, `components/asset/*`) — parked by the owner ("keep it for later").
+8. **Token page** (`/asset`, `components/asset/*`) — built out and committed 2026-11-13 (see §0).
 9. **Templar vaults** were in the original brief but are **not integrated**: Merkl's Templar
    opportunities use `0x…` addresses, not Stellar contracts — confirm Templar has Stellar vaults first.
    DefiLlama does list **Templar Protocol as Stellar lending (~$11.7M TVL, 2026-10-30)**, so it now exists
