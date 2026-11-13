@@ -272,8 +272,8 @@ const SPLIT_QUERY = "(min-width: calc(75rem + 0.0625rem))";
  * area of its own that starts behind the header, so its cards slide up under the header like the left card
  * does. It ends where the screen ends, so the left card's end lifts it along as the footer comes up.
  */
-export const pinnedColumn = {
-  [`@media ${SPLIT_QUERY}`]: {
+export const pinnedColumnAt = (query: string) => ({
+  [`@media ${query}`]: {
     position: "sticky",
     top: 0,
     height: "100dvh",
@@ -286,10 +286,11 @@ export const pinnedColumn = {
     "&::-webkit-scrollbar": { display: "none" },
     "& > *": { flexShrink: 0 },
   },
-};
+});
+export const pinnedColumn = pinnedColumnAt(SPLIT_QUERY);
 
 /** Sets a page up for `pinnedColumn`; returns the props that column needs. */
-export function usePinnedColumn(): object {
+export function usePinnedColumn(query: string = SPLIT_QUERY): object {
   // globals.css gives body overflow-x: hidden, which makes it a scroll container that never scrolls,
   // so sticky never pins. clip cuts the sideways overflow the same way without that side effect.
   useEffect(() => {
@@ -299,7 +300,7 @@ export function usePinnedColumn(): object {
       document.body.style.overflowX = prev;
     };
   }, []);
-  const split = useMediaQuery(SPLIT_QUERY, { noSsr: true });
+  const split = useMediaQuery(query, { noSsr: true });
   // Does the column have more content than fits? Content loads late and grows, so keep watching.
   const [el, setEl] = useState<HTMLElement | null>(null);
   const [overflows, setOverflows] = useState(false);

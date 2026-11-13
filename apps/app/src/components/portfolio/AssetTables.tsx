@@ -11,6 +11,7 @@ import { PlainCard } from "@/components/common/SectionCard";
 import Shimmer from "@/components/common/Shimmer";
 import Tabs, { type TabItem } from "@/components/common/Tabs";
 import TokenComponent from "@/components/common/TokenComponent";
+import TokenName from "@/components/common/TokenName";
 import TokenLogo, { PairLogos } from "@/components/common/TokenLogo";
 import { usePerpsAccounts } from "@/components/trade/perps/usePerps";
 import { LEND_PROTOCOLS, poolHref as lendHref, type LendProtocol } from "@/components/earn/lendData";
@@ -115,6 +116,7 @@ const token = (code: string, issuer: string | null, subtitle?: string) => (
     header={code}
     subtitle={subtitle ?? (issuer ? shortAddress(issuer) : code === "XLM" ? "Stellar Lumens" : "")}
     token={{ code: code, issuer: issuer }}
+    linked
     isTooltip
     maxTextWidth="11rem"
   />
@@ -231,7 +233,15 @@ export default function AssetTables({ portfolio }: { portfolio: Portfolio }) {
         r.kind === "lp" ? (
           <Num busy={portfolio.lpRefreshing}>{(r.legs ?? []).map((l) => `${formatAmount(l.amount, 4)} ${l.code}`).join(" + ")}</Num>
         ) : (
-          <Num busy={portfolio.lendingRefreshing}>{r.amount != null ? `${formatAmount(r.amount)} ${r.code}` : "—"}</Num>
+          <Num busy={portfolio.lendingRefreshing}>
+            {r.amount != null ? (
+              <>
+                {formatAmount(r.amount)} <TokenName code={r.code} issuer={r.issuer} contract={r.contract} />
+              </>
+            ) : (
+              "—"
+            )}
+          </Num>
         ),
     },
     {

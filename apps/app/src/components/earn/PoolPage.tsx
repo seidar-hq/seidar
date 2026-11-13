@@ -15,6 +15,7 @@ import DataTable, { type Column } from "@/components/common/DataTable";
 import { PlainCard } from "@/components/common/SectionCard";
 import Tabs from "@/components/common/Tabs";
 import TokenLogo, { PairLogos } from "@/components/common/TokenLogo";
+import TokenName from "@/components/common/TokenName";
 import TxDialog from "@/components/tx/TxDialog";
 import { apiJson } from "@/lib/api";
 import { formatAmount, formatUsd, shortAddress, floorAmount } from "@/lib/format";
@@ -319,7 +320,7 @@ export default function PoolPage() {
             {t.legs.map((l, i) => (
               <Typography key={i} sx={{ fontSize: "0.8125rem", color: l.amount < 0 ? "error.main" : "green.main" }}>
                 {l.amount > 0 ? "+" : ""}
-                {formatAmount(l.amount, 4)} {l.code}
+                {formatAmount(l.amount, 4)} <TokenName code={l.code} />
               </Typography>
             ))}
           </Box>

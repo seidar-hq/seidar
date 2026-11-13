@@ -6,6 +6,7 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography, { type TypographyProps } from "@mui/material/Typography";
 import type { TokenRef } from "@/lib/tokens";
 import TokenLogo from "./TokenLogo";
+import TokenName from "./TokenName";
 
 type Props = {
   header?: string;
@@ -13,6 +14,8 @@ type Props = {
   /** Explicit image URL; otherwise the icon comes from `token` (shared resolver) or a letter badge. */
   image?: string;
   token?: TokenRef;
+  /** The name opens the token's page (faint underline on hover). */
+  linked?: boolean;
   icon?: React.ReactNode;
   chainLogo?: string;
   variant?: TypographyProps["variant"];
@@ -30,6 +33,7 @@ const capitalize = (s = "") => s.charAt(0).toUpperCase() + s.slice(1);
 
 export default function TokenComponent({
   header,
+  linked = false,
   subtitle,
   image,
   token,
@@ -103,7 +107,13 @@ export default function TokenComponent({
                   ...(maxTextWidth && { cursor: isTooltip ? "pointer" : "default" }),
                 }}
               >
-                {capitalize(header)}
+                {linked && token ? (
+                  <TokenName code={token.code} issuer={token.issuer} contract={token.contract}>
+                    {capitalize(header)}
+                  </TokenName>
+                ) : (
+                  capitalize(header)
+                )}
               </Typography>
             </Tooltip>
           )}

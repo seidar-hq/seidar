@@ -3,7 +3,7 @@
 import Box from "@mui/material/Box";
 import Link from "next/link";
 import { Measured } from "@/components/common/Skeleton";
-import { SAMPLE_PROTOCOLS, compactUsd, useMarketOverview, type Protocol } from "@/components/home/marketData";
+import { SAMPLE_PROTOCOLS, compactUsd, useMarketOverview, type Protocol } from "@/components/market/marketData";
 import { C, ReturnLines, StackTitle } from "./parts";
 
 const SHOWN = 4;

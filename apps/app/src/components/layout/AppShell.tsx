@@ -11,7 +11,6 @@ import SmoothScroll from "./SmoothScroll";
 import { useWallet } from "@/wallet/WalletContext";
 import AgentPanel from "@/components/agent/AgentPanel";
 import { AGENT_DOCK_MIN, AGENT_PANEL_WIDTH, useAgent } from "@/components/agent/AgentContext";
-import { HOME_ENABLED } from "@/lib/features";
 
 const AppRoot = styled(Box)(({ theme }) => ({
   padding: "6.5rem 1rem 1rem 1rem",
@@ -44,7 +43,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const { open } = useAgent();
   const pathname = usePathname();
   // Portfolio gives the agent its right-hand column; other pages make room beside their content.
-  const onPortfolio = pathname.startsWith("/portfolio") || (!HOME_ENABLED && pathname === "/");
+  const onPortfolio = pathname.startsWith("/portfolio") || pathname === "/";
   const dock = open && !onPortfolio;
   // Page cache for networks that intermittently can't reach the site (public/sw.js).
   useEffect(() => {

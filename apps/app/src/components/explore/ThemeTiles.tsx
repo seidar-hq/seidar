@@ -10,7 +10,7 @@ import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import CloseIcon from "@mui/icons-material/Close";
 import TokenLogo from "@/components/common/TokenLogo";
 import { Measured } from "@/components/common/Skeleton";
-import { assetHref, compactUsd, priceText, swapHref, useMarketAssets, type MarketAsset } from "@/components/home/marketData";
+import { assetHref, compactUsd, priceText, swapHref, useMarketAssets, type MarketAsset } from "@/components/market/marketData";
 import { C, ReturnLines, changeColor, changeText, weightedChange } from "./parts";
 import { ThemeIcon, type IconKind } from "@/components/common/ChromeIcons";
 

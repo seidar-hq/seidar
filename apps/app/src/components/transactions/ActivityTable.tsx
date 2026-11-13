@@ -11,6 +11,7 @@ import AccountBalanceOutlinedIcon from "@mui/icons-material/AccountBalanceOutlin
 import WidgetsOutlinedIcon from "@mui/icons-material/WidgetsOutlined";
 import DataTable, { type Column } from "@/components/common/DataTable";
 import TokenLogo from "@/components/common/TokenLogo";
+import TokenName from "@/components/common/TokenName";
 import { formatAmount, shortAddress } from "@/lib/format";
 import { explorerTx } from "@/lib/tx";
 import { useWallet, walletLabel } from "@/wallet/WalletContext";
@@ -66,7 +67,7 @@ function Legs({ i }: { i: ActivityItem }) {
           <TokenLogo code={l.code} issuer={l.issuer} size="1.75rem" />
           <Typography variant="body3" color={l.dir === "in" ? "green.main" : "common.black"}>
             {l.dir === "in" ? "+" : "-"}
-            {formatAmount(l.amount, 6)} {l.code}
+            {formatAmount(l.amount, 6)} <TokenName code={l.code} issuer={l.issuer} />
           </Typography>
         </Box>
       ))}

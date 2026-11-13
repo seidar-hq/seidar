@@ -4,7 +4,7 @@ import Box from "@mui/material/Box";
 import Link from "next/link";
 import { Measured } from "@/components/common/Skeleton";
 import TokenLogo from "@/components/common/TokenLogo";
-import { compactUsd } from "@/components/home/marketData";
+import { compactUsd } from "@/components/market/marketData";
 import { VAULT_PROTOCOLS, apyText, useVaultList, vaultHref, vaultProtocol, type VaultListRow } from "@/components/earn/vaultData";
 import { C } from "./parts";
 

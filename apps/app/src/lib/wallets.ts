@@ -331,6 +331,23 @@ export async function kitSignTransaction(id: WalletKind, xdr: string, address?: 
   throw new Error("Wallet returned no signed transaction.");
 }
 
+/**
+ * Sign a plain message (SEP-53) for sign-in: no transaction, no fee. Resolves to the base64
+ * signature. Watch-only wallets can't sign.
+ */
+export async function kitSignMessage(id: WalletKind, message: string, address: string): Promise<string> {
+  if (id === "watch") throw new Error("A watch-only wallet can't sign in. Connect the wallet itself to save your profile.");
+  const k = await kit();
+  k.setWallet(id);
+  if (id === "wallet_connect") await walletConnectReady(k);
+  const r = (await k.signMessage(message, { networkPassphrase: Networks.PUBLIC, address })) as unknown;
+  const out = typeof r === "string" ? r : (r as { signedMessage?: unknown } | null)?.signedMessage;
+  if (typeof out === "string" && out) return out;
+  // Some wallets hand back raw bytes.
+  if (out && typeof out === "object" && "length" in (out as object)) return btoa(String.fromCharCode(...Array.from(out as ArrayLike<number>)));
+  throw new Error("The wallet didn't return a signature.");
+}
+
 export async function kitDisconnect(): Promise<void> {
   try {
     await (await kit()).disconnect();

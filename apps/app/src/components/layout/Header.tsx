@@ -20,9 +20,8 @@ import HandshakeOutlinedIcon from "@mui/icons-material/HandshakeOutlined";
 import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
 import MenuRoundedIcon from "@mui/icons-material/MenuRounded";
 import SavingsOutlinedIcon from "@mui/icons-material/SavingsOutlined";
-import HomeOutlinedIcon from "@mui/icons-material/HomeOutlined";
 import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
-import { DISCOVER_ENABLED, HOME_ENABLED } from "@/lib/features";
+import { DISCOVER_ENABLED, EXPLORE_ENABLED } from "@/lib/features";
 import TravelExploreOutlinedIcon from "@mui/icons-material/TravelExploreOutlined";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import ShowChartOutlinedIcon from "@mui/icons-material/ShowChartOutlined";
@@ -191,13 +190,6 @@ function BridgeDropdownIcon({ sx }: { sx?: SxProps<Theme> }) {
 
 const ALL_NAV: NavEntry[] = [
   {
-    title: "Home",
-    value: "/",
-    lightIcon: "/assets/nav/dashboardIcon.svg",
-    darkIcon: "/assets/nav/dashboardDarkIcon.svg",
-    IconComponent: HomeOutlinedIcon,
-  },
-  {
     title: "Explore",
     value: "/explore",
     lightIcon: "/assets/nav/dashboardIcon.svg",
@@ -224,8 +216,10 @@ const ALL_NAV: NavEntry[] = [
   },
 ];
 
-// Home and Discover are listed only when they are enabled (lib/features.ts).
-const NAV = ALL_NAV.filter((n) => (HOME_ENABLED || n.value !== "/") && (DISCOVER_ENABLED || n.value !== "/discover"));
+// Explore and Discover are listed only when they are enabled (lib/features.ts).
+const NAV = ALL_NAV.filter(
+  (n) => (EXPLORE_ENABLED || n.value !== "/explore") && (DISCOVER_ENABLED || n.value !== "/discover"),
+);
 
 const TRADE_ITEMS: SubEntry[] = [
   { title: "Swap", subtitle: "Best route across Stellar DEXs", path: "/trade-swap/dex", Icon: SwapDropdownIcon },
@@ -292,9 +286,10 @@ export default function Header() {
   const isActive = useCallback(
     (value: string) => {
       // Home owns the asset pages it links to; Portfolio also answers its old /dashboard path.
-      if (value === "/") return pathname === "/" || pathname.startsWith("/asset");
+      // Token pages (/asset) are their own page: no nav item lights up for them.
+      if (value === "/") return pathname === "/";
       if (value === "/portfolio")
-        return pathname.startsWith("/portfolio") || pathname.startsWith("/dashboard") || (!HOME_ENABLED && pathname === "/");
+        return pathname.startsWith("/portfolio") || pathname.startsWith("/dashboard") || pathname === "/";
       return pathname.startsWith(value);
     },
     [pathname],

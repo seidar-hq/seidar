@@ -4,7 +4,7 @@ import { useEffect, useId, useState } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Link from "next/link";
-import { compactUsd, swapHref, useMarketAssets, useMarketOverview } from "@/components/home/marketData";
+import { compactUsd, swapHref, useMarketAssets, useMarketOverview } from "@/components/market/marketData";
 import { Sphere } from "./parts";
 
 const SLIDE_MS = 7000;

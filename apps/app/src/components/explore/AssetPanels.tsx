@@ -6,7 +6,7 @@ import ButtonBase from "@mui/material/ButtonBase";
 import Link from "next/link";
 import TokenLogo from "@/components/common/TokenLogo";
 import { Measured } from "@/components/common/Skeleton";
-import { SAMPLE_ASSETS, assetHref, compactUsd, useMarketAssets, type MarketAsset } from "@/components/home/marketData";
+import { SAMPLE_ASSETS, assetHref, compactUsd, useMarketAssets, type MarketAsset } from "@/components/market/marketData";
 import { C, changeColor, changeText } from "./parts";
 import { THEMES, ThemeDialog, themeAssets } from "./ThemeTiles";
 

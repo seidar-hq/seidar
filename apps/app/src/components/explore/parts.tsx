@@ -3,7 +3,7 @@
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import type { SxProps, Theme } from "@mui/material/styles";
-import type { MarketAsset } from "@/components/home/marketData";
+import type { MarketAsset } from "@/components/market/marketData";
 
 // Shared look of the Explore page: flat charcoal surfaces, tight display type, green/red returns,
 // and glossy "spheres" for logos. Colours are kept here so every block reads the same.

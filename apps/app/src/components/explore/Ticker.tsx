@@ -6,7 +6,7 @@ import TrendingUpIcon from "@mui/icons-material/TrendingUp";
 import TrendingDownIcon from "@mui/icons-material/TrendingDown";
 import TokenLogo from "@/components/common/TokenLogo";
 import { Measured } from "@/components/common/Skeleton";
-import { SAMPLE_ASSETS, assetHref, priceText, useMarketAssets, type MarketAsset } from "@/components/home/marketData";
+import { SAMPLE_ASSETS, assetHref, priceText, useMarketAssets, type MarketAsset } from "@/components/market/marketData";
 import { C, changeColor, changeText } from "./parts";
 
 const SHOWN = 12;

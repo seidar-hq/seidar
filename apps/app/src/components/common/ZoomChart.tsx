@@ -39,11 +39,13 @@ type Props = {
   fitKey?: string;
   /** "dual": each extra series on its own scale (different currencies); "shared": one axis for all (same unit). */
   scales?: "dual" | "shared";
+  /** No zoom or pan: the axes can't be dragged, stretched or compressed (hover still reads values). */
+  fixed?: boolean;
 };
 
 type Legend = { t: number; rows: { label: string; color: string; value: string }[] } | null;
 
-export default function ZoomChart({ series, mode = "price", height = "18rem", format = (v) => v.toLocaleString(), intraday = false, fitKey = "", scales = "dual" }: Props) {
+export default function ZoomChart({ series, mode = "price", height = "18rem", format = (v) => v.toLocaleString(), intraday = false, fitKey = "", scales = "dual", fixed = false }: Props) {
   const theme = useTheme();
   const host = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -82,8 +84,8 @@ export default function ZoomChart({ series, mode = "price", height = "18rem", fo
         timeScale: { borderColor: line, timeVisible: intraday, secondsVisible: false, rightOffset: 2 },
         crosshair: { mode: lc.CrosshairMode.Magnet },
         localization: { priceFormatter: (v: number) => formatRef.current(v) },
-        handleScale: { axisPressedMouseMove: { time: true, price: true }, mouseWheel: true, pinch: true, axisDoubleClickReset: true },
-        handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+        handleScale: fixed ? false : { axisPressedMouseMove: { time: true, price: true }, mouseWheel: true, pinch: true, axisDoubleClickReset: true },
+        handleScroll: fixed ? false : { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       });
       chart.subscribeCrosshairMove((p: MouseEventParams) => {
         if (!p.time || !p.point) return setLegend(null);
@@ -177,6 +179,17 @@ export default function ZoomChart({ series, mode = "price", height = "18rem", fo
     chart.timeScale().fitContent();
   };
 
+  // Draw-in: the chart wipes in from left to right when data first arrives and on every new
+  // period (fitKey), instead of popping in. Web Animations on the host, so nothing remounts.
+  const hasData = series.some((x) => x.points.length > 0);
+  useEffect(() => {
+    const el = host.current;
+    if (!el || !hasData || typeof el.animate !== "function") return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const a = el.animate([{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)" }], { duration: 900, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+    return () => a.cancel();
+  }, [hasData, fitKey]);
+
   return (
     <Box sx={{ position: "relative", height, width: "100%" }}>
       <Box ref={host} sx={{ position: "absolute", inset: 0 }} />
@@ -211,6 +224,7 @@ export default function ZoomChart({ series, mode = "price", height = "18rem", fo
           ))}
         </Box>
       )}
+      {!fixed && (
       <Tooltip title="Reset zoom (or double-click an axis). Drag the price or time axis to stretch or compress it." placement="left" arrow>
         <IconButton
           onClick={reset}
@@ -220,6 +234,7 @@ export default function ZoomChart({ series, mode = "price", height = "18rem", fo
           <CenterFocusStrongOutlinedIcon sx={{ fontSize: "1rem" }} />
         </IconButton>
       </Tooltip>
+      )}
     </Box>
   );
 }
