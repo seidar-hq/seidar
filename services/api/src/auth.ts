@@ -25,11 +25,8 @@ export async function getChallenge(address: string) {
   try {
     await ensureSchema();
     const pool = getPool();
-    await pool.query("DELETE FROM auth_nonces WHERE expires_at < NOW()");
-    await pool.query("INSERT INTO auth_nonces (nonce, address, expires_at) VALUES ($1, $2, NOW() + INTERVAL '10 minutes')", [
-      nonce,
-      address,
-    ]);
+    await pool.query("DELETE FROM auth_nonces WHERE expires_at < $1", [new Date().toISOString()]);
+    await pool.query("INSERT INTO auth_nonces (nonce, address, expires_at) VALUES ($1, $2, $3)", [nonce, address, new Date(expiresAt).toISOString()]);
     return { status: 200, body: { ok: true, message, nonce, expiresAt } };
   } catch {
     return { status: 200, body: { ok: false, error: "db-unavailable" } };
@@ -85,9 +82,10 @@ export async function verifySignIn(body: {
   try {
     await ensureSchema();
     const pool = getPool();
+    // Single use: the row is deleted as it is checked (RETURNING works in Postgres and SQLite).
     const used = await pool.query<{ address: string }>(
-      "DELETE FROM auth_nonces WHERE nonce = $1 AND address = $2 AND expires_at > NOW() RETURNING address",
-      [nonce, address],
+      "DELETE FROM auth_nonces WHERE nonce = $1 AND address = $2 AND expires_at > $3 RETURNING address",
+      [nonce, address, new Date().toISOString()],
     );
     if ((used.rowCount ?? 0) === 0) {
       return { status: 400, body: { ok: false, error: "challenge expired or already used" } };
@@ -98,11 +96,8 @@ export async function verifySignIn(body: {
     const token = randomBytes(32).toString("hex");
     const tokenHash = createHash("sha256").update(token).digest("hex");
     const expiresAt = Date.now() + SESSION_TTL_MS;
-    await pool.query(
-      "INSERT INTO auth_sessions (address, token_hash, expires_at) VALUES ($1, $2, NOW() + INTERVAL '7 days')",
-      [address, tokenHash],
-    );
-    await pool.query("DELETE FROM auth_sessions WHERE expires_at < NOW()");
+    await pool.query("INSERT INTO auth_sessions (address, token_hash, expires_at) VALUES ($1, $2, $3)", [address, tokenHash, new Date(expiresAt).toISOString()]);
+    await pool.query("DELETE FROM auth_sessions WHERE expires_at < $1", [new Date().toISOString()]);
     return { status: 200, body: { ok: true, token, expiresAt } };
   } catch {
     return { status: 200, body: { ok: false, error: "db-unavailable" } };
@@ -116,8 +111,8 @@ export async function checkSession(address: string, token: string | null | undef
     await ensureSchema();
     const tokenHash = createHash("sha256").update(token).digest("hex");
     const { rows } = await getPool().query<{ address: string }>(
-      "SELECT address FROM auth_sessions WHERE token_hash = $1 AND address = $2 AND expires_at > NOW() LIMIT 1",
-      [tokenHash, address],
+      "SELECT address FROM auth_sessions WHERE token_hash = $1 AND address = $2 AND expires_at > $3 LIMIT 1",
+      [tokenHash, address, new Date().toISOString()],
     );
     return rows.length > 0;
   } catch {

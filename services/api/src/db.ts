@@ -280,6 +280,12 @@ async function runSchema(): Promise<void> {
       params TEXT NOT NULL DEFAULT '{}',
       updated_at TEXT NOT NULL DEFAULT ''
     );
+    -- Wallet sign-in (auth.ts) and profiles (profiles.ts). Additive: new tables only.
+    CREATE TABLE IF NOT EXISTS auth_nonces (nonce TEXT PRIMARY KEY, address TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL);
+    CREATE TABLE IF NOT EXISTS auth_sessions (token_hash TEXT PRIMARY KEY, address TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL);
+    CREATE INDEX IF NOT EXISTS auth_sessions_address_idx ON auth_sessions (address);
+    CREATE TABLE IF NOT EXISTS profiles (address TEXT PRIMARY KEY, username TEXT, username_key TEXT UNIQUE, avatar TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+    CREATE TABLE IF NOT EXISTS token_watchlist (address TEXT NOT NULL, token TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (address, token));
   `);
 }
 
@@ -305,7 +311,12 @@ CREATE INDEX IF NOT EXISTS analytics_txs_day_idx ON analytics_txs (day);
 CREATE INDEX IF NOT EXISTS analytics_txs_created_idx ON analytics_txs (created_at DESC);
 CREATE TABLE IF NOT EXISTS analytics_wallets (hash TEXT PRIMARY KEY, first_day TEXT NOT NULL, last_day TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS analytics_active (day TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (day, hash));
-CREATE TABLE IF NOT EXISTS analytics_adjustments (id INTEGER PRIMARY KEY, params TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL DEFAULT '')
+CREATE TABLE IF NOT EXISTS analytics_adjustments (id INTEGER PRIMARY KEY, params TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS auth_nonces (nonce TEXT PRIMARY KEY, address TEXT NOT NULL, expires_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS auth_sessions (token_hash TEXT PRIMARY KEY, address TEXT NOT NULL, expires_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS auth_sessions_address_idx ON auth_sessions (address);
+CREATE TABLE IF NOT EXISTS profiles (address TEXT PRIMARY KEY, username TEXT, username_key TEXT UNIQUE, avatar TEXT, updated_at ${TS});
+CREATE TABLE IF NOT EXISTS token_watchlist (address TEXT NOT NULL, token TEXT NOT NULL, created_at ${TS}, PRIMARY KEY (address, token));
 `;
 
 export type DbSessionGrant = {

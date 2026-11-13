@@ -429,6 +429,44 @@ app.post("/tx/send", async (c) => {
 });
 
 // Public analytics (analytics.seidar.xyz): aggregate, hashed, measured only.
+// Wallet sign-in (SEP-53 signed challenge -> 7-day bearer session), then profiles and the token
+// watchlist (profiles.ts). Profile reads are public; writes and the watchlist need the session.
+app.get("/auth/challenge", async (c) => {
+  const { getChallenge } = await import("./auth.js");
+  const r = await getChallenge(c.req.query("address") ?? "");
+  return c.json(r.body, r.status as 200);
+});
+app.post("/auth/verify", async (c) => {
+  const { verifySignIn } = await import("./auth.js");
+  const r = await verifySignIn(await c.req.json().catch(() => ({})));
+  return c.json(r.body, r.status as 200);
+});
+app.get("/profiles", async (c) => {
+  const { getProfiles } = await import("./profiles.js");
+  const r = await getProfiles((c.req.query("addresses") ?? "").split(",").filter(Boolean));
+  return c.json(r.body, r.status as 200);
+});
+app.get("/profile/available", async (c) => {
+  const { usernameAvailable } = await import("./profiles.js");
+  const r = await usernameAvailable(c.req.query("username") ?? "", c.req.query("address") ?? undefined);
+  return c.json(r.body, r.status as 200);
+});
+app.put("/profile", async (c) => {
+  const { saveProfile } = await import("./profiles.js");
+  const r = await saveProfile(c.req.query("address") ?? "", c.req.header("authorization"), await c.req.json().catch(() => ({})));
+  return c.json(r.body, r.status as 200);
+});
+app.get("/watchlist", async (c) => {
+  const { getWatchlist } = await import("./profiles.js");
+  const r = await getWatchlist(c.req.query("address") ?? "", c.req.header("authorization"));
+  return c.json(r.body, r.status as 200);
+});
+app.put("/watchlist", async (c) => {
+  const { saveWatchlist } = await import("./profiles.js");
+  const r = await saveWatchlist(c.req.query("address") ?? "", c.req.header("authorization"), await c.req.json().catch(() => ({})));
+  return c.json(r.body, r.status as 200);
+});
+
 app.get("/analytics/summary", async (c) => {
   const r = await analyticsSummary();
   return c.json(r.body, r.status as 200);
