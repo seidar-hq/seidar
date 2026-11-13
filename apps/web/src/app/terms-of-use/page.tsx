@@ -97,9 +97,8 @@ const sections: LegalSection[] = [
     title: "Seidar's own smart contracts",
     body: (
       <p>
-        Some features use smart contracts written by Seidar, for example the contract that opens and closes leveraged Blend positions in a single transaction. These contracts have
-        been tested and reviewed internally, but have not yet been audited by an independent security firm. Smart contracts can contain bugs that lead to loss of funds. Use these
-        features only with amounts you can afford to lose, and only once you understand them.
+        Some features use smart contracts written by Seidar, for example the contract that opens and closes leveraged Blend positions in a single transaction. Like any smart
+        contract, they may contain errors, and the risks described in these Terms apply to them as they do to the protocols you reach through Seidar.
       </p>
     ),
   },
