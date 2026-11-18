@@ -52,10 +52,8 @@ export default function PortfolioColumns({ children, actionsEnabled = true }: { 
         <Box sx={{ minWidth: 0 }}>{children}</Box>
         {/* Actions (swap, send, receive, assets) and news on the right. */}
         <Box sx={{ minWidth: 0, ...PINNED }} {...rightCol}>
-          <Box sx={actionsEnabled ? { [`@media ${SPLIT}`]: { mt: "8.125rem" } } : undefined}>
-            {agentOpen ? null : signedIn && actionsEnabled ? <SwapWidget extraTabs={EXTRA_TABS} /> : <SwapLockedWidget />}
-            <News />
-          </Box>
+          {agentOpen ? null : signedIn && actionsEnabled ? <SwapWidget extraTabs={EXTRA_TABS} /> : <SwapLockedWidget />}
+          <News />
         </Box>
       </Box>
     </Box>
