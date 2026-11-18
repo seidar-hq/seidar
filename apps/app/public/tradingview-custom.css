@@ -55,3 +55,21 @@ body,
   background-color: #1a1a1a !important;
   font-family: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
 }
+
+/* Keep the plot pane positioned so the Seidar watermark sits centered behind the canvas. */
+.chart-gui-wrapper {
+  position: relative;
+}
+
+.chart-gui-wrapper::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: clamp(190px, 34%, 310px);
+  aspect-ratio: 134 / 32;
+  transform: translate(-50%, -50%);
+  background: url("/assets/seidarChartWatermark.svg") center / contain no-repeat;
+  opacity: 0.085;
+  pointer-events: none;
+}

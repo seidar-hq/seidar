@@ -550,12 +550,18 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
       loadTradingViewLibrary()
         .then(() => {
           if (disposed || !holderRef.current || !window.TradingView?.widget) return;
+          const chartOverrides = {
+            ...TV_CHART_OVERRIDES,
+            // Translucent clear lets the #1A1A1A + Seidar watermark show behind candlesticks
+            // while keeping luminance dark enough for TradingView's dark-theme classifier.
+            "paneProperties.background": "rgba(26, 26, 26, 0.2)",
+          };
           widget = new window.TradingView.widget({
             container: holderRef.current,
             symbol: displaySymbol,
             interval: "60",
             library_path: "/charting_library/",
-            custom_css_url: "/tradingview-custom.css?v=3",
+            custom_css_url: "/tradingview-custom.css?v=4",
             custom_font_family: '"Public Sans", -apple-system, BlinkMacSystemFont, sans-serif',
             locale: "en",
             datafeed,
@@ -575,6 +581,7 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
               "mouse_wheel_scale",
               "mouse_wheel_scroll",
               "use_localstorage_for_settings",
+              "popup_hints",
             ],
             enabled_features: [
               "display_market_status",
@@ -583,7 +590,7 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
               backgroundColor: "#1A1A1A",
               foregroundColor: "#AEBFFF",
             },
-            overrides: TV_CHART_OVERRIDES,
+            overrides: chartOverrides,
             studies_overrides: {
               "volume.volume.color.0": "rgba(255, 33, 38, 0.28)",
               "volume.volume.color.1": "rgba(1, 186, 100, 0.28)",
@@ -592,7 +599,7 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
           revealSafetyTimer = setTimeout(markReady, 4_000);
           widget.onChartReady(() => {
             try {
-              widget?.applyOverrides?.(TV_CHART_OVERRIDES);
+              widget?.applyOverrides?.(chartOverrides);
             } catch {}
             markReady();
           });
