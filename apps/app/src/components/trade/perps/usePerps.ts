@@ -8,7 +8,30 @@ import { useShared, useSharedMany } from "@/lib/useShared";
 export type PerpsMarket = {
   market: { id: string; symbol: string; trading: string; vault: string; collateral: string; chartSymbol: string; decimals: number; status: number; statusLabel: string };
   price: { mid: number; bid: number; ask: number; at: number } | null;
-  openInterest: { long: number; short: number; max: number };
+  openInterest: {
+    long: number;
+    short: number;
+    max: number;
+    total?: number;
+    longTokens?: number;
+    shortTokens?: number;
+    longNotional?: number;
+    shortNotional?: number;
+  };
+  liquidity?: {
+    long: number;
+    short: number;
+    reserveLimit: number;
+    vaultTotalUsd: number;
+    longInUse: number;
+    shortInUse: number;
+    oiCapLong: number;
+    oiCapShort: number;
+  };
+  netRate1h?: {
+    long: { net: number; funding: number; borrow: number };
+    short: { net: number; funding: number; borrow: number };
+  };
   rates: { current?: { long: { fundingPerSec: string; borrowingPerSec: string }; short: { fundingPerSec: string; borrowingPerSec: string } } } | null;
   limits: {
     maxLeverage: number | null;
@@ -91,7 +114,7 @@ export type PerpsAccount = {
 };
 
 export function usePerpsMarket() {
-  const { value, loading } = useShared<(PerpsMarket & { ok?: boolean }) | null>("zenex:market", () => apiJson("/api/zenex/market"), 5_000);
+  const { value, loading } = useShared<(PerpsMarket & { ok?: boolean }) | null>("zenex:market:v4", () => apiJson("/api/zenex/market"), 3_000);
   return { market: value?.ok ? value : null, loading: loading && !value };
 }
 

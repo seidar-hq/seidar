@@ -32,6 +32,7 @@ type MarketCfg = {
   chartSymbol: string;
   collateralDecimals: number;
   vaultDecimalsOffset: number;
+  params?: { max_util_open?: string | number };
 };
 
 async function getJson<T>(path: string, ms = 15_000): Promise<T> {
@@ -56,9 +57,9 @@ async function marketCfg(id?: string): Promise<MarketCfg> {
 
 type Ticker = { marketId: string; price: string; bid: string; ask: string; observationsTimestamp: number };
 
-/** Display bid / ask / mid (18-dec strings) per market; 5s cache. */
+/** Display bid / ask / mid (18-dec strings) per market; 2s SWR cache for live tick updates. */
 export async function zenexTickers(): Promise<Ticker[]> {
-  const out = await withCache("zenex:tickers", 5_000, () => getJson<{ data: Ticker[] }>("/v1/prices/tickers").then((r) => r.data));
+  const out = await withCache("zenex:tickers", 2_000, () => getJson<{ data: Ticker[] }>("/v1/prices/tickers").then((r) => r.data), { swr: true });
   return out.value ?? [];
 }
 
@@ -85,26 +86,34 @@ type MarketState = {
   config: Record<string, bigint>;
   data: { funding_idx: Pair; borrowing_idx: Pair; notional: Pair; margin: Pair; tokens: Pair; funding_rate: bigint; credit_pool: bigint; accrued_at: bigint };
   status: number;
+  vaultAssets: bigint;
 };
 
 const pairOf = (v: unknown): Pair => ({ long: big((v as Record<string, unknown>)?.long), short: big((v as Record<string, unknown>)?.short) });
 
-/** On-chain market config, accrual data and status; 15s cache. */
+/** On-chain market config, accrual data, status, and vault assets; 5s SWR cache. */
 async function marketState(m: MarketCfg): Promise<MarketState> {
-  const out = await withCache(`zenex:state:${m.trading}`, 15_000, async () => {
-    const [config, data, status] = await Promise.all([
-      sorobanView(m.trading, "get_config") as Promise<Record<string, unknown>>,
-      sorobanView(m.trading, "get_market_data") as Promise<Record<string, unknown>>,
-      sorobanView(m.trading, "get_status"),
-    ]);
-    // Bigints don't survive the JSON cache: keep decimal strings, revive below.
-    return {
-      config: Object.fromEntries(Object.entries(config).map(([k, v]) => [k, String(v)])),
-      data: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, typeof v === "object" && v ? Object.fromEntries(Object.entries(v as object).map(([a, b]) => [a, String(b)])) : String(v)])),
-      status: Number(status),
-    };
-  });
-  const v = out.value as { config: Record<string, string>; data: Record<string, unknown>; status: number } | null;
+  const out = await withCache(
+    `zenex:state:v2:${m.trading}`,
+    5_000,
+    async () => {
+      const [config, data, status, vaultAssets] = await Promise.all([
+        sorobanView(m.trading, "get_config") as Promise<Record<string, unknown>>,
+        sorobanView(m.trading, "get_market_data") as Promise<Record<string, unknown>>,
+        sorobanView(m.trading, "get_status"),
+        (sorobanView(m.vault, "total_assets") as Promise<unknown>).catch(() => 0n),
+      ]);
+      // Bigints don't survive the JSON cache: keep decimal strings, revive below.
+      return {
+        config: Object.fromEntries(Object.entries(config).map(([k, v]) => [k, String(v)])),
+        data: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, typeof v === "object" && v ? Object.fromEntries(Object.entries(v as object).map(([a, b]) => [a, String(b)])) : String(v)])),
+        status: Number(status),
+        vaultAssets: String(vaultAssets ?? 0n),
+      };
+    },
+    { swr: true },
+  );
+  const v = out.value as { config: Record<string, string>; data: Record<string, unknown>; status: number; vaultAssets?: string } | null;
   if (!v) throw new Error("Zenex market state is unavailable");
   const d = v.data;
   return {
@@ -120,38 +129,99 @@ async function marketState(m: MarketCfg): Promise<MarketState> {
       accrued_at: big(d.accrued_at),
     },
     status: v.status,
+    vaultAssets: big(v.vaultAssets),
   };
 }
 
-/** Market overview for the trade page: prices, status, open interest, rates, limits. */
+type RatesResp = {
+  current?: {
+    long?: { fundingPerSec?: string; borrowingPerSec?: string };
+    short?: { fundingPerSec?: string; borrowingPerSec?: string };
+  };
+  [k: string]: unknown;
+} | null;
+
+/** Convert Zenex contract 18-dec per-sec rate into trader-perspective %/1h (negative = trader pays, positive = earns). */
+const toTraderRate1hPct = (perSec: unknown) => {
+  const val = -(Number(big(perSec)) / 1e18) * 3600 * 100;
+  return Number.isFinite(val) ? val : 0;
+};
+
+/** Market overview for the trade page: prices, status, open interest, available liquidity, net rates, limits. */
 export async function zenexMarket(id?: string) {
   try {
     const m = await marketCfg(id);
-    const [state, tickers, rates] = await Promise.all([
+    const dec = m.collateralDecimals;
+    const [state, tickers, ratesRaw, base24] = await Promise.all([
       marketState(m),
       zenexTickers(),
-      withCache(`zenex:rates:${m.id}`, 60_000, () => getJson<{ data: unknown }>(`/v1/markets/${m.id}/rates`).then((r) => r.data)).then((r) => r.value),
+      withCache(`zenex:rates:${m.id}`, 15_000, () => getJson<RatesResp>(`/v1/markets/${m.id}/rates`).then((r) => (r as { data?: RatesResp })?.data ?? null), { swr: true }).then((r) => r.value),
+      withCache(
+        `zenex:stats24:${m.id}`,
+        30_000,
+        async () => {
+          const now = Math.floor(Date.now() / 1000);
+          const [candleResp, tradesResp] = await Promise.all([
+            zenexCandles({ symbol: m.chartSymbol, resolution: "60", from: String(now - 86400), to: String(now) }),
+            getJson<{ data: { items: { notionalAtomic: string; occurredAt: string }[] } }>(`/v1/markets/${m.id}/trades?limit=100`).catch(() => null),
+          ]);
+          const candles = (candleResp.body as { candles?: { o: number; h: number; l: number; c: number }[] }).candles ?? [];
+          const dayAgo = Date.now() - 86400_000;
+          const volume = (tradesResp?.data.items ?? []).filter((x) => Date.parse(x.occurredAt) >= dayAgo).reduce((sum, x) => sum + toNum(big(x.notionalAtomic), dec), 0);
+          return {
+            high: candles.length ? Math.max(...candles.map((k) => k.h)) : null,
+            low: candles.length ? Math.min(...candles.map((k) => k.l)) : null,
+            open24: candles[0]?.o ?? null,
+            lastClose: candles[candles.length - 1]?.c ?? null,
+            volume,
+          };
+        },
+        { swr: true },
+      ).then((r) => r.value),
     ]);
     const t = tickers.find((x) => x.marketId === m.id);
-    const dec = m.collateralDecimals;
     const c = state.config;
-    // 24h stats: hourly candles for high / low / change, indexed trades for volume.
-    const now = Math.floor(Date.now() / 1000);
-    const [candleResp, tradesResp] = await Promise.all([
-      zenexCandles({ symbol: m.chartSymbol, resolution: "60", from: String(now - 86400), to: String(now) }),
-      withCache(`zenex:vol24:${m.id}`, 60_000, () => getJson<{ data: { items: { notionalAtomic: string; occurredAt: string }[] } }>(`/v1/markets/${m.id}/trades?limit=100`)).then((r) => r.value),
-    ]);
-    const candles = (candleResp.body as { candles?: { o: number; h: number; l: number; c: number }[] }).candles ?? [];
-    const dayAgo = Date.now() - 86400_000;
-    const volume24h = (tradesResp?.data.items ?? []).filter((x) => Date.parse(x.occurredAt) >= dayAgo).reduce((sum, x) => sum + toNum(big(x.notionalAtomic), dec), 0);
-    const open24 = candles[0]?.o ?? null;
-    const last = t ? px(big(t.price)) : (candles[candles.length - 1]?.c ?? null);
+    const last = t ? px(big(t.price)) : (base24?.lastClose ?? null);
+    const markPrice = last ?? 0;
+    const open24 = base24?.open24 ?? null;
     const stats24h = {
-      high: candles.length ? Math.max(...candles.map((k) => k.h)) : null,
-      low: candles.length ? Math.min(...candles.map((k) => k.l)) : null,
+      high: base24?.high != null && last != null ? Math.max(base24.high, last) : (base24?.high ?? null),
+      low: base24?.low != null && last != null ? Math.min(base24.low, last) : (base24?.low ?? null),
       changePct: open24 && last ? ((last - open24) / open24) * 100 : null,
-      volume: volume24h,
+      volume: base24?.volume ?? 0,
     };
+
+    // Zenex v4 UI formulas:
+    // - Open Interest displays mark-to-market token OI (`tokens * markPrice`) on both sides.
+    // - Available Liquidity = min(maxOpenInterest - notional[side], reserveLimit - inUse[side])
+    //   where reserveLimit = (vaultTotalAssets / 2) * max_util_open, long inUse = mark-to-market token OI, short inUse = notional.short.
+    const longTokens = toNum(state.data.tokens.long, dec);
+    const shortTokens = toNum(state.data.tokens.short, dec);
+    const longNotional = toNum(state.data.notional.long, dec);
+    const shortNotional = toNum(state.data.notional.short, dec);
+    const longOiUsd = markPrice > 0 ? longTokens * markPrice : longNotional;
+    const shortOiUsd = markPrice > 0 ? shortTokens * markPrice : shortNotional;
+    const maxOi = toNum(c.max_open_interest ?? 0n, dec);
+
+    const vaultTotalUsd = toNum(state.vaultAssets, dec);
+    const rawUtil = Number(m.params?.max_util_open ?? c.max_util_open ?? 800000000000000000n);
+    const maxUtilOpen = rawUtil > 1 ? rawUtil / 1e18 : (rawUtil > 0 ? rawUtil : 0.8);
+    const reserveLimit = vaultTotalUsd > 0 ? (vaultTotalUsd / 2) * (maxUtilOpen > 0 && maxUtilOpen <= 1 ? maxUtilOpen : 0.8) : 0;
+    const longInUse = longOiUsd;
+    const shortInUse = shortNotional;
+    const oiCapLong = Math.max(0, maxOi - longNotional);
+    const oiCapShort = Math.max(0, maxOi - shortNotional);
+    const resCapLong = reserveLimit > 0 ? Math.max(0, reserveLimit - longInUse) : oiCapLong;
+    const resCapShort = reserveLimit > 0 ? Math.max(0, reserveLimit - shortInUse) : oiCapShort;
+    const capLong = Math.min(oiCapLong, resCapLong);
+    const capShort = Math.min(oiCapShort, resCapShort);
+
+    const rates = (ratesRaw as RatesResp) ?? null;
+    const longFunding1h = toTraderRate1hPct(rates?.current?.long?.fundingPerSec);
+    const longBorrow1h = toTraderRate1hPct(rates?.current?.long?.borrowingPerSec);
+    const shortFunding1h = toTraderRate1hPct(rates?.current?.short?.fundingPerSec);
+    const shortBorrow1h = toTraderRate1hPct(rates?.current?.short?.borrowingPerSec);
+
     return {
       status: 200,
       body: {
@@ -170,9 +240,28 @@ export async function zenexMarket(id?: string) {
         price: t ? { mid: px(big(t.price)), bid: px(big(t.bid)), ask: px(big(t.ask)), at: t.observationsTimestamp, bidAtomic: t.bid, askAtomic: t.ask } : null,
         stats24h,
         openInterest: {
-          long: toNum(state.data.notional.long, dec),
-          short: toNum(state.data.notional.short, dec),
-          max: toNum(c.max_open_interest ?? 0n, dec),
+          long: longOiUsd,
+          short: shortOiUsd,
+          total: longOiUsd + shortOiUsd,
+          longTokens,
+          shortTokens,
+          longNotional,
+          shortNotional,
+          max: maxOi,
+        },
+        liquidity: {
+          long: capLong,
+          short: capShort,
+          reserveLimit,
+          vaultTotalUsd,
+          longInUse,
+          shortInUse,
+          oiCapLong,
+          oiCapShort,
+        },
+        netRate1h: {
+          long: { net: longFunding1h + longBorrow1h, funding: longFunding1h, borrow: longBorrow1h },
+          short: { net: shortFunding1h + shortBorrow1h, funding: shortFunding1h, borrow: shortBorrow1h },
         },
         rates,
         limits: {
@@ -192,9 +281,8 @@ export async function zenexMarket(id?: string) {
           // Impact fee = notional^2 / impactScalar (USDC units), capped at 10% of the notional.
           impactScalar: toNum(c.impact_scalar ?? 0n, dec),
           maxImpactRate: 0.1,
-          // Size each side can still add before the open-interest cap.
-          capacityLong: Math.max(0, toNum((c.max_open_interest ?? 0n) - state.data.notional.long, dec)),
-          capacityShort: Math.max(0, toNum((c.max_open_interest ?? 0n) - state.data.notional.short, dec)),
+          capacityLong: capLong,
+          capacityShort: capShort,
         },
       },
     };
@@ -203,21 +291,32 @@ export async function zenexMarket(id?: string) {
   }
 }
 
-/** TradingView UDF candles proxied (symbol = the market's chartSymbol; resolution in minutes or D). */
-export async function zenexCandles(q: { symbol?: string; resolution?: string; from?: string; to?: string }) {
+/** TradingView UDF candles proxied (symbol = the market's chartSymbol; resolution in minutes or D/W). */
+export async function zenexCandles(q: { symbol?: string; resolution?: string; from?: string; to?: string; countback?: string }) {
   const symbol = String(q.symbol ?? "XLMUSD").replace(/[^A-Za-z0-9./]/g, "");
   const resolution = /^(\d+|D|W)$/.test(String(q.resolution)) ? String(q.resolution) : "60";
-  const to = Number(q.to) || Math.floor(Date.now() / 1000);
+  const now = Math.floor(Date.now() / 1000);
+  const to = Number(q.to) || now;
   const from = Number(q.from) || to - 86400;
+  const cb = Number(q.countback);
+  const hasCb = Number.isFinite(cb) && cb > 0;
+  const isLive = to >= now - 120 || (hasCb && cb <= 5);
+  const ttl = isLive ? 2_000 : 15_000;
+  const cbQuery = hasCb ? `&countback=${Math.floor(cb)}` : "";
+  const key = `zenex:udf:v2:${symbol}:${resolution}:${Math.floor(from / 60)}:${isLive ? Math.floor(to / 2) : Math.floor(to / 60)}:${hasCb ? Math.floor(cb) : 0}`;
   try {
-    const out = await withCache(`zenex:udf:${symbol}:${resolution}:${Math.floor(from / 60)}:${Math.floor(to / 60)}`, 30_000, () =>
-      getJson<{ s: string; t?: number[]; o?: number[]; h?: number[]; l?: number[]; c?: number[]; v?: number[] }>(
-        `/v1/prices/udf/history?symbol=${encodeURIComponent(symbol)}&resolution=${resolution}&from=${from}&to=${to}`,
-      ),
+    const out = await withCache(
+      key,
+      ttl,
+      () =>
+        getJson<{ s: string; t?: number[]; o?: number[]; h?: number[]; l?: number[]; c?: number[]; v?: number[] }>(
+          `/v1/prices/udf/history?symbol=${encodeURIComponent(symbol)}&resolution=${resolution}&from=${from}&to=${to}${cbQuery}`,
+        ),
+      { swr: true },
     );
     const v = out.value;
     if (!v || v.s !== "ok" || !v.t) return { status: 200, body: { ok: true, candles: [] } };
-    const candles = v.t.map((t, i) => ({ t: t * 1000, o: v.o![i], h: v.h![i], l: v.l![i], c: v.c![i] }));
+    const candles = v.t.map((t, i) => ({ t: t * 1000, o: v.o![i], h: v.h![i], l: v.l![i], c: v.c![i], v: v.v?.[i] ?? 0 }));
     return { status: 200, body: { ok: true, candles } };
   } catch (e) {
     return { status: 200, body: { ok: false, error: err(e) } };

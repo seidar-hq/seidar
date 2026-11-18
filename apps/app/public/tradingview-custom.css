@@ -1,0 +1,55 @@
+/* Seidar dark palette overrides for TradingView Advanced Charts (custom_css_url).
+ * Uses html.theme-dark:root specificity so TradingView's theme-dark tokens yield to Seidar's neutrals. */
+
+:root,
+:root.theme-dark,
+html.theme-dark:root {
+  --tv-color-platform-background: #141414;
+  --tv-color-pane-background: #141414;
+  --tv-color-pane-background-secondary: #141414;
+  --tv-color-toolbar-background: #141414;
+
+  --tv-color-toolbar-button-background-hover: #1e1e1e;
+  --tv-color-toolbar-button-background-secondary-hover: #262626;
+  --tv-color-toolbar-button-background-expanded: #262626;
+  --tv-color-toolbar-button-background-active: rgba(174, 191, 255, 0.14);
+  --tv-color-toolbar-button-background-active-hover: rgba(174, 191, 255, 0.22);
+  --tv-color-toolbar-button-text: #9e9e9e;
+  --tv-color-toolbar-button-text-hover: #ffffff;
+  --tv-color-toolbar-button-text-active: #aebfff;
+  --tv-color-toolbar-button-text-active-hover: #ffffff;
+  --tv-color-item-active-text: #aebfff;
+
+  --tv-color-toolbar-toggle-button-background-active: rgba(174, 191, 255, 0.14);
+  --tv-color-toolbar-toggle-button-background-active-hover: rgba(174, 191, 255, 0.22);
+  --tv-color-toolbar-divider-background: rgba(91, 91, 91, 0.28);
+  --tv-color-toolbar-save-layout-loader: #9e9e9e;
+
+  --tv-color-popup-background: #1e1e1e;
+  --tv-color-popup-element-text: #e0e0e0;
+  --tv-color-popup-element-text-hover: #ffffff;
+  --tv-color-popup-element-background-hover: #262626;
+  --tv-color-popup-element-divider-background: rgba(91, 91, 91, 0.28);
+  --tv-color-popup-element-secondary-text: #9e9e9e;
+  --tv-color-popup-element-hint-text: #757575;
+  --tv-color-popup-element-text-active: #141414;
+  --tv-color-popup-element-background-active: #aebfff;
+  --tv-color-popup-element-toolbox-text: #9e9e9e;
+  --tv-color-popup-element-toolbox-text-hover: #ffffff;
+  --tv-color-popup-element-toolbox-text-active-hover: #ffffff;
+  --tv-color-popup-element-toolbox-background-hover: #2f2f2f;
+  --tv-color-popup-element-toolbox-background-active-hover: #346cff;
+
+  --tv-font-family: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+body,
+.chart-page,
+.chart-container,
+.layout__area--top,
+.layout__area--left,
+.layout__area--bottom,
+.layout__area--center {
+  background-color: #141414 !important;
+  font-family: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+}

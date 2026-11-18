@@ -840,7 +840,7 @@ app.get("/zenex/market", async (c) => {
 });
 app.get("/zenex/candles", async (c) => {
   const { zenexCandles } = await import("./zenex.js");
-  const r = await zenexCandles({ symbol: c.req.query("symbol"), resolution: c.req.query("resolution"), from: c.req.query("from"), to: c.req.query("to") });
+  const r = await zenexCandles({ symbol: c.req.query("symbol"), resolution: c.req.query("resolution"), from: c.req.query("from"), to: c.req.query("to"), countback: c.req.query("countback") });
   return c.json(r.body, r.status as 200);
 });
 app.get("/zenex/trades", async (c) => {

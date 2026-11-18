@@ -1,315 +1,934 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Box from "@mui/material/Box";
-import ButtonBase from "@mui/material/ButtonBase";
 import CircularProgress from "@mui/material/CircularProgress";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { useTheme } from "@mui/material/styles";
 import TokenLogo from "@/components/common/TokenLogo";
 import { apiJson } from "@/lib/api";
-import { formatAmount } from "@/lib/format";
-import { fmtPx, hourlyPct, type PerpsMarket } from "./usePerps";
+import { formatAmount, formatUsd } from "@/lib/format";
+import { fmtPx, type PerpsMarket } from "./usePerps";
 
-// Perps terminal: market header and a TradingView Lightweight Chart of Zenex's own price feed.
+type TvBar = {
+  time: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume?: number;
+};
 
-const Stat = ({
-  label,
-  value,
-  color,
-}: {
-  label: string;
-  value: React.ReactNode;
-  color?: string;
-}) => (
-  <Box sx={{ minWidth: 0 }}>
-    <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>
-      {label}
-    </Typography>
-    <Typography
-      sx={{
-        fontSize: "0.9375rem",
-        fontWeight: 600,
-        color: color ?? "common.black",
-      }}
-      noWrap
-    >
-      {value}
-    </Typography>
-  </Box>
-);
+type TvPeriodParams = {
+  from: number;
+  to: number;
+  countBack?: number;
+  firstDataRequest?: boolean;
+};
 
-type Candle = { t: number; o: number; h: number; l: number; c: number };
+type TvSymbolInfo = {
+  name: string;
+  ticker?: string;
+  description: string;
+  type: string;
+  session: string;
+  timezone: string;
+  exchange: string;
+  listed_exchange: string;
+  minmov: number;
+  pricescale: number;
+  has_intraday: boolean;
+  intraday_multipliers: string[];
+  has_daily: boolean;
+  daily_multipliers: string[];
+  has_weekly_and_monthly: boolean;
+  supported_resolutions: string[];
+  volume_precision: number;
+  data_status: "streaming";
+  format: "price";
+};
 
-/** Interval buttons: Zenex UDF resolution and how far back to load. */
-const INTERVALS = [
-  { id: "5", label: "5m", spanSec: 2 * 86400 },
-  { id: "15", label: "15m", spanSec: 5 * 86400 },
-  { id: "60", label: "1H", spanSec: 20 * 86400 },
-  { id: "240", label: "4H", spanSec: 60 * 86400 },
-  { id: "D", label: "1D", spanSec: 365 * 86400 },
-] as const;
-type IntervalId = (typeof INTERVALS)[number]["id"];
+type TvWidgetInstance = {
+  onChartReady: (cb: () => void) => void;
+  remove: () => void;
+};
 
-async function loadCandles(resolution: IntervalId, spanSec: number): Promise<Candle[]> {
-  const to = Math.floor(Date.now() / 1000);
-  const r = await apiJson<{ ok?: boolean; candles?: Candle[] }>(
-    `/api/zenex/candles?symbol=XLMUSD&resolution=${resolution}&from=${to - spanSec}&to=${to}`,
-  );
-  return r?.candles ?? [];
+type TvWidgetCtor = new (opts: Record<string, unknown>) => TvWidgetInstance;
+
+declare global {
+  interface Window {
+    TradingView?: {
+      widget?: TvWidgetCtor;
+    };
+  }
 }
 
-/**
- * TradingView Lightweight Charts (open source) drawing Zenex's oracle candles, the same UDF feed
- * Zenex's own terminal charts. Refreshes every 30s so the last candle follows the market.
- */
-function ZenexChart() {
-  const theme = useTheme();
-  const host = useRef<HTMLDivElement | null>(null);
-  const [interval, setIntervalId] = useState<IntervalId>("60");
-  const [loading, setLoading] = useState(true);
-  const [empty, setEmpty] = useState(false);
+const TV_SCRIPT_SRC = "/charting_library/charting_library.standalone.js";
+const TV_SUPPORTED_RESOLUTIONS = ["1", "5", "15", "60", "240", "D"];
+const TV_FAVORITE_INTERVALS = ["1", "5", "15", "60", "240", "D"];
+const TV_TIME_FRAMES = [
+  { text: "1d", resolution: "15", description: "1 Day" },
+  { text: "5d", resolution: "60", description: "5 Days" },
+  { text: "1m", resolution: "240", description: "1 Month" },
+  { text: "3m", resolution: "D", description: "3 Months" },
+  { text: "6m", resolution: "D", description: "6 Months" },
+  { text: "1y", resolution: "D", description: "1 Year" },
+  { text: "All", resolution: "D", description: "All Available Data" },
+];
 
-  useEffect(() => {
-    const el = host.current;
-    if (!el) return;
-    let dead = false;
-    let cleanup = () => {};
-    void (async () => {
-      const lc = await import("lightweight-charts");
-      if (dead) return;
-      const up = theme.palette.green.main;
-      const down = theme.palette.error.main;
-      const chart = lc.createChart(el, {
-        autoSize: true,
-        layout: {
-          background: { color: "transparent" },
-          textColor: theme.palette.grey[200],
-          fontFamily: theme.typography.fontFamily,
-          attributionLogo: true,
-        },
-        grid: { vertLines: { color: "rgba(255,255,255,0.04)" }, horzLines: { color: "rgba(255,255,255,0.04)" } },
-        rightPriceScale: { borderColor: "rgba(255,255,255,0.08)" },
-        timeScale: { borderColor: "rgba(255,255,255,0.08)", timeVisible: interval !== "D", secondsVisible: false },
-        crosshair: { mode: lc.CrosshairMode.Normal },
-      });
-      const series = chart.addSeries(lc.CandlestickSeries, {
-        upColor: up,
-        downColor: down,
-        borderUpColor: up,
-        borderDownColor: down,
-        wickUpColor: up,
-        wickDownColor: down,
-        priceFormat: { type: "price", precision: 5, minMove: 0.00001 },
-      });
-      const toBars = (cs: Candle[]) =>
-        cs.map((c) => ({
-          time: Math.floor(c.t / 1000) as import("lightweight-charts").UTCTimestamp,
-          open: c.o,
-          high: c.h,
-          low: c.l,
-          close: c.c,
-        }));
-      const span = INTERVALS.find((i) => i.id === interval)?.spanSec ?? 86400;
-      const first = await loadCandles(interval, span).catch(() => [] as Candle[]);
-      if (dead) {
-        chart.remove();
+let tvScriptPromise: Promise<void> | null = null;
+
+function loadTradingViewLibrary(): Promise<void> {
+  if (typeof window === "undefined") return Promise.reject(new Error("window unavailable"));
+  if (window.TradingView?.widget) return Promise.resolve();
+  if (tvScriptPromise) return tvScriptPromise;
+  tvScriptPromise = new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(`script[src="${TV_SCRIPT_SRC}"]`);
+    if (existing) {
+      if (window.TradingView?.widget) {
+        resolve();
         return;
       }
-      series.setData(toBars(first));
-      chart.timeScale().fitContent();
-      setEmpty(first.length === 0);
-      setLoading(false);
-      // Poll a short window and merge it in (update() replaces the last bar or appends a new one).
-      const timer = window.setInterval(async () => {
-        const recent = await loadCandles(interval, interval === "D" ? 3 * 86400 : 6 * 3600).catch(() => [] as Candle[]);
-        if (dead) return;
-        for (const b of toBars(recent)) {
-          try {
-            series.update(b);
-          } catch {
-            /* older than the last bar */
-          }
-        }
-      }, 30_000);
-      cleanup = () => {
-        window.clearInterval(timer);
-        chart.remove();
-      };
-    })();
-    return () => {
-      dead = true;
-      cleanup();
+      existing.addEventListener("load", () => resolve(), { once: true });
+      existing.addEventListener("error", () => {
+        tvScriptPromise = null;
+        reject(new Error("Failed to load TradingView library"));
+      }, { once: true });
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = TV_SCRIPT_SRC;
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => {
+      tvScriptPromise = null;
+      reject(new Error("Failed to load TradingView library"));
     };
-  }, [interval, theme]);
+    document.head.appendChild(script);
+  });
+  return tvScriptPromise;
+}
+
+function resolutionSeconds(resolution: string): number {
+  if (resolution === "D" || resolution === "1D") return 86_400;
+  if (resolution === "W" || resolution === "1W") return 7 * 86_400;
+  const mins = Number(resolution);
+  return Number.isFinite(mins) && mins > 0 ? mins * 60 : 3600;
+}
+
+function priceScaleFor(price: number | null): number {
+  if (!price || !Number.isFinite(price)) return 100_000;
+  if (price < 1) return 100_000;
+  if (price < 10) return 10_000;
+  if (price < 1_000) return 1_000;
+  return 100;
+}
+
+function compactUsd2(v: number | null | undefined): string {
+  const n = Number(v ?? 0);
+  if (!Number.isFinite(n)) return "--";
+  const abs = Math.abs(n);
+  const sign = n < 0 ? "-" : "";
+  if (abs < 1_000) return `${sign}$${abs.toFixed(2)}`;
+  if (abs < 1_000_000) return `${sign}$${(abs / 1_000).toFixed(2)}K`;
+  if (abs < 1_000_000_000) return `${sign}$${(abs / 1_000_000).toFixed(2)}M`;
+  return `${sign}$${(abs / 1_000_000_000).toFixed(2)}B`;
+}
+
+function signedPct(v: number, digits = 4): string {
+  if (!Number.isFinite(v)) return "--";
+  const prefix = v > 0 ? "+" : v < 0 ? "-" : "";
+  return `${prefix}${Math.abs(v).toFixed(digits)}%`;
+}
+
+function traderRatePct1h(perSec: string | undefined): number {
+  if (!perSec) return 0;
+  const v = -(Number(perSec) / 1e18) * 3600 * 100;
+  return Number.isFinite(v) ? v : 0;
+}
+
+function mergeCandleWithLive(bar: TvBar, prev: TvBar | null, livePrice: number | null, updatedWithLive: boolean): TvBar {
+  let out = bar;
+  if (prev && prev.time === bar.time) {
+    out = {
+      time: bar.time,
+      open: prev.open || bar.open,
+      high: Math.max(bar.high, prev.high),
+      low: Math.min(bar.low, prev.low),
+      close: bar.close,
+      volume: Math.max(bar.volume ?? 0, prev.volume ?? 0),
+    };
+  }
+  if (livePrice && Number.isFinite(livePrice) && livePrice > 0 && updatedWithLive) {
+    out = {
+      ...out,
+      high: Math.max(out.high, livePrice),
+      low: Math.min(out.low, livePrice),
+      close: livePrice,
+    };
+  }
+  return out;
+}
+
+type CandleResp = {
+  ok?: boolean;
+  candles?: { t: number; o: number; h: number; l: number; c: number; v?: number }[];
+};
+
+type SubscriberEntry = {
+  symbol: string;
+  resolution: string;
+  bucketMs: number;
+  onTick: (bar: TvBar) => void;
+  lastBar: TvBar | null;
+  timer: ReturnType<typeof setInterval>;
+};
+
+const ZenexTvChart = memo(function ZenexTvChart({
+  chartSymbol,
+  displaySymbol,
+  livePriceRef,
+  registerTickSink,
+}: {
+  chartSymbol: string;
+  displaySymbol: string;
+  livePriceRef: { current: number | null };
+  registerTickSink: (fn: ((price: number) => void) | null) => void;
+}) {
+  const containerId = useId().replace(/:/g, "_");
+  const holderRef = useRef<HTMLDivElement | null>(null);
+  const [ready, setReady] = useState(false);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let disposed = false;
+    let widget: TvWidgetInstance | null = null;
+    const subscribers = new Map<string, SubscriberEntry>();
+    let liveTouchedAt = 0;
+
+    const pushLivePrice = (price: number) => {
+      if (!Number.isFinite(price) || price <= 0) return;
+      liveTouchedAt = Date.now();
+      const nowMs = Date.now();
+      for (const sub of subscribers.values()) {
+        if (!sub.lastBar) continue;
+        const bucketTime = Math.floor(nowMs / sub.bucketMs) * sub.bucketMs;
+        if (bucketTime > sub.lastBar.time) {
+          const open = sub.lastBar.close;
+          const nextBar: TvBar = {
+            time: bucketTime,
+            open,
+            high: Math.max(open, price),
+            low: Math.min(open, price),
+            close: price,
+            volume: 0,
+          };
+          sub.lastBar = nextBar;
+          sub.onTick(nextBar);
+        } else if (bucketTime === sub.lastBar.time) {
+          const updated: TvBar = {
+            ...sub.lastBar,
+            high: Math.max(sub.lastBar.high, price),
+            low: Math.min(sub.lastBar.low, price),
+            close: price,
+          };
+          sub.lastBar = updated;
+          sub.onTick(updated);
+        }
+      }
+    };
+
+    registerTickSink(pushLivePrice);
+
+    const datafeed = {
+      onReady: (cb: (cfg: Record<string, unknown>) => void) => {
+        setTimeout(() => {
+          if (!disposed) {
+            cb({
+              supported_resolutions: TV_SUPPORTED_RESOLUTIONS,
+              exchanges: [{ value: "ZENEX", name: "Zenex", desc: "Zenex Perps" }],
+              symbols_types: [{ name: "crypto", value: "crypto" }],
+              supports_marks: false,
+              supports_timescale_marks: false,
+              supports_time: true,
+            });
+          }
+        }, 0);
+      },
+      searchSymbols: (
+        _userInput: string,
+        _exchange: string,
+        _symbolType: string,
+        onResult: (items: unknown[]) => void,
+      ) => {
+        onResult([
+          {
+            symbol: displaySymbol,
+            full_name: `ZENEX:${displaySymbol}`,
+            description: `${displaySymbol} Perpetual`,
+            exchange: "ZENEX",
+            ticker: chartSymbol,
+            type: "crypto",
+          },
+        ]);
+      },
+      resolveSymbol: (
+        _symbolName: string,
+        onResolve: (info: TvSymbolInfo) => void,
+      ) => {
+        const info: TvSymbolInfo = {
+          name: displaySymbol,
+          ticker: chartSymbol,
+          description: `${displaySymbol} Perpetual`,
+          type: "crypto",
+          session: "24x7",
+          timezone: "Etc/UTC",
+          exchange: "ZENEX",
+          listed_exchange: "ZENEX",
+          minmov: 1,
+          pricescale: priceScaleFor(livePriceRef.current),
+          has_intraday: true,
+          intraday_multipliers: ["1", "5", "15", "60", "240"],
+          has_daily: true,
+          daily_multipliers: ["1"],
+          has_weekly_and_monthly: false,
+          supported_resolutions: TV_SUPPORTED_RESOLUTIONS,
+          volume_precision: 2,
+          data_status: "streaming",
+          format: "price",
+        };
+        setTimeout(() => {
+          if (!disposed) onResolve(info);
+        }, 0);
+      },
+      getBars: async (
+        symbolInfo: TvSymbolInfo,
+        resolution: string,
+        periodParams: TvPeriodParams,
+        onResult: (bars: TvBar[], meta?: { noData?: boolean }) => void,
+        onError: (reason: string) => void,
+      ) => {
+        try {
+          const ticker = symbolInfo.ticker || chartSymbol;
+          const cbParam = periodParams.countBack ? `&countback=${periodParams.countBack}` : "";
+          const resp = await apiJson<CandleResp>(
+            `/api/zenex/candles?symbol=${encodeURIComponent(ticker)}&resolution=${encodeURIComponent(resolution)}&from=${periodParams.from}&to=${periodParams.to}${cbParam}`,
+          );
+          if (disposed) return;
+          const raw = (resp?.candles ?? []).slice().sort((a, b) => a.t - b.t);
+          const deduped: TvBar[] = [];
+          for (const k of raw) {
+            if (deduped.length && deduped[deduped.length - 1].time === k.t) {
+              deduped[deduped.length - 1] = {
+                time: k.t,
+                open: k.o,
+                high: Math.max(deduped[deduped.length - 1].high, k.h),
+                low: Math.min(deduped[deduped.length - 1].low, k.l),
+                close: k.c,
+                volume: Math.max(deduped[deduped.length - 1].volume ?? 0, k.v ?? 0),
+              };
+            } else {
+              deduped.push({ time: k.t, open: k.o, high: k.h, low: k.l, close: k.c, volume: k.v ?? 0 });
+            }
+          }
+          if (!deduped.length) {
+            onResult([], { noData: true });
+            return;
+          }
+          if (periodParams.firstDataRequest) {
+            const live = livePriceRef.current;
+            const bucketMs = resolutionSeconds(resolution) * 1000;
+            const currentBucket = Math.floor(Date.now() / bucketMs) * bucketMs;
+            const last = deduped[deduped.length - 1];
+            if (live && live > 0) {
+              if (currentBucket === last.time) {
+                deduped[deduped.length - 1] = mergeCandleWithLive(last, last, live, true);
+              } else if (currentBucket > last.time) {
+                deduped.push({
+                  time: currentBucket,
+                  open: last.close,
+                  high: Math.max(last.close, live),
+                  low: Math.min(last.close, live),
+                  close: live,
+                  volume: 0,
+                });
+              }
+            }
+            for (const sub of subscribers.values()) {
+              if (sub.resolution === resolution) {
+                sub.lastBar = deduped[deduped.length - 1];
+              }
+            }
+          }
+          onResult(deduped, { noData: false });
+        } catch (e) {
+          if (!disposed) onError(e instanceof Error ? e.message : "Failed to load chart bars");
+        }
+      },
+      subscribeBars: (
+        symbolInfo: TvSymbolInfo,
+        resolution: string,
+        onRealtimeCallback: (bar: TvBar) => void,
+        subscriberUID: string,
+      ) => {
+        const ticker = symbolInfo.ticker || chartSymbol;
+        const secPerBar = resolutionSeconds(resolution);
+        const bucketMs = secPerBar * 1000;
+
+        const pollLatest = async () => {
+          if (disposed || (typeof document !== "undefined" && document.hidden)) return;
+          const entry = subscribers.get(subscriberUID);
+          if (!entry) return;
+          const nowSec = Math.floor(Date.now() / 1000);
+          const reqStarted = Date.now();
+          try {
+            const resp = await apiJson<CandleResp>(
+              `/api/zenex/candles?symbol=${encodeURIComponent(ticker)}&resolution=${encodeURIComponent(resolution)}&from=${nowSec - secPerBar * 3}&to=${nowSec}&countback=3`,
+            );
+            if (disposed || !subscribers.has(subscriberUID)) return;
+            const bars = (resp?.candles ?? []).slice().sort((a, b) => a.t - b.t);
+            if (!bars.length) return;
+            const live = livePriceRef.current;
+            const keepLive = live != null && live > 0 && liveTouchedAt >= reqStarted - 4_000;
+            for (const c of bars) {
+              const incoming: TvBar = { time: c.t, open: c.o, high: c.h, low: c.l, close: c.c, volume: c.v ?? 0 };
+              if (!entry.lastBar || incoming.time > entry.lastBar.time) {
+                const isLatest = c === bars[bars.length - 1];
+                const bar = mergeCandleWithLive(incoming, entry.lastBar, live, isLatest && keepLive);
+                entry.lastBar = bar;
+                entry.onTick(bar);
+              } else if (incoming.time === entry.lastBar.time) {
+                const bar = mergeCandleWithLive(incoming, entry.lastBar, live, keepLive);
+                entry.lastBar = bar;
+                entry.onTick(bar);
+              }
+            }
+          } catch {
+            // Live mark-price ticks keep the bar moving if a poll fails transiently.
+          }
+        };
+
+        const timer = setInterval(() => void pollLatest(), 3_000);
+        subscribers.set(subscriberUID, {
+          symbol: ticker,
+          resolution,
+          bucketMs,
+          onTick: onRealtimeCallback,
+          lastBar: null,
+          timer,
+        });
+        void pollLatest();
+      },
+      unsubscribeBars: (subscriberUID: string) => {
+        const entry = subscribers.get(subscriberUID);
+        if (entry) {
+          clearInterval(entry.timer);
+          subscribers.delete(subscriberUID);
+        }
+      },
+      getServerTime: (cb: (unixSec: number) => void) => {
+        cb(Math.floor(Date.now() / 1000));
+      },
+    };
+
+    const onVisible = () => {
+      if (typeof document !== "undefined" && !document.hidden && livePriceRef.current) {
+        pushLivePrice(livePriceRef.current);
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisible);
+    }
+
+    setReady(false);
+    setLoadErr(null);
+
+    loadTradingViewLibrary()
+      .then(() => {
+        if (disposed || !holderRef.current || !window.TradingView?.widget) return;
+        widget = new window.TradingView.widget({
+          container: holderRef.current,
+          symbol: displaySymbol,
+          interval: "60",
+          library_path: "/charting_library/",
+          custom_css_url: "/tradingview-custom.css",
+          custom_font_family: '"Public Sans", -apple-system, BlinkMacSystemFont, sans-serif',
+          locale: "en",
+          datafeed,
+          autosize: true,
+          theme: "dark",
+          timezone: "Etc/UTC",
+          time_frames: TV_TIME_FRAMES,
+          favorites: {
+            intervals: TV_FAVORITE_INTERVALS,
+          },
+          disabled_features: [
+            "header_symbol_search",
+            "symbol_search_hot_key",
+            "header_compare",
+            "header_saveload",
+          ],
+          enabled_features: [
+            "create_volume_indicator_by_default",
+            "volume_force_overlay",
+            "display_market_status",
+          ],
+          loading_screen: {
+            backgroundColor: "#141414",
+            foregroundColor: "#AEBFFF",
+          },
+          overrides: {
+            "paneProperties.background": "#141414",
+            "paneProperties.backgroundType": "solid",
+            "paneProperties.vertGridProperties.color": "#1E1E1E",
+            "paneProperties.horzGridProperties.color": "#1E1E1E",
+            "paneProperties.crossHairProperties.color": "#555555",
+            "scalesProperties.backgroundColor": "#141414",
+            "scalesProperties.textColor": "#9E9E9E",
+            "scalesProperties.lineColor": "rgba(91, 91, 91, 0.28)",
+            "mainSeriesProperties.candleStyle.upColor": "#01BA64",
+            "mainSeriesProperties.candleStyle.downColor": "#FF2126",
+            "mainSeriesProperties.candleStyle.borderUpColor": "#01BA64",
+            "mainSeriesProperties.candleStyle.borderDownColor": "#FF2126",
+            "mainSeriesProperties.candleStyle.wickUpColor": "#01BA64",
+            "mainSeriesProperties.candleStyle.wickDownColor": "#FF2126",
+            "mainSeriesProperties.priceAxisProperties.autoScale": true,
+          },
+          studies_overrides: {
+            "volume.volume.color.0": "rgba(255, 33, 38, 0.28)",
+            "volume.volume.color.1": "rgba(1, 186, 100, 0.28)",
+          },
+        });
+        widget.onChartReady(() => {
+          if (!disposed) setReady(true);
+        });
+      })
+      .catch((e) => {
+        if (!disposed) setLoadErr(e instanceof Error ? e.message : "Failed to initialize chart");
+      });
+
+    return () => {
+      disposed = true;
+      registerTickSink(null);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisible);
+      }
+      for (const sub of subscribers.values()) {
+        clearInterval(sub.timer);
+      }
+      subscribers.clear();
+      try {
+        widget?.remove();
+      } catch {}
+    };
+    // Only re-initialize TradingView if the traded market symbol changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chartSymbol, displaySymbol]);
 
   return (
     <Box
       sx={{
-        display: "flex",
-        flexDirection: "column",
-        height: "100%",
-        borderRadius: "1rem",
-        overflow: "hidden",
-        backgroundColor: "rgba(17,17,17,1)",
-        border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
+        position: "relative",
+        width: "100%",
+        height: { xs: "25rem", md: "33.5rem" },
+        backgroundColor: "#141414",
+        contain: "layout paint style",
       }}
     >
-      <Box
-        sx={{
-          display: "flex",
-          alignItems: "center",
-          gap: "0.25rem",
-          p: "0.5rem 0.75rem",
-          borderBottom: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
-        }}
-      >
-        {INTERVALS.map((i) => (
-          <ButtonBase
-            key={i.id}
-            onClick={() => {
-              if (i.id === interval) return;
-              setLoading(true);
-              setIntervalId(i.id);
-            }}
-            sx={{
-              px: "0.625rem",
-              height: "1.75rem",
-              borderRadius: "0.5rem",
-              fontSize: "0.8125rem",
-              fontWeight: 600,
-              color: interval === i.id ? "common.black" : "grey.200",
-              backgroundColor: interval === i.id ? "overlay.white08" : "transparent",
-              "&:hover": { color: "common.black" },
-            }}
-          >
-            {i.label}
-          </ButtonBase>
-        ))}
-        <Typography sx={{ ml: "auto", fontSize: "0.75rem", color: "grey.200" }} noWrap>
-          XLM/USD · Zenex
-        </Typography>
+      <Box id={containerId} ref={holderRef} sx={{ width: "100%", height: "100%" }} />
+      {!ready && (
+        <Box
+          sx={{
+            position: "absolute",
+            inset: 0,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: "#141414",
+            pointerEvents: loadErr ? "auto" : "none",
+          }}
+        >
+          {loadErr ? (
+            <Typography sx={{ color: "grey.200", fontSize: "0.8125rem" }}>{loadErr}</Typography>
+          ) : (
+            <CircularProgress size={22} sx={{ color: "primary.main" }} />
+          )}
+        </Box>
+      )}
+    </Box>
+  );
+});
+
+function StatCell({
+  label,
+  tooltip,
+  children,
+}: {
+  label: string;
+  tooltip?: ReactNode;
+  children: ReactNode;
+}) {
+  const labelNode = (
+    <Typography
+      component="span"
+      sx={{
+        fontSize: "0.6875rem",
+        fontWeight: 500,
+        lineHeight: 1.2,
+        color: "grey.200",
+        whiteSpace: "nowrap",
+        ...(tooltip
+          ? {
+              borderBottom: "1px dashed rgba(158, 158, 158, 0.45)",
+              pb: "0.0625rem",
+              cursor: "help",
+            }
+          : {}),
+      }}
+    >
+      {label}
+    </Typography>
+  );
+
+  return (
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.25rem", minWidth: 0 }}>
+      <Box sx={{ display: "flex", alignItems: "center" }}>
+        {tooltip ? (
+          <Tooltip title={tooltip} placement="bottom-start" enterTouchDelay={0}>
+            {labelNode}
+          </Tooltip>
+        ) : (
+          labelNode
+        )}
       </Box>
-      <Box sx={{ position: "relative", flex: 1, minHeight: 0 }}>
-        <Box ref={host} sx={{ position: "absolute", inset: 0 }} />
-        {loading && (
-          <Box sx={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <CircularProgress size={22} />
-          </Box>
-        )}
-        {!loading && empty && (
-          <Typography
-            sx={{
-              position: "absolute",
-              inset: 0,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              color: "grey.200",
-              fontSize: "0.875rem",
-            }}
-          >
-            No price history from Zenex for this interval.
-          </Typography>
-        )}
+      {children}
+    </Box>
+  );
+}
+
+function TipRow({ label, value, color }: { label: string; value: string; color?: string }) {
+  return (
+    <Box sx={{ display: "flex", justifyContent: "space-between", gap: "1.25rem", fontSize: "0.75rem", lineHeight: 1.5 }}>
+      <Box component="span" sx={{ color: "grey.200" }}>{label}</Box>
+      <Box component="span" sx={{ fontWeight: 600, fontVariantNumeric: "tabular-nums", color: color ?? "#FFFFFF" }}>
+        {value}
       </Box>
     </Box>
   );
 }
 
 export default function PerpsChart({ market }: { market: PerpsMarket | null }) {
+  const theme = useTheme();
   const s = market?.stats24h;
-  const fundL = hourlyPct(market?.rates?.current?.long.fundingPerSec);
-  const fundS = hourlyPct(market?.rates?.current?.short.fundingPerSec);
+  const markPrice = market?.price?.mid ?? null;
+  const livePriceRef = useRef<number | null>(markPrice);
+  const tickSinkRef = useRef<((price: number) => void) | null>(null);
+  const registerTickSink = useCallback((fn: ((price: number) => void) | null) => {
+    tickSinkRef.current = fn;
+  }, []);
+
+  livePriceRef.current = markPrice;
+
+  useEffect(() => {
+    if (markPrice && Number.isFinite(markPrice) && markPrice > 0) {
+      tickSinkRef.current?.(markPrice);
+    }
+  }, [markPrice]);
+
+  const oiLong = market?.openInterest?.long ?? 0;
+  const oiShort = market?.openInterest?.short ?? 0;
+  const oiTotal = oiLong + oiShort;
+  const oiLongPct = oiTotal > 0 ? Math.max(0, Math.min(100, (oiLong / oiTotal) * 100)) : 50;
+  const maxOi = market?.openInterest?.max ?? 0;
+
+  const availLong = market?.liquidity?.long ?? market?.limits?.capacityLong ?? 0;
+  const availShort = market?.liquidity?.short ?? market?.limits?.capacityShort ?? 0;
+
+  const curRates = market?.rates?.current;
+  const longFund1h = market?.netRate1h?.long.funding ?? traderRatePct1h(curRates?.long.fundingPerSec);
+  const longBorrow1h = market?.netRate1h?.long.borrow ?? traderRatePct1h(curRates?.long.borrowingPerSec);
+  const longNet1h = market?.netRate1h?.long.net ?? longFund1h + longBorrow1h;
+  const shortFund1h = market?.netRate1h?.short.funding ?? traderRatePct1h(curRates?.short.fundingPerSec);
+  const shortBorrow1h = market?.netRate1h?.short.borrow ?? traderRatePct1h(curRates?.short.borrowingPerSec);
+  const shortNet1h = market?.netRate1h?.short.net ?? shortFund1h + shortBorrow1h;
+
+  const changePct = s?.changePct ?? null;
+  const changePositive = (changePct ?? 0) >= 0;
+  const symbol = market?.market.symbol ?? "XLM/USD";
+  const baseCode = symbol.split("/")[0] || "XLM";
+  const chartSymbol = market?.market.chartSymbol ?? "XLMUSD";
+
+  const changeTooltip = (
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.25rem", minWidth: "11rem" }}>
+      <TipRow label="24H High" value={s?.high != null ? `$${fmtPx(s.high)}` : "--"} />
+      <TipRow label="24H Low" value={s?.low != null ? `$${fmtPx(s.low)}` : "--"} />
+      <TipRow label="24H Volume" value={s?.volume != null ? compactUsd2(s.volume) : "--"} />
+    </Box>
+  );
+
+  const oiTooltip = (
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.3rem", minWidth: "15rem" }}>
+      <Typography sx={{ fontSize: "0.75rem", fontWeight: 700, color: "#FFFFFF", mb: "0.125rem" }}>
+        Open Interest (Mark-to-Market)
+      </Typography>
+      <TipRow
+        label="Longs"
+        value={
+          market?.openInterest?.longTokens != null
+            ? `${formatAmount(market.openInterest.longTokens, 0)} ${baseCode} (${formatUsd(oiLong)})`
+            : formatUsd(oiLong)
+        }
+        color={theme.palette.green.main}
+      />
+      <TipRow
+        label="Shorts"
+        value={
+          market?.openInterest?.shortTokens != null
+            ? `${formatAmount(market.openInterest.shortTokens, 0)} ${baseCode} (${formatUsd(oiShort)})`
+            : formatUsd(oiShort)
+        }
+        color={theme.palette.error.main}
+      />
+      <TipRow label="Total OI" value={formatUsd(oiTotal)} />
+      {maxOi > 0 && <TipRow label="Side OI Cap" value={formatUsd(maxOi)} />}
+    </Box>
+  );
+
+  const liquidityTooltip = (
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.3rem", minWidth: "15rem" }}>
+      <Typography sx={{ fontSize: "0.75rem", fontWeight: 700, color: "#FFFFFF", mb: "0.125rem" }}>
+        Available Liquidity
+      </Typography>
+      <TipRow label="Longs Available" value={formatUsd(availLong)} color={theme.palette.green.main} />
+      <TipRow label="Shorts Available" value={formatUsd(availShort)} color={theme.palette.error.main} />
+      {market?.liquidity && market.liquidity.reserveLimit > 0 && (
+        <>
+          <TipRow label="Reserve Limit / Side" value={formatUsd(market.liquidity.reserveLimit)} />
+          <TipRow label="Vault TVL" value={formatUsd(market.liquidity.vaultTotalUsd)} />
+        </>
+      )}
+      {maxOi > 0 && <TipRow label="Max OI / Side" value={formatUsd(maxOi)} />}
+    </Box>
+  );
+
+  const rateColor = (v: number) => (v >= 0 ? theme.palette.green.main : theme.palette.error.main);
+
+  const netRateTooltip = (
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem", minWidth: "17.5rem" }}>
+      <Box>
+        <Typography sx={{ fontSize: "0.75rem", fontWeight: 700, color: "#FFFFFF", mb: "0.125rem" }}>
+          Longs ({signedPct(longNet1h)} / 1h)
+        </Typography>
+        <TipRow label="Funding / 1h" value={signedPct(longFund1h)} color={rateColor(longFund1h)} />
+        <TipRow label="Borrowing / 1h" value={signedPct(longBorrow1h)} color={rateColor(longBorrow1h)} />
+        <TipRow label="Net / 8h" value={signedPct(longNet1h * 8)} color={rateColor(longNet1h)} />
+        <TipRow label="Net / 24h" value={signedPct(longNet1h * 24, 3)} color={rateColor(longNet1h)} />
+        <TipRow label="Net / 1Y (APR)" value={signedPct(longNet1h * 24 * 365, 2)} color={rateColor(longNet1h)} />
+      </Box>
+      <Box sx={{ borderTop: "1px solid rgba(255,255,255,0.08)", pt: "0.375rem" }}>
+        <Typography sx={{ fontSize: "0.75rem", fontWeight: 700, color: "#FFFFFF", mb: "0.125rem" }}>
+          Shorts ({signedPct(shortNet1h)} / 1h)
+        </Typography>
+        <TipRow label="Funding / 1h" value={signedPct(shortFund1h)} color={rateColor(shortFund1h)} />
+        <TipRow label="Borrowing / 1h" value={signedPct(shortBorrow1h)} color={rateColor(shortBorrow1h)} />
+        <TipRow label="Net / 8h" value={signedPct(shortNet1h * 8)} color={rateColor(shortNet1h)} />
+        <TipRow label="Net / 24h" value={signedPct(shortNet1h * 24, 3)} color={rateColor(shortNet1h)} />
+        <TipRow label="Net / 1Y (APR)" value={signedPct(shortNet1h * 24 * 365, 2)} color={rateColor(shortNet1h)} />
+      </Box>
+    </Box>
+  );
+
   return (
     <Box
       sx={{
-        display: "flex",
-        flexDirection: "column",
-        gap: "1rem",
-        p: "1.25rem",
-        borderRadius: "1.5rem",
-        backgroundColor: "surfaceBg.section",
-        border: (t) => `0.0625rem solid ${t.palette.border.main1000}`,
+        borderRadius: "1rem",
+        border: "1px solid rgba(255, 255, 255, 0.08)",
+        backgroundColor: "#141414",
+        overflow: "hidden",
       }}
     >
+      {/* Market summary bar matching Zenex v4 */}
       <Box
         sx={{
           display: "flex",
-          alignItems: "center",
-          gap: "1.75rem",
           flexWrap: "wrap",
+          alignItems: "center",
+          gap: { xs: "0.875rem 1.25rem", lg: "0.75rem 1.5rem" },
+          px: "1rem",
+          py: "0.75rem",
+          backgroundColor: "#161616",
+          borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
         }}
       >
-        <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>
-          <Box sx={{ display: "flex" }}>
-            <TokenLogo code="XLM" size="2rem" />
-            <Box sx={{ ml: "-0.5rem" }}>
-              <TokenLogo
-                code="USDC"
-                issuer="GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
-                size="2rem"
-              />
-            </Box>
-          </Box>
-          <Box>
-            <Typography
+        {/* Market badge */}
+        <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem", pr: "0.5rem" }}>
+          <TokenLogo code={baseCode} size="1.75rem" />
+          <Box sx={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
+            <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "#FFFFFF", whiteSpace: "nowrap" }}>
+              {symbol}
+            </Typography>
+            <Box
+              component="span"
               sx={{
-                fontSize: "1.125rem",
+                px: "0.4rem",
+                py: "0.1rem",
+                borderRadius: "0.375rem",
+                fontSize: "0.6875rem",
                 fontWeight: 700,
-                color: "common.black",
-                lineHeight: 1.2,
+                backgroundColor: "rgba(174, 191, 255, 0.14)",
+                color: "primary.main",
+                lineHeight: 1.35,
               }}
             >
-              {market?.market.symbol ?? "XLM/USD"}
-            </Typography>
-            <Typography sx={{ fontSize: "0.6875rem", color: "grey.200" }}>
-              Zenex perp · up to {market?.limits.maxLeverage ?? "—"}x
-            </Typography>
+              {market?.limits?.maxLeverage ? `${market.limits.maxLeverage}x` : "25x"}
+            </Box>
+            {market && market.market.status !== 0 && (
+              <Box
+                component="span"
+                sx={{
+                  px: "0.4rem",
+                  py: "0.1rem",
+                  borderRadius: "0.375rem",
+                  fontSize: "0.6875rem",
+                  fontWeight: 600,
+                  backgroundColor: "rgba(255, 33, 38, 0.14)",
+                  color: "error.main",
+                  lineHeight: 1.35,
+                }}
+              >
+                {market.market.statusLabel}
+              </Box>
+            )}
           </Box>
         </Box>
-        <Stat label="Last Price" value={fmtPx(market?.price?.mid)} />
-        <Stat label="24H High" value={fmtPx(s?.high)} />
-        <Stat label="24H Low" value={fmtPx(s?.low)} />
-        <Stat
-          label="24H Change"
-          value={
-            s?.changePct == null
-              ? "—"
-              : `${s.changePct >= 0 ? "+" : ""}${s.changePct.toFixed(2)}%`
-          }
-          color={
-            s?.changePct == null
-              ? undefined
-              : s.changePct >= 0
-                ? "green.main"
-                : "error.main"
-          }
-        />
-        <Stat
-          label="24H Volume"
-          value={s ? `$${formatAmount(s.volume, 2)}` : "—"}
-        />
-        <Stat
-          label="Funding /1h (L · S)"
-          value={
-            fundL == null
-              ? "—"
-              : `${fundL.toFixed(4)}% · ${(fundS ?? 0).toFixed(4)}%`
-          }
-        />
-        <Stat
-          label="Open Interest"
-          value={
-            market
-              ? `$${formatAmount(market.openInterest.long + market.openInterest.short, 0)}`
-              : "—"
-          }
-        />
+
+        {/* Mark Price */}
+        <StatCell label="Mark Price">
+          <Typography
+            sx={{
+              fontSize: "0.9375rem",
+              fontWeight: 700,
+              color: "#FFFFFF",
+              fontVariantNumeric: "tabular-nums",
+              lineHeight: 1.25,
+            }}
+          >
+            {markPrice != null ? `$${fmtPx(markPrice)}` : "--"}
+          </Typography>
+        </StatCell>
+
+        {/* 24H Change */}
+        <StatCell label="24H Change" tooltip={changeTooltip}>
+          <Typography
+            sx={{
+              fontSize: "0.8125rem",
+              fontWeight: 600,
+              color: changePct == null ? "grey.200" : changePositive ? "green.main" : "error.main",
+              fontVariantNumeric: "tabular-nums",
+              lineHeight: 1.25,
+            }}
+          >
+            {changePct != null ? signedPct(changePct, 2) : "--"}
+          </Typography>
+        </StatCell>
+
+        {/* Open Interest */}
+        <StatCell label="Open Interest" tooltip={oiTooltip}>
+          <Box sx={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+            <Box
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                gap: "0.3rem",
+                fontSize: "0.8125rem",
+                fontWeight: 600,
+                fontVariantNumeric: "tabular-nums",
+                lineHeight: 1.25,
+                whiteSpace: "nowrap",
+              }}
+            >
+              <Box component="span" sx={{ color: "green.main" }}>
+                ↑ {market ? compactUsd2(oiLong) : "--"}
+              </Box>
+              <Box component="span" sx={{ color: "rgba(158, 158, 158, 0.55)" }}>/</Box>
+              <Box component="span" sx={{ color: "error.main" }}>
+                ↓ {market ? compactUsd2(oiShort) : "--"}
+              </Box>
+            </Box>
+            <Box
+              sx={{
+                height: "0.1875rem",
+                width: "100%",
+                minWidth: "7rem",
+                borderRadius: "999px",
+                backgroundColor: "#262626",
+                overflow: "hidden",
+                display: "flex",
+              }}
+            >
+              <Box sx={{ width: `${oiLongPct}%`, backgroundColor: "green.main", transition: "width 250ms ease" }} />
+              <Box sx={{ width: `${100 - oiLongPct}%`, backgroundColor: "error.main", transition: "width 250ms ease" }} />
+            </Box>
+          </Box>
+        </StatCell>
+
+        {/* Available Liquidity */}
+        <StatCell label="Available Liquidity" tooltip={liquidityTooltip}>
+          <Box
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              gap: "0.3rem",
+              fontSize: "0.8125rem",
+              fontWeight: 600,
+              fontVariantNumeric: "tabular-nums",
+              lineHeight: 1.25,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <Box component="span" sx={{ color: "green.main" }}>
+              ↑ {market ? compactUsd2(availLong) : "--"}
+            </Box>
+            <Box component="span" sx={{ color: "rgba(158, 158, 158, 0.55)" }}>/</Box>
+            <Box component="span" sx={{ color: "error.main" }}>
+              ↓ {market ? compactUsd2(availShort) : "--"}
+            </Box>
+          </Box>
+        </StatCell>
+
+        {/* Net Rate / 1H */}
+        <StatCell label="Net Rate / 1H" tooltip={netRateTooltip}>
+          <Box
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              gap: "0.3rem",
+              fontSize: "0.8125rem",
+              fontWeight: 600,
+              fontVariantNumeric: "tabular-nums",
+              lineHeight: 1.25,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <Box component="span" sx={{ color: market ? rateColor(longNet1h) : "grey.200" }}>
+              ↑ {market ? signedPct(longNet1h, 4) : "--"}
+            </Box>
+            <Box component="span" sx={{ color: "rgba(158, 158, 158, 0.55)" }}>/</Box>
+            <Box component="span" sx={{ color: market ? rateColor(shortNet1h) : "grey.200" }}>
+              ↓ {market ? signedPct(shortNet1h, 4) : "--"}
+            </Box>
+          </Box>
+        </StatCell>
       </Box>
-      <Box sx={{ height: { xs: "26rem", md: "36rem" }, minWidth: 0 }}>
-        <ZenexChart />
-      </Box>
+
+      {/* TradingView Advanced Chart */}
+      <ZenexTvChart
+        chartSymbol={chartSymbol}
+        displaySymbol={symbol}
+        livePriceRef={livePriceRef}
+        registerTickSink={registerTickSink}
+      />
     </Box>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 // Shared, de-duplicated async cache: every component asking for the same key shares one request
 // and one result. Stale entries keep showing while they refresh.
@@ -26,10 +26,10 @@ function scheduleRetry(key: string, n: number) {
     setTimeout(() => {
       retryTimers.delete(key);
       const e = store.get(key);
-      // Marked stale: any mounted reader refetches it on its next pass (see useSharedMany).
+      // Marked stale: any mounted reader refetches it on its next pass.
       if (e?.error && e.value == null) {
         store.set(key, { ...e, at: STALE });
-        notify();
+        notify([key]);
       }
     }, wait),
   );
@@ -53,9 +53,25 @@ const sig = (v: unknown) => {
 
 const store = new Map<string, Entry>();
 const inflight = new Map<string, Promise<unknown>>();
-const listeners = new Set<() => void>();
+// Key-scoped subscriber registry so polling one key (e.g. perps every 3s) only re-renders readers of that key.
+const listeners = new Map<() => void, Set<string>>();
 
-const notify = () => listeners.forEach((l) => l());
+const notify = (changedKeys?: Iterable<string>) => {
+  if (!changedKeys) {
+    listeners.forEach((_, l) => l());
+    return;
+  }
+  const changed = changedKeys instanceof Set ? changedKeys : new Set(changedKeys);
+  if (changed.size === 0) return;
+  for (const [l, watched] of listeners) {
+    for (const k of changed) {
+      if (watched.has(k)) {
+        l();
+        break;
+      }
+    }
+  }
+};
 
 // Public lists (markets, pools, vaults, token catalogue, perps market, bridge routes) are mirrored
 // in localStorage, like real_seidar's mirrors: a revisit paints from the last copy at once and
@@ -67,7 +83,7 @@ const PERSIST = [
   "lend:markets",
   "vaults:list",
   "tokens",
-  "zenex:market",
+  "zenex:market:v4",
   "bridge:routes",
   // Price charts and % changes (market data, not wallet data).
   "chart:",
@@ -80,6 +96,8 @@ const PERSIST = [
 const LS_PREFIX = "seidar.cache.";
 const MAX_CHARS = 1_500_000;
 const persists = (k: string) => PERSIST.some((p) => (p.endsWith(":") ? k.startsWith(p) : k === p));
+const mirroredRaw = new Map<string, string>();
+const mirrorTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /** Seed `key` from its localStorage mirror as a stale entry (shown now, refetched right away). */
 function hydrate(key: string) {
@@ -87,6 +105,7 @@ function hydrate(key: string) {
   try {
     const raw = window.localStorage.getItem(LS_PREFIX + key);
     if (!raw) return;
+    mirroredRaw.set(key, raw);
     const parsed = JSON.parse(raw) as unknown;
     if (parsed && typeof parsed === "object" && (parsed as { ok?: unknown }).ok === false) return;
     store.set(key, { at: 0, value: parsed, error: false });
@@ -96,10 +115,20 @@ function hydrate(key: string) {
 function mirror(key: string, value: unknown) {
   if (typeof window === "undefined" || !persists(key) || value == null) return;
   if (typeof value === "object" && (value as { ok?: unknown }).ok === false) return;
-  try {
-    const raw = JSON.stringify(value);
-    if (raw.length <= MAX_CHARS) window.localStorage.setItem(LS_PREFIX + key, raw);
-  } catch {}
+  if (mirrorTimers.has(key)) clearTimeout(mirrorTimers.get(key));
+  mirrorTimers.set(
+    key,
+    setTimeout(() => {
+      mirrorTimers.delete(key);
+      try {
+        const raw = JSON.stringify(value);
+        if (raw.length <= MAX_CHARS && mirroredRaw.get(key) !== raw) {
+          mirroredRaw.set(key, raw);
+          window.localStorage.setItem(LS_PREFIX + key, raw);
+        }
+      } catch {}
+    }, 0),
+  );
 }
 
 export function loadShared<T>(key: string, loader: () => Promise<T>, ttl: number, force = false): Promise<T> {
@@ -135,7 +164,7 @@ export function loadShared<T>(key: string, loader: () => Promise<T>, ttl: number
     })
     .finally(() => {
       inflight.delete(key);
-      notify();
+      notify([key]);
     });
   inflight.set(key, job);
   return job;
@@ -150,27 +179,27 @@ const STALE = 0;
  * loading state for a moment after each transaction, a visible flash).
  */
 export function invalidateSharedMany(prefixes: string[], opts: { pending?: boolean } = {}) {
-  let changed = false;
+  const changed: string[] = [];
   for (const [k, e] of [...store.entries()]) {
     if (prefixes.some((p) => k.startsWith(p))) {
       const pending = opts.pending ? (e.pending ?? sig(e.value)) : e.pending;
       store.set(k, { ...e, at: STALE, pending });
-      changed = true;
+      changed.push(k);
     }
   }
-  if (changed) notify();
+  if (changed.length) notify(changed);
 }
 
 /** Stop showing "updating" for these prefixes (the last post-transaction refresh has run). */
 export function settleShared(prefixes: string[]) {
-  let changed = false;
+  const changed: string[] = [];
   for (const [k, e] of [...store.entries()]) {
     if (e.pending != null && prefixes.some((p) => k.startsWith(p))) {
       store.set(k, { ...e, pending: undefined });
-      changed = true;
+      changed.push(k);
     }
   }
-  if (changed) notify();
+  if (changed.length) notify(changed);
 }
 
 /** Refetch entries whose key starts with `prefix` (current values stay until then). */
@@ -186,16 +215,31 @@ export function useSharedMany<T>(
 ): { values: Record<string, T | null>; loading: boolean; refreshing: boolean; errors: string[] } {
   const [, bump] = useState(0);
   const sig = keys.join("|");
+  const loaderRef = useRef(loaderFor);
+  loaderRef.current = loaderFor;
+  const keysRef = useRef(keys);
+  keysRef.current = keys;
 
   useEffect(() => {
-    const l = () => bump((n) => n + 1);
-    listeners.add(l);
+    const refetchMissingOrStale = () => {
+      for (const k of keysRef.current) {
+        const e = store.get(k);
+        if ((!e || e.at === STALE) && !inflight.has(k)) {
+          void loadShared(k, loaderRef.current(k), ttl).catch(() => {});
+        }
+      }
+    };
+    const l = () => {
+      bump((n) => n + 1);
+      refetchMissingOrStale();
+    };
+    listeners.set(l, new Set(keys));
     // After mount (never during render: the static HTML must hydrate unchanged), seed mirrored
     // lists from localStorage so they show before the network answers.
     const before = keys.filter((k) => store.has(k)).length;
     keys.forEach(hydrate);
-    if (keys.filter((k) => store.has(k)).length > before) l();
-    const run = () => keys.forEach((k) => void loadShared(k, loaderFor(k), ttl).catch(() => {}));
+    if (keys.filter((k) => store.has(k)).length > before) bump((n) => n + 1);
+    const run = () => keysRef.current.forEach((k) => void loadShared(k, loaderRef.current(k), ttl).catch(() => {}));
     run();
     const t = setInterval(run, ttl);
     return () => {
@@ -205,13 +249,13 @@ export function useSharedMany<T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, ttl]);
 
-  // Re-run loaders when an entry is missing or was invalidated, unless a request is already out.
+  // Re-run loaders when the watched key set or ttl changes and an entry is missing or stale.
   useEffect(() => {
-    for (const k of keys) {
+    for (const k of keysRef.current) {
       const e = store.get(k);
-      if ((!e || e.at === STALE) && !inflight.has(k)) void loadShared(k, loaderFor(k), ttl).catch(() => {});
+      if ((!e || e.at === STALE) && !inflight.has(k)) void loadShared(k, loaderRef.current(k), ttl).catch(() => {});
     }
-  });
+  }, [sig, ttl]);
 
   const values: Record<string, T | null> = {};
   const errors: string[] = [];
