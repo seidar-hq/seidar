@@ -291,7 +291,6 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
 
   return (
     <Box sx={cardSx}>
-      <Typography sx={{ fontSize: "1.125rem", fontWeight: 600, color: "common.black" }}>Place order</Typography>
       <Box sx={{ display: "flex", gap: "0.5rem", p: "0.375rem", borderRadius: "999rem", backgroundColor: "overlay.white04" }}>
         <SideButton long active={isLong} onClick={() => setSide("long")} />
         <SideButton long={false} active={!isLong} onClick={() => setSide("short")} />
