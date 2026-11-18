@@ -76,10 +76,10 @@ const SideButton = ({ side, active, onClick }: { side: Side; active: boolean; on
 );
 
 /** Token chip: a button when the token can be changed, plain when it is this page's asset. */
-function TokenChip({ token, onClick }: { token: { code: string; issuer: string | null; contract: string } | null; onClick?: () => void }) {
+function TokenChip({ token, onClick }: { token: { code: string; issuer: string | null; contract: string; icon?: string | null } | null; onClick?: () => void }) {
   const inner = (
     <>
-      {token && <TokenLogo code={token.code} issuer={token.issuer} contract={token.contract} size="1.5rem" />}
+      {token && <TokenLogo code={token.code} issuer={token.issuer} contract={token.contract} src={token.icon} size="1.5rem" />}
       <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black" }}>{token?.code ?? "Select"}</Typography>
       {onClick && <KeyboardArrowDown sx={{ fontSize: "1.125rem", color: "grey.200" }} />}
     </>
@@ -95,7 +95,7 @@ function TokenChip({ token, onClick }: { token: { code: string; issuer: string |
 }
 
 
-export default function AssetTrade({ code, issuer, contract }: { code: string; issuer: string | null; contract: string | null }) {
+export default function AssetTrade({ code, issuer, contract, icon = null }: { code: string; issuer: string | null; contract: string | null; icon?: string | null }) {
   const { activeWallet, isConnected, openConnectModal } = useWallet();
   const address = activeWallet?.address ?? null;
   const watchOnly = activeWallet?.walletId === "watch";
@@ -106,15 +106,15 @@ export default function AssetTrade({ code, issuer, contract }: { code: string; i
     const listed = tokens.find((t) =>
       contract ? t.contract === contract : t.code.toUpperCase() === code.toUpperCase() && (t.issuer ?? null) === issuer,
     );
-    if (listed) return listed;
+    if (listed) return { ...listed, icon };
     if (!tokens.length || !issuer || !/^G[A-Z2-7]{55}$/.test(issuer)) return null;
     try {
       const sac = new Asset(code, issuer).contractId(Networks.PUBLIC);
-      return { code, contract: sac, decimals: 7, name: null, issuer, balance: 0, usd: 0, price: null };
+      return { code, contract: sac, decimals: 7, name: null, issuer, balance: 0, usd: 0, price: null, icon };
     } catch {
       return null;
     }
-  }, [tokens, code, issuer, contract]);
+  }, [tokens, code, issuer, contract, icon]);
 
   const [side, setSide] = useState<Side>("buy");
   const [otherC, setOtherC] = useState<string | null>(null);

@@ -19,7 +19,7 @@ const RANGES: Record<ChartRange, { res: number; buckets: number; ttl: number }> 
   "1d": { res: 900_000, buckets: 96, ttl: 5 * 60_000 },
   "7d": { res: 3_600_000, buckets: 168, ttl: 15 * 60_000 },
   "14d": { res: 3_600_000, buckets: 336, ttl: 30 * 60_000 },
-  "30d": { res: 3_600_000, buckets: 720, ttl: 45 * 60_000 },
+  "30d": { res: 3_600_000, buckets: 360, ttl: 45 * 60_000 },
   "90d": { res: 86_400_000, buckets: 90, ttl: 2 * 3_600_000 },
   "1y": { res: 86_400_000, buckets: 365, ttl: 4 * 3_600_000 },
 };
@@ -391,9 +391,20 @@ async function loadChart(
     }
   }
   if (points.length < 2) return { ok: false, error: lastError };
-  const first = points[0].px;
-  const last = points[points.length - 1].px;
-  return { ok: true, points, change: first > 0 ? ((last - first) / first) * 100 : null, volumeUsd };
+  // Extend trailing buckets forward to the current bucket without mutating cached points.
+
+  const { res } = RANGES[range];
+  const nowBucket = Math.floor(Date.now() / res) * res;
+  const outPoints = points.slice();
+  const tail = outPoints[outPoints.length - 1];
+  if (tail && tail.t < nowBucket) {
+    for (let t = tail.t + res; t <= nowBucket && outPoints.length < 1500; t += res) {
+      outPoints.push({ t, px: tail.px });
+    }
+  }
+  const firstOut = outPoints[0].px;
+  const lastOut = outPoints[outPoints.length - 1].px;
+  return { ok: true, points: outPoints, change: firstOut > 0 ? ((lastOut - firstOut) / firstOut) * 100 : null, volumeUsd };
 }
 
 /** Chart of `base` priced in `counter` (default USD via Circle USDC). Cached per range. */
@@ -402,9 +413,9 @@ export async function priceChart(
   range: ChartRange,
   counter: AssetRef = USDC,
   remember = true,
-): Promise<{ ok: true; points: ChartPoint[]; change: number | null } | { ok: false; error: string }> {
+): Promise<{ ok: true; points: ChartPoint[]; change: number | null; volumeUsd: number | null } | { ok: false; error: string }> {
   const r = await loadChart(base, range, counter, remember);
-  return r.ok ? { ok: true, points: r.points, change: r.change } : r;
+  return r.ok ? { ok: true, points: r.points, change: r.change, volumeUsd: r.volumeUsd } : r;
 }
 
 /** % change over `range` for several assets at once (limited concurrency, Horizon friendly). */

@@ -298,7 +298,8 @@ async function loadAssets(): Promise<{ assets: MarketAsset[]; counts: Record<str
     raw.map(async (row) => {
       const c = row.contract ?? (await assetSacContract(row.code, row.issuer));
       const v = c ? (amm[c] ?? null) : null;
-      return v != null ? { ...row, volume24h: v } : row;
+      const vol24 = v != null && v > 0 ? v : row.volume7d != null && row.volume7d > 0 ? row.volume7d / 7 : null;
+      return vol24 != null ? { ...row, volume24h: vol24 } : row;
     }),
   );
   assets.sort((x, y) => (y.marketCap ?? 0) - (x.marketCap ?? 0));
@@ -308,7 +309,7 @@ async function loadAssets(): Promise<{ assets: MarketAsset[]; counts: Record<str
 }
 
 export async function getMarketAssets() {
-  const out = await withCache("market:assets:v8", 10 * 60_000, loadAssets, { swr: true });
+  const out = await withCache("market:assets:v9", 10 * 60_000, loadAssets, { swr: true });
   if (!out.value) return { status: 502, body: { ok: false, error: "Market data is unavailable right now." } };
   return { status: 200, body: { ok: true, ...out.value, source: "Stellar Expert" } };
 }

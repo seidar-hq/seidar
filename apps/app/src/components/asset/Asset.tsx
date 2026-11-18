@@ -43,7 +43,7 @@ import AssetTrade from "./AssetTrade";
 import PriceChart from "./PriceChart";
 import { useTrades } from "./useTrades";
 
-type Chart = { ok?: boolean; error?: string; points?: { t: number; px: number }[]; change?: number | null };
+type Chart = { ok?: boolean; error?: string; points?: { t: number; px: number }[]; change?: number | null; volumeUsd?: number | null };
 
 /** ?asset=CODE:ISSUER (classic), CODE:CONTRACT (Soroban-only token) or XLM. */
 function useAssetParam() {
@@ -74,7 +74,12 @@ function useChart(chartKey: string | null, range: string) {
     },
     range === "1h" ? 60_000 : 300_000,
   );
-  return { points: value?.ok ? (value.points ?? []) : [], change: value?.ok ? (value.change ?? null) : null, loading: loading && !value };
+  return {
+    points: value?.ok ? (value.points ?? []) : [],
+    change: value?.ok ? (value.change ?? null) : null,
+    volumeUsd: value?.ok ? (value.volumeUsd ?? null) : null,
+    loading: loading && !value,
+  };
 }
 
 /** A titled section inside the page's tab card. */
@@ -517,6 +522,7 @@ function OverviewTab({
   a,
   today,
   dayChange,
+  vol24h,
 }: {
   code: string;
   issuer: string | null;
@@ -524,6 +530,7 @@ function OverviewTab({
   a: MarketAsset | null;
   today: { low: number; high: number } | null;
   dayChange: number | null;
+  vol24h: number | null;
 }) {
   const expert = contract
     ? `https://stellar.expert/explorer/public/contract/${contract}`
@@ -552,7 +559,7 @@ function OverviewTab({
           </Box>
           <Box>
             <InfoRow label="Market cap" tip="Circulating supply multiplied by current USD price." value={compactUsd(a?.marketCap)} />
-            <InfoRow label="24h volume" tip="24-hour trading volume across Stellar markets." value={compactUsd(a?.volume24h)} />
+            <InfoRow label="24h volume" tip="24-hour trading volume across Stellar markets." value={compactUsd(vol24h ?? a?.volume24h)} />
             <InfoRow label="7d DEX volume" tip="7-day Stellar DEX and pool trading volume." value={compactUsd(a?.volume7d)} />
             <InfoRow label="Holders" tip="Funded accounts holding this asset." value={a?.holders == null ? "—" : compactNum(a.holders)} />
           </Box>
@@ -861,6 +868,12 @@ export default function Asset() {
   const headPrice = a?.price ?? (day.points.length ? day.points[day.points.length - 1].px : null);
   const ch24 = a?.change24h ?? day.change;
   const target = useMemo(() => ({ code, issuer, contract }), [code, issuer, contract]);
+  const tradesVol24h = useMemo(() => {
+    if (!trades.trades.length || !headPrice) return 0;
+    const cutoff = Date.now() - 24 * 3600_000;
+    const baseSum = trades.trades.reduce((s, t) => (t.time >= cutoff ? s + t.amount : s), 0);
+    return baseSum * headPrice;
+  }, [trades.trades, headPrice]);
   const { liquidityUsd, vol24h } = useMemo(() => {
     const dexTvl = pools.reduce(
       (s, p) => (p.legs.some((l) => assetMatches(target, l.code, l.issuer, l.contract)) ? s + (p.tvlUsd ?? 0) : s),
@@ -876,11 +889,14 @@ export default function Asset() {
       (s, p) => (p.legs.some((l) => assetMatches(target, l.code, l.issuer, l.contract)) ? s + (p.volume24hUsd ?? 0) : s),
       0,
     );
+    const sdexVol = Math.max(day.volumeUsd ?? 0, tradesVol24h);
+    const dexVol = (a?.volume24h ?? 0) > 0 ? (a?.volume24h ?? 0) : poolVol;
+    const totalVol = Math.max(dexVol, sdexVol);
     return {
       liquidityUsd: dexTvl > 0 ? dexTvl : lendVaultTvl > 0 ? lendVaultTvl : null,
-      vol24h: a?.volume24h ?? (poolVol > 0 ? poolVol : null),
+      vol24h: totalVol > 0 ? totalVol : a?.volume7d != null && a.volume7d > 0 ? a.volume7d / 7 : null,
     };
-  }, [pools, markets, vaults, target, contract, code, issuer, a?.volume24h]);
+  }, [pools, markets, vaults, target, contract, code, issuer, a?.volume24h, a?.volume7d, day.volumeUsd, tradesVol24h]);
 
   const router = useRouter();
   const [tab, setTab] = useState<PageTab>("overview");
@@ -939,7 +955,7 @@ export default function Asset() {
             <Tabs tab={tab} onTab={setTab} />
             {tab === "overview" ? (
               <Box key="overview" sx={{ mt: "1rem", "@keyframes assetTabIn": { from: { opacity: 0 }, to: { opacity: 1 } }, animation: "assetTabIn 220ms ease-out" }}>
-                <OverviewTab code={code} issuer={issuer} contract={contract} a={a} today={today} dayChange={day.change} />
+                <OverviewTab code={code} issuer={issuer} contract={contract} a={a} today={today} dayChange={day.change} vol24h={vol24h} />
               </Box>
             ) : (
               <Card sx={{ mt: "1rem", p: "0.5rem", height: "28rem", overflowY: "auto", "@keyframes assetTabIn": { from: { opacity: 0 }, to: { opacity: 1 } }, animation: "assetTabIn 220ms ease-out" }} key={tab}>
@@ -957,7 +973,7 @@ export default function Asset() {
         {/* Right column: buy / sell and news. */}
         <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem", ...pinnedColumnAt(TWO_COL) }} {...rightCol}>
           <Box sx={{ [`@media ${TWO_COL}`]: { mt: "2.9rem" } }}>
-            <AssetTrade code={code} issuer={issuer} contract={contract} />
+            <AssetTrade code={code} issuer={issuer} contract={contract} icon={a?.icon ?? null} />
           </Box>
           <NewsCard code={code} name={a?.name ?? null} />
         </Box>

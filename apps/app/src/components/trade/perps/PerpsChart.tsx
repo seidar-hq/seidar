@@ -1009,14 +1009,27 @@ export default function PerpsChart({ market }: { market: PerpsMarket | null }) {
           <StatCell label="24H Change" tooltip={changeTooltip}>
             <Typography
               sx={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.25rem",
                 fontSize: "0.8125rem",
                 fontWeight: 600,
                 color: changePct == null ? "grey.200" : changePositive ? "green.main" : "error.main",
                 fontVariantNumeric: "tabular-nums",
                 lineHeight: 1.25,
+                whiteSpace: "nowrap",
               }}
             >
-              {changePct != null ? signedPct(changePct, 2) : "--"}
+              {changePct != null ? (
+                <>
+                  <Box component="span" sx={{ fontSize: "0.625rem", lineHeight: 1 }}>
+                    {changePositive ? "▲" : "▼"}
+                  </Box>
+                  {`${Math.abs(changePct).toFixed(2)}%`}
+                </>
+              ) : (
+                "--"
+              )}
             </Typography>
           </StatCell>
 
@@ -1035,12 +1048,14 @@ export default function PerpsChart({ market }: { market: PerpsMarket | null }) {
                   whiteSpace: "nowrap",
                 }}
               >
-                <Box component="span" sx={{ color: "green.main" }}>
-                  ↑ {market ? compactUsd2(oiLong) : "--"}
+                <Box component="span" sx={{ color: "green.main", display: "inline-flex", alignItems: "center" }}>
+                  <Box component="span" sx={{ fontSize: "0.625rem", mr: "0.2rem" }}>▲</Box>
+                  {market ? compactUsd2(oiLong) : "--"}
                 </Box>
                 <Box component="span" sx={{ color: "rgba(158, 158, 158, 0.55)" }}>/</Box>
-                <Box component="span" sx={{ color: "error.main" }}>
-                  ↓ {market ? compactUsd2(oiShort) : "--"}
+                <Box component="span" sx={{ color: "error.main", display: "inline-flex", alignItems: "center" }}>
+                  <Box component="span" sx={{ fontSize: "0.625rem", mr: "0.2rem" }}>▼</Box>
+                  {market ? compactUsd2(oiShort) : "--"}
                 </Box>
               </Box>
               <Box
@@ -1074,12 +1089,14 @@ export default function PerpsChart({ market }: { market: PerpsMarket | null }) {
                 whiteSpace: "nowrap",
               }}
             >
-              <Box component="span" sx={{ color: "green.main" }}>
-                ↑ {market ? compactUsd2(availLong) : "--"}
+              <Box component="span" sx={{ color: "green.main", display: "inline-flex", alignItems: "center" }}>
+                <Box component="span" sx={{ fontSize: "0.625rem", mr: "0.2rem" }}>▲</Box>
+                {market ? compactUsd2(availLong) : "--"}
               </Box>
               <Box component="span" sx={{ color: "rgba(158, 158, 158, 0.55)" }}>/</Box>
-              <Box component="span" sx={{ color: "error.main" }}>
-                ↓ {market ? compactUsd2(availShort) : "--"}
+              <Box component="span" sx={{ color: "error.main", display: "inline-flex", alignItems: "center" }}>
+                <Box component="span" sx={{ fontSize: "0.625rem", mr: "0.2rem" }}>▼</Box>
+                {market ? compactUsd2(availShort) : "--"}
               </Box>
             </Box>
           </StatCell>
@@ -1098,12 +1115,14 @@ export default function PerpsChart({ market }: { market: PerpsMarket | null }) {
                 whiteSpace: "nowrap",
               }}
             >
-              <Box component="span" sx={{ color: market ? rateColor(longNet1h) : "grey.200" }}>
-                ↑ {market ? signedPct(longNet1h, 4) : "--"}
+              <Box component="span" sx={{ color: market ? rateColor(longNet1h) : "grey.200", display: "inline-flex", alignItems: "center" }}>
+                <Box component="span" sx={{ fontSize: "0.625rem", mr: "0.2rem" }}>▲</Box>
+                {market ? signedPct(longNet1h, 4) : "--"}
               </Box>
               <Box component="span" sx={{ color: "rgba(158, 158, 158, 0.55)" }}>/</Box>
-              <Box component="span" sx={{ color: market ? rateColor(shortNet1h) : "grey.200" }}>
-                ↓ {market ? signedPct(shortNet1h, 4) : "--"}
+              <Box component="span" sx={{ color: market ? rateColor(shortNet1h) : "grey.200", display: "inline-flex", alignItems: "center" }}>
+                <Box component="span" sx={{ fontSize: "0.625rem", mr: "0.2rem" }}>▼</Box>
+                {market ? signedPct(shortNet1h, 4) : "--"}
               </Box>
             </Box>
           </StatCell>

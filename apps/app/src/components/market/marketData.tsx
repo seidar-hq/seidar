@@ -1,9 +1,11 @@
 "use client";
 
+import { useEffect } from "react";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import { useTheme } from "@mui/material/styles";
 import { apiJson } from "@/lib/api";
+import { registerIcons } from "@/lib/tokens";
 import { useShared } from "@/lib/useShared";
 
 // Home's market data (services/api/src/market.ts): Stellar assets by category, DeFi TVL,
@@ -114,6 +116,17 @@ const TTL = 5 * 60_000;
 export function useMarketAssets() {
   const { value, loading } = useShared<AssetsResp | null>("market:assets", () => apiJson<AssetsResp>("/api/market/assets"), TTL);
   const ok = value?.ok ? value : null;
+  useEffect(() => {
+    if (!ok?.assets?.length) return;
+    const map: Record<string, string> = {};
+    for (const a of ok.assets) {
+      if (!a.icon) continue;
+      if (a.contract) map[a.contract] = a.icon;
+      if (a.issuer) map[`${a.code.toUpperCase()}:${a.issuer}`] = a.icon;
+      if (!map[a.code.toUpperCase()]) map[a.code.toUpperCase()] = a.icon;
+    }
+    registerIcons(map);
+  }, [ok?.assets]);
   return { assets: ok?.assets ?? [], counts: ok?.counts ?? {}, loading: loading && !ok };
 }
 

@@ -117,7 +117,7 @@ export default memo(function PriceChart({
   chartKey,
   livePrice,
   spark,
-  height = { xs: "calc(255px + 10.25rem)", sm: "calc(255px + 10.875rem)" },
+  height = { xs: "28.5rem", sm: "32.5rem" },
 }: {
   code: string;
   chartKey: string | null;
@@ -152,25 +152,70 @@ export default memo(function PriceChart({
 
   const loadPriceSeries = useCallback(
     async (resolution: string): Promise<TvBar[]> => {
-      if (!chartKey) return synthesizeFallbackBars(sparkRef.current, livePriceRef.current, resolution);
+      const extendToNow = (bars: TvBar[]): TvBar[] => {
+        if (!bars.length) return bars;
+        const bucketMs = resolutionSeconds(resolution) * 1000;
+        const nowBucket = Math.floor(Date.now() / bucketMs) * bucketMs;
+        const out = bars.slice();
+        let last = out[out.length - 1];
+        const fillPx = livePriceRef.current && livePriceRef.current > 0 ? livePriceRef.current : last.close;
+        let added = 0;
+        while (last.time < nowBucket && added < 96) {
+          const nextTime = last.time + bucketMs;
+          const next: TvBar = {
+            time: nextTime,
+            open: last.close,
+            high: Math.max(last.close, fillPx),
+            low: Math.min(last.close, fillPx),
+            close: fillPx,
+            volume: 0,
+          };
+          out.push(next);
+          last = next;
+          added++;
+        }
+        return out;
+      };
+
+      if (!chartKey) return extendToNow(synthesizeFallbackBars(sparkRef.current, livePriceRef.current, resolution));
       const cacheKey = `${chartKey}:${resolution}`;
       const cached = cacheRef.current.get(cacheKey);
-      if (cached && Date.now() - cached.at < 60_000) return cached.bars;
+      if (cached && Date.now() - cached.at < 60_000) return extendToNow(cached.bars);
 
       const candidates = RANGE_FALLBACKS[resolution] ?? ["30d", "7d", "1d"];
+      let coarsePts: { t: number; px: number }[] | null = null;
+      let pickedRange = "";
       for (const range of candidates) {
         const resp = await apiJson<PriceChartResp>(
           `/api/prices/chart?asset=${encodeURIComponent(chartKey)}&range=${encodeURIComponent(range)}`,
         ).catch(() => null);
         if (resp?.ok && Array.isArray(resp.points) && resp.points.length >= 2) {
-          const bars = pointsToOhlcBars(resp.points, resolution);
-          if (bars.length) {
-            cacheRef.current.set(cacheKey, { at: Date.now(), bars });
-            return bars;
-          }
+          coarsePts = resp.points;
+          pickedRange = range;
+          break;
         }
       }
-      return synthesizeFallbackBars(sparkRef.current, livePriceRef.current, resolution);
+
+      if (coarsePts) {
+        let merged = coarsePts;
+        if ((resolution === "60" || resolution === "240") && pickedRange !== "1d") {
+          const dayResp = await apiJson<PriceChartResp>(
+            `/api/prices/chart?asset=${encodeURIComponent(chartKey)}&range=1d`,
+          ).catch(() => null);
+          if (dayResp?.ok && Array.isArray(dayResp.points) && dayResp.points.length >= 2) {
+            const norm = (p: { t: number; px: number }) => ({ t: p.t < 1e12 ? p.t * 1000 : p.t, px: p.px });
+            const dayNorm = dayResp.points.map(norm);
+            const dayStart = Math.min(...dayNorm.map((p) => p.t));
+            merged = [...coarsePts.map(norm).filter((p) => p.t < dayStart), ...dayNorm];
+          }
+        }
+        const bars = extendToNow(pointsToOhlcBars(merged, resolution));
+        if (bars.length) {
+          cacheRef.current.set(cacheKey, { at: Date.now(), bars });
+          return bars;
+        }
+      }
+      return extendToNow(synthesizeFallbackBars(sparkRef.current, livePriceRef.current, resolution));
     },
     [chartKey],
   );

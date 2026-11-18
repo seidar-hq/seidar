@@ -151,12 +151,22 @@ function dexIcon(code: string, contract?: string | null): string | null {
 
 const extraIcons: Record<string, string> = {};
 
-/** Register icons a protocol publishes for its tokens; open logos re-resolve when new ones land. */
-export function registerIcons(byContract: Record<string, string | null | undefined>): void {
+function extraIcon(t: TokenRef): string | null {
+  const code = t.code.toUpperCase();
+  return (
+    (t.contract && extraIcons[t.contract]) ||
+    (t.issuer && extraIcons[`${code}:${t.issuer}`]) ||
+    (!t.issuer && extraIcons[code]) ||
+    null
+  );
+}
+
+/** Register icons a protocol or market catalogue publishes; open logos re-resolve when new ones land. */
+export function registerIcons(entries: Record<string, string | null | undefined>): void {
   let grew = false;
-  for (const [c, u] of Object.entries(byContract)) {
-    if (u && !extraIcons[c]) {
-      extraIcons[c] = u;
+  for (const [k, u] of Object.entries(entries)) {
+    if (u && !extraIcons[k]) {
+      extraIcons[k] = u;
       grew = true;
     }
   }
@@ -176,10 +186,10 @@ export type TokenRef = { code: string; issuer?: string | null; contract?: string
 
 const isNative = (t: TokenRef) => t.code.toUpperCase() === "XLM" && !t.issuer;
 
-/** Icon known without any network round trip (bundled PNGs), or null. */
+/** Icon known without any network round trip (bundled PNGs or registered icons), or null. */
 export function instantIcon(t: TokenRef): string | null {
   if (isNative(t)) return PINNED.XLM.icon;
-  return pinnedTokenMeta(t.code)?.icon ?? null;
+  return pinnedTokenMeta(t.code)?.icon ?? iconUrl(extraIcon(t));
 }
 
 /** Ordered candidate URLs for a token; the UI walks them on error, then shows a letter badge. */
@@ -197,11 +207,13 @@ export async function resolveIcon(t: TokenRef): Promise<string[]> {
     push(dexIcon(code, t.contract));
     push(extraIcons[t.contract]);
   }
+  if (t.issuer) push(extraIcons[`${code}:${t.issuer}`]);
   push((await listMeta(code))?.icon);
   if (t.issuer) push(`${apiBase()}/token/logo?asset=${encodeURIComponent(`${t.code}:${t.issuer}`)}`);
   if (!out.length) {
     await loadDexIcons();
     push(dexIcon(code, null));
+    push(extraIcons[code]);
   }
   return out;
 }
