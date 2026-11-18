@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
-import Tabs, { type TabItem } from "@/components/common/Tabs";
 import SwapLockedWidget from "@/components/swap/SwapLockedWidget";
 import SwapWidget from "@/components/swap/SwapWidget";
 import type { SwapToken } from "@/components/swap/TokenSelectDialog";
@@ -68,12 +67,6 @@ function SwapTab() {
   );
 }
 
-const TABS: TabItem[] = [
-  { id: "dex", label: "Swap", path: "/trade-swap/dex" },
-  { id: "bridge", label: "Bridge", path: "/trade-swap/bridge" },
-  { id: "perps", label: "Perps", path: "/trade-swap/perps" },
-];
-
 const tabOf = (path: string) => (path.startsWith("/trade-swap/perps") ? "perps" : path.startsWith("/trade-swap/bridge") ? "bridge" : "dex");
 
 export default function TradeSwap() {
@@ -81,9 +74,6 @@ export default function TradeSwap() {
   const [active, setActive] = useState(() => tabOf(pathname));
   useEffect(() => setActive(tabOf(pathname)), [pathname]);
   return (
-    <>
-      <Tabs tabs={TABS} activeTab={active} setActiveTab={setActive} />
-      <Box sx={{ mt: "1rem" }}>{active === "perps" ? <Perps /> : active === "bridge" ? <Bridge /> : <SwapTab />}</Box>
-    </>
+    <Box>{active === "perps" ? <Perps /> : active === "bridge" ? <Bridge /> : <SwapTab />}</Box>
   );
 }

@@ -302,31 +302,6 @@ function compactStatUsd(v: number | null | undefined): string {
 
 // ---------------------------------------------------------------- left column
 
-function useFromPage() {
-  const [from, setFrom] = useState<{ label: string; href: string }>({ label: "Portfolio", href: "/portfolio" });
-  useEffect(() => {
-    try {
-      if (!document.referrer.startsWith(window.location.origin)) return;
-      const url = new URL(document.referrer);
-      const seg = url.pathname.split("/").filter(Boolean)[0]?.toLowerCase();
-      const map: Record<string, { label: string; href: string }> = {
-        portfolio: { label: "Portfolio", href: "/portfolio" },
-        explore: { label: "Explore", href: "/explore" },
-        "trade-swap": { label: "Trade", href: url.pathname },
-        earn: { label: "Earn", href: "/earn" },
-        vaults: { label: "Vaults", href: "/vaults" },
-        lending: { label: "Lending", href: "/lending" },
-        profile: { label: "Profile", href: url.pathname },
-        settings: { label: "Settings", href: "/settings" },
-      };
-      if (seg && map[seg]) setFrom(map[seg]);
-    } catch {
-      /* default Portfolio */
-    }
-  }, []);
-  return from;
-}
-
 /** The token's name row: large logo, full name, watchlist star, live price and market stats. */
 function TokenHead({
   code,
@@ -898,40 +873,10 @@ export default function Asset() {
     };
   }, [pools, markets, vaults, target, contract, code, issuer, a?.volume24h, a?.volume7d, day.volumeUsd, tradesVol24h]);
 
-  const router = useRouter();
   const [tab, setTab] = useState<PageTab>("overview");
-  const from = useFromPage();
   // Two columns: each scrolls on its own (pinned, screen-tall), as on the vault and lending pages.
   const mainCol = usePinnedColumn();
   const rightCol = usePinnedColumn();
-
-  const breadcrumb = (
-    <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", mb: "0.5rem" }}>
-      <Typography
-        component="span"
-        role="button"
-        tabIndex={0}
-        onClick={() => router.push(from.href)}
-        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && router.push(from.href)}
-        sx={{
-          cursor: "pointer",
-          fontSize: "0.9375rem",
-          fontWeight: 500,
-          lineHeight: 1.4,
-          color: "grey.200",
-          "&:hover": { color: "common.black" },
-        }}
-      >
-        {from.label}
-      </Typography>
-      <Typography component="span" sx={{ fontSize: "0.9375rem", fontWeight: 500, lineHeight: 1.4, color: "grey.200", opacity: 0.55 }}>
-        /
-      </Typography>
-      <Typography component="span" sx={{ fontSize: "0.9375rem", fontWeight: 500, lineHeight: 1.4, color: "common.black" }}>
-        {code}
-      </Typography>
-    </Box>
-  );
 
   return (
     <>
@@ -946,9 +891,8 @@ export default function Asset() {
           [`@media ${TWO_COL}`]: { gridTemplateColumns: "minmax(0, 1fr) minmax(23rem, 26rem)" },
         }}
       >
-        {/* Main column: breadcrumb, token header, chart card, activity tabs. */}
+        {/* Main column: token header, chart card, activity tabs. */}
         <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem", ...pinnedColumnAt(TWO_COL) }} {...mainCol}>
-          {breadcrumb}
           <TokenHead code={code} issuer={issuer} contract={contract} a={a} busy={busy} price={headPrice} ch24={ch24} liquidityUsd={liquidityUsd} vol24h={vol24h} />
           <ChartCard code={code} chartKey={chartKey} price={headPrice} spark={a?.spark} trades={trades} />
           <Box>
