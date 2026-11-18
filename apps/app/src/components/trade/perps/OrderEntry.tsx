@@ -32,9 +32,9 @@ export const cardSx = {
   flexDirection: "column",
   gap: "1rem",
   p: "1.25rem",
-  borderRadius: "1.5rem",
+  borderRadius: "0.875rem",
   backgroundColor: "surfaceBg.section",
-  border: (t: { palette: { border: { main1000: string } } }) => `0.0625rem solid ${t.palette.border.main1000}`,
+  border: (t: { palette: { overlay: { white08: string } } }) => `0.0625rem solid ${t.palette.overlay.white08}`,
 } as const;
 
 /** Zenex build + sign + submit, with the TxDialog state; refreshes the account afterwards. */

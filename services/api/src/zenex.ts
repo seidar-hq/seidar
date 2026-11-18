@@ -295,7 +295,8 @@ export async function zenexMarket(id?: string) {
 /** TradingView UDF candles proxied (symbol = the market's chartSymbol; resolution in minutes or D/W). */
 export async function zenexCandles(q: { symbol?: string; resolution?: string; from?: string; to?: string; countback?: string }) {
   const symbol = String(q.symbol ?? "XLMUSD").replace(/[^A-Za-z0-9./]/g, "");
-  const resolution = /^(\d+|D|W)$/.test(String(q.resolution)) ? String(q.resolution) : "60";
+  const rawRes = String(q.resolution ?? "60");
+  const resolution = rawRes === "1D" ? "D" : rawRes === "1W" ? "W" : /^(\d+|D|W)$/.test(rawRes) ? rawRes : "60";
   const now = Math.floor(Date.now() / 1000);
   const to = Number(q.to) || now;
   const from = Number(q.from) || to - 86400;

@@ -4,14 +4,14 @@
 :root,
 :root.theme-dark,
 html.theme-dark:root {
-  --tv-color-platform-background: #141414;
-  --tv-color-pane-background: #141414;
-  --tv-color-pane-background-secondary: #141414;
-  --tv-color-toolbar-background: #141414;
+  --tv-color-platform-background: #1a1a1a;
+  --tv-color-pane-background: #1a1a1a;
+  --tv-color-pane-background-secondary: #1a1a1a;
+  --tv-color-toolbar-background: #1a1a1a;
 
-  --tv-color-toolbar-button-background-hover: #1e1e1e;
-  --tv-color-toolbar-button-background-secondary-hover: #262626;
-  --tv-color-toolbar-button-background-expanded: #262626;
+  --tv-color-toolbar-button-background-hover: #242424;
+  --tv-color-toolbar-button-background-secondary-hover: #2c2c2c;
+  --tv-color-toolbar-button-background-expanded: #2c2c2c;
   --tv-color-toolbar-button-background-active: rgba(174, 191, 255, 0.14);
   --tv-color-toolbar-button-background-active-hover: rgba(174, 191, 255, 0.22);
   --tv-color-toolbar-button-text: #9e9e9e;
@@ -25,14 +25,14 @@ html.theme-dark:root {
   --tv-color-toolbar-divider-background: rgba(91, 91, 91, 0.28);
   --tv-color-toolbar-save-layout-loader: #9e9e9e;
 
-  --tv-color-popup-background: #1e1e1e;
+  --tv-color-popup-background: #222222;
   --tv-color-popup-element-text: #e0e0e0;
   --tv-color-popup-element-text-hover: #ffffff;
-  --tv-color-popup-element-background-hover: #262626;
+  --tv-color-popup-element-background-hover: #2c2c2c;
   --tv-color-popup-element-divider-background: rgba(91, 91, 91, 0.28);
   --tv-color-popup-element-secondary-text: #9e9e9e;
   --tv-color-popup-element-hint-text: #757575;
-  --tv-color-popup-element-text-active: #141414;
+  --tv-color-popup-element-text-active: #1a1a1a;
   --tv-color-popup-element-background-active: #aebfff;
   --tv-color-popup-element-toolbox-text: #9e9e9e;
   --tv-color-popup-element-toolbox-text-hover: #ffffff;
@@ -50,6 +50,6 @@ body,
 .layout__area--left,
 .layout__area--bottom,
 .layout__area--center {
-  background-color: #141414 !important;
+  background-color: #1a1a1a !important;
   font-family: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
 }
