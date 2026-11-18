@@ -11,7 +11,7 @@
 // The v2 strategy takes only (account, rule_id, ...): the guard, the receiver, the swap venue and
 // the fee are pinned in the strategy and the rule, so the keeper passes none of them.
 
-import { asJson, rulesStillOn, type Kind } from "./automation.js";
+import { asJson, ruleMaxAmount, rulesStillOn, type Kind } from "./automation.js";
 import { blendPosition, crossPrice, oraclePrice, reserveFactors, type Leg, type Position } from "./blend-position.js";
 import { aggregatorFeeBps, aggregatorQuote, type AggQuote } from "./aggregator-quote.js";
 import { FEES, netOf } from "./fees.js";
@@ -31,6 +31,43 @@ const SIZING_LOSS = 0.012;
 /** Flash-cancel margin the strategy withdraws on top of a flash leg (flash_dust + a 1-stroop nudge). */
 const dust = (l: Leg) => l.dRate / 1_000_000_000_000n + 3n;
 const RATE_SCALE = 10n ** 18n;
+
+export type KeeperDeps = {
+  priceHit?: (a: Automation, base: string, quoteAsset: string) => Promise<{ hit: boolean; price: number }>;
+  quote?: (amount: bigint, path: string[]) => Promise<AggQuote>;
+  quoteIn?: (amountOut: bigint, path: string[]) => Promise<bigint>;
+  oraclePrice?: (oracle: string, asset: string) => Promise<bigint>;
+  reserveFactors?: (pool: string, asset: string) => Promise<{ cf: number; lf: number; decimals: number }>;
+  latestLedger?: () => Promise<number>;
+  xoxnoQuote?: typeof xoxnoQuote;
+  xoxnoPriceDecimals?: (asset: string) => Promise<{ price: bigint; decimals: number }>;
+  ruleMaxAmount?: (account: string, id: number) => Promise<bigint | null>;
+};
+
+/** Effective collateral amount to switch, clamped to both held balance (minus dust) and on-chain `max_amount`. */
+export function effectiveSwitchAmount(collateral: bigint, dustAmt: bigint, configAmount: unknown, maxAmount: bigint | null): bigint {
+  const heldMax = collateral > dustAmt ? collateral - dustAmt : 0n;
+  const cap = maxAmount != null && maxAmount >= 0n && maxAmount < heldMax ? maxAmount : heldMax;
+  const want = configAmount === "all" ? cap : BigInt(String(configAmount ?? "0"));
+  if (want <= 0n) return 0n;
+  return want > cap ? cap : want;
+}
+
+/** Clamp `x_switch`'s `quoted_out` (strategy fee base) to XOXNO oracle output using `usd_at` integer math
+ *  so `guard::settle_x` (`fee_val <= moved * fee_bps / 10_000`) holds even when DEX out beats the oracle. */
+export function xSwitchQuotedOut(
+  amount: bigint,
+  fromPrice: bigint,
+  fromScalar: bigint,
+  toPrice: bigint,
+  toScalar: bigint,
+  qAmountOut: bigint,
+): bigint {
+  if (amount <= 0n || fromPrice <= 0n || fromScalar <= 0n || toPrice <= 0n || toScalar <= 0n || qAmountOut <= 0n) return 0n;
+  const movedWad = (fromPrice * amount) / fromScalar;
+  const oracleOut = (movedWad * toScalar) / toPrice;
+  return qAmountOut < oracleOut ? qAmountOut : oracleOut;
+}
 /** Repeating kinds wait out the guard's 720-ledger cooldown (~1h). */
 const COOLDOWN_MS = 65 * 60_000;
 /** After a failed attempt, don't burn fees retrying every tick. */
@@ -137,16 +174,18 @@ const short = (x: string) => `${x.slice(0, 4)}…${x.slice(-4)}`;
 const fmt = (amt: bigint, l: Leg) => `${(Number(amt) / 10 ** l.decimals).toLocaleString("en-US", { maximumFractionDigits: 4 })} ${short(l.asset)}`;
 
 /** strategy.<fn>(account, rule_id, ...args, deadline, approve_expiry). */
-async function strategyCall(fn: string, a: Automation, args: [string, unknown][], withExpiry = true) {
+async function strategyCall(fn: string, a: Automation, args: [string, unknown][], withExpiry = true, latestLedger?: () => Promise<number>) {
   const sdk = await import("@stellar/stellar-sdk");
   const cfg = automationConfig();
   const ad = (x: string) => sdk.Address.fromString(x).toScVal();
   const enc = ([t, v]: [string, unknown]) =>
     t === "a" ? ad(String(v)) : t === "i" ? sdk.nativeToScVal(v as bigint, { type: "i128" }) : (v as ScVal); // "r": encoded routes
-  const approveExpiry = (await withRpc((srv) => srv.getLatestLedger())).sequence + 12;
   const deadline = BigInt(Math.floor(Date.now() / 1000) + 600);
   const tail = withExpiry
-    ? [sdk.nativeToScVal(deadline, { type: "u64" }), sdk.nativeToScVal(approveExpiry, { type: "u32" })]
+    ? [
+        sdk.nativeToScVal(deadline, { type: "u64" }),
+        sdk.nativeToScVal((latestLedger ? await latestLedger() : (await withRpc((srv) => srv.getLatestLedger())).sequence) + 12, { type: "u32" }),
+      ]
     : [sdk.nativeToScVal(deadline, { type: "u64" })];
   const op = new sdk.Contract(cfg.strategy!).call(fn, ad(a.account), sdk.nativeToScVal(rule(a, ruleRole(fn)), { type: "u32" }), ...args.map(enc), ...tail);
   return { op };
@@ -212,14 +251,14 @@ const UNWIND_ROUND_MS = 90_000;
 const isUnwind = (a: Automation) => a.rules.some((r) => r.role === "unwind");
 
 /** One Unwind round (no flash loan). */
-async function sizeUnwind(a: Automation, p: Position, target: number | "full"): Promise<Built> {
+async function sizeUnwind(a: Automation, p: Position, target: number | "full", deps?: KeeperDeps): Promise<Built> {
   const { c, d } = legs(a, p);
   const path = [a.collateral, a.debt];
   const vRoom = Math.max(0, (Number(p.collEff) - UNWIND_FLOOR * Number(p.debtEff)) / c.cf);
   const maxRoom = BigInt(Math.floor((vRoom / Number(c.price)) * Number(c.scalar)));
   let withdraw: bigint;
   if (target === "full") {
-    const need = await quoteIn((d.debt * 1015n) / 1000n, path);
+    const need = await (deps?.quoteIn ?? quoteIn)((d.debt * 1015n) / 1000n, path);
     withdraw = need < maxRoom ? need : maxRoom;
   } else {
     const denom = (target * (1 - SIZING_LOSS)) / d.lf - c.cf;
@@ -238,7 +277,7 @@ async function sizeUnwind(a: Automation, p: Position, target: number | "full"): 
   let out = 0n;
   let ok = false;
   for (let i = 0; i < 8 && withdraw > 0n; i++) {
-    q = await quote(withdraw, path);
+    q = await (deps?.quote ?? quote)(withdraw, path);
     out = q.out;
     if (out > 0n && val(d, (out * 99n) / 100n) >= val(c, withdraw) * floorOf(a)) {
       ok = true;
@@ -355,31 +394,36 @@ async function sizeClose(a: Automation, p: Position): Promise<Built> {
 }
 
 /** Move collateral `from` -> `to` (config.amount base units, or all). */
-async function sizeSwitch(a: Automation, p: Position): Promise<Built> {
+export async function sizeSwitch(a: Automation, p: Position, deps?: KeeperDeps): Promise<Built> {
   const from = String(a.config.from ?? a.collateral);
   const to = String(a.config.to ?? "");
   const f = p.legs.find((l) => l.asset === from);
   if (!f || f.collateral <= 0n) throw new Skip("no collateral left to switch");
-  const max = f.collateral - dust(f);
-  const want = a.config.amount === "all" ? max : BigInt(String(a.config.amount ?? "0"));
-  const amount = want > max ? max : want;
+  const ruleMax = a.config.amount === "all" ? await (deps?.ruleMaxAmount ?? ruleMaxAmount)(a.account, rule(a, "switch")) : null;
+  const amount = effectiveSwitchAmount(f.collateral, dust(f), a.config.amount, ruleMax);
   if (amount <= 0n) throw new Skip("amount to switch is 0");
   const path = [from, to];
-  const q = await quote(amount, path);
+  const q = await (deps?.quote ?? quote)(amount, path);
   const out = q.out;
   const supply = (out * 990n) / 1000n;
-  const [toPx, toRes] = await Promise.all([oraclePrice(p.oracle, to), reserveFactors(a.pool, to)]);
+  const [toPx, toRes] = await Promise.all([(deps?.oraclePrice ?? oraclePrice)(p.oracle, to), (deps?.reserveFactors ?? reserveFactors)(a.pool, to)]);
   const supplyVal = (Number(supply) / 10 ** toRes.decimals) * Number(toPx);
   if (supplyVal < val(f, amount) * floorOf(a)) throw new Skip("swap liquidity is too thin to switch within your slippage");
   return {
-    ...(await strategyCall("switch", a, [
-      ["a", from],
-      ["i", amount],
-      ["a", to],
-      ["i", supply],
-      ["r", q.routes],
-      ["i", (out * 995n) / 1000n],
-    ])),
+    ...(await strategyCall(
+      "switch",
+      a,
+      [
+        ["a", from],
+        ["i", amount],
+        ["a", to],
+        ["i", supply],
+        ["r", q.routes],
+        ["i", (out * 995n) / 1000n],
+      ],
+      true,
+      deps?.latestLedger,
+    )),
     ruleIds: ruleIdsFor(a, "switch"),
     withdrawn: amount,
     repaid: supply,
@@ -593,28 +637,35 @@ async function sizeXBoost(a: Automation, p: XoxnoPosition, target: number): Prom
   throw new Skip("the swap price is too far from XOXNO's oracle for a safe boost right now");
 }
 
-async function sizeXSwitch(a: Automation, p: XoxnoPosition): Promise<Built> {
+export async function sizeXSwitch(a: Automation, p: XoxnoPosition, deps?: KeeperDeps): Promise<Built> {
   const sdk = await import("@stellar/stellar-sdk");
   const from = String(a.config.from ?? a.collateral);
   const to = String(a.config.to ?? "");
   const f = p.legs.find((l) => l.asset === from);
   if (!f || f.collateral <= 0n) throw new Skip("no collateral left to switch");
-  const want = a.config.amount === "all" ? f.collateral : BigInt(String(a.config.amount ?? "0"));
-  const amount = want > f.collateral ? f.collateral : want;
+  const ruleId = rule(a, "switch");
+  const ruleMax = a.config.amount === "all" ? await (deps?.ruleMaxAmount ?? ruleMaxAmount)(a.account, ruleId) : null;
+  const amount = effectiveSwitchAmount(f.collateral, 0n, a.config.amount, ruleMax);
   if (amount <= 0n) throw new Skip("amount to switch is 0");
-  const q = await xoxnoQuote(from, to, { amountIn: amount }, xSlip(a));
-  const [toPx, decimals] = await Promise.all([xoxnoPrices([to]).then((m) => m.get(to)!), sorobanView(to, "decimals", []).then(Number)]);
+  const q = await (deps?.xoxnoQuote ?? xoxnoQuote)(from, to, { amountIn: amount }, xSlip(a));
+  const { price: toPx, decimals } = deps?.xoxnoPriceDecimals
+    ? await deps.xoxnoPriceDecimals(to)
+    : await Promise.all([xoxnoPrices([to]).then((m) => m.get(to)), sorobanView(to, "decimals", []).then(Number)]).then(([price, dec]) => {
+        if (!price || price <= 0n) throw new Skip("missing XOXNO price for target collateral");
+        return { price, decimals: dec };
+      });
   const outUsd = (Number((q.amountOut * 99n) / 100n) / 10 ** decimals) * (Number(toPx) / 1e18);
   if (outUsd < usd(f, amount) * floorOf(a)) throw new Skip("swap liquidity is too thin to switch within your slippage");
+  const quotedOut = xSwitchQuotedOut(amount, f.price, f.scalar, toPx, 10n ** BigInt(decimals), q.amountOut);
   const hub = Number(a.config.hubId ?? (f as { hubId?: number }).hubId ?? 1);
-  const op = await xCall("x_switch", a, rule(a, "switch"), [
+  const op = await xCall("x_switch", a, ruleId, [
     hubKey(sdk, from, hub),
     sdk.nativeToScVal(amount, { type: "i128" }),
     hubKey(sdk, to, hub),
     sdk.xdr.ScVal.scvBytes(Buffer.from(q.routeXdr, "base64")),
-    sdk.nativeToScVal(q.amountOut, { type: "i128" }),
+    sdk.nativeToScVal(quotedOut, { type: "i128" }),
   ]);
-  return { op, ruleIds: () => rule(a, "switch"), withdrawn: amount, repaid: q.amountOut, label: `Switched ${fmt(amount, f)} XOXNO collateral into ${short(to)}` };
+  return { op, ruleIds: () => ruleId, withdrawn: amount, repaid: q.amountOut, label: `Switched ${fmt(amount, f)} XOXNO collateral into ${short(to)}` };
 }
 
 /** Whether an oracle price crosses `targetPrice` in `direction` ("over" | "under") at 7-decimal precision. */
@@ -637,17 +688,21 @@ async function done(a: Automation, text: string) {
 }
 
 /** Decide whether this automation should act now; returns the action or null (exported for dry runs). */
-export async function decide(a: Automation, p: Position | null): Promise<Built | null> {
+export async function decide(a: Automation, p: Position | null, deps?: KeeperDeps): Promise<Built | null> {
   const hf = p?.health ?? null;
   switch (a.kind) {
     case "protection":
     case "leverage": {
       if (!p) return null;
       if (isUnwind(a)) {
+        const trigger = num(a.config.triggerHf);
         const target = num(a.config.targetHf);
+        if (hf != null && hf < trigger) return sizeUnwind(a, p, target, deps);
         const last = await lastRun(a);
         const continuing = last?.status === "executed" && Date.now() - last.at < 60 * 60_000;
-        if (hf != null && (hf < num(a.config.triggerHf) || (continuing && hf < target))) return sizeUnwind(a, p, target);
+        if (continuing && (hf == null || hf >= trigger)) {
+          await done(a, hf == null ? "Already debt-free." : `Safety ratio recovered to ${(hf * 100).toFixed(0)}%.`);
+        }
         return null;
       }
       const x = isX(a) ? (p as XoxnoPosition) : null;
@@ -662,7 +717,7 @@ export async function decide(a: Automation, p: Position | null): Promise<Built |
     case "stop_loss":
     case "take_profit": {
       if (!p) return null;
-      const { hit, price } = await priceHit(a, a.collateral, a.debt);
+      const { hit, price } = await (deps?.priceHit ?? priceHit)(a, a.collateral, a.debt);
       if (!hit) {
         await note(a, `Watching — price ${price.toPrecision(6)}`);
         return null;
@@ -680,7 +735,7 @@ export async function decide(a: Automation, p: Position | null): Promise<Built |
             await done(a, target === "full" ? "Already debt-free." : `Safety ratio is already at ${(hf! * 100).toFixed(0)}%.`);
             return null;
           }
-          return sizeUnwind(a, p, target);
+          return sizeUnwind(a, p, target, deps);
         }
         return sizeRepay(a, p, target);
       }
@@ -689,12 +744,12 @@ export async function decide(a: Automation, p: Position | null): Promise<Built |
     }
     case "switch": {
       if (!p) return null;
-      const { hit, price } = await priceHit(a, String(a.config.from), String(a.config.to));
+      const { hit, price } = await (deps?.priceHit ?? priceHit)(a, String(a.config.from), String(a.config.to));
       if (!hit) {
         await note(a, `Watching — price ${price.toPrecision(6)}`);
         return null;
       }
-      return isX(a) ? sizeXSwitch(a, p as XoxnoPosition) : sizeSwitch(a, p);
+      return isX(a) ? sizeXSwitch(a, p as XoxnoPosition, deps) : sizeSwitch(a, p, deps);
     }
     case "limit":
       return sizeLimit(a);
@@ -730,11 +785,14 @@ async function tell(a: Automation, text: string) {
 }
 
 async function lastRun(a: Automation): Promise<{ status: string; at: number } | null> {
-  const { rows } = await getPool().query<{ status: string; created_at: Date }>(
+  const { rows } = await getPool().query<{ status: string; created_at: Date | string }>(
     "SELECT status, created_at FROM automation_runs WHERE automation_id = $1 ORDER BY id DESC LIMIT 1",
     [a.id],
   );
-  return rows[0] ? { status: rows[0].status, at: new Date(rows[0].created_at).getTime() } : null;
+  if (!rows[0]) return null;
+  const raw = rows[0].created_at;
+  const at = raw instanceof Date ? raw.getTime() : Date.parse(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(String(raw)) ? `${String(raw).replace(" ", "T")}Z` : String(raw));
+  return { status: rows[0].status, at };
 }
 
 const waitFor = (a: Automation) =>

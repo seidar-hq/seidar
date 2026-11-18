@@ -19,11 +19,11 @@ import { codeOf, pct, useAccountLabels, useAutomation, useOnChainRules, usePosit
 import { AccountPanel, LendFromAccount } from "./AccountPanel";
 import { ActivePanel } from "./ActivePanel";
 import { Inset, Panel, PanelTitle, Pick, Segment, Stat, useFlow } from "./parts";
-import { ClosePanel, DcaPanel, LeveragePanel, LimitPanel, PricePanel, ProtectionPanel, SwitchPanel, type StrategyCtx } from "./Strategies";
+import { ClosePanel, DcaPanel, LeveragePanel, LimitPanel, LpPanel, PricePanel, ProtectionPanel, SwitchPanel, type StrategyCtx } from "./Strategies";
 
 const STATUS: Record<number, string> = { 0: "Active", 1: "Active", 2: "On ice", 3: "On ice", 4: "Frozen", 5: "Frozen", 6: "In setup" };
 
-type Tab = "protection" | "leverage" | "price" | "close" | "switch" | "limit" | "dca";
+type Tab = "protection" | "leverage" | "price" | "close" | "switch" | "limit" | "dca" | "lp";
 const TABS: { value: Tab; label: string }[] = [
   { value: "protection", label: "Protection" },
   { value: "leverage", label: "Leverage" },
@@ -32,6 +32,7 @@ const TABS: { value: Tab; label: string }[] = [
   { value: "switch", label: "Switch" },
   { value: "limit", label: "Limit order" },
   { value: "dca", label: "DCA" },
+  { value: "lp", label: "Aqua LP" },
 ];
 
 function useReserves(pool: string | null, xoxno: boolean) {
@@ -210,6 +211,7 @@ export default function Automations() {
               {activeTab === "switch" && <SwitchPanel ctx={ctx} />}
               {activeTab === "limit" && <LimitPanel ctx={ctx} />}
               {activeTab === "dca" && <DcaPanel ctx={ctx} />}
+              {activeTab === "lp" && <LpPanel ctx={ctx} />}
             </>
           )}
         </Box>

@@ -32,9 +32,9 @@ delete process.env.DATABASE_URL;
 const rules = await import("../src/automation-rules.js");
 const auto = await import("../src/automation.js");
 const { foreignAuth } = await import("../src/smart-account-tx.js");
-const { ruleIdsFor, priceTriggered } = await import("../src/keeper.js");
+const { ruleIdsFor, priceTriggered, decide, sizeSwitch, sizeXSwitch, effectiveSwitchAmount, xSwitchQuotedOut } = await import("../src/keeper.js");
 const { keeperSecret } = await import("../src/keeper-main.js");
-const { useD1 } = await import("../src/db.js");
+const { useD1, ensureSchema, getPool } = await import("../src/db.js");
 const { withNetwork } = await import("../src/net.js");
 
 type RuleSpec = import("../src/automation-rules.js").RuleSpec;
@@ -299,11 +299,20 @@ function sqliteD1() {
   };
 }
 
+let sharedD1: ReturnType<typeof sqliteD1> | null = null;
+function initTestD1() {
+  if (!sharedD1) {
+    sharedD1 = sqliteD1();
+    useD1(sharedD1 as never);
+  }
+  return ensureSchema();
+}
+
 describe("register and the owner-only off switch (D1 SQL on sqlite)", () => {
   const plan = protection();
   let tag = "";
   before(async () => {
-    useD1(sqliteD1() as never);
+    await initTestD1();
     tag = await rules.planTag(ACCOUNT, plan);
   });
   const onChain = () => [
@@ -410,5 +419,228 @@ describe("keeper", () => {
     assert.equal(priceTriggered("over", 0.2, 0.2), false);
     assert.equal(priceTriggered("over", 0.2, 0.1999999), false);
     assert.equal(priceTriggered(undefined, 0.2, 0.1), false);
+  });
+});
+
+describe("keeper cross-layer safeguards (Bugs 1-3)", () => {
+  type Automation = import("../src/keeper.js").Automation;
+  type Position = import("../src/blend-position.js").Position;
+  type XoxnoPosition = import("../src/xoxno-position.js").XoxnoPosition;
+
+  const invokeArgs = (op: unknown) => (op as sdk.xdr.Operation).body().invokeHostFunctionOp().hostFunction().invokeContract().args();
+  const mkPos = (health: number | null, coll = 1_000_000_000n): Position => ({
+    pool: POOL,
+    account: ACCOUNT,
+    oracle: C(30),
+    oracleDecimals: 7,
+    legs: [
+      { asset: XLM, index: 0, decimals: 7, scalar: 10_000_000n, price: 2_500_000n, cf: 0.75, lf: 1, dRate: 1_000_000_000_000n, collateral: coll, debt: 0n },
+      { asset: USDC, index: 1, decimals: 7, scalar: 10_000_000n, price: 10_000_000n, cf: 0.85, lf: 1, dRate: 1_000_000_000_000n, collateral: 0n, debt: health == null ? 0n : 150_000_000n },
+    ],
+    collEff: 187_500_000n,
+    debtEff: health == null ? 0n : health === 1.25 ? 150_000_000n : 133_928_571n,
+    collRaw: 250_000_000n,
+    debtRaw: health == null ? 0n : health === 1.25 ? 150_000_000n : 133_928_571n,
+    health,
+  });
+  const quote4to1 = async (amt: bigint) => ({ out: amt / 4n, routes: sdk.xdr.ScVal.scvVoid(), via: "test" });
+
+  before(async () => {
+    await initTestD1();
+  });
+
+  it("Bug 1: protection Unwind stops & marks done on continuation when hf >= triggerHf, and builds Round 1 below trigger", async () => {
+    const db = getPool();
+    const { rows } = await db.query<{ id: number }>(
+      `INSERT INTO automations (account, owner_wallet, kind, pool, collateral, debt, config, rules, status, network, tag)
+       VALUES ($1, $2, 'protection', $3, $4, $5, $6, $7, 'active', 'mainnet', 'test-unwind-prot')
+       RETURNING id`,
+      [ACCOUNT, OWNER, POOL, XLM, USDC, JSON.stringify({ triggerHf: 1.3, targetHf: 1.6 }), JSON.stringify([{ id: 91, role: "unwind", target: POOL }])],
+    );
+    const id = Number(rows[0].id);
+    const a: Automation = {
+      id,
+      account: ACCOUNT,
+      kind: "protection",
+      pool: POOL,
+      collateral: XLM,
+      debt: USDC,
+      config: { triggerHf: 1.3, targetHf: 1.6 },
+      rules: [{ id: 91, role: "unwind", target: POOL }],
+    };
+
+    // Above trigger before any run: stays active and returns null.
+    assert.equal(await decide(a, mkPos(1.35), { quote: quote4to1 }), null);
+    assert.equal((await db.query<{ status: string }>("SELECT status FROM automations WHERE id = $1", [id])).rows[0].status, "active");
+
+    // Below trigger: submits Round 1 unwind.
+    const r1 = await decide(a, mkPos(1.25), { quote: quote4to1 });
+    assert.ok(r1 != null && r1.withdrawn > 0n);
+
+    // Record Round 1 execution (`continuing = true`), health now recovered above triggerHf (1.35 >= 1.3) though < targetHf (1.6).
+    await db.query(
+      `INSERT INTO automation_runs (automation_id, kind, status, note, created_at) VALUES ($1, 'protection', 'executed', 'round 1', $2)`,
+      [id, new Date().toISOString()],
+    );
+    assert.equal(await decide(a, mkPos(1.35), { quote: quote4to1 }), null);
+    assert.equal((await db.query<{ status: string }>("SELECT status FROM automations WHERE id = $1", [id])).rows[0].status, "done");
+  });
+
+  it("Bug 1: repay_price Unwind re-checks priceHit on continuation rounds and stops when target is met", async () => {
+    const db = getPool();
+    const { rows } = await db.query<{ id: number }>(
+      `INSERT INTO automations (account, owner_wallet, kind, pool, collateral, debt, config, rules, status, network, tag)
+       VALUES ($1, $2, 'repay_price', $3, $4, $5, $6, $7, 'active', 'mainnet', 'test-unwind-px')
+       RETURNING id`,
+      [ACCOUNT, OWNER, POOL, XLM, USDC, JSON.stringify({ direction: "under", price: 0.2, targetHf: 1.6 }), JSON.stringify([{ id: 92, role: "unwind", target: POOL }])],
+    );
+    const id = Number(rows[0].id);
+    await db.query(
+      `INSERT INTO automation_runs (automation_id, kind, status, note, created_at) VALUES ($1, 'repay_price', 'executed', 'round 1', $2)`,
+      [id, new Date().toISOString()],
+    );
+    const a: Automation = {
+      id,
+      account: ACCOUNT,
+      kind: "repay_price",
+      pool: POOL,
+      collateral: XLM,
+      debt: USDC,
+      config: { direction: "under", price: 0.2, targetHf: 1.6 },
+      rules: [{ id: 92, role: "unwind", target: POOL }],
+    };
+
+    // Price moved out of trigger between Round 1 and Round 2: must NOT submit Round 2.
+    assert.equal(await decide(a, mkPos(1.4), { priceHit: async () => ({ hit: false, price: 0.21 }), quote: quote4to1 }), null);
+    const rowWait = (await db.query<{ status: string; last_note: string }>("SELECT status, last_note FROM automations WHERE id = $1", [id])).rows[0];
+    assert.equal(rowWait.status, "active");
+    assert.match(rowWait.last_note, /Watching/);
+
+    // Trigger still hit & health < targetHf: proceeds with Round 2.
+    const r2 = await decide(a, mkPos(1.4), { priceHit: async () => ({ hit: true, price: 0.19 }), quote: quote4to1 });
+    assert.ok(r2 != null && r2.withdrawn > 0n);
+
+    // Trigger hit & health >= targetHf: marks done cleanly.
+    assert.equal(await decide(a, mkPos(1.65), { priceHit: async () => ({ hit: true, price: 0.19 }), quote: quote4to1 }), null);
+    assert.equal((await db.query<{ status: string }>("SELECT status FROM automations WHERE id = $1", [id])).rows[0].status, "done");
+  });
+
+  it("Bug 2: sizeSwitch 'all' clamps withdrawn collateral to on-chain rule max_amount", async () => {
+    assert.equal(effectiveSwitchAmount(1_100_000_000n, 4n, "all", 1_020_000_000n), 1_020_000_000n);
+    assert.equal(effectiveSwitchAmount(1_000_000_000n, 4n, "all", 1_020_000_000n), 999_999_996n);
+    assert.equal(effectiveSwitchAmount(1_000_000_000n, 4n, "all", null), 999_999_996n);
+
+    const swRule: RuleSpec = {
+      role: "switch",
+      target: POOL,
+      pool: POOL,
+      action: "Switch",
+      trigger: { kind: "price_below", base: XLM, quote: USDC, value: 0.2 },
+      asset: USDC,
+      maxAmount: "1020000000",
+      maxSlippageBps: 150,
+      oneShot: true,
+    };
+    const swAuto: Automation = {
+      id: 93,
+      account: ACCOUNT,
+      kind: "switch",
+      pool: POOL,
+      collateral: XLM,
+      debt: USDC,
+      config: { from: XLM, to: USDC, amount: "all", maxSlippageBps: 150 },
+      rules: [{ id: 20, role: "switch", target: POOL }],
+    };
+    try {
+      auto.useChain(fakeChain([{ id: 20, name: "sw", target: POOL, params: xdrOf(swRule) }]));
+      const built = await sizeSwitch(swAuto, mkPos(1.4, 1_100_000_000n), {
+        quote: quote4to1,
+        oraclePrice: async () => 10_000_000n,
+        reserveFactors: async () => ({ cf: 0.85, lf: 1, decimals: 7 }),
+        latestLedger: async () => 123_456,
+      });
+      assert.equal(built.withdrawn, 1_020_000_000n);
+      assert.equal(sdk.scValToNative(invokeArgs(built.op)[3]), 1_020_000_000n);
+    } finally {
+      auto.useChain(null);
+    }
+  });
+
+  it("Bug 3: sizeXSwitch clamps quoted_out to XOXNO oracle output across mixed decimals so fee never exceeds settle_x bound", async () => {
+    const WAD = 10n ** 18n;
+    // 100 XLM (7 dec) @ $0.25 -> 6-dec USDC @ $1.00 => oracleOut = 25_000_000n.
+    assert.equal(xSwitchQuotedOut(100_0000000n, (25n * WAD) / 100n, 10_000_000n, WAD, 1_000_000n, 25_500_000n), 25_000_000n);
+    assert.equal(xSwitchQuotedOut(100_0000000n, (25n * WAD) / 100n, 10_000_000n, WAD, 1_000_000n, 24_800_000n), 24_800_000n);
+
+    // Non-divisible prices (6-dec -> 7-dec) match xoxno::usd_at + settle_x integer rounding.
+    const amt = 123_456_789n;
+    const fPx = 333_333_333_333_333_333n;
+    const fScalar = 1_000_000n;
+    const tPx = 777_777_777_777_777_777n;
+    const tScalar = 10_000_000n;
+    const qOut = xSwitchQuotedOut(amt, fPx, fScalar, tPx, tScalar, 10_000_000_000n);
+    const movedWad = (fPx * amt) / fScalar;
+    for (const feeBps of [30n, 100n]) {
+      const feeRaw = (qOut * feeBps) / 10_000n;
+      const feeVal = (tPx * feeRaw) / tScalar;
+      assert.ok(feeVal <= (movedWad * feeBps) / 10_000n);
+    }
+
+    const xPos: XoxnoPosition = {
+      pool: POOL,
+      account: ACCOUNT,
+      oracle: C(31),
+      oracleDecimals: 18,
+      accountId: 7,
+      spokeId: 1,
+      legs: [{ asset: XLM, index: 0, decimals: 7, scalar: 10_000_000n, price: (25n * WAD) / 100n, cf: 0.75, lf: 1, dRate: 0n, collateral: 100_0000000n, debt: 0n, hubId: 1 }],
+      collEff: 18_750_000_000_000_000_000n,
+      debtEff: 0n,
+      collRaw: 25_000_000_000_000_000_000n,
+      debtRaw: 0n,
+      health: null,
+    };
+    const xRule: RuleSpec = {
+      role: "switch",
+      target: POOL,
+      pool: POOL,
+      action: "Switch",
+      trigger: { kind: "price_below", base: XLM, quote: USDC, value: 0.2 },
+      asset: USDC,
+      maxAmount: "900000000",
+      maxSlippageBps: 150,
+      oneShot: true,
+    };
+    const xAuto: Automation = {
+      id: 94,
+      account: ACCOUNT,
+      kind: "switch",
+      pool: POOL,
+      collateral: XLM,
+      debt: USDC,
+      config: { protocol: "xoxno", from: XLM, to: USDC, amount: "all", hubId: 1, maxSlippageBps: 150 },
+      rules: [{ id: 21, role: "switch", target: POOL }],
+    };
+    try {
+      // No rule params on chain -> uses full 100 XLM ($25 oracleOut), clamped from DEX 25.5 USDC to 25.0 USDC.
+      auto.useChain(fakeChain([]));
+      const builtFull = await sizeXSwitch(xAuto, xPos, {
+        xoxnoQuote: async () => ({ routeXdr: Buffer.from([1, 2, 3]).toString("base64"), amountIn: 100_0000000n, amountOut: 25_500_000n, amountOutMin: 25_100_000n }),
+        xoxnoPriceDecimals: async () => ({ price: WAD, decimals: 6 }),
+      });
+      assert.equal(builtFull.withdrawn, 100_0000000n);
+      assert.equal(sdk.scValToNative(invokeArgs(builtFull.op)[6]), 25_000_000n);
+
+      // With rule max_amount = 90 XLM -> clamps withdrawn to 90 XLM and quoted_out to $22.50 oracleOut.
+      auto.useChain(fakeChain([{ id: 21, name: "xsw", target: POOL, params: xdrOf(xRule) }]));
+      const builtClamped = await sizeXSwitch(xAuto, xPos, {
+        xoxnoQuote: async () => ({ routeXdr: Buffer.from([1, 2, 3]).toString("base64"), amountIn: 90_0000000n, amountOut: 23_000_000n, amountOutMin: 22_700_000n }),
+        xoxnoPriceDecimals: async () => ({ price: WAD, decimals: 6 }),
+      });
+      assert.equal(builtClamped.withdrawn, 90_0000000n);
+      assert.equal(sdk.scValToNative(invokeArgs(builtClamped.op)[6]), 22_500_000n);
+    } finally {
+      auto.useChain(null);
+    }
   });
 });

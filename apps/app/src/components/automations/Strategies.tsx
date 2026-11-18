@@ -421,8 +421,26 @@ export function LimitPanel({ ctx }: { ctx: StrategyCtx }) {
           : !amountBase || BigInt(amountBase) <= BigInt(0)
             ? "Enter how much to sell."
             : priceIssue(p, "Enter the limit price.") ??
-              (!(d > 0 && d <= 180) ? "Expiry between 1 and 180 days." : null);
-  const validUntil = ctx.ledger ? ctx.ledger + Math.round((d * 86_400) / 5) : null;
+              (!(d > 0 && d <= 180)
+                ? "Expiry between 1 and 180 days."
+                : ctx.ledger == null
+                  ? "Loading current ledger…"
+                  : null);
+  const validUntil = ctx.ledger != null ? ctx.ledger + Math.round((d * 86_400) / 5) : null;
+  const buildPlan = () =>
+    ctx.ledger != null && validUntil != null && s.sellTok && s.buyTok && amountBase
+      ? limitPlan({
+          pool: ctx.pool,
+          sell: s.sellTok,
+          buy: s.buyTok,
+          amount: amountBase,
+          price: p,
+          triggerDir: dir,
+          priceBase,
+          validUntil,
+          expiresAt: Date.now() + d * 86_400_000,
+        })
+      : null;
   const favorable = (priceBase === "buy" && dir === "below") || (priceBase === "sell" && dir === "above");
   return (
     <Panel>
@@ -446,26 +464,10 @@ export function LimitPanel({ ctx }: { ctx: StrategyCtx }) {
       <EnableBar
         problem={problem}
         disabled={ctx.disabled}
-        onClick={() =>
-          s.sellTok &&
-          s.buyTok &&
-          amountBase &&
-          enable(
-            ctx,
-            "Enable limit order",
-            limitPlan({
-              pool: ctx.pool,
-              sell: s.sellTok,
-              buy: s.buyTok,
-              amount: amountBase,
-              price: p,
-              triggerDir: dir,
-              priceBase,
-              validUntil,
-              expiresAt: Date.now() + d * 86_400_000,
-            }),
-          )
-        }
+        onClick={() => {
+          const plan = buildPlan();
+          if (plan) enable(ctx, "Enable limit order", plan);
+        }}
         notes={[
           `The guard lets the keeper sell only ${s.sell} for ${s.buy} when ${baseCode} is ${dir === "below" ? "under" : "over"} ${price || "your price"} ${quoteCode}, at most your total, and at least ${favorable ? "your price" : "1.5% below the trigger price"} after fees. The rule expires on chain after ${d || "—"} days.`,
           FEE_NOTE,
@@ -497,7 +499,13 @@ export function DcaPanel({ ctx }: { ctx: StrategyCtx }) {
               ? "Enter how much each run sells (at most the budget)."
               : !(interval >= 3600)
                 ? "Run at most once an hour."
-                : null;
+                : ctx.ledger == null
+                  ? "Loading current ledger…"
+                  : null;
+  const buildPlan = () =>
+    ctx.ledger != null && s.sellTok && s.buyTok && amountBase && fillBase
+      ? dcaPlan({ pool: ctx.pool, sell: s.sellTok, buy: s.buyTok, amount: amountBase, fill: fillBase, intervalSec: interval })
+      : null;
   return (
     <Panel>
       <PanelTitle icon={<ScheduleRoundedIcon />} title="DCA" subtitle="Buy on a schedule from the smart account: a fixed amount every interval, until the budget is spent." />
@@ -511,7 +519,10 @@ export function DcaPanel({ ctx }: { ctx: StrategyCtx }) {
       <EnableBar
         problem={problem}
         disabled={ctx.disabled}
-        onClick={() => s.sellTok && s.buyTok && amountBase && fillBase && enable(ctx, "Enable DCA", dcaPlan({ pool: ctx.pool, sell: s.sellTok, buy: s.buyTok, amount: amountBase, fill: fillBase, intervalSec: interval }))}
+        onClick={() => {
+          const plan = buildPlan();
+          if (plan) enable(ctx, "Enable DCA", plan);
+        }}
         notes={[
           "Each run is capped at your per-run amount, spaced by an on-chain cooldown, and must return at least the oracle value of what it sells minus 1.5% (no sandwiching).",
           FEE_NOTE,

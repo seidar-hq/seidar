@@ -148,6 +148,17 @@ export function useChain(c: Chain | null) {
   chain = c ?? liveChain;
 }
 
+/** Read one rule's on-chain GuardParams `max_amount` (null if unavailable/unset). */
+export async function ruleMaxAmount(account: string, id: number, c: Chain = chain): Promise<bigint | null> {
+  const xdr = await c.params(account, id);
+  if (!xdr) return null;
+  const sdk = await import("@stellar/stellar-sdk");
+  const raw = sdk.scValToNative(sdk.xdr.ScVal.fromXDR(xdr, "base64")) as { max_amount?: unknown } | null;
+  if (raw?.max_amount == null) return null;
+  const max = BigInt(raw.max_amount as bigint | number | string);
+  return max > 0n ? max : null;
+}
+
 /**
  * The plan's rules on the account, by role — each named with the plan's tag, on the spec's target,
  * signed by the keeper only, guarded by the Seidar guard only, with exactly the spec's guard

@@ -202,22 +202,26 @@ testnet/mainnet fee profiles.
 | C3 | Low | `strategy::swap` had no guard settle call; invoking `strategy::swap` via owner rule `0` (bypassing `enforce_swap`) left `Key::SwapArmed` in temporary storage for that ledger. | Added `SeidarGuard::settle_swap(account, rule_id)` (strategy-auth-required, clears `Key::SwapArmed(account)`) and invoked it at the end of `SeidarStrategy::swap`. | `actions::spent_swap_rule_fails_fast_at_arm_and_swap_clears_armed_state` |
 | C4 | Low / Hardening | `guard::install` checked `target != account/strategy/guard` and `strategy != pool`, `router != pool`, `router != strategy`, but did not check `pool`/`router`/`strategy` against `smart_account` or `guard` for non-pool-targeted rules (`Approve`, `Swap`, `Compound`, `LpExit`). `enforce_flash` and `arm_swap` had unchecked integer additions; `SeidarRouter::__constructor` did not share `set_aggregator`'s self-address rejection. | `guard::install` now rejects any aliasing across `{smart_account, guard, strategy, pool, router}`; `enforce_flash` (`flash.amount.checked_add(MAX_FLASH_DUST)`) and `arm_swap` (`checked_add(out_px - 1)`) return `GuardError::BadArgs` on overflow; `SeidarRouter::__constructor` validates `aggregator` through shared `set_agg`. | `second_pass::second_pass_install_bounds` |
 
-### Cross-layer wiring & open findings (`services/api/` and `apps/app/`, outside `contracts/`)
+### Cross-layer wiring & resolved off-chain findings (`services/api/` and `apps/app/`, outside `contracts/`)
 
 Exact function names, `GuardParams` layout, ScVal ordering/encodings, fee/slippage caps (`MAX_FEE_BPS = 100`,
 `max_slippage_bps <= 300`), oracle age bounds (`1..=3600`), and error codes align between `contracts/automation/`
-and `services/api/src/{automation-rules.ts,automation.ts,smart-account-tx.ts,keeper.ts}`. Four off-chain
-issues were identified for follow-up outside this crate scope:
+and `services/api/src/{automation-rules.ts,automation.ts,smart-account-tx.ts,keeper.ts}`. The four off-chain
+findings previously noted outside this crate scope are now **Fixed**:
 
-1. **`services/api/src/keeper.ts` (`decide` Unwind continuation, L646–L651):** submits `sizeUnwind` whenever
-   `continuing && hf < target` even after Round 1 lifts health to `>= triggerHf`, whereas `guard::arm_u`
-   requires `check_trigger` (`health < triggerHf`) on every round. Round 2+ above `triggerHf` reverts `NotTriggered` (#4).
-2. **`services/api/src/keeper.ts` (`sizeSwitch` `"all"`, L358–L366):** sizes from live `f.collateral - dust(f)` without
-   clamping to `rule.params.max_amount` (`1.02 * held` at install), causing `OverBudget` (#14) if collateral grows > 2%.
-3. **`services/api/src/keeper.ts` (`sizeXSwitch`, L615):** passes DEX `q.amountOut` directly as `quoted_out` (`x_switch`
-   takes `fee_bps` of `quoted_out`), whereas `guard::settle_x` caps `fee <= moved * fee_bps / 10_000` using XOXNO oracle value.
-4. **`apps/app/src/components/automations/Strategies.tsx` (`LimitPanel` L425):** sets `validUntil` to `null` (`None`
-   on-chain) if `ctx.ledger` is unavailable while persisting UI `expiresAt`.
+1. **Fixed — `services/api/src/keeper.ts` (`decide` Unwind continuation, L697–L707 & L720–L740):** `protection`
+   `Unwind` now submits rounds only while `hf < triggerHf` and marks `done` when `continuing && (hf == null || hf >= triggerHf)`
+   instead of submitting Round 2+ that would revert `NotTriggered` (#4); `repay_price` `Unwind` re-checks `priceHit`
+   on every round including continuations.
+2. **Fixed — `services/api/src/keeper.ts` (`effectiveSwitchAmount` L48–L54, `sizeSwitch` L397–L404, `sizeXSwitch` L646–L648) & `services/api/src/automation.ts` (`ruleMaxAmount` L152–L160):**
+   `"all"` switches now read on-chain `GuardParams.max_amount` and clamp `amount` to `min(heldMax, max_amount)` so >2%
+   yield accrual never trips `OverBudget` (#14).
+3. **Fixed — `services/api/src/keeper.ts` (`xSwitchQuotedOut` L58–L70, `sizeXSwitch` L659–L666):** computes XOXNO
+   `oracleOut` using `xoxno::usd_at` integer math across `from`/`to` decimals and passes `min(q.amountOut, oracleOut)`
+   as `quoted_out` while preserving the `q.amountOut` slippage floor check.
+4. **Fixed — `apps/app/src/components/automations/Strategies.tsx` (`LimitPanel` L426–L470 & `DcaPanel` L502–L525):**
+   requires `ctx.ledger != null` (disables submission and shows `"Loading current ledger…"` while unset) before
+   constructing a non-null plan, ensuring an off-chain expiring rule never launches with `validUntil: null`.
 
 ### Build artifacts (`stellar contract build`) & measured deployment costs (2026-11-18)
 
