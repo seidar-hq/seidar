@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import Box from "@mui/material/Box";
 import Link from "next/link";
 import TrendingUpIcon from "@mui/icons-material/TrendingUp";
@@ -10,6 +11,15 @@ import { SAMPLE_ASSETS, assetHref, priceText, useMarketAssets, type MarketAsset 
 import { C, changeColor, changeText } from "./parts";
 
 const SHOWN = 12;
+
+/** Cruising speed, px per second (measured on the reference: ~79). */
+const SPEED = 80;
+/**
+ * How quickly the speed eases toward its target (stopped on hover, cruising otherwise): it closes
+ * the gap with a 200 ms time constant, so a hover brakes from full speed to a stop in under a second
+ * (most of it in the first 300 ms) and leaving picks back up the same way, as the reference does.
+ */
+const EASE_MS = 200;
 
 function Pill({ a }: { a: MarketAsset }) {
   const up = (a.change24h ?? 0) >= 0;
@@ -50,35 +60,96 @@ function Pill({ a }: { a: MarketAsset }) {
 
 /**
  * The price strip at the top: the largest Stellar assets by market cap, scrolling sideways on a loop
- * (the list is drawn twice and slides by half its width). Hovering pauses it; each pill opens the asset.
+ * (the list is drawn twice; the track wraps after one copy). Hovering brakes it smoothly to a stop and
+ * leaving eases it back up to speed. Each pill opens the asset.
  */
 export default function Ticker() {
   const { assets, loading } = useMarketAssets();
-  const list = (loading ? SAMPLE_ASSETS : assets.filter((a) => a.price != null && a.change24h != null)).slice(0, SHOWN);
+  const live = assets.filter((a) => a.price != null && a.change24h != null).slice(0, SHOWN);
+  const list = live.length > 0 ? live : SAMPLE_ASSETS.slice(0, SHOWN);
+  const track = useRef<HTMLDivElement | null>(null);
+  const firstCopy = useRef<HTMLDivElement | null>(null);
+  const hovered = useRef(false);
+  const xRef = useRef(0);
+  const vRef = useRef(SPEED);
+  const loopWidthRef = useRef(0);
+
+  useEffect(() => {
+    const copyEl = firstCopy.current;
+    if (!copyEl) return;
+    const measure = () => {
+      const w = copyEl.offsetWidth;
+      if (w > 0) {
+        loopWidthRef.current = w;
+        if (xRef.current <= -w) xRef.current %= w;
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(copyEl);
+    return () => ro.disconnect();
+  }, [list.length, loading]);
+
+  useEffect(() => {
+    const el = track.current;
+    if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let last = performance.now();
+    let raf = 0;
+    const frame = (now: number) => {
+      // Clamp the step so a backgrounded tab doesn't jump on return.
+      const dt = Math.min(now - last, 50);
+      last = now;
+      const target = hovered.current ? 0 : SPEED;
+      let v = vRef.current;
+      v += (target - v) * (1 - Math.exp(-dt / EASE_MS));
+      if (Math.abs(v) < 0.05 && target === 0) v = 0;
+      vRef.current = v;
+
+      const loop = loopWidthRef.current;
+      if (loop > 0 && v > 0) {
+        let x = xRef.current - (v * dt) / 1000;
+        if (-x >= loop) x += loop;
+        xRef.current = x;
+        el.style.transform = `translate3d(${x}px, 0, 0)`;
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, []);
 
   return (
     <Measured loading={loading} id="explore-ticker">
       <Box
+        onMouseEnter={() => (hovered.current = true)}
+        onMouseLeave={() => (hovered.current = false)}
         sx={{
           overflow: "hidden",
+          contain: "layout paint",
           maskImage: "linear-gradient(90deg, transparent 0, #000 3rem, #000 calc(100% - 3rem), transparent 100%)",
-          "&:hover .track": { animationPlayState: "paused" },
+          WebkitMaskImage: "linear-gradient(90deg, transparent 0, #000 3rem, #000 calc(100% - 3rem), transparent 100%)",
         }}
       >
         <Box
-          className="track"
+          ref={track}
           sx={{
             display: "flex",
-            gap: "0.75rem",
             width: "max-content",
-            animation: loading ? "none" : `explore-marquee ${list.length * 4}s linear infinite`,
-            "@keyframes explore-marquee": { from: { transform: "translateX(0)" }, to: { transform: "translateX(calc(-50% - 0.375rem))" } },
-            "@media (prefers-reduced-motion: reduce)": { animation: "none" },
+            willChange: "transform",
+            backfaceVisibility: "hidden",
+            transform: "translate3d(0, 0, 0)",
           }}
         >
-          {[...list, ...(loading ? [] : list)].map((a, i) => (
-            <Pill key={a.id + "-" + i} a={a} />
-          ))}
+          <Box ref={firstCopy} sx={{ display: "flex", gap: "0.75rem", pr: "0.75rem", flexShrink: 0 }}>
+            {list.map((a, i) => (
+              <Pill key={`a-${a.id}-${i}`} a={a} />
+            ))}
+          </Box>
+          <Box aria-hidden sx={{ display: "flex", gap: "0.75rem", pr: "0.75rem", flexShrink: 0 }}>
+            {list.map((a, i) => (
+              <Pill key={`b-${a.id}-${i}`} a={a} />
+            ))}
+          </Box>
         </Box>
       </Box>
     </Measured>

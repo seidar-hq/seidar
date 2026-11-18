@@ -12,6 +12,7 @@ import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import GlassDialog from "@/components/common/GlassDialog";
 import { useAlerts } from "@/components/common/Alerts";
 import { explorerTx, readableError, type TxStep } from "@/lib/tx";
+import { DEV_TESTNET } from "@/lib/wallets";
 
 const STATUS_TEXT: Record<TxStep["status"], string> = {
   queued: "Waiting",
@@ -26,7 +27,7 @@ const STATUS_TEXT: Record<TxStep["status"], string> = {
 };
 
 const labUrl = (xdr: string) =>
-  `https://laboratory.stellar.org/#txsigner?xdr=${encodeURIComponent(xdr)}&network=public`;
+  `https://laboratory.stellar.org/#txsigner?xdr=${encodeURIComponent(xdr)}&network=${DEV_TESTNET ? "test" : "public"}`;
 
 /** Step-by-step progress for one or more transactions, with explorer links on success. */
 export default function TxDialog({

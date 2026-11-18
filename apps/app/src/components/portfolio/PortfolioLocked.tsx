@@ -19,6 +19,7 @@ import { useWallet } from "@/wallet/WalletContext";
 
 const Root = styled(SectionCard)(({ theme }) => ({
   ...fadedBorder(theme),
+  borderRadius: "0.875rem",
   height: "38.5rem",
   [theme.breakpoints.down("sm")]: { height: "auto" },
 }));

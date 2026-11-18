@@ -4,6 +4,7 @@
 // the Swap page.
 
 import { useEffect, useMemo, useState } from "react";
+import { Asset, Networks } from "@stellar/stellar-sdk";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -101,10 +102,19 @@ export default function AssetTrade({ code, issuer, contract }: { code: string; i
   const tokens = useSwapTokens(address);
   const tx = useTxRunner();
 
-  const asset = useMemo(
-    () => tokens.find((t) => (contract ? t.contract === contract : t.code === code && (t.issuer ?? null) === issuer)) ?? null,
-    [tokens, code, issuer, contract],
-  );
+  const asset = useMemo(() => {
+    const listed = tokens.find((t) =>
+      contract ? t.contract === contract : t.code.toUpperCase() === code.toUpperCase() && (t.issuer ?? null) === issuer,
+    );
+    if (listed) return listed;
+    if (!tokens.length || !issuer || !/^G[A-Z2-7]{55}$/.test(issuer)) return null;
+    try {
+      const sac = new Asset(code, issuer).contractId(Networks.PUBLIC);
+      return { code, contract: sac, decimals: 7, name: null, issuer, balance: 0, usd: 0, price: null };
+    } catch {
+      return null;
+    }
+  }, [tokens, code, issuer, contract]);
 
   const [side, setSide] = useState<Side>("buy");
   const [otherC, setOtherC] = useState<string | null>(null);
@@ -149,7 +159,7 @@ export default function AssetTrade({ code, issuer, contract }: { code: string; i
 
   if (!asset) {
     return (
-      <SectionCard sx={{ gap: "0.75rem" }}>
+      <SectionCard sx={{ gap: "0.75rem", borderRadius: "0.875rem !important" }}>
         <Typography sx={{ fontSize: "1.125rem", fontWeight: 500, color: "common.black" }}>Buy / Sell {code}</Typography>
         <Typography variant="subtitle3" color="grey.200">
           {tokens.length ? `${code} can't be traded on Seidar yet.` : "Loading tokens…"}
@@ -227,7 +237,7 @@ export default function AssetTrade({ code, issuer, contract }: { code: string; i
   const ready = isConnected && (needsTrust ? !watchOnly && !addingTrust : !blocker);
 
   return (
-    <SectionCard sx={{ gap: "1rem" }}>
+    <SectionCard sx={{ gap: "1rem", borderRadius: "0.875rem !important" }}>
       <Box sx={{ display: "flex", gap: "0.375rem", p: "0.3125rem", borderRadius: "999rem", backgroundColor: "overlay.white04" }}>
         <SideButton side="buy" active={isBuy} onClick={() => (setSide("buy"), setAmount(""))} />
         <SideButton side="sell" active={!isBuy} onClick={() => (setSide("sell"), setAmount(""))} />

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useAlerts } from "@/components/common/Alerts";
 import {
   WATCH_ENABLED,
@@ -16,47 +16,33 @@ import {
 } from "@/lib/wallets";
 import { shortAddress } from "@/lib/format";
 import { apiFetch } from "@/lib/api";
+import { ensureSession, sessionToken } from "@/lib/session";
 
-// Wallet session for the whole app. Linked Stellar wallets are grouped into named portfolios.
-// One portfolio is active: the dashboard, earn and history follow its wallets, and one of its
-// wallets is the active signer. Inside the active portfolio the view can narrow to one wallet.
+// Single-wallet session for the app: one Stellar wallet is connected at a time. To inspect or
+// sign with another wallet, disconnect the current one and connect the new one.
 
 /** peer: over WalletConnect, the wallet app on the other end (shown instead of the WalletConnect logo). */
 export type LinkedWallet = { address: string; walletId: WalletKind; name: string; peer?: WalletPeer };
-export type Portfolio = { id: string; name: string; wallets: string[] };
-/** View inside the active portfolio: every wallet in it ("all") or one address. */
-export type PortfolioSelection = "all" | string;
 
 type WalletValue = {
-  /** Every linked wallet, across all portfolios. */
+  /** Single connected wallet in a 0- or 1-element array (kept for component compatibility). */
   wallets: LinkedWallet[];
-  portfolios: Portfolio[];
-  activePortfolio: Portfolio | null;
-  /** Wallets that belong to the active portfolio. */
+  /** Connected wallet's address in a 0- or 1-element array. */
+  portfolioAddresses: string[];
+  /** Connected wallet in a 0- or 1-element array. */
   portfolioWallets: LinkedWallet[];
-  /** Active signer address (null when the active portfolio has no wallet). */
+  /** Active signer address (null when disconnected). */
   address: string | null;
   activeWallet: LinkedWallet | null;
   isConnected: boolean;
+  /** True when the active wallet has a live Seidar session (watch-only test wallets count as signed in). */
+  signedIn: boolean;
   /** False until the saved wallet session has been read from localStorage. */
   ready: boolean;
-  portfolio: PortfolioSelection;
-  /** Addresses the current view covers. */
-  portfolioAddresses: string[];
-  setPortfolio: (p: PortfolioSelection) => void;
-  setActivePortfolio: (id: string) => void;
-  /** Creates a portfolio (optionally making it active) and returns its id. */
-  createPortfolio: (name: string, activate?: boolean) => string;
-  renamePortfolio: (id: string, name: string) => void;
-  /** Deletes a portfolio; its wallets move to `moveTo` (or stay linked in the first other portfolio). */
-  deletePortfolio: (id: string, moveTo?: string) => void;
-  moveWallet: (address: string, portfolioId: string) => void;
-  portfolioOf: (address: string) => Portfolio | null;
-  /** Opens the wallet picker and links (or re-activates) the chosen wallet in the active portfolio. */
+  /** Opens the wallet picker and connects (replacing any prior session). */
   openConnectModal: () => Promise<void>;
   /** Links a read-only mainnet address for testing (no signing). Dev builds only. */
   watchAddress: (address: string, name?: string) => boolean;
-  switchWallet: (address: string) => void;
   renameWallet: (address: string, name: string) => void;
   disconnect: (address?: string) => void;
   disconnectAll: () => void;
@@ -65,25 +51,15 @@ type WalletValue = {
 const noop = () => {};
 const WalletContext = createContext<WalletValue>({
   wallets: [],
-  portfolios: [],
-  activePortfolio: null,
+  portfolioAddresses: [],
   portfolioWallets: [],
   address: null,
   activeWallet: null,
   isConnected: false,
+  signedIn: false,
   ready: false,
-  portfolio: "all",
-  portfolioAddresses: [],
-  setPortfolio: noop,
-  setActivePortfolio: noop,
-  createPortfolio: () => "",
-  renamePortfolio: noop,
-  deletePortfolio: noop,
-  moveWallet: noop,
-  portfolioOf: () => null,
   openConnectModal: async () => {},
   watchAddress: () => false,
-  switchWallet: noop,
   renameWallet: noop,
   disconnect: noop,
   disconnectAll: noop,
@@ -91,10 +67,6 @@ const WalletContext = createContext<WalletValue>({
 
 const WALLETS_KEY = "seidar.wallets";
 const ACTIVE_KEY = "seidar.activeWallet";
-const PORTFOLIO_KEY = "seidar.portfolio";
-const PORTFOLIOS_KEY = "seidar.portfolios";
-const ACTIVE_PORTFOLIO_KEY = "seidar.activePortfolio";
-const DEFAULT_NAME = "My Portfolio";
 
 function load<T>(key: string, fallback: T): T {
   try {
@@ -118,63 +90,45 @@ const isLinkedWallet = (w: unknown): w is LinkedWallet =>
   !!walletMeta((w as LinkedWallet).walletId) &&
   ((w as LinkedWallet).walletId !== "watch" || WATCH_ENABLED);
 
-const newId = () => `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-
 export const walletLabel = (w: LinkedWallet) => w.name || `${displayMeta(w.walletId, w.peer)?.name ?? "Wallet"} ${shortAddress(w.address)}`;
-
-/** Every wallet sits in exactly one portfolio; there is always at least one portfolio. */
-function normalize(portfolios: Portfolio[], wallets: LinkedWallet[]): Portfolio[] {
-  const known = new Set(wallets.map((w) => w.address));
-  const seen = new Set<string>();
-  const out = (portfolios.length ? portfolios : [{ id: newId(), name: DEFAULT_NAME, wallets: [] }]).map((p) => ({
-    ...p,
-    wallets: p.wallets.filter((a) => known.has(a) && !seen.has(a) && (seen.add(a), true)),
-  }));
-  const orphans = wallets.map((w) => w.address).filter((a) => !seen.has(a));
-  if (orphans.length) out[0] = { ...out[0], wallets: [...out[0].wallets, ...orphans] };
-  return out;
-}
 
 export function WalletProvider({ children }: { children: React.ReactNode }) {
   const { successAlert, errorAlert } = useAlerts();
-  const [wallets, setWallets] = useState<LinkedWallet[]>([]);
-  const [portfolios, setPortfolios] = useState<Portfolio[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [address, setAddress] = useState<string | null>(null);
-  const [portfolio, setPortfolioState] = useState<PortfolioSelection>("all");
+  const [wallet, setWallet] = useState<LinkedWallet | null>(null);
   const [ready, setReady] = useState(false);
+  const [signedAddress, setSignedAddress] = useState<string | null>(null);
+  const currentAddress = useRef<string | null>(null);
 
-  // Public analytics: each linked wallet counts once a day (hashed server-side; watch-only never counts).
+  // Public analytics: counts the connected wallet once a day (hashed server-side; watch-only never counts).
   useEffect(() => {
+    if (!wallet || wallet.walletId === "watch") return;
     const day = new Date().toISOString().slice(0, 10);
-    for (const w of wallets) {
-      if (w.walletId === "watch") continue;
-      const key = `seidar.ping.${w.address}`;
-      try {
-        if (localStorage.getItem(key) === day) continue;
-        localStorage.setItem(key, day);
-      } catch {
-        continue;
-      }
-      void apiFetch("/api/analytics/ping", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ address: w.address }),
-      }).catch(() => {});
+    const key = `seidar.ping.${wallet.address}`;
+    try {
+      if (localStorage.getItem(key) === day) return;
+      localStorage.setItem(key, day);
+    } catch {
+      return;
     }
-  }, [wallets]);
+    void apiFetch("/api/analytics/ping", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ address: wallet.address }),
+    }).catch(() => {});
+  }, [wallet]);
 
-  // WalletConnect wallets linked before the wallet app was saved: read it from the live session.
-  const needsPeer = ready && wallets.some((w) => w.walletId === "wallet_connect" && !w.peer);
+  // WalletConnect wallet linked before the peer app was saved: read it from the live session.
+  const needsPeer = ready && wallet?.walletId === "wallet_connect" && !wallet.peer;
   useEffect(() => {
     if (!needsPeer) return;
     let off = false;
     const t = setTimeout(async () => {
       const peers = await kitWalletConnectPeers();
       if (off || !Object.keys(peers).length) return;
-      setWallets((prev) => {
-        const next = prev.map((w) => (w.walletId === "wallet_connect" && !w.peer && peers[w.address] ? { ...w, peer: peers[w.address] } : w));
-        save(WALLETS_KEY, next);
+      setWallet((prev) => {
+        if (!prev || prev.walletId !== "wallet_connect" || prev.peer || !peers[prev.address]) return prev;
+        const next = { ...prev, peer: peers[prev.address] };
+        save(WALLETS_KEY, [next]);
         return next;
       });
     }, 2000);
@@ -193,140 +147,66 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     try {
       const stored = load<unknown[]>(WALLETS_KEY, []).filter(isLinkedWallet);
-      const ps = normalize(load<Portfolio[]>(PORTFOLIOS_KEY, []), stored);
-      const pid = load<string | null>(ACTIVE_PORTFOLIO_KEY, null);
-      const active = ps.find((p) => p.id === pid) ?? ps[0];
-      const signer = load<string | null>(ACTIVE_KEY, null);
-      setWallets(stored);
-      setPortfolios(ps);
-      setActiveId(active.id);
-      setAddress(active.wallets.includes(signer ?? "") ? signer : (active.wallets[0] ?? null));
-      const view = load<PortfolioSelection>(PORTFOLIO_KEY, "all");
-      setPortfolioState(view === "all" || active.wallets.includes(view) ? view : "all");
-      save(PORTFOLIOS_KEY, ps);
-      save(ACTIVE_PORTFOLIO_KEY, active.id);
+      const activeAddr = load<string | null>(ACTIVE_KEY, null);
+      const picked = stored.find((w) => w.address === activeAddr) ?? stored[0] ?? null;
+      setWallet(picked);
+      currentAddress.current = picked?.address ?? null;
+      setSignedAddress(picked && (picked.walletId === "watch" || !!sessionToken(picked.address)) ? picked.address : null);
+      save(WALLETS_KEY, picked ? [picked] : []);
+      save(ACTIVE_KEY, picked?.address ?? null);
     } finally {
       setReady(true);
     }
   }, []);
 
-  /** Single write path: keeps portfolios normalized, the signer inside the active portfolio, and storage in sync. */
-  const commit = useCallback(
-    (next: { wallets?: LinkedWallet[]; portfolios?: Portfolio[]; activeId?: string; address?: string | null }) => {
-      const w = next.wallets ?? wallets;
-      const ps = normalize(next.portfolios ?? portfolios, w);
-      const active = ps.find((p) => p.id === (next.activeId ?? activeId)) ?? ps[0];
-      const wanted = next.address !== undefined ? next.address : address;
-      const signer = wanted && active.wallets.includes(wanted) ? wanted : (active.wallets[0] ?? null);
-      setWallets(w);
-      setPortfolios(ps);
-      setActiveId(active.id);
-      setAddress(signer);
-      save(WALLETS_KEY, w);
-      save(PORTFOLIOS_KEY, ps);
-      save(ACTIVE_PORTFOLIO_KEY, active.id);
-      save(ACTIVE_KEY, signer);
-      setPortfolioState((p) => {
-        const fixed = p === "all" || active.wallets.includes(p) ? p : "all";
-        save(PORTFOLIO_KEY, fixed);
-        return fixed;
-      });
-    },
-    [wallets, portfolios, activeId, address],
-  );
+  useEffect(() => {
+    if (!ready) return;
+    setSignedAddress(wallet && (wallet.walletId === "watch" || !!sessionToken(wallet.address)) ? wallet.address : null);
+  }, [ready, wallet]);
 
-  const setPortfolio = useCallback((p: PortfolioSelection) => {
-    setPortfolioState(p);
-    save(PORTFOLIO_KEY, p);
+  const commit = useCallback((next: LinkedWallet | null) => {
+    setWallet(next);
+    currentAddress.current = next?.address ?? null;
+    save(WALLETS_KEY, next ? [next] : []);
+    save(ACTIVE_KEY, next?.address ?? null);
   }, []);
 
-  const setActivePortfolio = useCallback(
-    (id: string) => {
-      if (id === activeId) return;
-      setPortfolio("all");
-      commit({ activeId: id });
+  /**
+   * Sign in with one SEP-53 message (no transaction, no fee). A live 7-day session means no prompt.
+   * If the signature is declined or fails, the wallet is disconnected so Connect Wallet starts clean.
+   */
+  const signInWallet = useCallback(
+    async (addr: string, walletId: WalletKind) => {
+      try {
+        await ensureSession(addr, walletId);
+        if (currentAddress.current === addr) setSignedAddress(addr);
+        return true;
+      } catch {
+        commit(null);
+        setSignedAddress((current) => (current === addr ? null : current));
+        void kitDisconnect();
+        return false;
+      }
     },
-    [activeId, commit, setPortfolio],
-  );
-
-  const createPortfolio = useCallback(
-    (name: string, activate = false) => {
-      const id = newId();
-      if (activate) setPortfolio("all");
-      commit({
-        portfolios: [...portfolios, { id, name: name.trim() || `Portfolio ${portfolios.length + 1}`, wallets: [] }],
-        activeId: activate ? id : undefined,
-      });
-      return id;
-    },
-    [portfolios, commit, setPortfolio],
-  );
-
-  const renamePortfolio = useCallback(
-    (id: string, name: string) => commit({ portfolios: portfolios.map((p) => (p.id === id ? { ...p, name: name.trim() || p.name } : p)) }),
-    [portfolios, commit],
-  );
-
-  const deletePortfolio = useCallback(
-    (id: string, moveTo?: string) => {
-      if (portfolios.length <= 1) return errorAlert({ message: "Keep at least one portfolio" });
-      const gone = portfolios.find((p) => p.id === id);
-      const rest = portfolios.filter((p) => p.id !== id);
-      const target = rest.find((p) => p.id === moveTo) ?? rest[0];
-      const ps = rest.map((p) => (p.id === target.id ? { ...p, wallets: [...p.wallets, ...(gone?.wallets ?? [])] } : p));
-      commit({ portfolios: ps, activeId: id === activeId ? target.id : activeId ?? undefined });
-    },
-    [portfolios, activeId, commit, errorAlert],
-  );
-
-  const moveWallet = useCallback(
-    (addr: string, portfolioId: string) =>
-      commit({
-        portfolios: portfolios.map((p) =>
-          p.id === portfolioId
-            ? { ...p, wallets: p.wallets.includes(addr) ? p.wallets : [...p.wallets, addr] }
-            : { ...p, wallets: p.wallets.filter((a) => a !== addr) },
-        ),
-      }),
-    [portfolios, commit],
-  );
-
-  const portfolioOf = useCallback((addr: string) => portfolios.find((p) => p.wallets.includes(addr)) ?? null, [portfolios]);
-
-  /** Adds `addr` to the active portfolio (moving it there if it sits in another one). */
-  const intoActive = useCallback(
-    (addr: string) =>
-      portfolios.map((p) =>
-        p.id === activeId
-          ? { ...p, wallets: p.wallets.includes(addr) ? p.wallets : [...p.wallets, addr] }
-          : { ...p, wallets: p.wallets.filter((a) => a !== addr) },
-      ),
-    [portfolios, activeId],
+    [commit],
   );
 
   const openConnectModal = useCallback(async () => {
     const r = await kitOpenAuthModal();
     if (!r) return;
     if ("error" in r) return errorAlert({ message: r.error });
-    const home = portfolios.find((p) => p.wallets.includes(r.address));
-    if (home) {
-      // Already linked: re-activate it where it lives (never move it between portfolios).
-      commit({ wallets: wallets.map((w) => (w.address === r.address ? { ...w, walletId: r.walletId, peer: r.peer } : w)), activeId: home.id, address: r.address });
-      return successAlert({ message: home.id === activeId ? "Wallet switched" : `Switched to ${home.name}` });
-    }
-    commit({ wallets: [...wallets, { address: r.address, walletId: r.walletId, name: "", ...(r.peer ? { peer: r.peer } : {}) }], portfolios: intoActive(r.address), address: r.address });
-    successAlert({ message: "Wallet connected" });
-  }, [wallets, portfolios, activeId, commit, intoActive, successAlert, errorAlert]);
+    const next: LinkedWallet = { address: r.address, walletId: r.walletId, name: "", ...(r.peer ? { peer: r.peer } : {}) };
+    commit(next);
+    if (await signInWallet(r.address, r.walletId)) successAlert({ message: "Wallet connected" });
+  }, [commit, successAlert, errorAlert, signInWallet]);
 
   const watchAddress = useCallback(
     (target: string, name = "Test wallet") => {
       if (!WATCH_ENABLED || !isStellarAddress(target)) return false;
-      const home = portfolios.find((p) => p.wallets.includes(target));
-      if (home) commit({ activeId: home.id, address: target });
-      else commit({ wallets: [...wallets, { address: target, walletId: "watch" as const, name }], portfolios: intoActive(target), address: target });
+      commit({ address: target, walletId: "watch" as const, name });
       return true;
     },
-    [wallets, portfolios, commit, intoActive],
+    [commit],
   );
 
   // Test hooks: /portfolio?watch=G... or window.seidar.watch("G...") in the console.
@@ -337,100 +217,52 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     if (q) setWatchQueued(q.trim());
   }, []);
   useEffect(() => {
-    if (!watchQueued || !activeId) return;
+    if (!watchQueued || !ready) return;
     watchAddress(watchQueued);
     setWatchQueued(null);
-  }, [watchQueued, activeId, watchAddress]);
+  }, [watchQueued, ready, watchAddress]);
   useEffect(() => {
     if (!WATCH_ENABLED) return;
     (window as unknown as { seidar?: object }).seidar = {
       watch: (a: string, name?: string) => watchAddress(a, name),
       wallets: () => load(WALLETS_KEY, []),
-      portfolios: () => load(PORTFOLIOS_KEY, []),
     };
   }, [watchAddress]);
 
-  const switchWallet = useCallback(
-    (target: string) => {
-      const home = portfolios.find((p) => p.wallets.includes(target));
-      if (!home) return errorAlert({ message: "Wallet not found" });
-      commit({ activeId: home.id, address: target });
-    },
-    [portfolios, commit, errorAlert],
-  );
-
   const renameWallet = useCallback(
-    (target: string, name: string) => commit({ wallets: wallets.map((w) => (w.address === target ? { ...w, name: name.trim() } : w)) }),
-    [wallets, commit],
-  );
-
-  const disconnect = useCallback(
-    (target?: string) => {
-      const which = target ?? address;
-      if (!which) return;
-      const next = wallets.filter((w) => w.address !== which);
-      commit({ wallets: next, address: which === address ? null : address });
-      if (next.length === 0) void kitDisconnect();
+    (target: string, name: string) => {
+      if (!wallet || wallet.address !== target) return;
+      commit({ ...wallet, name: name.trim() });
     },
-    [wallets, address, commit],
+    [wallet, commit],
   );
 
-  const disconnectAll = useCallback(() => {
-    commit({ wallets: [], address: null });
+  const disconnect = useCallback(() => {
+    commit(null);
+    setSignedAddress(null);
     void kitDisconnect();
   }, [commit]);
 
   const value = useMemo<WalletValue>(() => {
-    const activePortfolio = portfolios.find((p) => p.id === activeId) ?? null;
-    const inActive = activePortfolio?.wallets ?? [];
-    const portfolioWallets = inActive.map((a) => wallets.find((w) => w.address === a)).filter((w): w is LinkedWallet => !!w);
-    const activeWallet = wallets.find((w) => w.address === address) ?? null;
+    const list = wallet ? [wallet] : [];
+    const addresses = wallet ? [wallet.address] : [];
+    const signedIn = !!wallet && (wallet.walletId === "watch" || signedAddress === wallet.address);
     return {
-      wallets,
-      portfolios,
-      activePortfolio,
-      portfolioWallets,
-      address,
-      activeWallet,
-      isConnected: !!activeWallet,
+      wallets: list,
+      portfolioAddresses: addresses,
+      portfolioWallets: list,
+      address: wallet?.address ?? null,
+      activeWallet: wallet,
+      isConnected: !!wallet,
+      signedIn,
       ready,
-      portfolio,
-      portfolioAddresses: portfolio === "all" ? inActive : inActive.filter((a) => a === portfolio),
-      setPortfolio,
-      setActivePortfolio,
-      createPortfolio,
-      renamePortfolio,
-      deletePortfolio,
-      moveWallet,
-      portfolioOf,
       openConnectModal,
       watchAddress,
-      switchWallet,
       renameWallet,
       disconnect,
-      disconnectAll,
+      disconnectAll: disconnect,
     };
-  }, [
-    wallets,
-    portfolios,
-    activeId,
-    address,
-    ready,
-    portfolio,
-    setPortfolio,
-    setActivePortfolio,
-    createPortfolio,
-    renamePortfolio,
-    deletePortfolio,
-    moveWallet,
-    portfolioOf,
-    openConnectModal,
-    watchAddress,
-    switchWallet,
-    renameWallet,
-    disconnect,
-    disconnectAll,
-  ]);
+  }, [wallet, ready, signedAddress, openConnectModal, watchAddress, renameWallet, disconnect]);
 
   return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>;
 }

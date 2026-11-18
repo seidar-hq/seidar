@@ -216,7 +216,7 @@ export const bridgeTooltip = (theme: Theme) => ({
         padding: "0.625rem 0.750rem",
         borderRadius: "0.375rem",
         maxWidth: "17.500rem",
-        boxShadow: `0rem 0.250rem 0.750rem ${theme.palette.shadow.strong}`,
+        boxShadow: "none",
         "& .MuiTooltip-arrow": { color: theme.palette.sidebar.white },
       },
     },

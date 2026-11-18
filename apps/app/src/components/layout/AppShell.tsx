@@ -8,6 +8,7 @@ import { styled } from "@mui/material/styles";
 import Footer from "./Footer";
 import Header from "./Header";
 import SmoothScroll from "./SmoothScroll";
+import VersionBanner from "./VersionBanner";
 import { useWallet } from "@/wallet/WalletContext";
 import AgentPanel from "@/components/agent/AgentPanel";
 import { AGENT_DOCK_MIN, AGENT_PANEL_WIDTH, useAgent } from "@/components/agent/AgentContext";
@@ -69,6 +70,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </Box>
         <Footer />
       </Box>
+      <VersionBanner />
       {open && (
         <Box
           data-lenis-prevent

@@ -1,0 +1,27 @@
+[package]
+name = "seidar-automation-fork-tests"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Mainnet-fork tests for the automation contracts: real Blend Fixed v2.1 /
+# Reflector / Soroswap aggregator / Aqua / XOXNO ledger entries (the shared
+# fixture contracts/fork/fixtures/mainnet.json) loaded into a soroban test Env,
+# with the Seidar automation contracts registered on top.
+
+[lib]
+path = "src/lib.rs"
+doctest = false
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+soroban-ledger-snapshot = "28"
+stellar-accounts = { workspace = true }
+seidar-automation-iface = { workspace = true }
+seidar-account = { path = "../account" }
+seidar-guard = { path = "../guard" }
+seidar-strategy = { path = "../strategy" }
+seidar-automation-receiver = { path = "../receiver" }
+seidar-router = { path = "../router" }
+serde_json = "1"
+base64 = "0.22"

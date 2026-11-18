@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
@@ -32,8 +32,14 @@ export const TabsTrack = styled(Box, {
     borderRadius: "12.5rem",
     width: fullWidth ? "100%" : "fit-content",
     boxShadow: "none",
+    position: "relative",
   };
 });
+
+// The active pill slides between tabs (measured from the active tab's box) instead of jumping.
+// Moved with transform (GPU), so it keeps gliding even while the new tab's content is rendering.
+const SLIDE = "transform 320ms cubic-bezier(0.22, 1, 0.36, 1), width 320ms cubic-bezier(0.22, 1, 0.36, 1)";
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 type TabProps = {
   isActiveTab?: boolean;
@@ -47,9 +53,11 @@ type TabProps = {
 
 export const TabButton = styled(Box, {
   shouldForwardProp: (p) =>
-    !["isActiveTab", "padding", "color", "minWidth", "height", "isDarkMode", "fullWidth", "tabVariant"].includes(String(p)),
-})<TabProps>(({ isActiveTab = false, padding, theme, color, minWidth, height, fullWidth = false, tabVariant }) => {
+    !["isActiveTab", "padding", "color", "minWidth", "height", "isDarkMode", "fullWidth", "tabVariant", "slid"].includes(String(p)),
+})<TabProps & { slid?: boolean }>(({ isActiveTab = false, padding, theme, color, minWidth, height, fullWidth = false, tabVariant, slid = false }) => {
   const segment = tabVariant === SEGMENT_VARIANT;
+  // Once the sliding pill is measured it paints the active background; the tab itself stays clear.
+  const paint = isActiveTab && !slid;
   return {
     display: "flex",
     justifyContent: "center",
@@ -57,9 +65,11 @@ export const TabButton = styled(Box, {
     padding: padding || "0rem 0.5rem",
     height: height || "2.187rem",
     minWidth: minWidth || "auto",
-    backgroundColor: segment ? "transparent" : isActiveTab ? color || theme.palette.sidebar.primary : "transparent",
+    position: "relative",
+    zIndex: 1,
+    backgroundColor: segment ? "transparent" : paint ? color || theme.palette.sidebar.primary : "transparent",
     borderRadius: isActiveTab ? "12.5rem" : "0.5rem",
-    border: segment ? "none" : `0.0625rem solid ${isActiveTab ? theme.palette.overlay.white40 : "transparent"}`,
+    border: segment ? "none" : `0.0625rem solid ${paint ? theme.palette.overlay.white40 : "transparent"}`,
     cursor: "pointer",
     whiteSpace: "nowrap",
     ...(fullWidth ? { flex: 1 } : {}),
@@ -132,12 +142,65 @@ function Tabs({
 
   const segment = variant === SEGMENT_VARIANT;
 
+  // Sliding pill: measure the active tab; animate only after the first placement (no slide-in on load).
+  const track = useRef<HTMLDivElement | null>(null);
+  const btns = useRef<Record<string, HTMLDivElement | null>>({});
+  const [pill, setPill] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const [animate, setAnimate] = useState(false);
+  useIsoLayoutEffect(() => {
+    if (segment) return;
+    const place = () => {
+      const el = btns.current[activeTab];
+      if (!el) return setPill(null);
+      setPill({ left: el.offsetLeft, top: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight });
+    };
+    place();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(place) : null;
+    if (ro && track.current) {
+      ro.observe(track.current);
+      Object.values(btns.current).forEach((b) => b && ro.observe(b));
+    }
+    return () => ro?.disconnect();
+  }, [activeTab, segment, tabs.length]);
+  useEffect(() => {
+    if (!pill || animate) return;
+    const r = requestAnimationFrame(() => setAnimate(true));
+    return () => cancelAnimationFrame(r);
+  }, [pill, animate]);
+  const slid = !segment && !!pill;
+
   return (
     <Box sx={{ mb: 0 }}>
-      <TabsTrack color={color} fullWidth={fullWidth}>
+      <TabsTrack color={color} fullWidth={fullWidth} ref={track}>
+        {slid && (
+          <Box
+            aria-hidden
+            sx={(th) => ({
+              position: "absolute",
+              left: 0,
+              top: pill.top,
+              transform: `translateX(${pill.left}px)`,
+              willChange: "transform, width",
+              width: pill.width,
+              height: pill.height,
+              borderRadius: "12.5rem",
+              backgroundColor: color || th.palette.sidebar.primary,
+              border: `0.0625rem solid ${th.palette.overlay.white40}`,
+              boxSizing: "border-box",
+              transition: animate ? SLIDE : "none",
+              pointerEvents: "none",
+              zIndex: 0,
+              "@media (prefers-reduced-motion: reduce)": { transition: "none" },
+            })}
+          />
+        )}
         {tabs.map((t) => (
           <TabButton
             key={t.id}
+            ref={(el: HTMLDivElement | null) => {
+              btns.current[t.id] = el;
+            }}
+            slid={slid}
             color={color}
             isActiveTab={activeTab === t.id}
             padding={t.padding || "0rem 0.500rem"}
@@ -175,6 +238,7 @@ function Tabs({
             <Typography
               variant="body1"
               sx={{
+                transition: "color 240ms ease",
                 color:
                   activeTab === t.id
                     ? segment

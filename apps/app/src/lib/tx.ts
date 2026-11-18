@@ -6,7 +6,7 @@
 // app, an API error, a timeout), the outcome is read from the ledger by hash instead of guessed.
 
 import { apiFetch } from "./api";
-import { MAINNET_PASSPHRASE, WatchOnlyError, kitSignTransaction, type WalletKind } from "./wallets";
+import { DEV_TESTNET, NETWORK_PASSPHRASE, WatchOnlyError, kitSignTransaction, type WalletKind } from "./wallets";
 import { refreshBalances, settleBalances } from "@/wallet/useBalances";
 import { invalidateSharedMany, settleShared } from "./useShared";
 import { pushNote } from "@/components/layout/NotificationButton";
@@ -61,7 +61,7 @@ export function refreshAfterTx(address: string, kind?: string) {
   }, SETTLE_MS);
 }
 
-export const explorerTx = (hash: string) => `https://stellar.expert/explorer/public/tx/${hash}`;
+export const explorerTx = (hash: string) => `https://stellar.expert/explorer/${DEV_TESTNET ? "testnet" : "public"}/tx/${hash}`;
 
 export type StepStatus =
   | "queued"
@@ -203,7 +203,7 @@ function walletError(e: unknown): Error {
   return new TxError(readableError(msg));
 }
 
-const HORIZON = "https://horizon.stellar.org";
+const HORIZON = DEV_TESTNET ? "https://horizon-testnet.stellar.org" : "https://horizon.stellar.org";
 const SEND_TIMEOUT_MS = 75_000;
 const CONFIRM_WINDOW_MS = 90_000;
 
@@ -211,7 +211,7 @@ const CONFIRM_WINDOW_MS = 90_000;
 async function txHash(signed: string): Promise<string | null> {
   try {
     const { TransactionBuilder } = await import("@stellar/stellar-sdk");
-    return TransactionBuilder.fromXDR(signed, MAINNET_PASSPHRASE).hash().toString("hex");
+    return TransactionBuilder.fromXDR(signed, NETWORK_PASSPHRASE).hash().toString("hex");
   } catch {
     return null;
   }

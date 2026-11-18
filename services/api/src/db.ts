@@ -93,6 +93,11 @@ async function runSchema(): Promise<void> {
   if (d1) {
     const stmts = SQLITE_SCHEMA.split(";").map((s) => s.trim()).filter(Boolean);
     await d1.batch(stmts.map((s) => d1!.prepare(s).bind()));
+    try {
+      await d1.prepare("ALTER TABLE follows ADD COLUMN notify INTEGER NOT NULL DEFAULT 0").bind().all();
+    } catch {
+      /* column already exists on fresh or already-migrated D1 databases */
+    }
     return;
   }
   const p = getPool();
@@ -280,12 +285,82 @@ async function runSchema(): Promise<void> {
       params TEXT NOT NULL DEFAULT '{}',
       updated_at TEXT NOT NULL DEFAULT ''
     );
+    -- Automations (dev-only until the contracts are deployed; see automation.ts).
+    -- A user's Seidar smart accounts (OZ contract accounts); name is a display label only.
+    CREATE TABLE IF NOT EXISTS automation_accounts (
+      address TEXT PRIMARY KEY,
+      owner_wallet TEXT NOT NULL,
+      name TEXT NOT NULL DEFAULT '',
+      deploy_tx TEXT NOT NULL DEFAULT '',
+      network TEXT NOT NULL DEFAULT 'mainnet',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS automation_accounts_owner_idx ON automation_accounts (owner_wallet, created_at DESC);
+    -- One automation = a kind + the keeper rules it installed (verified on chain).
+    CREATE TABLE IF NOT EXISTS automations (
+      id SERIAL PRIMARY KEY,
+      account TEXT NOT NULL,
+      owner_wallet TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      pool TEXT NOT NULL DEFAULT '',
+      collateral TEXT NOT NULL DEFAULT '',
+      debt TEXT NOT NULL DEFAULT '',
+      config JSONB NOT NULL DEFAULT '{}',
+      rules JSONB NOT NULL DEFAULT '[]',
+      status TEXT NOT NULL DEFAULT 'active',
+      last_check_at TIMESTAMPTZ,
+      last_health DOUBLE PRECISION,
+      last_note TEXT NOT NULL DEFAULT '',
+      network TEXT NOT NULL DEFAULT 'mainnet',
+      tag TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    ALTER TABLE automations ADD COLUMN IF NOT EXISTS tag TEXT NOT NULL DEFAULT '';
+    CREATE INDEX IF NOT EXISTS automations_owner_idx ON automations (owner_wallet, id DESC);
+    CREATE INDEX IF NOT EXISTS automations_account_idx ON automations (account, status);
+    -- What the keeper did (or tried): one row per attempt.
+    CREATE TABLE IF NOT EXISTS automation_runs (
+      id SERIAL PRIMARY KEY,
+      automation_id INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      health_before DOUBLE PRECISION,
+      health_after DOUBLE PRECISION,
+      withdrawn TEXT,
+      repaid TEXT,
+      tx_hash TEXT,
+      status TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS automation_runs_auto_idx ON automation_runs (automation_id, id DESC);
     -- Wallet sign-in (auth.ts) and profiles (profiles.ts). Additive: new tables only.
     CREATE TABLE IF NOT EXISTS auth_nonces (nonce TEXT PRIMARY KEY, address TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL);
     CREATE TABLE IF NOT EXISTS auth_sessions (token_hash TEXT PRIMARY KEY, address TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL);
     CREATE INDEX IF NOT EXISTS auth_sessions_address_idx ON auth_sessions (address);
     CREATE TABLE IF NOT EXISTS profiles (address TEXT PRIMARY KEY, username TEXT, username_key TEXT UNIQUE, avatar TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
     CREATE TABLE IF NOT EXISTS token_watchlist (address TEXT NOT NULL, token TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (address, token));
+    -- Watchlist groups (profiles.ts): the wallet's named token lists, as one JSON array.
+    CREATE TABLE IF NOT EXISTS watchlist_groups (address TEXT PRIMARY KEY, groups TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL DEFAULT '');
+    -- Follows (profiles.ts): who follows whom between Seidar profiles, plus opt-in trade alert bell.
+    CREATE TABLE IF NOT EXISTS follows (
+      follower TEXT NOT NULL,
+      followee TEXT NOT NULL,
+      notify INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (follower, followee)
+    );
+    ALTER TABLE follows ADD COLUMN IF NOT EXISTS notify INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX IF NOT EXISTS follows_followee_idx ON follows (followee);
+    CREATE TABLE IF NOT EXISTS follow_trade_cursors (
+      address TEXT PRIMARY KEY,
+      last_op_id TEXT NOT NULL DEFAULT '',
+      checked_at TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE IF NOT EXISTS user_portfolios (
+      address TEXT PRIMARY KEY,
+      state TEXT NOT NULL DEFAULT '{}',
+      updated_at TEXT NOT NULL DEFAULT ''
+    );
   `);
 }
 
@@ -312,11 +387,23 @@ CREATE INDEX IF NOT EXISTS analytics_txs_created_idx ON analytics_txs (created_a
 CREATE TABLE IF NOT EXISTS analytics_wallets (hash TEXT PRIMARY KEY, first_day TEXT NOT NULL, last_day TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS analytics_active (day TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (day, hash));
 CREATE TABLE IF NOT EXISTS analytics_adjustments (id INTEGER PRIMARY KEY, params TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS automation_accounts (address TEXT PRIMARY KEY, owner_wallet TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', deploy_tx TEXT NOT NULL DEFAULT '', network TEXT NOT NULL DEFAULT 'mainnet', created_at ${TS});
+CREATE INDEX IF NOT EXISTS automation_accounts_owner_idx ON automation_accounts (owner_wallet, created_at DESC);
+CREATE TABLE IF NOT EXISTS automations (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, owner_wallet TEXT NOT NULL, kind TEXT NOT NULL, pool TEXT NOT NULL DEFAULT '', collateral TEXT NOT NULL DEFAULT '', debt TEXT NOT NULL DEFAULT '', config TEXT NOT NULL DEFAULT '{}', rules TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'active', last_check_at TEXT, last_health REAL, last_note TEXT NOT NULL DEFAULT '', network TEXT NOT NULL DEFAULT 'mainnet', tag TEXT NOT NULL DEFAULT '', created_at ${TS});
+CREATE INDEX IF NOT EXISTS automations_owner_idx ON automations (owner_wallet, id DESC);
+CREATE INDEX IF NOT EXISTS automations_account_idx ON automations (account, status);
+CREATE TABLE IF NOT EXISTS automation_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, automation_id INTEGER NOT NULL, kind TEXT NOT NULL, health_before REAL, health_after REAL, withdrawn TEXT, repaid TEXT, tx_hash TEXT, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created_at ${TS});
+CREATE INDEX IF NOT EXISTS automation_runs_auto_idx ON automation_runs (automation_id, id DESC);
 CREATE TABLE IF NOT EXISTS auth_nonces (nonce TEXT PRIMARY KEY, address TEXT NOT NULL, expires_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS auth_sessions (token_hash TEXT PRIMARY KEY, address TEXT NOT NULL, expires_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS auth_sessions_address_idx ON auth_sessions (address);
 CREATE TABLE IF NOT EXISTS profiles (address TEXT PRIMARY KEY, username TEXT, username_key TEXT UNIQUE, avatar TEXT, updated_at ${TS});
 CREATE TABLE IF NOT EXISTS token_watchlist (address TEXT NOT NULL, token TEXT NOT NULL, created_at ${TS}, PRIMARY KEY (address, token));
+CREATE TABLE IF NOT EXISTS watchlist_groups (address TEXT PRIMARY KEY, groups TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS follows (follower TEXT NOT NULL, followee TEXT NOT NULL, notify INTEGER NOT NULL DEFAULT 0, created_at ${TS}, PRIMARY KEY (follower, followee));
+CREATE INDEX IF NOT EXISTS follows_followee_idx ON follows (followee);
+CREATE TABLE IF NOT EXISTS follow_trade_cursors (address TEXT PRIMARY KEY, last_op_id TEXT NOT NULL DEFAULT '', checked_at TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS user_portfolios (address TEXT PRIMARY KEY, state TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL DEFAULT '');
 `;
 
 export type DbSessionGrant = {

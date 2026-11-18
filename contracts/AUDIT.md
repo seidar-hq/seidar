@@ -97,3 +97,92 @@ points back to the leverage contract, `pending` false, unstaged `exec_op` refuse
    open and a close build against mainnet before announcing it.
 6. Every ~100 days: `node contracts/scripts/extend-ttl.mjs <contract> 120` (simulate), then with
    `--send` and the deployer key.
+
+---
+
+# Automation contracts: audit (2026-11-12)
+
+Scope: `automation/` — `account` (OZ smart account), `guard` (OZ Policy), `strategy` (keeper entry
+points), `receiver` (Blend flash callback), `router` (user swaps + fee vault), `iface` (Blend v2 /
+SEP-40 / Soroswap / Aqua / XOXNO bindings + the shared swap/fee/position helpers). Ported from
+`real_seidar/contracts` (which the owner flagged as "not done well and unaudited even by AI") and
+re-audited iteratively against blend-contracts-v2 `main`, the OZ stellar-contracts rev `33b665bc`
+source, and the live Soroswap aggregator / XOXNO interfaces. The leverage contracts (`leverage/`,
+`receiver/`, `iface/`) are untouched and separate (their own iface, their own fork suite); the
+leverage WASMs still build to the audited mainnet hashes with the automation crates in the
+workspace.
+
+Threat model unchanged from `automation/SECURITY.md`; the trust boundary is a **compromised keeper**
+(it may sign anything) and a **phishing front end** (it may ask the owner to sign a bad rule). The
+guard is the only thing that makes the keeper's signature count. "Worst case the keeper does
+nothing" is the target.
+
+## Method
+
+The ported crates were first built and run against the real_seidar code as-is (baseline), with five
+adversarial tests added that each *assert the attack is refused*. Four of them FAILED on the ported
+code — i.e. the attacks worked — which located the findings below. The code was then fixed and the
+tests re-run until every test (including the adversarial ones) passes. Everything runs on a mainnet
+fork (`contracts/fork/fixtures/mainnet.json`) with the contracts registered as their **release
+WASMs**, so CPU/memory are metered as on chain; the account's `__check_auth` and the guard policy
+run for real (no mocked auth on keeper calls). Suite: `fork/tests/automation`, one binary.
+
+Baseline evidence (ported real_seidar code, the attack SUCCEEDS):
+- F1 unsigned keeper rule: `Ok(()); collateral 199999999999 -> 179999999995` (2,000 XLM moved with
+  no signature at all).
+- F2 stray receiver funds: `Ok(()); pocket holds 5000000000` (500 XLM left in the receiver, taken by
+  an outsider through a fake pool).
+- F3 boost past the owner's floor: `Ok(()); health 25000000 -> 15967070` (floor 2.0 bypassed).
+- F5 keeper's own swap venue: `it kept 19999999999 XLM for 3419545743 USDC` (~3.25% skimmed on every
+  action, above the owner's slippage bound).
+
+## Findings
+
+| # | Sev | Finding | Fix | Test |
+|---|---|---|---|---|
+| A1 | Critical | Keeper rule runs with no signature. OZ `do_check_auth` defers signer validation of any rule that has a policy to the policy, passing it the signers that actually authenticated. The ported guard ignored that list, so a keeper rule authorized any caller — the whole position was controllable by anyone. | `enforce` now requires the rule to have at least one signer and that every signer authenticated (`authenticated_signers.len() == context_rule.signers.len()`); `install` refuses a signer-less rule. | `exploits::a_keeper_rule_without_the_keepers_signature_is_refused`, `every_signer_of_a_keeper_rule_must_sign` |
+| A2 | Critical | Keeper chose the guard, the flash receiver and the swap venue. The strategy took `guard`, `receiver` and `aggregator` as arguments and `guard.arm` was permissionless, so a compromised keeper could run an action through a no-op "guard" that never settles, a fake receiver, or its own "aggregator" and pocket everything above the owner's bound. | The strategy pins the guard and deploys its own receiver in its constructor; `arm*`/`settle*` require `strategy.require_auth()`; the swap venue is the rule's `router` (returned by `arm`; the strategy has no aggregator argument). | `exploits::a_boost_cannot_skip_the_owners_floor`, `a_keeper_cannot_pick_its_own_swap_venue` |
+| A3 | High | Stray funds in the shared receiver drainable by a fake pool. `exec_op` ran whenever its strategy had staged an op, for whichever contract called back, without checking the loan arrived. | The receiver records its balance of the flash asset at `stage` and `exec_op` refuses (`NotFunded`) unless the loan is on top of it; `exec_op` also requires the staged pool to be the direct caller; a pool that returns without calling back leaves a staged op the strategy detects (`pending()` → `NotExecuted`). | `exploits::stray_funds_in_the_receiver_cannot_be_taken`, `a_pool_that_never_calls_back_reverts_the_action`, `only_the_strategy_stages_in_its_receiver` |
+| A4 | High | DCA / loose limit orders had no sandwich bound. A Swap rule's only guard was `min_rate`; a DCA order (buy regardless of price) sets `min_rate` to dust, so a compromised keeper could route it through a pool that returns almost nothing. | New `max_fill` marks a DCA rule; for it `arm_swap` adds an oracle floor — output worth at least the input minus slippage and fee, priced by the pool oracle (base asset = 1), fail-closed on a missing/stale price. A limit order (no `max_fill`) keeps its `min_rate` floor (works for feed-less tokens). `max_fill` also caps the size of one fill. | `actions::dca_slice_fills_within_the_oracle_floor`, `dca_slice_refused_through_a_thin_route` |
+| A5 | Medium | Approve rule granted the pool an unbounded allowance. `enforce_approve` only checked the spender and expiry. | The approve is allowed only while a guarded flash of the same rule is in flight (`st.fired`), and the amount is bounded by what that flash's requests actually pull from the account in that token. | covered by every flash test (protect/boost/close/switch all approve ≤ the pulled amount) |
+| A6 | Medium | One-shot rule spendable on a dust action. A phishing front end (or a keeper, within its rule) could fire a one-shot Switch/LpExit on a tiny amount and consume the owner's single-use rule. | one-shot Switch requires the flashed amount ≥ 99% of `min(max_amount, available collateral)`; LpExit must withdraw all shares. | `actions::keeper_switches_collateral_on_price`, `lp::keeper_exits_the_pool_when_price_falls_below_the_stop` |
+| A7 | Medium | Account could be bricked. OZ lets an account remove or expire the last rule that can authorize calls to itself, after which nothing — not even adding a rule back — can be authorized and every token is locked. One stray front-end click would do it. | `seidar-account` overrides `remove_context_rule` / `update_context_rule_valid_until` to refuse removing or expiring rule 0 (the owner's Default rule). The owner can still rotate its key. | compiles; rule 0 is installed in the constructor |
+| A8 | Low | Repay target not enforced. `settle` only checked that health rose, not that it reached the owner's target. | `GuardParams.min_hf` (when set for Repay) is checked in `settle` / `settle_x` (health ≥ min_hf as well as higher than before). | existing repay tests |
+| A9 | Low | Rule installable on the wrong target. A rule's `GuardParams` were not checked against the `CallContract` target it was installed on. | `install` checks the target matches the action, and that `strategy`/`router`/`pool` are three distinct addresses. The API rule builder mirrors every install bound so the owner gets a plain reason before signing. | `actions::guard_rejects_unsafe_rules_at_install`, `unwind::unwind_rule_install_bounds`, `lp::guard_refuses_unsafe_lp_rules_at_install` |
+| A10 | Low | Router admin hand-off was single-step; the aggregator could be set to the router itself; a swap to the router's own address was allowed. | `set_admin` proposes and `accept_admin` (new admin's auth) completes; `set_aggregator` and `swap` refuse the router's own address. | `fees::only_the_admin_moves_accrued_fees`, `router_refuses_*` |
+
+Design notes kept from the leverage external review and re-verified here:
+- The aggregator / swap venue may not be either swapped token (Soroban's direct-invoker rule would
+  let a "swap" that is a `transfer`/`approve` on the token skip the pre-authorized pull). The shared
+  `aggregator_swap` refuses it and measures output by balance.
+- Flash dust (`flash_dust`): the flash collateral is withdrawn and repaid with a d-token + 2-stroop
+  margin so no dust debt is left and the flash asset always nets a transfer to the account.
+- `settle` with no keeper record (owner ran the strategy through its own rule, or the host was only
+  recording auth in a simulation) checks nothing: there is no keeper action to hold to the rule.
+
+## Coverage (`cargo test --release -p seidar-automation-fork-tests`)
+
+73 passed, 0 failed, 5 ignored (CPU-benchmark helpers), 331 s, on real Blend Fixed v2.1, Reflector,
+XLM/USDC SACs, the Soroswap aggregator + the Soroswap/Aqua pools of its captured live routes, the
+Aqua XLM/USDC pool, and the XOXNO controller. Repay / Boost / Close / Switch / Swap (limit + DCA) /
+Unwind / Aqua LP compound + exit / XOXNO repay/close/switch/boost, each with its refusals; the fee
+split; and the five exploit tests (F1–F5), each asserting the baseline attack is now refused. CPU is
+asserted < 100M per action in the harness (e.g. a DCA slice ~14M, a repay ~29M, XOXNO 4-leg ~75M).
+
+Residual / out of scope (needs an external auditor or owner decision):
+- No external/professional audit; the fork suite is not formal verification and runs at protocol 28
+  (host cap; mainnet is 29) — re-run on a fresh snapshot before mainnet.
+- OZ `stellar-accounts` rev `33b665bc` is itself unaudited by us; the pin is kept.
+- XOXNO / Aqua route bytes are opaque; the guard bounds the outcome by value, not the route.
+- XOXNO fork coverage is hub 1 / spoke 1 (+ a 4-leg account); re-measure CPU before other
+  hubs/spokes (~5M per extra leg).
+- A phishing front end can still get an owner to sign a bad rule; the guard bounds what the rule then
+  allows, but the owner must read what they sign.
+
+## Deployment (when the owner is ready; testnet first)
+
+Not deployed on any network. `scripts/deploy-automation.mjs <testnet|mainnet>` uploads and deploys
+`router`, `guard`, `account` (code only) and `strategy` (which deploys its receiver), then prints
+the addresses + the account WASM hash for `services/api` env (`SEIDAR_GUARD/STRATEGY/RECEIVER/
+ROUTER/KEEPER`, `SEIDAR_ACCOUNT_WASM_HASH`) and the UI flag `NEXT_PUBLIC_ENABLE_AUTOMATIONS=1`. The
+keeper runs as its own process: `KEEPER_SECRET=S... npm run keeper --workspace @seidar/api`.

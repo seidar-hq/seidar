@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import AppBar from "@mui/material/AppBar";
 import Box from "@mui/material/Box";
 import Drawer from "@mui/material/Drawer";
@@ -21,11 +21,10 @@ import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownR
 import MenuRoundedIcon from "@mui/icons-material/MenuRounded";
 import SavingsOutlinedIcon from "@mui/icons-material/SavingsOutlined";
 import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
-import { DISCOVER_ENABLED, EXPLORE_ENABLED } from "@/lib/features";
+import { AUTOMATIONS_ENABLED, DISCOVER_ENABLED, EXPLORE_ENABLED } from "@/lib/features";
 import TravelExploreOutlinedIcon from "@mui/icons-material/TravelExploreOutlined";
+import AutoModeOutlinedIcon from "@mui/icons-material/AutoModeOutlined";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
-import ShowChartOutlinedIcon from "@mui/icons-material/ShowChartOutlined";
-import SwapHorizOutlinedIcon from "@mui/icons-material/SwapHorizOutlined";
 import HeaderWallet from "@/components/wallet/HeaderWallet";
 import { DerivativesDropdownIcon, SearchIcon, SwapDropdownIcon } from "@/components/icons/HeaderIcons";
 import { useThemeMode } from "@/theme/ThemeModeContext";
@@ -206,7 +205,13 @@ const ALL_NAV: NavEntry[] = [
   },
   { title: "Trade", value: "/trade-swap", lightIcon: "/assets/nav/tradeSwapLightIcon.svg", darkIcon: "/assets/nav/tradeSwapDarkIcon.svg" },
   { title: "Earn", value: "/earn", lightIcon: "/assets/nav/earnLightIcon.svg", darkIcon: "/assets/nav/earnDarkIcon.svg" },
-  { title: "History", value: "/transactions", lightIcon: "/assets/nav/transactionsIcon.svg", darkIcon: "/assets/nav/transactionsDarkIcon.svg" },
+  {
+    title: "Automations",
+    value: "/automations",
+    lightIcon: "/assets/nav/dashboardIcon.svg",
+    darkIcon: "/assets/nav/dashboardDarkIcon.svg",
+    IconComponent: AutoModeOutlinedIcon,
+  },
   {
     title: "Settings",
     value: "/settings",
@@ -216,9 +221,9 @@ const ALL_NAV: NavEntry[] = [
   },
 ];
 
-// Explore and Discover are listed only when they are enabled (lib/features.ts).
+// Home, Discover and Automations are listed only when they are enabled (lib/features.ts).
 const NAV = ALL_NAV.filter(
-  (n) => (EXPLORE_ENABLED || n.value !== "/explore") && (DISCOVER_ENABLED || n.value !== "/discover"),
+  (n) => (EXPLORE_ENABLED || n.value !== "/explore") && (DISCOVER_ENABLED || n.value !== "/discover") && (AUTOMATIONS_ENABLED || n.value !== "/automations"),
 );
 
 const TRADE_ITEMS: SubEntry[] = [
@@ -231,11 +236,6 @@ const EARN_ITEMS: SubEntry[] = [
   { title: "Lend & Borrow", subtitle: "Lend or borrow with ease.", path: "/earn/lending&borrow", Icon: HandshakeOutlinedIcon },
   { title: "Pools", subtitle: "Provide liquidity to DEX pools.", path: "/earn/pools", Icon: WaterOutlinedIcon },
   { title: "Vaults", subtitle: "Automated yield strategies.", path: "/earn/vaults", Icon: SavingsOutlinedIcon },
-];
-
-const HISTORY_ITEMS: SubEntry[] = [
-  { title: "Transactions", subtitle: "Swaps, bridges, transfers.", path: "/transactions?tab=transaction", Icon: SwapHorizOutlinedIcon },
-  { title: "Positions", subtitle: "Staking, lending, liquidity.", path: "/transactions?tab=positions", Icon: ShowChartOutlinedIcon },
 ];
 
 const menuPaperSx = (theme: Theme, minWidth: string) => ({
@@ -258,19 +258,16 @@ export default function Header() {
   const theme = useTheme();
   const router = useRouter();
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const { isDarkMode } = useThemeMode();
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [earnAnchor, setEarnAnchor] = useState<HTMLElement | null>(null);
   const [tradeAnchor, setTradeAnchor] = useState<HTMLElement | null>(null);
-  const [historyAnchor, setHistoryAnchor] = useState<HTMLElement | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
 
   const earnTimer: HoverTimer = useRef(null);
   const tradeTimer: HoverTimer = useRef(null);
-  const historyTimer: HoverTimer = useRef(null);
 
   const scheduleClose = (timer: HoverTimer, close: () => void) => {
     if (timer.current) clearTimeout(timer.current);
@@ -300,13 +297,9 @@ export default function Header() {
     setDrawerOpen(false);
   };
 
-  const historyTab = searchParams.get("tab") === "positions" ? "positions" : "transaction";
-  const isHistoryItemActive = (path: string) => pathname.startsWith("/transactions") && path.includes(`tab=${historyTab}`);
-
   const activeSubLabel = (value: string) => {
     if (value === "/trade-swap") return TRADE_ITEMS.find((i) => pathname.startsWith(i.path))?.title ?? null;
     if (value === "/earn") return EARN_ITEMS.find((i) => pathname.startsWith(i.path))?.title ?? null;
-    if (value === "/transactions") return historyTab === "positions" ? "Positions" : "Transactions";
     return null;
   };
 
@@ -397,9 +390,8 @@ export default function Header() {
                 const active = isActive(item.value);
                 const isEarn = item.value === "/earn";
                 const isTrade = item.value === "/trade-swap";
-                const isHistory = item.value === "/transactions";
                 const sub = active ? activeSubLabel(item.value) : null;
-                const open = (isEarn && earnAnchor) || (isTrade && tradeAnchor) || (isHistory && historyAnchor);
+                const open = (isEarn && earnAnchor) || (isTrade && tradeAnchor);
                 return (
                   <NavItem
                     key={item.value}
@@ -411,20 +403,15 @@ export default function Header() {
                       } else if (isTrade) {
                         cancelClose(tradeTimer);
                         setTradeAnchor(e.currentTarget);
-                      } else if (isHistory) {
-                        cancelClose(historyTimer);
-                        setHistoryAnchor(e.currentTarget);
                       }
                     }}
                     onMouseLeave={() => {
                       if (isEarn) scheduleClose(earnTimer, () => setEarnAnchor(null));
                       else if (isTrade) scheduleClose(tradeTimer, () => setTradeAnchor(null));
-                      else if (isHistory) scheduleClose(historyTimer, () => setHistoryAnchor(null));
                     }}
                     onClick={(e) => {
                       if (isEarn) setEarnAnchor(e.currentTarget);
                       else if (isTrade) setTradeAnchor(e.currentTarget);
-                      else if (isHistory) setHistoryAnchor(e.currentTarget);
                       else navigate(item.value);
                     }}
                   >
@@ -458,7 +445,7 @@ export default function Header() {
                         </Typography>
                       </>
                     )}
-                    {(isEarn || isTrade || isHistory) && (
+                    {(isEarn || isTrade) && (
                       <KeyboardArrowDownRoundedIcon
                         sx={{
                           fontSize: "1rem",
@@ -500,7 +487,6 @@ export default function Header() {
 
 
         {subMenu(earnAnchor, () => setEarnAnchor(null), earnTimer, EARN_ITEMS, (p) => pathname.startsWith(p))}
-        {subMenu(historyAnchor, () => setHistoryAnchor(null), historyTimer, HISTORY_ITEMS, isHistoryItemActive)}
         {subMenu(tradeAnchor, () => setTradeAnchor(null), tradeTimer, TRADE_ITEMS, (p) => pathname.startsWith(p))}
 
       </Root>

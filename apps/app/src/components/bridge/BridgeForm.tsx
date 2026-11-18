@@ -59,6 +59,8 @@ const CHAIN_LOGO: Record<string, string> = {
   BSC: "bsc",
   TRX: "tron",
   SOL: "solana",
+  UNI: "unichain",
+  LIN: "linea",
   SUI: "sui",
 };
 export const chainLogo = (c: string) => (CHAIN_LOGO[c] ? `https://icons.llamao.fi/icons/chains/rsz_${CHAIN_LOGO[c]}.jpg` : STELLAR_LOGO);
@@ -295,7 +297,7 @@ export default function BridgeForm({ state, setState }: { state: BridgeState; se
               />
               {quoting && <CircularProgress size={18} />}
               {chain && token ? (
-                <TokenChip symbol={token.symbol} chain={chain.chain} onClick={() => setPicker("source")} />
+                <TokenChip symbol={token.symbol} chain={chain.chain} contract={token.tokenAddress} onClick={() => setPicker("source")} />
               ) : (
                 <Button variant="outlined" color="cancel" onClick={() => setPicker("source")} disabled={!sources.length} sx={{ borderRadius: "999rem" }}>
                   Select token

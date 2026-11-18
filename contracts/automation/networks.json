@@ -1,0 +1,59 @@
+{
+  "note": "Pin pool/oracle addresses + WASM hashes per network. CI fails the build on drift.",
+  "testnet": {
+    "deployer": "GCG5YFBE2CUOO2ZRP275NYBSRG3Y7WVJGPHQKDBZKZ7QTAE263QV5IJE",
+    "blend_oracle": "CAZOKR2Y5E2OSWSIBRVZMJ47RUTQPIGVWSAQ2UISGAVC46XKPGDG5PKI",
+    "reflector_testnet": {
+      "note": "Verified 2026-10-08 via reflector.network/docs.",
+      "external": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
+      "stellar_pubnet": "CAVLP5DH2GJPZMVO7IJY4CVOD5MWEFTJFVPD2YY2FQXOQHRGHK4D6HLP",
+      "forex": "CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W",
+      "decimals": 14
+    },
+    "xoxno_pool": null,
+    "xoxno_note": "XOXNO is mainnet only.",
+    "soroswap_router": "CCJUD55AG6W5HAI5LRVNKAE5WDP5XGZBUDS5WNTIVDU7O264UZZE7BRD",
+    "blend_pool": "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF",
+    "automation": {
+      "note": "Deployed 2026-10-16 (aggregator routes + service fees); live keeper e2e (scripts/automation-live-e2e.ts) passed against these.",
+      "aggregator": "CCH3TC4BBAXVJMDNKQG44PWLI4OUN4JQ3CNCHN5JA2LM6LCJF5YJPHB3",
+      "router": "CD6WL7ZJT4ETXCSN64EWMTJ4O3OMALMD43XTC3ZR4EB53GSGANBTF2LV",
+      "router_note": "Seidar router (user swaps with fee + fee vault); strategy fee_to = router, fee_bps = 30.",
+      "aggregator_note": "Mainnet Soroswap aggregator WASM 437653…3190 deployed by Seidar (Soroswap's testnet aggregator is the older interface); routers: Soroswap CCJUD55…7BRD, Aqua CBCFTQS…6GD; treasury = itself.",
+      "guard": "CCIY2YEDJ2FZ7VCOSB2M4JRMEJMP45IEHYD6ILNLAF3PS2BSAJL2WSB2",
+      "strategy": "CD6JM3XRJWWWZTWQUOBOM2APA7MB6FLH3SWMTW4AF2FDVGBZEUHSTD4A",
+      "receiver": "CANXUKYM4H23DW74BVP6JY34SQ5FD5MONAGCOI4EHTUCEUPRRA57CHFU",
+      "keeper": "GA2V3DHJALCSRYN4OZUFXG7DMPQWOQJE6JLAALNQS27ZBJ4VBYPVGBG6"
+    }
+  },
+  "mainnet": {
+    "blend_pool": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
+    "blend_pool_note": "Fixed v2.1, the pool the fork suite runs on. Every Blend pool is listed in services/api/src/pools.ts PINNED_POOLS; automations run where the pool status allows borrowing (flash loans).",
+    "blend_oracle": "CCVTVW2CVA7JLH4ROQGP3CU4T3EXVCK66AZGSM4MUQPXAI4QHCZPOATS",
+    "reflector": {
+      "note": "Verified 2026-10-08 via reflector.network/docs + Stellar Docs oracle-providers. All decimals 14, 5min sampling, 24h retention.",
+      "external": "CAFJZQWSED6YAWZU3GWRTOCNPPCGBN32L7QV43XX5LZLFTK6JLN34DLN",
+      "stellar_pubnet": "CALI2BYU2JE6WVRUFYTS6MSBNEHGJ35P4AVCZYF3B6QOE3QKOB2PLE6M",
+      "forex": "CBKGPWGKSKZF52CFHMTRR23TBWTPMRDIYZ4O2P5VS65BMHYH4DXMCJZC",
+      "decimals": 14
+    },
+    "aqua": {
+      "note": "Verified 2026-10-08 via Soroswap token-list v1.5.1.",
+      "code": "AQUA",
+      "issuer": "GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA",
+      "contract": "CAUIKL3IYGMERDRUN6YSCLWVAKIFG5Q4YJHUKM4S4NJZQIA3BAS6OJPK",
+      "decimals": 7
+    },
+    "xoxno_controller": "CAUCMIN5KSXEVZ7NMXR3LZATGD5EFIEUI5XWTFLYRO2R5OTXI22WE5JX",
+    "soroswap_router": "CAG5LRYQ5JVEUI5TEID72EYOVX44TTUJT5BQR2J6J77FH65PCCFAJDDH",
+    "soroswap_aggregator": "CARVQXFP4JF5ELLXUMQ6DALR346YVGBMQOHB4ENA7SSVXAYABXLBDDC4"
+  },
+  "automation": {
+    "note": "Seidar automation (OZ smart account + guard policy + strategy + flash receiver). Mainnet-fork tested (contracts/fork). Not deployed yet: set addresses after deploy and audit.",
+    "account_wasm_hash": null,
+    "guard": null,
+    "strategy": null,
+    "receiver": null,
+    "keeper": null
+  }
+}

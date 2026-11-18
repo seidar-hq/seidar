@@ -42,7 +42,9 @@ html {
   font-size: 16px;
   max-width: 100vw;
   overflow-x: hidden;
-  overflow-y: auto;
+  /* `scroll`, not `auto`: MUI dialogs lock the page by hiding this scroll container, and that
+     only works (without the navbar shifting) when the document itself owns the scrollbar. */
+  overflow-y: scroll;
   background-color: var(--app-bg, #121212);
 }
 
@@ -71,7 +73,7 @@ a {
   }
 }
 
-/* Dark, thin scrollbars everywhere (tables, dialogs, lists). */
+/* Dark, thin scrollbars inside inner scroll containers (tables, dialogs, lists). */
 * {
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
@@ -86,4 +88,17 @@ a {
 *::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.18);
   border-radius: 8px;
+}
+
+/* Hide the page side scrollbar across all pages while keeping scrolling enabled. */
+html,
+body {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }

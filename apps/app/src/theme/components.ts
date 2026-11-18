@@ -344,6 +344,9 @@ export const getComponents = (d: AppColors, g: PaletteMode): Components<Omit<The
       ],
     },
     MuiTooltip: {
+      defaultProps: {
+        arrow: true,
+      },
       styleOverrides: {
         // Solid fill + one border colour shared by the box and its arrow. MUI already sets the arrow
         // 1px over the box's border, so with a solid fill the two read as one shape (no seam).
@@ -359,7 +362,7 @@ export const getComponents = (d: AppColors, g: PaletteMode): Components<Omit<The
           lineHeight: "120%",
           letterSpacing: "-0.015rem",
           border: `0.0625rem solid ${g === "dark" ? TOOLTIP_DARK_BORDER : "rgba(0, 0, 0, 0.08)"}`,
-          boxShadow: `0 0.75rem 1.875rem ${d.shadow.elevated}`,
+          boxShadow: "none",
         },
         arrow: {
           color: g === "dark" ? TOOLTIP_DARK : d.sidebar.white,

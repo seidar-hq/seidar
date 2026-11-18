@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useState } from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -14,16 +14,14 @@ import { styled } from "@mui/material/styles";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import KeyboardArrowDown from "@mui/icons-material/KeyboardArrowDown";
 import SwapVertRoundedIcon from "@mui/icons-material/SwapVertRounded";
-import QRCode from "qrcode";
 import Tabs from "@/components/common/Tabs";
 import TokenLogo from "@/components/common/TokenLogo";
 import Shimmer from "@/components/common/Shimmer";
 import TxDialog from "@/components/tx/TxDialog";
 import { useTxRunner } from "@/components/tx/useTxRunner";
-import { CopyButton } from "@/components/wallet/WalletParts";
 import { apiJson } from "@/lib/api";
-import { formatAmount, formatUsd, shortAddress } from "@/lib/format";
-import { buildPayment, buildTrustline, cleanAmount, hasTrustline } from "@/lib/payment";
+import { formatAmount, formatUsd } from "@/lib/format";
+import { buildTrustline, cleanAmount, hasTrustline } from "@/lib/payment";
 import { postJson, toBase } from "@/lib/tx";
 import { useShared } from "@/lib/useShared";
 import { useBalances } from "@/wallet/useBalances";
@@ -31,6 +29,8 @@ import { useWallet } from "@/wallet/WalletContext";
 import { SWAP_TABS, SwapAccordion, SwapDetails, SwapSummary } from "./SwapLockedWidget";
 import TokenSelectDialog, { type SwapToken } from "./TokenSelectDialog";
 import { useSwapTokens } from "./useSwapTokens";
+import { ReceiveFlow, SendFlow } from "./TransferFlows";
+import InsightsTab from "./InsightsTab";
 import { fromBase, useSwapQuote, useTrustline } from "./useSwapQuote";
 
 // ---------- DEX venues (swaps always route across all of them: Auto) ----------
@@ -51,7 +51,7 @@ const Root = styled(Box)(({ theme }) => ({
   minHeight: "38.5rem",
   display: "flex",
   flexDirection: "column",
-  borderRadius: "1.5rem",
+  borderRadius: "0.875rem",
   backgroundColor: theme.palette.surfaceBg.section,
   overflow: "hidden",
 }));
@@ -122,7 +122,9 @@ const SlippageBox = styled(Box)(({ theme }) => ({
   display: "flex",
   alignItems: "center",
   gap: "0.25rem",
-  width: "8rem",
+  width: "6rem",
+  flexShrink: 1,
+  minWidth: "4.5rem",
   height: "2.5rem",
   padding: "0.5rem 0.75rem",
   borderRadius: "6.25rem",
@@ -390,8 +392,8 @@ function SwapPanel({ tokens, onPairChange }: { tokens: SwapToken[]; onPairChange
       </Box>
 
       <SpaceRow>
-        <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
-          <Typography variant="subtitle3" color="sidebar.heading">
+        <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem", flexShrink: 0 }}>
+          <Typography variant="subtitle3" color="sidebar.heading" sx={{ whiteSpace: "nowrap" }}>
             Max Slippage
           </Typography>
           <Tooltip title="The swap reverts if the price moves against you by more than this percentage." arrow placement="top">
@@ -500,163 +502,46 @@ function SwapPanel({ tokens, onPairChange }: { tokens: SwapToken[]; onPairChange
   );
 }
 
-// ---------- Send ----------
+/** A tab added after Swap / Send / Receive by the page hosting the widget (e.g. Portfolio's Tokens). */
+export type ExtraTab = { id: string; label: string; node: React.ReactNode };
 
-function SendPanel({ tokens }: { tokens: SwapToken[] }) {
-  const balBusy = useBalanceBusy();
-  const { activeWallet } = useWallet();
-  const tx = useTxRunner();
-  const held = useMemo(() => tokens.filter((t) => t.balance > 0), [tokens]);
-  const [tokenC, setTokenC] = useState<string | null>(null);
-  const [amount, setAmount] = useState("");
-  const [to, setTo] = useState("");
-  const [memo, setMemo] = useState("");
-  const [picker, setPicker] = useState(false);
-  const token = held.find((t) => t.contract === tokenC) ?? held[0] ?? null;
-  const watchOnly = activeWallet?.walletId === "watch";
-  const clean = cleanAmount(amount);
-  const tooMuch = !!token && !!clean && Number(clean) > token.balance;
-  const validTo = /^G[A-Z2-7]{55}$/.test(to.trim());
+const TAB_IN = {
+  animation: "seidarSwapTabIn 450ms cubic-bezier(.22,.9,.3,1) both",
+  "@keyframes seidarSwapTabIn": {
+    from: { opacity: 0, transform: "translateY(8px)" },
+    to: { opacity: 1, transform: "none" },
+  },
+  "@media (prefers-reduced-motion: reduce)": { animation: "none" },
+} as const;
 
-  const send = async () => {
-    if (!activeWallet || !token || !clean) return;
-    const ok = await tx.runSingle(`Send ${token.code}`, `Send ${clean} ${token.code} to ${shortAddress(to.trim())}`, activeWallet, () =>
-      buildPayment({ from: activeWallet.address, to: to.trim(), code: token.code, issuer: token.issuer, amount: clean, memo }),
-      { kind: "send", protocol: "stellar" },
-    );
-    if (ok) {
-      setAmount("");
-      setTo("");
-      setMemo("");
-    }
-  };
-
-  let cta = "SEND";
-  if (watchOnly) cta = "WATCH-ONLY WALLET CANNOT SEND";
-  else if (!token) cta = "NO TOKENS TO SEND";
-  else if (!clean) cta = "ENTER AMOUNT";
-  else if (tooMuch) cta = `INSUFFICIENT ${token.code}`;
-  else if (!validTo) cta = "ENTER RECIPIENT";
-
-  return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", p: "1.25rem 1rem 1rem" }}>
-      <Panel>
-        <Typography variant="subtitle1" color="grey.200">
-          Amount
-        </Typography>
-        <SpaceRow>
-          <AmountInput
-            placeholder="0"
-            value={amount}
-            inputProps={{ inputMode: "decimal" }}
-            onChange={(e) => /^\d*\.?\d*$/.test(e.target.value) && setAmount(e.target.value)}
-          />
-          <TokenButton token={token} onClick={() => setPicker(true)} />
-        </SpaceRow>
-        <SpaceRow>
-          <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
-            <Typography variant="subtitle3" color={tooMuch ? "error.main" : "grey.200"}>
-              Balance:{" "}
-              <Shimmer on={balBusy} width="3.5rem" height="0.875rem">
-                {token ? formatAmount(token.balance, 4) : "0"}
-              </Shimmer>
-            </Typography>
-            {token && (
-              <SmallPill
-                onClick={() => setAmount(String(Math.max(0, Number((token.balance - (token.code === "XLM" && !token.issuer ? 2 : 0)).toFixed(7)))))}
-              >
-                MAX
-              </SmallPill>
-            )}
-          </Box>
-          <Typography variant="subtitle3" color="grey.200">
-            ≈{formatUsd(token?.price ? Number(amount || 0) * token.price : 0)}
-          </Typography>
-        </SpaceRow>
-      </Panel>
-      <Panel>
-        <Typography variant="subtitle1" color="grey.200">
-          Recipient
-        </Typography>
-        <InputBase
-          value={to}
-          onChange={(e) => setTo(e.target.value)}
-          placeholder="Stellar address (G…)"
-          sx={{ fontSize: "0.9375rem", color: "common.black" }}
-        />
-        {to && !validTo && (
-          <Typography variant="caption" color="error.main">
-            Enter a valid Stellar address.
-          </Typography>
-        )}
-      </Panel>
-      <Panel>
-        <Typography variant="subtitle1" color="grey.200">
-          Memo (optional)
-        </Typography>
-        <InputBase
-          value={memo}
-          inputProps={{ maxLength: 28 }}
-          onChange={(e) => setMemo(e.target.value)}
-          placeholder="Required by some exchanges"
-          sx={{ fontSize: "0.9375rem", color: "common.black" }}
-        />
-      </Panel>
-      <MainButton variant="solid" color="primary" fullWidth disabled={cta !== "SEND"} onClick={() => void send()}>
-        {cta}
-      </MainButton>
-      <TokenSelectDialog open={picker} onClose={() => setPicker(false)} tokens={held} selected={token?.contract} onSelect={(t) => setTokenC(t.contract)} onlyHeld />
-      <TxDialog {...tx.dialog} />
-    </Box>
-  );
-}
-
-// ---------- Receive ----------
-
-function ReceivePanel() {
-  const { activeWallet } = useWallet();
-  const [qr, setQr] = useState<string | null>(null);
-  const address = activeWallet?.address ?? "";
-
-  useEffect(() => {
-    if (!address) return;
-    void QRCode.toDataURL(address, { margin: 1, width: 360, color: { dark: "#111111", light: "#FFFFFF" } }).then(setQr);
-  }, [address]);
-
-  return (
-    <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "1.25rem", p: "1.75rem 1rem 1rem" }}>
-      <Box sx={{ p: "0.75rem", borderRadius: "1rem", backgroundColor: "#FFFFFF" }}>
-        {qr ? <Box component="img" src={qr} alt="Wallet address QR code" sx={{ width: "12rem", height: "12rem", display: "block" }} /> : <Box sx={{ width: "12rem", height: "12rem" }} />}
-      </Box>
-      <Typography variant="subtitle1" color="grey.200" sx={{ textAlign: "center" }}>
-        Send only Stellar (XLM or Stellar assets) to this address. Assets other than XLM need a trustline in your wallet first.
-      </Typography>
-      <Panel sx={{ flexDirection: "row", alignItems: "center" }}>
-        <Typography variant="subtitle3" color="common.black" sx={{ flex: 1, wordBreak: "break-all" }}>
-          {address}
-        </Typography>
-        <CopyButton text={address} size="1.25rem" />
-      </Panel>
-    </Box>
-  );
-}
-
-/** Connected swap widget: Swap (aggregated across Stellar DEXs), Send and Receive. */
-export default function SwapWidget({ onPairChange }: { onPairChange?: PairListener }) {
+/** Connected swap widget: Swap, Send, Receive, wallet insights and any page-specific tabs. */
+export default function SwapWidget({ onPairChange, extraTabs = [], showInsights = true }: { onPairChange?: PairListener; extraTabs?: ExtraTab[]; showInsights?: boolean }) {
   const [tab, setTab] = useState("swap");
+  // The pill moves at once; the tab's content (e.g. a long token list) renders just after, so the
+  // slide never waits on it.
+  const shown = useDeferredValue(tab);
   const { address } = useWallet();
   const tokens = useSwapTokens(address);
+  const tabs = [
+    ...SWAP_TABS,
+    ...(showInsights ? [{ id: "insights", label: "Insights" }] : []),
+    ...extraTabs.map((t) => ({ id: t.id, label: t.label })),
+  ];
 
   return (
     <Root>
       <SwapAccordion elevation={0} expanded sx={{ flex: 1 }}>
         <SwapSummary>
-          <Tabs tabs={SWAP_TABS} activeTab={tab} setActiveTab={setTab} isPathProvided={false} fullWidth />
+          <Tabs tabs={tabs} activeTab={tab} setActiveTab={setTab} isPathProvided={false} fullWidth />
         </SwapSummary>
         <SwapDetails sx={{ p: 0 }}>
-          {tab === "swap" && <SwapPanel tokens={tokens} onPairChange={onPairChange} />}
-          {tab === "send" && <SendPanel tokens={tokens} />}
-          {tab === "receive" && <ReceivePanel />}
+          <Box key={shown} sx={TAB_IN}>
+            {shown === "swap" && <SwapPanel tokens={tokens} onPairChange={onPairChange} />}
+            {shown === "send" && <SendFlow tokens={tokens} />}
+            {shown === "receive" && <ReceiveFlow />}
+            {showInsights && shown === "insights" && <InsightsTab />}
+            {extraTabs.map((t) => (t.id === shown ? <Box key={t.id}>{t.node}</Box> : null))}
+          </Box>
         </SwapDetails>
       </SwapAccordion>
     </Root>

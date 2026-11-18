@@ -76,7 +76,7 @@ export default function PriceChart({ points, height = 300, intraday = false, mod
     const n = Math.max(12, Math.min(60, Math.floor((w - 24) / 14)));
     const cw = ((w - 24) / n) * 0.62;
     const candles = toCandles(points, n).map((k) => ({ x: X(k.t), o: Y(k.o), h: Y(k.h), l: Y(k.l), c: Y(k.c), up: k.c >= k.o }));
-    return { pts, line, area, up, last: pts[pts.length - 1], candles, cw };
+    return { pts, line, area, up, last: pts[pts.length - 1], baseY: Y(points[0].px), candles, cw };
   }, [points, w, height]);
 
   // Draw-in on new data (new range or asset).
@@ -107,18 +107,6 @@ export default function PriceChart({ points, height = 300, intraday = false, mod
       }}
       onMouseLeave={() => setHover(null)}
     >
-      {/* Dot grid */}
-      <Box
-        aria-hidden
-        sx={(t) => ({
-          position: "absolute",
-          inset: 0,
-          backgroundImage: `radial-gradient(${t.palette.mode === "dark" ? "rgba(255,255,255,0.13)" : "rgba(0,0,0,0.12)"} 1px, transparent 1.2px)`,
-          backgroundSize: "18px 18px",
-          backgroundPosition: "0 0",
-          maskImage: "linear-gradient(to bottom, black 70%, transparent)",
-        })}
-      />
       {geo ? (
         <svg ref={svg} width={w} height={height} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
           <defs>
@@ -127,6 +115,7 @@ export default function PriceChart({ points, height = 300, intraday = false, mod
               <stop offset="100%" stopColor={color} stopOpacity={0} />
             </linearGradient>
           </defs>
+          <line x1={0} x2={w} y1={geo.baseY} y2={geo.baseY} stroke="rgba(255,255,255,0.16)" strokeDasharray="4 4" />
           {mode === "line" ? (
             <>
               <path d={geo.area} fill="url(#pcFill)" />

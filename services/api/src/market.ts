@@ -123,6 +123,7 @@ export type MarketAsset = {
   spark: number[];
   supply: number;
   marketCap: number | null;
+  volume24h?: number | null;
   volume7d: number | null;
   /** Accounts holding a balance (null: not published for Soroban-only tokens). */
   holders: number | null;
@@ -183,6 +184,7 @@ export function buildAssets(records: SeAsset[], opts: { xlmMarketCap?: number | 
       spark: series,
       supply,
       marketCap: id === "XLM" ? (opts.xlmMarketCap ?? null) : price ? supply * price : null,
+      volume24h: null,
       volume7d: a.volume7d != null ? a.volume7d / 1e7 : null,
       holders: a.trustlines?.funded ?? 0,
     };
@@ -263,6 +265,7 @@ async function sorobanAssets(): Promise<MarketAsset[]> {
       spark: [],
       supply,
       marketCap: supply * price,
+      volume24h: null,
       volume7d: null,
       holders: null,
     });
@@ -271,10 +274,11 @@ async function sorobanAssets(): Promise<MarketAsset[]> {
 }
 
 async function loadAssets(): Promise<{ assets: MarketAsset[]; counts: Record<string, number> }> {
-  const [byVolume, byRating, xlmCap] = await Promise.all([
+  const [byVolume, byRating, xlmCap, amm] = await Promise.all([
     getJson<SeList>(`${SE}/asset?sort=volume7d&order=desc&limit=200`),
     getJson<SeList>(`${SE}/asset?sort=rating&order=desc&limit=200`),
     xlmMarketCap(),
+    import("./dex-volume.js").then((m) => m.ammVolumes24h().catch(() => ({} as Record<string, number>))),
   ]);
   const records = [...(byVolume._embedded?.records ?? []), ...(byRating._embedded?.records ?? [])];
   const have = new Set(records.map((a) => { const p = parseSe(a.asset); return idOf(p.code, p.issuer); }));
@@ -288,14 +292,23 @@ async function loadAssets(): Promise<{ assets: MarketAsset[]; counts: Record<str
   }
   if (!records.length) throw new Error("no asset data");
   const soroban = await sorobanAssets().catch(() => [] as MarketAsset[]);
-  const assets = [...buildAssets(records, { xlmMarketCap: xlmCap }), ...soroban].sort((x, y) => (y.marketCap ?? 0) - (x.marketCap ?? 0));
+  const raw = [...buildAssets(records, { xlmMarketCap: xlmCap }), ...soroban];
+  const { assetSacContract } = await import("./dex-volume.js");
+  const assets = await Promise.all(
+    raw.map(async (row) => {
+      const c = row.contract ?? (await assetSacContract(row.code, row.issuer));
+      const v = c ? (amm[c] ?? null) : null;
+      return v != null ? { ...row, volume24h: v } : row;
+    }),
+  );
+  assets.sort((x, y) => (y.marketCap ?? 0) - (x.marketCap ?? 0));
   const counts: Record<string, number> = { all: assets.length };
   for (const c of CATEGORIES) counts[c] = assets.filter((a) => a.cats.includes(c)).length;
   return { assets, counts };
 }
 
 export async function getMarketAssets() {
-  const out = await withCache("market:assets:v4", 10 * 60_000, loadAssets, { swr: true });
+  const out = await withCache("market:assets:v8", 10 * 60_000, loadAssets, { swr: true });
   if (!out.value) return { status: 502, body: { ok: false, error: "Market data is unavailable right now." } };
   return { status: 200, body: { ok: true, ...out.value, source: "Stellar Expert" } };
 }

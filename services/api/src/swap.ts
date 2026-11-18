@@ -761,8 +761,65 @@ const PINNED: SwapToken[] = [
     name: "Stellar Lumens",
     issuer: null,
   },
+  {
+    code: "yXLM",
+    contract: "CBZVSNVB55ANF24QVJL2K5QCLOAB6XITGTGXYEAF6NPTXYKEJUYQOHFC",
+    decimals: 7,
+    name: "Ultra Stellar yXLM",
+    issuer: "GARDNV3Q7YGT4AKSDF25LT32YSCCW4EV22Y2TV3I2PU2MMXJTEDL5T55",
+  },
+  {
+    code: "PHO",
+    contract: "CBZ7M5B3Y4WWBZ5XK5UZCAFOEZ23KSSZXYECYX3IXM6E2JOLQC52DK32",
+    decimals: 7,
+    name: "Phoenix",
+    issuer: "GAX5TXB5RYJNLBUR477PEXM4X75APK2PGMTN6KEFQSESGWFXEAKFSXJO",
+  },
+  {
+    code: "TESOURO",
+    contract: "CD6M4R2322BYCY2LNWM74PEBQAQ63SA3DUJLI3L4225U4ZVCLMSCBCIS",
+    decimals: 7,
+    name: "Etherfuse TESOURO",
+    issuer: "GCRYUGD5NVARGXT56XEZI5CIFCQETYHAPQQTHO2O3IQZTHDH4LATMYWC",
+  },
+  {
+    code: "BENJI",
+    contract: "CCDSDPD7FXB74PFB2SYCHGQRWLXQRYRTQSPCVSRJ7FAOLOUGWEYAXQ7A",
+    decimals: 7,
+    name: "Franklin OnChain U.S. Government Money Fund",
+    issuer: "GBHNGLLIE3KWGKCHIKMHJ5HVZHYIK7WTBE4QF5PLAKL4CJGSEU7HZIW5",
+  },
+  {
+    code: "USDZ",
+    contract: "CD2QJMIYIUTFU45LOTPXBRQMPVKTW6NZ3GZEAAO3EHIDFKCMYVN7BZMW",
+    decimals: 7,
+    name: "Zeam USDZ",
+    issuer: "GAKTLPC4ZV37SSCITQ5IS5AQ4WPF4CF4VZJQPPAROSGXMYOATF5U6XPR",
+  },
+  {
+    code: "ARST",
+    contract: "CCRPYMVKZLWGZHEDZ23FOE22E3T3HOCNP5Y2EFZFVRUVIXU5NJ7UNGV2",
+    decimals: 7,
+    name: "Latamex ARST",
+    issuer: "GCSAZVWXZKWS4XS223M5F54H2B6XPIIXZZGP7KEAIU6YSL5HDRGCI3DG",
+  },
+  {
+    code: "ZARZ",
+    contract: "CDXKEC5ADOVKR7U3BO3FV5DUODEFH5VFYCHZ5IXXQ6FI2VO6A36COPFG",
+    decimals: 7,
+    name: "Zeam ZARZ",
+    issuer: "GAROH4EV3WVVTRQKEY43GZK3XSRBEYETRVZ7SVG5LHWOAANSMCTJBB3U",
+  },
+  {
+    code: "GYEN",
+    contract: "CA67EQNWGPGXHVT6E4HQ65WEV54KFDB6HJDHVCJM33VKZ7XKR5MN3KPJ",
+    decimals: 7,
+    name: "GMO JPY",
+    issuer: "GDF6VOEGRWLOZ64PQQGKD2IYWA22RLT37GJKS2EJXZHT2VLAGWLC5TOB",
+  },
 ];
 const TOKENS_TTL = 60 * 60 * 1000;
+const TOKENS_CACHE_KEY = "tokens:registry:v2";
 
 /** Testnet tokens: the Blend testnet pool's reserves, read from their contracts. */
 async function testnetTokens(): Promise<SwapToken[]> {
@@ -781,7 +838,7 @@ export async function getSwapTokens() {
       return { status: 200, body: { ok: false, error: e instanceof Error ? e.message.slice(0, 200) : String(e) } };
     }
   }
-  const hit = await cacheGetEntry<{ at: number; tokens: SwapToken[] }>("tokens:registry").catch(() => null);
+  const hit = await cacheGetEntry<{ at: number; tokens: SwapToken[] }>(TOKENS_CACHE_KEY).catch(() => null);
   if (hit && Date.now() - hit.value.at < TOKENS_TTL) {
     return { status: 200, body: { ok: true, cached: true, updatedAt: hit.value.at, tokens: hit.value.tokens } };
   }
@@ -791,14 +848,15 @@ export async function getSwapTokens() {
     const data = await r.json();
     const assets: { code?: string; contract?: string; decimals?: number; name?: string; issuer?: string }[] =
       Array.isArray(data) ? data : (data.assets ?? []);
-    const seen = new Set<string>(PINNED.map((t) => t.code));
+    const seen = new Set<string>(PINNED.map((t) => t.code.toUpperCase()));
     const tokens: SwapToken[] = [...PINNED];
     for (const a of assets) {
       if (typeof a?.code !== "string" || typeof a?.contract !== "string") continue;
       if (!/^C[A-Z2-7]{55}$/.test(a.contract)) continue;
-      const code = a.code.toUpperCase();
-      if (seen.has(code)) continue;
-      seen.add(code);
+      const code = a.code.trim();
+      const key = code.toUpperCase();
+      if (!code || seen.has(key)) continue;
+      seen.add(key);
       tokens.push({
         code,
         contract: a.contract,
@@ -807,7 +865,7 @@ export async function getSwapTokens() {
         issuer: typeof a.issuer === "string" && a.issuer.startsWith("G") ? a.issuer : null,
       });
     }
-    await cacheSet("tokens:registry", { at: Date.now(), tokens }, TOKENS_TTL).catch(() => {});
+    await cacheSet(TOKENS_CACHE_KEY, { at: Date.now(), tokens }, TOKENS_TTL).catch(() => {});
     return { status: 200, body: { ok: true, cached: false, updatedAt: Date.now(), tokens } };
   } catch (e) {
     if (hit) {

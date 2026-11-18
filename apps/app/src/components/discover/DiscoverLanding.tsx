@@ -99,7 +99,7 @@ function ActionBar({ a }: { a: FeaturedWallet["actions"] }) {
   ].filter((p) => p.v > 0);
   const total = parts.reduce((s, p) => s + p.v, 0) || 1;
   return (
-    <Tooltip title={parts.map((p) => `${p.k} ${p.v}×`).join(" · ")}>
+    <Tooltip arrow title={parts.map((p) => `${p.k} ${p.v}×`).join(" · ")}>
       <Box sx={{ display: "flex", height: "0.375rem", borderRadius: "999rem", overflow: "hidden", gap: "0.125rem", backgroundColor: "overlay.white08" }}>
         {parts.map((p) => (
           <Box key={p.k} sx={{ width: `${(p.v / total) * 100}%`, backgroundColor: p.c }} />

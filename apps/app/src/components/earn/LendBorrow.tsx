@@ -10,6 +10,7 @@ import Typography from "@mui/material/Typography";
 import DataTable, { type Column } from "@/components/common/DataTable";
 import Tabs from "@/components/common/Tabs";
 import TokenLogo from "@/components/common/TokenLogo";
+import TokenName from "@/components/common/TokenName";
 import Shimmer from "@/components/common/Shimmer";
 import TxDialog from "@/components/tx/TxDialog";
 import { formatAmount, formatUsd } from "@/lib/format";
@@ -35,9 +36,10 @@ import {
   type UserLeg,
 } from "./lendData";
 
-// Lend & Borrow index: one row per Blend pool / XOXNO hub (its assets, size, best rates and your
-// position in it), your positions grouped the same way, and BLND rewards to claim. Supplying,
-// borrowing and leverage all happen on the pool's page.
+// Lend & Borrow index, pool first: each Blend pool / XOXNO hub opens to its assets, with rates, room
+// to borrow, collateral factor, your position and Supply / Borrow buttons that open the pool's page
+// with that asset and action picked. Also: your positions grouped by pool, BLND rewards to claim,
+// and the best supply / borrow rates.
 
 const Num = ({ children, color = "black.main100" }: { children: React.ReactNode; color?: string }) => (
   <Typography variant="body1" sx={{ color, fontSize: "1rem", whiteSpace: "nowrap" }}>
@@ -62,44 +64,166 @@ function PoolCell({ p, sub }: { p: LendPool; sub: string }) {
   );
 }
 
-/** Asset logos over a caption ("Collateral assets"), as in real Seidar's hub rows. */
+type Mine = { net: number; health: number | null; debt: number } | null;
+type AssetYou = { sup: number; bor: number };
+
+// Asset table columns (md and up): asset · supply APY · borrow APY · available · max LTV · you · actions.
+const ASSET_GRID = "minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.8fr) minmax(0, 1fr) 11.25rem";
+
+/** An APY with the BLND emissions on top shown under it ("+1.2% BLND"). */
+function Apy({ base, blnd, color }: { base: number | null; blnd: number | null; color: string }) {
+  return (
+    <Box sx={{ minWidth: 0 }}>
+      <Typography sx={{ fontSize: "0.9375rem", color: base == null ? "grey.200" : color, whiteSpace: "nowrap" }}>{pct(base)}</Typography>
+      {blnd != null && <Typography sx={{ fontSize: "0.6875rem", color: "grey.200", whiteSpace: "nowrap" }}>+{pct(blnd)} BLND</Typography>}
+    </Box>
+  );
+}
+
+/** Small caption above a value on phones, where the asset table has no header row. */
+const PhoneLabel = ({ children }: { children: React.ReactNode }) => (
+  <Typography sx={{ display: { xs: "block", md: "none" }, fontSize: "0.6875rem", color: "grey.200", mb: "0.125rem" }}>{children}</Typography>
+);
+
+/** One asset of a pool: its rates, room to borrow, collateral factor, your position, Supply and Borrow. */
+function AssetRow({ m, you, blndPx, onAct, first }: { m: Market; you: AssetYou | null; blndPx: number | null; onAct: (mode: "supply" | "borrow") => void; first?: boolean }) {
+  const supBlock = actionBlock(m, "supply");
+  const borBlock = actionBlock(m, "borrow");
+  return (
+    <Box
+      sx={{
+        display: "grid",
+        gridTemplateColumns: { xs: "minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)", md: ASSET_GRID },
+        gap: { xs: "0.75rem 0.5rem", md: "0.75rem" },
+        alignItems: "center",
+        p: "0.75rem 0.5rem",
+        borderTop: (t) => `0.0625rem solid ${t.palette.border.table}`,
+        // Phones have no column header, so the first row needs no divider above it.
+        "&.first": { "@media (max-width: 899.95px)": { borderTop: "none" } },
+      }}
+      className={first ? "first" : undefined}
+    >
+      <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem", minWidth: 0 }}>
+        <TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} size="1.75rem" />
+        <Box sx={{ minWidth: 0 }}>
+          <Typography sx={{ fontSize: "0.9375rem", color: "common.black" }} noWrap>
+            <TokenName code={m.code} issuer={m.issuer} contract={m.contract} />
+          </Typography>
+          <Typography sx={{ fontSize: "0.6875rem", color: "grey.200" }} noWrap>
+            {compactUsd(m.suppliedUsd)} supplied
+          </Typography>
+        </Box>
+      </Box>
+      <Box>
+        <PhoneLabel>Supply APY</PhoneLabel>
+        <Apy base={m.supplyApy} blnd={blndApr(m, "supply", blndPx)} color="green.main" />
+      </Box>
+      <Box>
+        <PhoneLabel>Borrow APY</PhoneLabel>
+        {m.canBorrow ? (
+          <Apy base={m.borrowApy} blnd={blndApr(m, "borrow", blndPx)} color="common.black" />
+        ) : (
+          <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }}>—</Typography>
+        )}
+      </Box>
+      <Box sx={{ display: { xs: "none", md: "block" } }}>
+        <Num color="common.black">{m.canBorrow ? compactUsd(m.availableUsd) : "—"}</Num>
+      </Box>
+      <Box sx={{ display: { xs: "none", md: "block" } }}>
+        <Num color={m.canCollateral ? "common.black" : "grey.200"}>{m.canCollateral && m.ltvPct != null ? `${m.ltvPct.toFixed(0)}%` : "No"}</Num>
+      </Box>
+      <Box sx={{ display: { xs: you ? "block" : "none", md: "block" }, gridColumn: { xs: "1 / -1", md: "auto" }, minWidth: 0 }}>
+        {you ? (
+          <Typography sx={{ fontSize: "0.8125rem", color: "common.black", whiteSpace: "nowrap" }}>
+            {you.sup > 0.005 && (
+              <Box component="span" sx={{ color: "green.main" }}>
+                {formatUsd(you.sup)} in
+              </Box>
+            )}
+            {you.sup > 0.005 && you.bor > 0.005 && " · "}
+            {you.bor > 0.005 && (
+              <Box component="span" sx={{ color: "orange.main" }}>
+                {formatUsd(you.bor)} owed
+              </Box>
+            )}
+          </Typography>
+        ) : (
+          <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }}>—</Typography>
+        )}
+      </Box>
+      <Box sx={{ display: "flex", gap: "0.5rem", justifyContent: { xs: "flex-start", md: "flex-end" }, gridColumn: { xs: "1 / -1", md: "auto" } }}>
+        <RowAction small label="Supply" disabled={!!supBlock} tip={supBlock} onClick={() => onAct("supply")} />
+        {m.canBorrow ? (
+          <RowAction small label="Borrow" disabled={!!borBlock} tip={borBlock} onClick={() => onAct("borrow")} />
+        ) : (
+          <Box sx={{ width: "5.25rem", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <Typography sx={{ fontSize: "0.6875rem", color: "grey.200", textAlign: "center", lineHeight: 1.2 }}>Supply only</Typography>
+          </Box>
+        )}
+      </Box>
+    </Box>
+  );
+}
+
+/** Asset logos over a caption ("Collateral assets" / "Debt assets"), as on the earlier pool rows. */
 function AssetsCol({ list, caption, empty = "None" }: { list: Market[]; caption: string; empty?: string }) {
   return (
-    <Box sx={{ display: { xs: "none", md: "flex" }, flexDirection: "column", gap: "0.375rem", alignItems: "flex-start", minWidth: 0 }}>
+    <Box sx={{ display: { xs: "none", md: "flex" }, flexDirection: "column", gap: "0.375rem", alignItems: "flex-start", minWidth: 0, width: "9.5rem", flexShrink: 0 }}>
       {list.length ? <AssetStack markets={list} max={4} size="1.5rem" /> : <Typography sx={{ fontSize: "0.875rem", color: "grey.200", lineHeight: "1.5rem" }}>{empty}</Typography>}
       <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>{caption}</Typography>
     </Box>
   );
 }
 
-/** One pool: logo, name + status, "N assets · TVL · Borrowed", collateral and debt assets, Manage. */
-function PoolCard({ p, hint, mine, onOpen }: { p: LendPool; hint?: string; mine?: { net: number; health: number | null; debt: number } | null; onOpen: () => void }) {
+/**
+ * A pool as one collapsible unit: header (protocol, name, status, size, your position, chevron), then
+ * its assets as rows with Supply / Borrow, which open the pool's page with that asset and action picked.
+ */
+function PoolBlock({
+  p,
+  rows,
+  open,
+  onToggle,
+  mine,
+  you,
+  blndPx,
+  hint,
+  onAct,
+}: {
+  p: LendPool;
+  rows: Market[];
+  open: boolean;
+  onToggle: () => void;
+  mine: Mine;
+  you: (m: Market) => AssetYou | null;
+  blndPx: number | null;
+  hint?: string;
+  onAct: (m: Market, mode: "supply" | "borrow") => void;
+}) {
   const meta = LEND_PROTOCOLS[p.protocol];
+  // Best supply rate with BLND included, so it agrees with the asset rows and "Best rates".
+  const rates = p.markets.filter((m) => m.supplyApy != null).map((m) => (m.supplyApy ?? 0) + (blndApr(m, "supply", blndPx) ?? 0));
+  const best = rates.length ? Math.max(...rates) : null;
   return (
-    <ButtonBase
-      component="div"
-      onClick={onOpen}
-      sx={{
-        display: "grid",
-        gridTemplateColumns: { xs: "minmax(0, 1fr) auto", md: "minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) auto" },
-        gap: "0.75rem",
-        alignItems: "center",
-        width: "100%",
-        minHeight: "5.25rem",
-        p: "0.875rem 0.75rem",
-        textAlign: "left",
-        backgroundColor: "transparent",
-        borderBottom: (t) => `0.0625rem solid ${t.palette.border.table}`,
-        "&:last-of-type": { borderBottom: "none" },
-        transition: "background-color 120ms ease",
-        "&:hover": { backgroundColor: "surfaceBg.softInset" },
-      }}
-    >
-      <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem", minWidth: 0 }}>
+    <Box sx={{ my: "0.75rem", backgroundColor: "grey.400", p: { xs: "1rem", sm: "1.25rem" }, borderRadius: "1.25rem" }}>
+      <ButtonBase
+        component="div"
+        onClick={onToggle}
+        aria-expanded={open}
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          gap: "0.75rem",
+          width: "100%",
+          p: "0.25rem 0.5rem",
+          textAlign: "left",
+          borderRadius: "0.75rem",
+        }}
+      >
         <Box component="img" src={meta.logo} alt="" sx={{ width: "2.25rem", height: "2.25rem", borderRadius: "50%", objectFit: "cover", flexShrink: 0 }} />
-        <Box sx={{ minWidth: 0 }}>
+        <Box sx={{ minWidth: 0, flex: 1 }}>
           <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-            <Typography sx={{ fontSize: "1rem", color: "common.black" }} noWrap>
+            <Typography variant="h6" sx={{ fontWeight: 500, fontSize: { xs: "1.125rem", sm: "1.375rem" }, color: "common.black", lineHeight: 1.2 }} noWrap>
               {p.name}
             </Typography>
             <StatusPill info={marketStatus(p.status)} small />
@@ -112,67 +236,48 @@ function PoolCard({ p, hint, mine, onOpen }: { p: LendPool; hint?: string; mine?
               </Box>
             )}
           </Box>
-          {/* Wraps on phones instead of cutting off the borrowed figure. */}
-          <Typography sx={{ fontSize: "0.75rem", color: "grey.200", whiteSpace: { xs: "normal", sm: "nowrap" }, overflow: "hidden", textOverflow: "ellipsis" }}>
-            {hint ?? `${p.markets.length} asset${p.markets.length === 1 ? "" : "s"}`} · TVL: {compactUsd(p.suppliedUsd)}
+          <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", whiteSpace: { xs: "normal", sm: "nowrap" }, overflow: "hidden", textOverflow: "ellipsis" }}>
+            {meta.name} · {hint ?? `${p.markets.length} asset${p.markets.length === 1 ? "" : "s"}`} · TVL {compactUsd(p.suppliedUsd)}
             {p.borrowedUsd > 0 ? ` · Borrowed ${compactUsd(p.borrowedUsd)}` : ""}
+            {best != null ? ` · Up to ${pct(best)} supply` : ""}
           </Typography>
           {mine && (
             <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }} noWrap>
-              You: <Box component="span" sx={{ color: "common.black" }}>{formatUsd(mine.net)}</Box>
+              You:{" "}
+              <Box component="span" sx={{ color: "common.black" }}>
+                {formatUsd(mine.net)}
+              </Box>
               {mine.debt > 0.01 && (
                 <>
                   {" · Safety "}
-                  <Box component="span" sx={{ color: healthColor(mine.health) }}>{mine.health != null ? `${(mine.health * 100).toFixed(0)}%` : "N/A"}</Box>
+                  <Box component="span" sx={{ color: healthColor(mine.health) }}>
+                    {mine.health != null ? `${(mine.health * 100).toFixed(0)}%` : "N/A"}
+                  </Box>
                 </>
               )}
             </Typography>
           )}
         </Box>
-      </Box>
-      <AssetsCol list={p.collaterals} caption="Collateral assets" />
-      <AssetsCol list={p.borrowables} caption="Debt assets" />
-      <RowAction label="Manage" onClick={onOpen} />
-    </ButtonBase>
-  );
-}
-
-/** A venue (Blend / XOXNO): logo, name, "N pools · TVL · Borrowed", collapse, then its pool cards. */
-function VenueCard({ id, count, tvl, borrowed, children }: { id: LendProtocol; count: number; tvl: number; borrowed: number; children: React.ReactNode }) {
-  const [open, setOpen] = useState(true);
-  const meta = LEND_PROTOCOLS[id];
-  return (
-    <Box sx={{ my: "0.75rem", backgroundColor: "grey.400", padding: "1.25rem", borderRadius: "1.25rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
-      <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem", ml: "0.5rem" }}>
-        <Box component="img" src={meta.logo} alt="" sx={{ width: "2.25rem", height: "2.25rem", borderRadius: "50%", objectFit: "cover" }} />
-        <Box sx={{ minWidth: 0 }}>
-          <Typography variant="h6" sx={{ fontWeight: 500, fontSize: "1.375rem", color: "common.black", lineHeight: 1.2 }}>
-            {meta.name}
-          </Typography>
-          <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>
-            {count} {id === "xoxno" ? "hub" : "pool"}
-            {count === 1 ? "" : "s"} · TVL {compactUsd(tvl)} · Borrowed {compactUsd(borrowed)}
-          </Typography>
+        <AssetsCol list={p.collaterals} caption="Collateral assets" />
+        <AssetsCol list={p.borrowables} caption="Debt assets" />
+        <Box sx={{ width: "2.25rem", height: "2.25rem", borderRadius: "50%", display: "grid", placeItems: "center", backgroundColor: "overlay.white08", flexShrink: 0, "&:hover": { backgroundColor: "overlay.white20" } }}>
+          <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.25rem", color: "common.black", transform: open ? "rotate(180deg)" : "none", transition: "transform 180ms ease" }} />
         </Box>
-        <ButtonBase
-          aria-expanded={open}
-          aria-label={`${open ? "Collapse" : "Expand"} ${meta.name} pools`}
-          onClick={() => setOpen((o) => !o)}
-          sx={{ ml: "auto", width: "2.25rem", height: "2.25rem", borderRadius: "50%", backgroundColor: "overlay.white08", "&:hover": { backgroundColor: "overlay.white20" } }}
-        >
-          <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.25rem", color: "common.black", transform: open ? "none" : "rotate(-90deg)", transition: "transform 180ms ease" }} />
-        </ButtonBase>
-      </Box>
-      <Collapse in={open}>{children}</Collapse>
-    </Box>
-  );
-}
-
-/** The bordered table card our Earn tables sit in. */
-function RowsCard({ children }: { children: React.ReactNode }) {
-  return (
-    <Box sx={{ backgroundColor: "surfaceBg.section", border: (t) => `0.0625rem solid ${t.palette.border.main1000}`, borderRadius: "1.25rem", p: "0.5rem 1.25rem", overflow: "hidden" }}>
-      {children}
+      </ButtonBase>
+      <Collapse in={open} unmountOnExit>
+        <Box sx={{ mt: "1rem", backgroundColor: "surfaceBg.section", border: (t) => `0.0625rem solid ${t.palette.border.main1000}`, borderRadius: "1.25rem", p: { xs: "0.5rem 0.75rem", sm: "0.75rem 1.25rem" } }}>
+          <Box sx={{ display: { xs: "none", md: "grid" }, gridTemplateColumns: ASSET_GRID, gap: "0.75rem", px: "0.5rem", py: "0.5rem" }}>
+            {["Asset", "Supply APY", "Borrow APY", "Available", "Max LTV", "You", ""].map((h, i) => (
+              <Typography key={i} sx={{ fontSize: "0.75rem", color: "grey.200", textAlign: i === 6 ? "right" : "left" }}>
+                {h}
+              </Typography>
+            ))}
+          </Box>
+          {rows.map((m, i) => (
+            <AssetRow key={m.key} m={m} first={i === 0} you={you(m)} blndPx={blndPx} onAct={(mode) => onAct(m, mode)} />
+          ))}
+        </Box>
+      </Collapse>
     </Box>
   );
 }
@@ -194,7 +299,7 @@ type PoolPos = {
 
 export default function LendBorrow({ tabs }: { tabs: React.ReactNode }) {
   const router = useRouter();
-  const { activeWallet, portfolioAddresses, portfolioWallets, switchWallet } = useWallet();
+  const { activeWallet, portfolioAddresses, portfolioWallets } = useWallet();
   const { markets, loading } = useLendMarkets();
   const positions = useLendPositions(portfolioAddresses);
   const blndPx = useBlndPrice();
@@ -214,9 +319,7 @@ export default function LendBorrow({ tabs }: { tabs: React.ReactNode }) {
   const query = q.trim().toLowerCase();
   const matchingAssets = (p: LendPool) => (query ? p.markets.filter((m) => m.code.toLowerCase().includes(query)) : []);
   const matches = (p: LendPool) => !query || p.name.toLowerCase().includes(query) || matchingAssets(p).length > 0;
-  const venues = (["blend", "xoxno"] as LendProtocol[]).filter((p) => proto === "all" || proto === p);
-  const go = (p: { protocol: LendProtocol; pool: string }, opts: Parameters<typeof poolHref>[1] = {}, wallet?: string) => {
-    if (wallet && wallet !== activeWallet?.address) switchWallet(wallet);
+  const go = (p: { protocol: LendProtocol; pool: string }, opts: Parameters<typeof poolHref>[1] = {}) => {
     router.push(poolHref(p, opts));
   };
 
@@ -268,12 +371,8 @@ export default function LendBorrow({ tabs }: { tabs: React.ReactNode }) {
   }, [positions.pools, pools]);
   const totalBlnd = rewards.reduce((s, r) => s + r.blnd, 0);
 
-  const runClaim = async (wallet: string, pool: string) => {
+  const runClaim = async (_wallet: string, pool: string) => {
     if (!activeWallet) return;
-    if (wallet !== activeWallet.address) {
-      switchWallet(wallet);
-      return;
-    }
     setClaim({ steps: [{ key: "s0", label: "Claim BLND rewards", status: "building" }], error: null, open: true });
     try {
       await runBuilt("/api/lending/claim", { from: activeWallet.address, pool }, activeWallet, (steps) => setClaim((c) => ({ ...c, steps })));
@@ -281,6 +380,34 @@ export default function LendBorrow({ tabs }: { tabs: React.ReactNode }) {
       setClaim((c) => ({ ...c, error: e instanceof Error ? e.message : String(e) }));
     }
   };
+
+  // ---- your supply / debt per pool asset, across the portfolio's wallets ----
+  const youByAsset = useMemo(() => {
+    const by = new Map<string, AssetYou>();
+    for (const l of positions.legs) {
+      const k = `${l.protocol}|${l.pool}|${l.contract}`;
+      const r = by.get(k) ?? { sup: 0, bor: 0 };
+      r.sup += l.suppliedUsd;
+      r.bor += l.borrowedUsd;
+      by.set(k, r);
+    }
+    return by;
+  }, [positions.legs]);
+  const youOf = (m: Market) => {
+    const r = youByAsset.get(`${m.protocol}|${m.pool}|${m.contract}`);
+    return r && (r.sup > 0.005 || r.bor > 0.005) ? r : null;
+  };
+
+  // Pools open by default: those you're in; with none, the largest. A click overrides.
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const defaultOpen = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of mine) if (r.pool) set.add(r.pool.key);
+    if (set.size === 0 && pools[0]) set.add(pools[0].key);
+    return set;
+  }, [mine, pools]);
+  // A search for an asset opens every pool that has it.
+  const isOpen = (p: LendPool) => (query && matchingAssets(p).length > 0 ? true : (toggled[p.key] ?? defaultOpen.has(p.key)));
 
   // ---- columns ----
   const myPos = (p: LendPool) => mine.filter((r) => r.protocol === p.protocol && r.poolId === p.pool);
@@ -360,68 +487,68 @@ export default function LendBorrow({ tabs }: { tabs: React.ReactNode }) {
       id: "action",
       header: "",
       align: "center",
-      cell: (r) => <RowAction label="Manage" onClick={() => go({ protocol: r.protocol, pool: r.poolId }, { account: r.accountId }, r.wallet)} />,
+      cell: (r) => <RowAction label="Manage" onClick={() => go({ protocol: r.protocol, pool: r.poolId }, { account: r.accountId })} />,
     },
   ];
 
-  const section = (p: LendProtocol) => {
-    const all = pools.filter((x) => x.protocol === p);
-    const list = all.filter(matches);
-    const rows = mine.filter((r) => r.protocol === p && (!query || (r.pool && matches(r.pool))));
-    const tvl = all.reduce((s, x) => s + x.suppliedUsd, 0);
-    const bor = all.reduce((s, x) => s + x.borrowedUsd, 0);
-    const meta = LEND_PROTOCOLS[p];
-    const yours = (x: LendPool) => {
-      const rs = myPos(x);
-      if (!rs.length) return null;
-      const h = rs.map((r) => r.health).filter((v): v is number => v != null);
-      return { net: rs.reduce((s, r) => s + r.supUsd - r.debtUsd, 0), debt: rs.reduce((s, r) => s + r.debtUsd, 0), health: h.length ? Math.min(...h) : null };
-    };
-    return (
-      <VenueCard key={p} id={p} count={all.length} tvl={tvl} borrowed={bor}>
-        {mode === "markets" ? (
-          <RowsCard>
-            {loading && !all.length ? (
-              [0, 1, 2].map((i) => (
-                <Box key={i} sx={{ py: "0.75rem" }}>
-                  <Shimmer on width="100%" height="3.5rem" />
-                </Box>
-              ))
-            ) : list.length ? (
-              list.map((x) => {
-                const hit = matchingAssets(x);
-                return <PoolCard key={x.key} p={x} mine={yours(x)} hint={hit.length ? `Has ${hit.map((m) => m.code).slice(0, 3).join(", ")}` : undefined} onOpen={() => go(x)} />;
-              })
-            ) : (
-              <Typography sx={{ color: "grey.200", fontSize: "0.875rem", p: "1.5rem", textAlign: "center" }}>{query ? "No pool has that asset or name" : `${meta.name} markets didn't load: reload to retry`}</Typography>
-            )}
-          </RowsCard>
-        ) : (
-          <DataTable
-            skeletonId={`lend-positions-${p}`}
-            variant="inset"
-            columns={posCols}
-            rows={rows}
-            isLoading={posFirstLoad}
-            emptyDataText={portfolioAddresses.length ? `No ${meta.name} positions in this portfolio` : "Connect a wallet to see your positions"}
-            emptyMinHeight="10rem"
-            getRowId={(r) => r.key}
-            onRowClick={(r) => go({ protocol: r.protocol, pool: r.poolId }, { account: r.accountId }, r.wallet)}
-            defaultSort={{ id: "supplied", dir: "desc" }}
-          />
-        )}
-      </VenueCard>
-    );
+  const yours = (x: LendPool): Mine => {
+    const rs = myPos(x);
+    if (!rs.length) return null;
+    const h = rs.map((r) => r.health).filter((v): v is number => v != null);
+    return { net: rs.reduce((s, r) => s + r.supUsd - r.debtUsd, 0), debt: rs.reduce((s, r) => s + r.debtUsd, 0), health: h.length ? Math.min(...h) : null };
   };
+  const inProto = (p: LendProtocol) => proto === "all" || proto === p;
+  const shownPools = pools.filter((x) => inProto(x.protocol) && matches(x));
+  const shownPositions = mine.filter((r) => inProto(r.protocol) && (!query || (r.pool && matches(r.pool))));
 
-  const top = useMemo(
-    () =>
-      [...markets]
-        .filter((m) => m.suppliedUsd >= 50_000 && m.supplyApy != null && !actionBlock(m, "supply"))
-        .sort((a, b) => (b.supplyApy ?? 0) + (blndApr(b, "supply", blndPx) ?? 0) - ((a.supplyApy ?? 0) + (blndApr(a, "supply", blndPx) ?? 0)))
-        .slice(0, 6),
-    [markets, blndPx],
-  );
+  const poolList =
+    loading && !pools.length ? (
+      [0, 1, 2].map((i) => (
+        <Box key={i} sx={{ my: "0.75rem", backgroundColor: "grey.400", p: "1.25rem", borderRadius: "1.25rem" }}>
+          <Shimmer on width="100%" height="3rem" />
+        </Box>
+      ))
+    ) : shownPools.length ? (
+      shownPools.map((x) => {
+        const hit = matchingAssets(x);
+        // Searching an asset narrows the rows to it; otherwise every asset, largest first.
+        const rows = (hit.length && !x.name.toLowerCase().includes(query) ? hit : x.markets).slice().sort((a, b) => b.suppliedUsd - a.suppliedUsd);
+        return (
+          <PoolBlock
+            key={x.key}
+            p={x}
+            rows={rows}
+            open={isOpen(x)}
+            onToggle={() => setToggled((t) => ({ ...t, [x.key]: !isOpen(x) }))}
+            mine={yours(x)}
+            you={youOf}
+            blndPx={blndPx}
+            hint={hit.length ? `Has ${hit.map((m) => m.code).slice(0, 3).join(", ")}` : undefined}
+            onAct={(m, mode) => go(x, { asset: m.contract ?? m.code, mode })}
+          />
+        );
+      })
+    ) : (
+      <Typography sx={{ color: "grey.200", fontSize: "0.875rem", p: "2rem", textAlign: "center" }}>
+        {query ? "No pool has that asset or name" : "Lending markets didn't load: reload to retry"}
+      </Typography>
+    );
+
+  // Best rates: highest supply APY (BLND included), or cheapest borrow (BLND earned counted off).
+  const [rateSide, setRateSide] = useState<"supply" | "borrow">("supply");
+  const top = useMemo(() => {
+    const rate = (m: Market) =>
+      rateSide === "supply" ? (m.supplyApy ?? 0) + (blndApr(m, "supply", blndPx) ?? 0) : (m.borrowApy ?? 0) - (blndApr(m, "borrow", blndPx) ?? 0);
+    return [...markets]
+      .filter((m) =>
+        rateSide === "supply"
+          ? m.suppliedUsd >= 50_000 && m.supplyApy != null && !actionBlock(m, "supply")
+          : m.availableUsd >= 10_000 && m.borrowApy != null && !actionBlock(m, "borrow"),
+      )
+      .map((m) => ({ m, rate: rate(m) }))
+      .sort((a, b) => (rateSide === "supply" ? b.rate - a.rate : a.rate - b.rate))
+      .slice(0, 6);
+  }, [markets, blndPx, rateSide]);
 
   const main = (
     <>
@@ -438,7 +565,24 @@ export default function LendBorrow({ tabs }: { tabs: React.ReactNode }) {
         />
         <SearchBox value={q} onChange={setQ} placeholder="Search pool or asset" />
       </Box>
-      {venues.map(section)}
+      {mode === "markets" ? (
+        poolList
+      ) : (
+        <Box sx={{ mt: "0.75rem" }}>
+          <DataTable
+            skeletonId="lend-positions"
+            variant="inset"
+            columns={posCols}
+            rows={shownPositions}
+            isLoading={posFirstLoad}
+            emptyDataText={portfolioAddresses.length ? "No lending positions in this portfolio" : "Connect a wallet to see your positions"}
+            emptyMinHeight="10rem"
+            getRowId={(r) => r.key}
+            onRowClick={(r) => go({ protocol: r.protocol, pool: r.poolId }, { account: r.accountId })}
+            defaultSort={{ id: "supplied", dir: "desc" }}
+          />
+        </Box>
+      )}
     </>
   );
 
@@ -488,30 +632,49 @@ export default function LendBorrow({ tabs }: { tabs: React.ReactNode }) {
                     {blndPx ? ` · ${formatUsd(r.blnd * blndPx)}` : ""}
                   </Typography>
                 </Box>
-                <RowAction label={r.wallet === activeWallet?.address ? "Claim" : "Switch"} tip={r.wallet === activeWallet?.address ? null : "These rewards belong to another wallet in this portfolio: switch to it to claim"} onClick={() => void runClaim(r.wallet, r.pool)} />
+                <RowAction label="Claim" tip={null} onClick={() => void runClaim(r.wallet, r.pool)} />
               </Box>
             ))
           )}
         </Box>
       )}
       <TopList
-        title="Top Markets"
+        title="Best rates"
         nameLabel="Markets"
-        valueLabel="Supply APY"
+        valueLabel={rateSide === "supply" ? "Supply APY" : "Borrow APY"}
         emptyText="No market qualifies right now."
         loading={loading}
-        items={top.map((m) => {
-          const b = blndApr(m, "supply", blndPx);
-          return {
-            key: m.key,
-            icon: <TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} size="2.75rem" />,
-            title: m.code,
-            subtitle: m.poolName,
-            badge: { name: LEND_PROTOCOLS[m.protocol].name, logo: LEND_PROTOCOLS[m.protocol].logo },
-            value: b ? `${pct((m.supplyApy ?? 0) + b)}` : pct(m.supplyApy),
-            onClick: () => go(m, { asset: m.contract ?? m.code, mode: "supply" }),
-          };
-        })}
+        action={
+          <Box sx={{ display: "flex", gap: "0.25rem", p: "0.25rem", borderRadius: "999rem", backgroundColor: "overlay.white08" }}>
+            {(["supply", "borrow"] as const).map((k) => (
+              <ButtonBase
+                key={k}
+                onClick={() => setRateSide(k)}
+                aria-pressed={rateSide === k}
+                sx={{
+                  px: "0.75rem",
+                  height: "1.75rem",
+                  borderRadius: "999rem",
+                  fontSize: "0.75rem",
+                  fontWeight: 500,
+                  color: rateSide === k ? "common.white" : "grey.200",
+                  backgroundColor: rateSide === k ? "primary.main" : "transparent",
+                }}
+              >
+                {k === "supply" ? "Supply" : "Borrow"}
+              </ButtonBase>
+            ))}
+          </Box>
+        }
+        items={top.map(({ m, rate }) => ({
+          key: m.key,
+          icon: <TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} size="2.75rem" />,
+          title: m.code,
+          subtitle: m.poolName,
+          badge: { name: LEND_PROTOCOLS[m.protocol].name, logo: LEND_PROTOCOLS[m.protocol].logo },
+          value: pct(rate),
+          onClick: () => go(m, { asset: m.contract ?? m.code, mode: rateSide }),
+        }))}
       />
     </>
   );

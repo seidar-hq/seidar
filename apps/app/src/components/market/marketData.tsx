@@ -40,6 +40,7 @@ export type MarketAsset = {
   spark: number[];
   supply: number;
   marketCap: number | null;
+  volume24h?: number | null;
   volume7d: number | null;
   /** null: not published (Soroban-only tokens). */
   holders: number | null;
@@ -72,6 +73,7 @@ export const SAMPLE_ASSETS: MarketAsset[] = Array.from({ length: 8 }, (_, i) => 
   spark: [1, 2, 1, 3, 2, 3],
   supply: 100_000_000,
   marketCap: 123_400_000,
+  volume24h: 1_920_000,
   volume7d: 12_340_000,
   holders: 12_345,
 }));

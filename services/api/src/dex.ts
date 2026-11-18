@@ -460,7 +460,7 @@ export async function getDexPools(protocol: DexProtocol): Promise<{
   };
   const [act, realised] = await Promise.all([venueActivity(protocol), realisedFor().catch(none)]);
   const rows = v.rows.map((r) => {
-    const a = act.ready ? (act.byPool.get(r.address) ?? { trades7d: 0, volume7dUsd: 0 }) : null;
+    const a = act.ready ? (act.byPool.get(r.address) ?? { trades7d: 0, volume24hUsd: 0, volume7dUsd: 0 }) : null;
     const real = realised.get(r.address);
     const estimate =
       a && a.volume7dUsd != null && r.feeBps != null && r.tvlUsd != null && r.tvlUsd > 0
@@ -469,7 +469,7 @@ export async function getDexPools(protocol: DexProtocol): Promise<{
     const apy = real ? real.apyPct : estimate;
     return {
       ...r,
-      ...(a ? { trades7d: a.trades7d, volume7dUsd: a.volume7dUsd } : {}),
+      ...(a ? { trades7d: a.trades7d, volume24hUsd: a.volume24hUsd, volume7dUsd: a.volume7dUsd } : {}),
       apyPct: apy,
       feeApyPct: apy,
       rewardsApyPct: null,

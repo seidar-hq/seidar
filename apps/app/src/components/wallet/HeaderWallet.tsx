@@ -18,7 +18,6 @@ import { displayMeta } from "@/lib/wallets";
 import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
 import AccountModal from "./AccountModal";
-import WalletsModal from "./WalletsModal";
 import { CopyButton, WalletAvatar, glassMenuPaperSx } from "./WalletParts";
 
 const pillLine = (dark: boolean, t: Theme) => (dark ? t.palette.overlay.white08 : t.palette.border.main600);
@@ -42,14 +41,13 @@ const WalletPill = styled(ButtonBase)(({ theme }) => {
 
 export default function HeaderWallet() {
   const theme = useTheme();
-  const { activeWallet, disconnect, ready } = useWallet();
+  const { activeWallet, disconnect, ready, signedIn } = useWallet();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [walletsOpen, setWalletsOpen] = useState(false);
   const { byAddress } = useBalances(activeWallet ? [activeWallet.address] : []);
 
   if (!ready) return <Skeleton variant="rounded" width="4.5rem" height="2.75rem" sx={{ borderRadius: "999rem" }} />;
-  if (!activeWallet) return <ConnectWalletButton />;
+  if (!activeWallet || !signedIn) return <ConnectWalletButton />;
 
   const bal = byAddress[activeWallet.address];
   const dark = theme.palette.mode === "dark";
@@ -150,15 +148,7 @@ export default function HeaderWallet() {
         </ButtonBase>
       </Menu>
 
-      <AccountModal
-        open={accountOpen}
-        onClose={() => setAccountOpen(false)}
-        onOpenWallets={() => {
-          setAccountOpen(false);
-          setWalletsOpen(true);
-        }}
-      />
-      <WalletsModal open={walletsOpen} onClose={() => setWalletsOpen(false)} />
+      <AccountModal open={accountOpen} onClose={() => setAccountOpen(false)} />
     </>
   );
 }

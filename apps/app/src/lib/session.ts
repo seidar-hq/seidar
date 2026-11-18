@@ -1,8 +1,8 @@
 "use client";
 
-// Wallet session for saving things to Seidar (profile, watchlist): the wallet signs a one-time
-// challenge (SEP-53 message, no transaction, no fee) and the API returns a 7-day token, kept here
-// per address. Reads that are public need no session.
+// Wallet session for the dashboard and for saving things to Seidar (profile, watchlist): the wallet
+// signs a one-time challenge (SEP-53 message, no transaction, no fee) and the API returns a 7-day
+// token, kept here per address. Reads that are public need no session.
 
 import { apiFetch } from "@/lib/api";
 import { kitSignMessage, type WalletKind } from "@/lib/wallets";

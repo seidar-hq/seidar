@@ -45,7 +45,8 @@ function SwapTab() {
         backgroundColor: "transparent",
         display: "grid",
         gap: "1rem",
-        gridTemplateColumns: "1fr 27.375rem",
+        // Same width as the action card on Portfolio (25rem).
+        gridTemplateColumns: "1fr 25rem",
         alignItems: "start",
         "@media (max-width: 70rem)": { gridTemplateColumns: "1fr" },
       }}
@@ -61,7 +62,7 @@ function SwapTab() {
         )}
       </Box>
       <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem" }}>
-        {isConnected ? <SwapWidget onPairChange={(from, to) => setPair({ from, to })} /> : <SwapLockedWidget />}
+        {isConnected ? <SwapWidget showInsights={false} onPairChange={(from, to) => setPair({ from, to })} /> : <SwapLockedWidget />}
       </Box>
     </Box>
   );

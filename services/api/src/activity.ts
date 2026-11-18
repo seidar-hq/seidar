@@ -33,7 +33,7 @@ type BalanceChange = {
   amount: string;
 };
 
-type Op = {
+export type ActivityOp = {
   id: string;
   paging_token: string;
   type: string;
@@ -106,7 +106,7 @@ const BLEND_REQ: Record<number, string> = {
 
 /** Contract -> protocol name for the venues Seidar knows (loaded once, refreshed hourly). */
 let known: { at: number; map: Map<string, string> } | null = null;
-async function protocolNames(): Promise<Map<string, string>> {
+export async function protocolNames(): Promise<Map<string, string>> {
   if (known && Date.now() - known.at < 3_600_000) return known.map;
   const map = new Map<string, string>();
   try {
@@ -130,8 +130,10 @@ async function protocolNames(): Promise<Map<string, string>> {
 
 // Zenex (Stellar perps): public mainnet contracts from docs.zenex.trade/deployments.
 const ZENEX = new Set([
-  "CAOZCITWHWAXH5FRU4EULQ5EN2HMTCHICRNC4R5ZAOVD7XHCCQSJ42IB", // XLM-USD market
-  "CB2MX4WXJHOHCTDTN5DCFC7G3TLFLOYLCRCINPK7G2A3EUVW2AYVA56N", // XLM-USD vault
+  "CCFAGINF6GMNNPIHXDIUM6KOSDMTKIU5J67O5Y75MGOJAYVOVHYUP5ZB", // XLM-USD market (active)
+  "CBUVUGE7HY7AEBCYWG2GV5XCGP7D3THKR7VWCOPQEXYV2N45WWYCHTLD", // XLM-USD vault (active)
+  "CAOZCITWHWAXH5FRU4EULQ5EN2HMTCHICRNC4R5ZAOVD7XHCCQSJ42IB", // XLM-USD market (previous, delisted 2026-11-16)
+  "CB2MX4WXJHOHCTDTN5DCFC7G3TLFLOYLCRCINPK7G2A3EUVW2AYVA56N", // XLM-USD vault (previous)
   "CDOF5KRURJ7RRBPORHYSSKT727X3IBNF3LGOFHZND4HBTS5FRUZRJEZT", // market router
 ]);
 const ZENEX_LABEL: Record<string, string> = {
@@ -159,7 +161,7 @@ async function retry<T>(fn: () => Promise<T>, tries = 3): Promise<T> {
 }
 
 /** Contract id and function name of an invoke_host_function op, when Horizon included them. */
-async function decodeCall(op: Op) {
+async function decodeCall(op: ActivityOp) {
   if (!op.parameters || op.parameters.length < 2) return { contract: null, fn: op.function ?? "", args: [] as unknown[] };
   const sdk = await import("@stellar/stellar-sdk");
   const val = (p: { value: string }) => {
@@ -194,7 +196,7 @@ function legsFromChanges(changes: BalanceChange[] | undefined, me: string): Acti
   return [...m.values()];
 }
 
-async function classify(op: Op, me: string): Promise<ActivityItem | null> {
+export async function classifyActivityOp(op: ActivityOp, me: string): Promise<ActivityItem | null> {
   const base = {
     id: op.id,
     at: op.created_at,
@@ -309,11 +311,11 @@ export async function getActivity(address: string, kind = "all", cursor = "") {
     const r = await retry(() => fetch(url, { signal: AbortSignal.timeout(20_000) }));
     if (r.status === 404) return { status: 200, body: { ok: true, items: [], next: null } };
     if (!r.ok) throw new Error(`horizon ${r.status}`);
-    const ops = ((await r.json()) as { _embedded?: { records?: Op[] } })._embedded?.records ?? [];
+    const ops = ((await r.json()) as { _embedded?: { records?: ActivityOp[] } })._embedded?.records ?? [];
     const names = await protocolNames();
     const items: ActivityItem[] = [];
     for (const op of ops) {
-      const it = await classify(op, address).catch(() => null);
+      const it = await classifyActivityOp(op, address).catch(() => null);
       if (!it || !want.includes(it.kind)) continue;
       if (!it.protocol && it.counterparty) it.protocol = names.get(it.counterparty) ?? null;
       if (it.kind === "swap" && !it.protocol) it.protocol = "Soroswap aggregator";

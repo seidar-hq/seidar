@@ -3,8 +3,15 @@
 // HTTP 200 db-unavailable / db-error; the UI then shows an empty list.
 
 import { dbError, dbUnavailable, ensureSchema, getPool, inList, isDbMissing, type DbNote } from "./db.js";
+import { checkFollowTradeAlerts } from "./follow-alerts.js";
 
 export const isWallet = (v: string) => /^G[A-Z2-7]{55}$/.test(v);
+
+/** Tell an owner what their automation just did (keeper, best-effort). */
+export async function notifyKeeperOwner(wallet: string, text: string): Promise<void> {
+  if (!isWallet(wallet)) return;
+  await getPool().query("INSERT INTO notifications (wallet, text) VALUES ($1, $2)", [wallet, text.slice(0, 500)]);
+}
 
 function toNote(r: DbNote) {
   return { id: r.id, text: r.text, at: r.created_at, read: Boolean(r.read) };
@@ -15,6 +22,7 @@ export async function listNotes(wallet: string) {
   if (!isWallet(wallet)) return { status: 400, body: { error: "invalid wallet" } };
   try {
     await ensureSchema();
+    await checkFollowTradeAlerts(wallet).catch(() => null);
     const { rows } = await getPool().query<DbNote>(
       "SELECT id, wallet, text, created_at, read FROM notifications WHERE wallet = $1 AND read = $2 ORDER BY id DESC LIMIT 30",
       [wallet, false],

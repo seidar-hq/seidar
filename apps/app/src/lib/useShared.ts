@@ -86,12 +86,16 @@ function hydrate(key: string) {
   if (store.has(key) || typeof window === "undefined" || !persists(key)) return;
   try {
     const raw = window.localStorage.getItem(LS_PREFIX + key);
-    if (raw) store.set(key, { at: 0, value: JSON.parse(raw), error: false });
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === "object" && (parsed as { ok?: unknown }).ok === false) return;
+    store.set(key, { at: 0, value: parsed, error: false });
   } catch {}
 }
 
 function mirror(key: string, value: unknown) {
   if (typeof window === "undefined" || !persists(key) || value == null) return;
+  if (typeof value === "object" && (value as { ok?: unknown }).ok === false) return;
   try {
     const raw = JSON.stringify(value);
     if (raw.length <= MAX_CHARS) window.localStorage.setItem(LS_PREFIX + key, raw);

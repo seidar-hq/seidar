@@ -28,7 +28,7 @@ const NewsAccordion = styled(Accordion)(({ theme }) => ({
   width: "100%",
   backgroundColor: theme.palette.surfaceBg.section,
   border: `0.0625rem solid ${theme.palette.border.main1000}`,
-  borderRadius: "1.5rem !important",
+  borderRadius: "0.875rem !important",
   overflow: "hidden",
   "&:before": { display: "none" },
 }));
@@ -47,6 +47,7 @@ const formatDate = (raw?: string) => {
 
 /** Waits before the 2nd and 3rd tries: a dropped request on a flaky network shouldn't empty the card. */
 const RETRY_MS = [1500, 4000];
+const REFRESH_MS = 5 * 60_000;
 
 function useNews() {
   const [items, setItems] = useState<NewsItem[] | null>(null);
@@ -56,9 +57,12 @@ function useNews() {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setFailed(false);
-    (async () => {
+
+    const load = async (initial: boolean) => {
+      if (initial) {
+        setLoading(true);
+        setFailed(false);
+      }
       for (let i = 0; i <= RETRY_MS.length && !cancelled; i++) {
         try {
           const res = await fetch(NEWS_FEED_URL, { cache: "no-store" });
@@ -67,6 +71,7 @@ function useNews() {
           const list: NewsItem[] = (json?.items ?? []).map((n: NewsItem) => ({ title: n.title, link: n.link, pubDate: n.pubDate }));
           if (!cancelled) {
             setItems(list);
+            setFailed(false);
             setLoading(false);
           }
           return;
@@ -75,13 +80,22 @@ function useNews() {
         }
       }
       // Every try failed: say so (with a retry) rather than claiming there is no news.
-      if (!cancelled) {
+      if (!cancelled && initial) {
         setFailed(true);
         setLoading(false);
       }
-    })();
+    };
+
+    void load(true);
+    const timer = setInterval(() => void load(false), REFRESH_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void load(false);
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [attempt]);
 
@@ -109,7 +123,7 @@ export default function News() {
             <Measured loading={loading} id="news">
               <Box sx={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
                 {(loading ? SAMPLE_NEWS : (items ?? [])).map((item, i, all) => (
-                  <Box key={item.title} sx={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+                  <Box key={loading ? i : `${item.link}-${i}`} sx={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
                     <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
                       <Box sx={{ display: "flex", flexDirection: "column", gap: "0.625rem" }}>
                         <Typography variant="caption" color="grey.200">

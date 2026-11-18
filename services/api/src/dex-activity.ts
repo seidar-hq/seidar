@@ -123,13 +123,13 @@ export function refreshActivity(venue: Venue) {
     });
 }
 
-export type PoolActivity = { trades7d: number; volume7dUsd: number | null };
+export type PoolActivity = { trades7d: number; volume24hUsd: number | null; volume7dUsd: number | null };
 
 // Pricing the swap list is the slow part: keep the result until the next scan (or 5 min).
 const activityMemo: Partial<Record<Venue, { scanAt: number; at: number; value: Map<string, PoolActivity> }>> = {};
 const activityInflight: Partial<Record<Venue, Promise<Map<string, PoolActivity>>>> = {};
 
-/** 7-day trades + USD volume per pool (null volume = an unpriced input). */
+/** 7-day trades + 24h / 7d USD volume per pool (null volume = an unpriced input). */
 export async function venueActivity(venue: Venue): Promise<{ ready: boolean; byPool: Map<string, PoolActivity> }> {
   if (!lastScan[venue]) return { ready: false, byPool: new Map() };
   const memo = activityMemo[venue];
@@ -148,17 +148,20 @@ export async function venueActivity(venue: Venue): Promise<{ ready: boolean; byP
 }
 
 async function computeActivity(venue: Venue): Promise<Map<string, PoolActivity>> {
+  const dayCutoff = Date.now() - 24 * 3600_000;
   const list = swaps[venue];
   const byPool = new Map<string, PoolActivity>();
   const { prices } = await pricesByContract([...new Set(list.map((s) => s.token))]).catch(() => ({ prices: {} as Record<string, number | null> }));
   const { tokenMetas } = await import("./token-meta.js");
   const metas = await tokenMetas([...new Set(list.map((s) => s.token))]);
   for (const s of list) {
-    const a = byPool.get(s.pool) ?? { trades7d: 0, volume7dUsd: 0 };
+    const a = byPool.get(s.pool) ?? { trades7d: 0, volume24hUsd: 0, volume7dUsd: 0 };
     a.trades7d += 1;
     const px = prices[s.token];
     const dec = metas[s.token]?.decimals ?? 7;
-    if (a.volume7dUsd != null) a.volume7dUsd = px != null && px > 0 ? a.volume7dUsd + (Number(s.amount) / 10 ** dec) * px : null;
+    const usd = px != null && px > 0 ? (Number(s.amount) / 10 ** dec) * px : null;
+    if (a.volume7dUsd != null) a.volume7dUsd = usd != null ? a.volume7dUsd + usd : null;
+    if (s.at >= dayCutoff && a.volume24hUsd != null) a.volume24hUsd = usd != null ? a.volume24hUsd + usd : null;
     byPool.set(s.pool, a);
   }
   return byPool;

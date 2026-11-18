@@ -7,8 +7,7 @@ import Shimmer from "@/components/common/Shimmer";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { useTheme } from "@mui/material/styles";
-import { KpiCard, KpiFooterRow, KpiHeader, KpiSection, KpiTop, KpiValueRow } from "@/components/common/SectionCard";
-import PortfolioSelect from "@/components/wallet/PortfolioSelect";
+import { KpiCard, KpiFooterRow, KpiSection, KpiTop, KpiValueRow } from "@/components/common/SectionCard";
 import { formatAmount, formatUsd } from "@/lib/format";
 import { usePortfolio } from "@/portfolio/usePortfolio";
 import { usePerformance24h } from "@/portfolio/useSeries";
@@ -97,10 +96,6 @@ export default function PortfolioKpis() {
 
   return (
     <KpiSection>
-      {/* The portfolio picker sits on the card at every size (the navbar no longer carries one). */}
-      <KpiHeader sx={{ justifyContent: "space-between", display: "flex" }}>
-        <PortfolioSelect />
-      </KpiHeader>
       <Grid size={12} spacing="1rem" container>
         {kpis.map((k) => (
           <KpiCard key={k.heading} size={{ xs: 12, sm: 6, md: 3 }}>

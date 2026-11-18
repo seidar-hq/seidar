@@ -13,17 +13,98 @@ import { chainLogo, type SourceChain, type SourceToken } from "./BridgeForm";
 
 // Source-token picker for the bridge: every token on every supported chain, with chain filters.
 
-const ICON_ALIAS: Record<string, string> = { POL: "matic", "USD₮0": "usdt", USDT0: "usdt", USDT: "usdt", USDt: "usdt" };
+const TW = "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains";
 
-/** Logo for a non-Stellar token (cryptocurrency-icons on jsDelivr; letter badge when missing). */
-export const sourceTokenLogo = (symbol: string) =>
-  `https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color/${(ICON_ALIAS[symbol] ?? symbol).toLowerCase()}.png`;
+const EXACT_TOKEN_ICON: Record<string, string> = {
+  USDC: "/tokens/usdc.png",
+  "USDC.E": "/tokens/usdc.png",
+  SUSDC: "/tokens/usdc.png",
+  AUSDC: "/tokens/usdc.png",
+  LAUSDC: "/tokens/usdc.png",
+  MWUSDC: "/tokens/usdc.png",
+  GTUSDCP: "/tokens/usdc.png",
+  SPARKUSDC: "/tokens/usdc.png",
+  STEAKUSDC: "/tokens/usdc.png",
+  USDT: "/assets/USDT.svg",
+  USDT0: "/tokens/usdt0.png",
+  "USD₮0": "/tokens/usdt0.png",
+  XLM: "/tokens/xlm.png",
+  WETH: "/assets/weth.png",
+  ETH: `${TW}/ethereum/info/logo.png`,
+  POL: `${TW}/polygon/info/logo.png`,
+  MATIC: `${TW}/polygon/info/logo.png`,
+  AVAX: `${TW}/avalanchec/info/logo.png`,
+  BNB: `${TW}/smartchain/info/logo.png`,
+  TRX: `${TW}/tron/info/logo.png`,
+  SOL: `${TW}/solana/info/logo.png`,
+  SUI: `${TW}/sui/info/logo.png`,
+  ARB: `${TW}/arbitrum/info/logo.png`,
+  OP: `${TW}/optimism/info/logo.png`,
+  BTC: `${TW}/bitcoin/info/logo.png`,
+  "BTC(OMNI)": `${TW}/bitcoin/info/logo.png`,
+  WBTC: `${TW}/ethereum/assets/0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599/logo.png`,
+  CBBTC: `${TW}/ethereum/assets/0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf/logo.png`,
+  DAI: `${TW}/ethereum/assets/0x6B175474E89094C44Da98b954EedeAC495271d0F/logo.png`,
+  AAVE: `${TW}/ethereum/assets/0x7Fc66500c84A76Ad7e9c93437bFc5Ac33E2DDaE9/logo.png`,
+  UNI: `${TW}/ethereum/assets/0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984/logo.png`,
+  LINK: `${TW}/ethereum/assets/0x514910771AF9Ca656af840dff83E8264EcF986CA/logo.png`,
+  PEPE: `${TW}/ethereum/assets/0x6982508145454Ce325dDbE47a25d4ec3d2311933/logo.png`,
+  SHIB: `${TW}/ethereum/assets/0x95aD61b0a150d79219dCF64E1E6Cc01f0B64C4cE/logo.png`,
+  WSTETH: `${TW}/ethereum/assets/0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0/logo.png`,
+  XRP: `${TW}/ripple/info/logo.png`,
+  TON: `${TW}/ton/info/logo.png`,
+  DOGE: `${TW}/doge/info/logo.png`,
+  LTC: `${TW}/litecoin/info/logo.png`,
+  APT: `${TW}/aptos/info/logo.png`,
+  NEAR: `${TW}/near/info/logo.png`,
+  WNEAR: `${TW}/near/info/logo.png`,
+  XDAI: `${TW}/xdai/info/logo.png`,
+};
+
+const TW_CHAIN: Record<string, string> = {
+  ETH: "ethereum",
+  eth: "ethereum",
+  POL: "polygon",
+  pol: "polygon",
+  ARB: "arbitrum",
+  arb: "arbitrum",
+  AVA: "avalanchec",
+  avax: "avalanchec",
+  OPT: "optimism",
+  op: "optimism",
+  BAS: "base",
+  base: "base",
+  BSC: "smartchain",
+  bsc: "smartchain",
+  TRX: "tron",
+  tron: "tron",
+  SOL: "solana",
+  sol: "solana",
+  SUI: "sui",
+  sui: "sui",
+  gnosis: "xdai",
+};
+
+/** Logo for a non-Stellar network token (local/TrustWallet assets by symbol or contract, then cryptocurrency-icons). */
+export const sourceTokenLogo = (symbol: string, chain?: string, contract?: string | null) => {
+  const sym = symbol.trim();
+  const upper = sym.toUpperCase();
+  if (EXACT_TOKEN_ICON[sym]) return EXACT_TOKEN_ICON[sym];
+  if (EXACT_TOKEN_ICON[upper]) return EXACT_TOKEN_ICON[upper];
+  const bare = upper.replace(/^\$/, "");
+  if (EXACT_TOKEN_ICON[bare]) return EXACT_TOKEN_ICON[bare];
+  const twChain = chain ? TW_CHAIN[chain] : undefined;
+  if (twChain && contract && !/^0x[eE]{40}$/.test(contract) && !/^0x2$/i.test(contract)) {
+    return `${TW}/${twChain}/assets/${contract}/logo.png`;
+  }
+  return `https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color/${bare.toLowerCase()}.png`;
+};
 
 /** Token logo with the chain's logo as a small badge. */
-export function ChainTokenLogo({ symbol, chain, size = "2.25rem" }: { symbol: string; chain: string; size?: string }) {
+export function ChainTokenLogo({ symbol, chain, contract, size = "2.25rem" }: { symbol: string; chain: string; contract?: string | null; size?: string }) {
   return (
     <Box sx={{ position: "relative", width: size, height: size, flexShrink: 0 }}>
-      <TokenLogo code={symbol} src={sourceTokenLogo(symbol)} size={size} />
+      <TokenLogo code={symbol} src={sourceTokenLogo(symbol, chain, contract)} size={size} />
       <Box
         component="img"
         src={chainLogo(chain)}
@@ -35,7 +116,7 @@ export function ChainTokenLogo({ symbol, chain, size = "2.25rem" }: { symbol: st
 }
 
 /** The chip inside the amount box that opens the picker. */
-export function TokenChip({ symbol, chain, onClick, stellar }: { symbol: string; chain: string; onClick: () => void; stellar?: boolean }) {
+export function TokenChip({ symbol, chain, contract, onClick, stellar }: { symbol: string; chain: string; contract?: string | null; onClick: () => void; stellar?: boolean }) {
   return (
     <ButtonBase
       onClick={onClick}
@@ -58,7 +139,7 @@ export function TokenChip({ symbol, chain, onClick, stellar }: { symbol: string;
           <Box component="img" src={chainLogo("SRB")} alt="" sx={{ position: "absolute", right: "-0.2rem", bottom: "-0.2rem", width: "45%", height: "45%", borderRadius: "50%" }} />
         </Box>
       ) : (
-        <ChainTokenLogo symbol={symbol} chain={chain} size="2rem" />
+        <ChainTokenLogo symbol={symbol} chain={chain} contract={contract} size="2rem" />
       )}
       <Typography sx={{ fontSize: "1rem", fontWeight: 600, color: "common.black" }}>{symbol}</Typography>
       <KeyboardArrowDown sx={{ fontSize: "1.125rem", color: "grey.200" }} />
@@ -148,7 +229,7 @@ export default function BridgeTokenDialog({
               }}
             >
               <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem", minWidth: 0 }}>
-                <ChainTokenLogo symbol={t.symbol} chain={c.chain} />
+                <ChainTokenLogo symbol={t.symbol} chain={c.chain} contract={t.tokenAddress} />
                 <Box sx={{ minWidth: 0 }}>
                   <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "#E3E3E3" }}>{t.symbol}</Typography>
                   <Typography sx={{ fontSize: "0.75rem", color: MODAL.muted }} noWrap>

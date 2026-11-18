@@ -43,7 +43,7 @@ function useCountdown(deadline: string | undefined) {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-function DepositPanel({ state, onReset }: { state: BridgeState; onReset: () => void }) {
+export function DepositPanel({ state, onReset }: { state: BridgeState; onReset: () => void }) {
   const d = state.deposit!;
   const [qr, setQr] = useState<string | null>(null);
   const [txId, setTxId] = useState("");

@@ -11,7 +11,7 @@ import { C, changeColor, changeText } from "./parts";
 import { THEMES, ThemeDialog, themeAssets } from "./ThemeTiles";
 
 // Fiat each local-currency stablecoin tracks (non-USD only), for the Currencies panel.
-const FIAT: Record<string, string> = {
+export const FIAT: Record<string, string> = {
   EURC: "Euro",
   EURMTL: "Euro",
   GYEN: "Japanese Yen",

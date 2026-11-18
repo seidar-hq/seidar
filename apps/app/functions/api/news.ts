@@ -8,9 +8,7 @@
 
 const SITE = "https://lumenloop.com";
 const MAX_ITEMS = 12;
-/** Below this many financial stories, the card is topped up with the latest of everything else. */
-const MIN_ITEMS = 5;
-const TTL_SECONDS = 900;
+const TTL_SECONDS = 300;
 const HEADERS = { "User-Agent": "SeidarNews/1.0" };
 const FETCH_TIMEOUT_MS = 8_000;
 
@@ -61,12 +59,6 @@ function parseNewsPage(html: string): Item[] {
   return [];
 }
 
-// Matches on the headline. "Stellar Community Fund" is grants, not money markets, and \bhack\b leaves
-// out hackathons.
-const FINANCIAL =
-  /tokeni[sz]|\brwa\b|real.world asset|\bassets?\b|\bfunds?\b|\betfs?\b|payments?\b|stablecoin|\busdc\b|\beurc\b|\bpyusd\b|liquidity|\bdefi\b|\bdex\b|lending|\byield|\bvaults?\b|\binvest|custody|settlement|\bbanks?\b|\bmarkets?\b|\bstocks?\b|treasur|securities|acqui|\btvl\b|\$\d|\bhack\b|exploit|weekly roundup/i;
-const isFinancial = (title: string) => FINANCIAL.test(title.replace(/stellar community fund/gi, ""));
-
 const rank = (i: Item) => Date.parse(i.pubDate) || 0;
 
 async function text(url: string) {
@@ -100,9 +92,8 @@ async function latest(): Promise<Item[]> {
     return true;
   });
 
-  const financial = unique.filter((i) => isFinancial(i.title));
-  const picked = financial.length >= MIN_ITEMS ? financial : [...financial, ...unique.filter((i) => !isFinancial(i.title)).slice(0, MIN_ITEMS - financial.length)];
-  return picked.sort((a, b) => rank(b) - rank(a)).slice(0, MAX_ITEMS);
+  // Show the newest Lumen Loop stories first without dropping recent ecosystem/report items.
+  return unique.sort((a, b) => rank(b) - rank(a)).slice(0, MAX_ITEMS);
 }
 
 export const onRequestGet = async (ctx: { request: Request; waitUntil: (p: Promise<unknown>) => void }) => {
@@ -115,7 +106,7 @@ export const onRequestGet = async (ctx: { request: Request; waitUntil: (p: Promi
   const res = new Response(JSON.stringify({ items }), {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": `public, max-age=${TTL_SECONDS}`,
+      "Cache-Control": `public, max-age=60, s-maxage=${TTL_SECONDS}`,
     },
   });
   if (items.length) ctx.waitUntil(cache.put(key, res.clone()));

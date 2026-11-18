@@ -146,7 +146,7 @@ export function HoldingsCard({
                     "&:hover": { backgroundColor: (t) => (on ? alpha(t.palette.sidebar.primary, 0.14) : t.palette.overlay.white04) },
                   }}
                 >
-                  <Tooltip title={i.blocked ?? ""} disableHoverListener={!i.blocked}>
+                  <Tooltip title={i.blocked ?? ""} arrow disableHoverListener={!i.blocked}>
                     <span>
                       <Checkbox size="small" checked={on} disabled={!!i.blocked} sx={{ p: "0.25rem" }} onClick={(e) => e.stopPropagation()} onChange={() => onToggle(i.id)} />
                     </span>

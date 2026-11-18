@@ -26,7 +26,7 @@ const Card = styled(Box)(({ theme }) => ({
 
 const PERIODS: Period<Range>[] = [
   { value: "1h", label: "1h" },
-  { value: "1d", label: "1d" },
+  { value: "1d", label: "24h" },
   { value: "7d", label: "7d" },
   { value: "30d", label: "30d" },
   { value: "90d", label: "90d" },
@@ -45,9 +45,15 @@ export default function PairChart({ base, quote }: { base: SwapToken | null; quo
   const a = base ? ref(base) : null;
   const b = quote ? ref(quote) : null;
   const key = a && b && a !== b ? `pair:${a}:${b}:${range}` : null;
-  const { value, loading } = useShared<{ ok?: boolean; points?: { t: number; px: number }[]; change?: number | null } | null>(
+  const { value, loading } = useShared<{ ok?: boolean; error?: string; points?: { t: number; px: number }[]; change?: number | null } | null>(
     key,
-    () => apiJson(`/api/prices/chart?asset=${encodeURIComponent(a!)}&counter=${encodeURIComponent(b!)}&range=${range}`),
+    async () => {
+      const r = await apiJson<{ ok?: boolean; error?: string; points?: { t: number; px: number }[]; change?: number | null }>(
+        `/api/prices/chart?asset=${encodeURIComponent(a!)}&counter=${encodeURIComponent(b!)}&range=${range}`,
+      );
+      if (!r || (!r.ok && r.error !== "no-trades")) return null;
+      return r;
+    },
     60_000,
   );
   const pts = value?.ok ? (value.points ?? []) : [];
@@ -100,7 +106,9 @@ export default function PairChart({ base, quote }: { base: SwapToken | null; quo
           ) : pts.length < 2 ? (
             <Box sx={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <Typography variant="subtitle2" color="grey.200">
-                No trades for this pair in this period.
+                {value === null || value?.error === "upstream-unavailable"
+                  ? "Chart temporarily unavailable."
+                  : "No trades for this pair in this period."}
               </Typography>
             </Box>
           ) : (

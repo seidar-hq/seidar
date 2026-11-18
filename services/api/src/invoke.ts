@@ -1,13 +1,25 @@
 // Transaction builders shared by every action: the connected wallet (G...)
 // is the source and signs its own transaction.
 
-/** Build an unsigned, simulated transaction for `from` running `op` (Operation or base64 XDR). */
+/**
+ * Build an unsigned, simulated transaction for `from` running `op` (Operation or base64 XDR).
+ * `from` is the connected wallet (G...), or — only while automations are live on this network —
+ * a Seidar smart account (C...) acting through its owner wallet `signer` (the owner's rule 0
+ * authorizes it; smart-account-tx.ts).
+ */
 export async function invokeFor(o: {
   from: string;
   signer?: string;
   op: unknown;
   authMode?: "record" | "record_allow_nonroot";
 }): Promise<{ xdr: string }> {
+  if (/^C[A-Z2-7]{55}$/.test(o.from)) {
+    const { automationConfig, buildSmartAccountTx, NOT_LIVE } = await import("./smart-account-tx.js");
+    if (!automationConfig().enabled) throw new Error(NOT_LIVE);
+    if (!o.signer || !/^G[A-Z2-7]{55}$/.test(o.signer)) throw new Error("signer (the smart account's owner wallet) required");
+    const { xdr } = await buildSmartAccountTx({ signer: o.signer, account: o.from, op: o.op });
+    return { xdr };
+  }
   if (!/^G[A-Z2-7]{55}$/.test(o.from)) throw new Error("from must be a Stellar wallet address (G...)");
   const { buildInvoke } = await import("./rpc.js");
   return buildInvoke({ from: o.from, op: o.op, authMode: o.authMode });

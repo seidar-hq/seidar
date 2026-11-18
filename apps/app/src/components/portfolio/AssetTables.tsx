@@ -150,14 +150,13 @@ const KIND_COLOR: Record<AllRow["kind"], string> = {
   Perps: "orange.main",
 };
 
-export default function AssetTables({ portfolio }: { portfolio: Portfolio }) {
+export default function AssetTables({ portfolio, height, readOnly }: { portfolio: Portfolio; /** Fixed card height; tables scroll inside. */ height?: string; /** Someone else's portfolio: show the rows, no actions. */ readOnly?: boolean }) {
   const [tab, setTab] = useState("all");
   const router = useRouter();
-  const { activeWallet, switchWallet, wallets } = useWallet();
-  // Opens a position's page, as the wallet that holds it (the pages act for the active wallet).
-  const open = (href: string | null, wallet: string) => {
-    if (!href) return;
-    if (wallet && wallet !== activeWallet?.address) switchWallet(wallet);
+  const { wallets } = useWallet();
+  // Opens a position's page.
+  const open = (href: string | null) => {
+    if (!href || readOnly) return;
     router.push(href);
   };
   const perps = usePerpsAccounts(portfolio.addresses);
@@ -394,8 +393,8 @@ export default function AssetTables({ portfolio }: { portfolio: Portfolio }) {
     allRows.length === 0 && (portfolio.assetsLoading || portfolio.positionsLoading || portfolio.lendingLoading || portfolio.vaultsLoading || perps.loading);
 
   return (
-    <Root overflow="hidden" padding={2} mt="1rem" width="100%">
-      <Box sx={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", justifyContent: "space-between", alignItems: "center", mb: "1rem" }}>
+    <Root overflow="hidden" padding={2} mt="1rem" width="100%" sx={{ borderRadius: "0.875rem", ...(height ? { height, display: "flex", flexDirection: "column", flexWrap: "nowrap" } : {}) }}>
+      <Box sx={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", justifyContent: "space-between", alignItems: "center", mb: "1rem", flexShrink: 0 }}>
         <Tabs tabs={TABS} activeTab={tab} setActiveTab={setTab} isPathProvided={false} />
         {portfolio.healthFactor != null && (tab === "borrowed" || (tab === "all" && portfolio.borrowed.length > 0)) && (
           <Typography variant="subtitle1" color="grey.200">
@@ -414,8 +413,9 @@ export default function AssetTables({ portfolio }: { portfolio: Portfolio }) {
           isLoading={allLoading}
           emptyDataText="Nothing in this portfolio yet"
           from="portfolio"
+          fill={!!height}
           getRowId={(r) => r.id}
-          onRowClick={(r) => open(r.href, r.wallet)}
+          onRowClick={readOnly ? undefined : (r) => open(r.href)}
           defaultSort={{ id: "usd", dir: "desc" }}
         />
       )}
@@ -427,6 +427,7 @@ export default function AssetTables({ portfolio }: { portfolio: Portfolio }) {
           isLoading={portfolio.assetsLoading}
           emptyDataText="No assets in this portfolio"
           from="portfolio"
+          fill={!!height}
           getRowId={(r) => `${r.code}:${r.issuer}`}
         />
       )}
@@ -438,7 +439,8 @@ export default function AssetTables({ portfolio }: { portfolio: Portfolio }) {
           isLoading={portfolio.positionsLoading && portfolio.supplied.length === 0}
           emptyDataText="Nothing supplied to lending markets or pools"
           from="portfolio"
-          onRowClick={(r) => open(supplyLink(r), r.wallet)}
+          fill={!!height}
+          onRowClick={readOnly ? undefined : (r) => open(supplyLink(r))}
           getRowId={(r, i) => `${r.wallet}:${r.pool}:${r.code}:${i}`}
         />
       )}
@@ -450,7 +452,8 @@ export default function AssetTables({ portfolio }: { portfolio: Portfolio }) {
           isLoading={portfolio.lendingLoading && portfolio.borrowed.length === 0}
           emptyDataText="No open borrows"
           from="portfolio"
-          onRowClick={(r) => open(lendLink(r, "repay"), r.wallet)}
+          fill={!!height}
+          onRowClick={readOnly ? undefined : (r) => open(lendLink(r, "repay"))}
           getRowId={(r, i) => `${r.wallet}:${r.pool}:${r.code}:${i}`}
         />
       )}
@@ -462,11 +465,16 @@ export default function AssetTables({ portfolio }: { portfolio: Portfolio }) {
           isLoading={portfolio.vaultsLoading && portfolio.vaults.length === 0}
           emptyDataText="No vault deposits"
           from="portfolio"
-          onRowClick={(r) => open(vaultHref(r.vault, "withdraw"), r.wallet)}
+          fill={!!height}
+          onRowClick={readOnly ? undefined : (r) => open(vaultHref(r.vault, "withdraw"))}
           getRowId={(r) => `${r.wallet}:${r.vault}`}
         />
       )}
-      {tab === "perps" && <PerpsPositions addresses={portfolio.addresses} />}
+      {tab === "perps" && (
+        <Box sx={height ? { flex: 1, minHeight: 0, overflowY: "auto", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } } : undefined}>
+          <PerpsPositions addresses={portfolio.addresses} />
+        </Box>
+      )}
     </Root>
   );
 }

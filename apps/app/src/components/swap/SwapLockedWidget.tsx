@@ -18,7 +18,7 @@ export const SwapAccordion = styled(Accordion)(({ theme }) => ({
   width: "100%",
   backgroundColor: theme.palette.surfaceBg.section,
   border: `0.0625rem solid ${theme.palette.mode === "dark" ? theme.palette.overlay.white08 : theme.palette.border.main600}`,
-  borderRadius: "1.5rem !important",
+  borderRadius: "0.875rem !important",
   overflow: "hidden",
   "&:before": { display: "none" },
 }));
@@ -26,7 +26,8 @@ export const SwapAccordion = styled(Accordion)(({ theme }) => ({
 export const SwapSummary = styled(AccordionSummary)({
   padding: "1rem 1rem 0",
   minHeight: 0,
-  "& .MuiAccordionSummary-content": { margin: 0 },
+  // The tab bar spans the whole card (the summary content is a flex row that would shrink it to fit).
+  "& .MuiAccordionSummary-content": { margin: 0, width: "100%", "& > *": { flex: 1, minWidth: 0 } },
 });
 
 export const SwapDetails = styled(AccordionDetails)({
@@ -280,7 +281,7 @@ export default function SwapLockedWidget() {
               </TokenStack>
               <SpaceRow>
                 <SlippageLabel>
-                  <Typography variant="subtitle3" color="sidebar.heading">
+                  <Typography variant="subtitle3" color="sidebar.heading" sx={{ whiteSpace: "nowrap" }}>
                     Max Slippage
                   </Typography>
                   <InfoOutlinedIcon sx={{ fontSize: "1rem", color: "grey.200" }} />
@@ -296,7 +297,7 @@ export default function SwapLockedWidget() {
               </ExchangeButton>
             </BlurredForm>
             <PromoOverlay>
-              <WalletPromo onConnect={openConnectModal} />
+              <WalletPromo onConnect={() => void openConnectModal()} />
             </PromoOverlay>
           </StackArea>
         </SwapDetails>

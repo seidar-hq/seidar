@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import useMediaQuery from "@mui/material/useMediaQuery";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import IconButton from "@mui/material/IconButton";
@@ -169,11 +168,14 @@ export function RowAction({
   onClick,
   disabled,
   tip,
+  small,
 }: {
   label: string;
   onClick: () => void;
   disabled?: boolean;
   tip?: string | null;
+  /** Compact size, for two buttons side by side in a table row. */
+  small?: boolean;
 }) {
   const btn = (
     <ButtonBase
@@ -183,10 +185,10 @@ export function RowAction({
         onClick();
       }}
       sx={{
-        width: "6.5rem",
-        height: "2.75rem",
+        width: small ? "5.25rem" : "6.5rem",
+        height: small ? "2.25rem" : "2.75rem",
         borderRadius: "999rem",
-        fontSize: "0.875rem",
+        fontSize: small ? "0.75rem" : "0.875rem",
         fontWeight: 600,
         letterSpacing: "0.02em",
         textTransform: "uppercase",
@@ -281,7 +283,9 @@ export const pinnedColumnAt = (query: string) => ({
     paddingTop: "6.9rem",
     paddingBottom: "1rem",
     overflowY: "auto",
-    overscrollBehavior: "contain",
+    // Browser default ("auto") on purpose: Lenis's allowNestedScroll (layout/SmoothScroll) scrolls this
+    // column natively while it has room and hands the wheel back to the page at its two ends. So either
+    // column can bring the footer up, and scrolling up at the page's bottom lifts it away again.
     scrollbarWidth: "none",
     "&::-webkit-scrollbar": { display: "none" },
     "& > *": { flexShrink: 0 },
@@ -290,7 +294,7 @@ export const pinnedColumnAt = (query: string) => ({
 export const pinnedColumn = pinnedColumnAt(SPLIT_QUERY);
 
 /** Sets a page up for `pinnedColumn`; returns the props that column needs. */
-export function usePinnedColumn(query: string = SPLIT_QUERY): object {
+export function usePinnedColumn(): object {
   // globals.css gives body overflow-x: hidden, which makes it a scroll container that never scrolls,
   // so sticky never pins. clip cuts the sideways overflow the same way without that side effect.
   useEffect(() => {
@@ -300,32 +304,9 @@ export function usePinnedColumn(query: string = SPLIT_QUERY): object {
       document.body.style.overflowX = prev;
     };
   }, []);
-  const split = useMediaQuery(query, { noSsr: true });
-  // Does the column have more content than fits? Content loads late and grows, so keep watching.
-  const [el, setEl] = useState<HTMLElement | null>(null);
-  const [overflows, setOverflows] = useState(false);
-  useEffect(() => {
-    if (!el) return;
-    const check = () => setOverflows(el.scrollHeight - el.clientHeight > 1);
-    const ro = new ResizeObserver(check);
-    const watch = () => {
-      ro.disconnect();
-      ro.observe(el);
-      for (const c of Array.from(el.children)) ro.observe(c);
-      check();
-    };
-    const mo = new MutationObserver(watch);
-    mo.observe(el, { childList: true });
-    watch();
-    return () => {
-      ro.disconnect();
-      mo.disconnect();
-    };
-  }, [el]);
-  // A column with more to show scrolls on its own, out of the page's smooth scroll (which would carry
-  // on into the page at the column's end). One that fits passes the wheel on, so the page still scrolls.
-  if (split && overflows) return { ref: setEl, "data-lenis-prevent": true };
-  return { ref: setEl, style: { overscrollBehavior: "auto" } };
+  // The column scrolls itself and passes the wheel to the page at its ends (see pinnedColumnAt), so it
+  // needs no other props; the hook stays for the body fix and as the one place that sets pages up.
+  return {};
 }
 
 /** A small icon in front of a label. */
@@ -436,7 +417,10 @@ export function TopList({
   valueLabel,
   nameLabel,
   loading = false,
+  action,
 }: {
+  /** Optional control at the right of the title (e.g. a Supply / Borrow toggle). */
+  action?: React.ReactNode;
   title: string;
   items: TopItem[];
   emptyText: string;
@@ -462,6 +446,7 @@ export function TopList({
       <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem", mb: "0.5rem" }}>
         <Box component="img" src="/assets/topPools.svg" alt="" sx={{ width: "1.75rem", height: "1.75rem" }} />
         <Typography sx={{ fontSize: "1.25rem", fontWeight: 600, color: "common.black", whiteSpace: "nowrap" }}>{title}</Typography>
+        {action && <Box sx={{ ml: "auto" }}>{action}</Box>}
       </Box>
       <Box sx={{ display: "flex", justifyContent: "space-between", px: "1.25rem" }}>
         <Typography sx={{ fontSize: "1rem", fontWeight: 500, color: "common.black" }}>{nameLabel}</Typography>

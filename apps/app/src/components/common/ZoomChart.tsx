@@ -41,11 +41,14 @@ type Props = {
   scales?: "dual" | "shared";
   /** No zoom or pan: the axes can't be dragged, stretched or compressed (hover still reads values). */
   fixed?: boolean;
+  /** Fade the part of the chart to the right of the vertical crosshair while hovering. */
+  fadeAfterCrosshair?: boolean;
 };
 
 type Legend = { t: number; rows: { label: string; color: string; value: string }[] } | null;
+type Fade = { x: number; width: number; height: number };
 
-export default function ZoomChart({ series, mode = "price", height = "18rem", format = (v) => v.toLocaleString(), intraday = false, fitKey = "", scales = "dual", fixed = false }: Props) {
+export default function ZoomChart({ series, mode = "price", height = "18rem", format = (v) => v.toLocaleString(), intraday = false, fitKey = "", scales = "dual", fixed = false, fadeAfterCrosshair = false }: Props) {
   const theme = useTheme();
   const host = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -53,8 +56,11 @@ export default function ZoomChart({ series, mode = "price", height = "18rem", fo
   const seriesRef = useRef(new Map<string, { api: ISeriesApi<SeriesType>; kind: string; scale: string }>());
   const formatRef = useRef(format);
   formatRef.current = format;
+  const fadeAfterCrosshairRef = useRef(fadeAfterCrosshair);
+  fadeAfterCrosshairRef.current = fadeAfterCrosshair;
   const [ready, setReady] = useState(false);
   const [legend, setLegend] = useState<Legend>(null);
+  const [fade, setFade] = useState<Fade | null>(null);
   const metaRef = useRef(new Map<string, { label: string; color: string }>());
   const fittedRef = useRef<string | null>(null);
 
@@ -64,6 +70,7 @@ export default function ZoomChart({ series, mode = "price", height = "18rem", fo
     const live = seriesRef.current;
     if (!el) return;
     let dead = false;
+    let resizeObserver: ResizeObserver | null = null;
     void (async () => {
       const lc = await import("lightweight-charts");
       if (dead) return;
@@ -88,7 +95,18 @@ export default function ZoomChart({ series, mode = "price", height = "18rem", fo
         handleScroll: fixed ? false : { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       });
       chart.subscribeCrosshairMove((p: MouseEventParams) => {
-        if (!p.time || !p.point) return setLegend(null);
+        if (!p.time || !p.point) {
+          setFade(null);
+          return setLegend(null);
+        }
+        if (fadeAfterCrosshairRef.current) {
+          const timeScale = chart.timeScale();
+          setFade({
+            x: p.point.x,
+            width: Math.max(0, timeScale.width() - p.point.x),
+            height: Math.max(0, el.clientHeight - timeScale.height()),
+          });
+        }
         const rows: { label: string; color: string; value: string }[] = [];
         for (const [id, s] of seriesRef.current) {
           const d = p.seriesData.get(s.api) as { value?: number } | undefined;
@@ -98,10 +116,21 @@ export default function ZoomChart({ series, mode = "price", height = "18rem", fo
         setLegend({ t: (p.time as number) * 1000, rows });
       });
       chartRef.current = chart;
+      if (fixed && typeof ResizeObserver !== "undefined") {
+        resizeObserver = new ResizeObserver(() => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              if (!dead && chartRef.current === chart && seriesRef.current.size > 0) chart.timeScale().fitContent();
+            });
+          });
+        });
+        resizeObserver.observe(el);
+      }
       setReady(true);
     })();
     return () => {
       dead = true;
+      resizeObserver?.disconnect();
       chartRef.current?.remove();
       chartRef.current = null;
       live.clear();
@@ -111,8 +140,10 @@ export default function ZoomChart({ series, mode = "price", height = "18rem", fo
   }, []);
 
   // Series and data follow the props; the user's zoom is kept across data refreshes.
-  const shape = series.map((s, i) => `${s.id}:${s.kind ?? (i === 0 ? "area" : "line")}`).join("|") + `:${scales}`;
-  const data = series.map((s) => `${s.id}:${s.points.length}:${s.points[s.points.length - 1]?.t ?? 0}:${s.points[s.points.length - 1]?.v ?? 0}`).join("|");
+  const shape = series.map((s, i) => `${s.id}:${s.kind ?? (i === 0 ? "area" : "line")}:${s.color}`).join("|") + `:${scales}`;
+  const data = series
+    .map((s) => `${s.id}:${s.points.length}:${s.points[0]?.t ?? 0}:${s.points[0]?.v ?? 0}:${s.points[s.points.length - 1]?.t ?? 0}:${s.points[s.points.length - 1]?.v ?? 0}`)
+    .join("|");
   useEffect(() => {
     const chart = chartRef.current;
     const lc = lcRef.current;
@@ -141,6 +172,14 @@ export default function ZoomChart({ series, mode = "price", height = "18rem", fo
         if (scale !== "right") chart.priceScale(scale).applyOptions({ scaleMargins: { top: 0.1, bottom: 0.08 } });
         live.set(s.id, { api, kind, scale });
         added = true;
+      } else {
+        live.get(s.id)!.api.applyOptions(
+          kind === "histogram"
+            ? { color: s.color }
+            : kind === "line"
+              ? { color: s.color, priceLineColor: s.color }
+              : { lineColor: s.color, topColor: alpha(s.color, 0.33), bottomColor: alpha(s.color, 0), priceLineColor: s.color },
+        );
       }
       metaRef.current.set(s.id, { label: s.label, color: s.color });
       // Ascending, one point per second (the library rejects duplicates).
@@ -171,6 +210,10 @@ export default function ZoomChart({ series, mode = "price", height = "18rem", fo
     chartRef.current?.applyOptions({ timeScale: { timeVisible: intraday } });
   }, [intraday]);
 
+  useEffect(() => {
+    if (!fadeAfterCrosshair) setFade(null);
+  }, [fadeAfterCrosshair]);
+
   const reset = () => {
     const chart = chartRef.current;
     if (!chart) return;
@@ -193,6 +236,21 @@ export default function ZoomChart({ series, mode = "price", height = "18rem", fo
   return (
     <Box sx={{ position: "relative", height, width: "100%" }}>
       <Box ref={host} sx={{ position: "absolute", inset: 0 }} />
+      {fadeAfterCrosshair && fade && fade.width > 0 && (
+        <Box
+          aria-hidden
+          sx={{
+            position: "absolute",
+            top: 0,
+            left: `${Math.ceil(fade.x) + 1}px`,
+            width: `${Math.max(0, fade.width - 1)}px`,
+            height: `${fade.height}px`,
+            zIndex: 1,
+            pointerEvents: "none",
+            backgroundColor: alpha(theme.palette.surfaceBg.section, 0.58),
+          }}
+        />
+      )}
       {legend && legend.rows.length > 0 && (
         <Box
           sx={{

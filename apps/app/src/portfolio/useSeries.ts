@@ -9,14 +9,16 @@ import { DEMO, demo } from "./demo";
 export type Range = "1h" | "1d" | "7d" | "14d" | "30d" | "90d" | "1y";
 export type SeriesPoint = { time: number; assets: number; positions: number; total: number };
 
-type Chart = { ok?: boolean; points?: { t: number; px: number }[]; change?: number | null };
+type Chart = { ok?: boolean; error?: string; points?: { t: number; px: number }[]; change?: number | null };
 
 const chartable = (e: Exposure) => e.key === "native" || e.key.includes(":");
 const TTL = 300_000;
 
-const chartLoader = (k: string) => () => {
+const chartLoader = (k: string) => async () => {
   const [, range, ...rest] = k.split(":");
-  return apiJson<Chart>(`/api/prices/chart?asset=${encodeURIComponent(rest.join(":"))}&range=${range}`);
+  const r = await apiJson<Chart>(`/api/prices/chart?asset=${encodeURIComponent(rest.join(":"))}&range=${range}`);
+  if (!r || (!r.ok && r.error !== "no-trades")) return null;
+  return r;
 };
 
 const PREFETCH: Range[] = ["1d", "7d", "30d", "90d", "1y"];
@@ -105,15 +107,16 @@ export function usePriceChanges(exposures: Exposure[], range: Range) {
 }
 
 /**
- * 24h performance of everything held: each asset's net exposure (wallet + positions) times its
- * move. `base` is the value a day ago (0 while nothing is priced yet).
+ * Performance of everything held over `range`: each asset's exposure (wallet + positions, or scoped
+ * by `view`) times its move. `base` is the value at the start of the period (0 while unpriced).
  */
-export function usePerformance24h(exposures: Exposure[]) {
-  const { changes, loading } = usePriceChanges(exposures, "1d");
+export function usePerformance(exposures: Exposure[], range: Range = "1d", view: "all" | "assets" | "positions" = "all") {
+  const { changes, loading } = usePriceChanges(exposures, range);
   let base = 0;
   let delta = 0;
   for (const e of exposures) {
-    const usd = (e.assets + e.positions) * e.price;
+    const qty = view === "assets" ? e.assets : view === "positions" ? e.positions : e.assets + e.positions;
+    const usd = qty * e.price;
     const c = changes[e.key];
     if (c == null || !usd) continue;
     base += usd / (1 + c / 100);
@@ -121,6 +124,8 @@ export function usePerformance24h(exposures: Exposure[]) {
   }
   return { pct: base > 0 ? (delta / base) * 100 : 0, delta, base, loading };
 }
+
+export const usePerformance24h = (exposures: Exposure[]) => usePerformance(exposures, "1d");
 
 /** Latest price per exposure, preferring the chart's last point over the stored price. */
 export function priceOf(e: Exposure, charts: Record<string, { t: number; px: number }[]>) {

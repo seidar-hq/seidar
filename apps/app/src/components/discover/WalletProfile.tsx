@@ -124,7 +124,7 @@ export default function WalletProfile({ address }: { address: string }) {
                 </Box>
                 <Box sx={{ display: "flex", alignItems: "center", gap: "0.25rem", mt: "0.125rem" }}>
                   <Typography sx={{ fontSize: "0.75rem", color: "grey.200", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", wordBreak: "break-all" }}>{address}</Typography>
-                  <Tooltip title="Copy address">
+                  <Tooltip title="Copy address" arrow placement="bottom">
                     <IconButton
                       size="small"
                       onClick={() => {
@@ -136,7 +136,7 @@ export default function WalletProfile({ address }: { address: string }) {
                       <ContentCopyOutlinedIcon sx={{ fontSize: "0.875rem" }} />
                     </IconButton>
                   </Tooltip>
-                  <Tooltip title="Open on Stellar Expert">
+                  <Tooltip title="Open on Stellar Expert" arrow placement="top">
                     <IconButton size="small" component="a" href={`https://stellar.expert/explorer/public/account/${address}`} target="_blank" rel="noreferrer" sx={{ color: "grey.200" }}>
                       <OpenInNewRoundedIcon sx={{ fontSize: "0.875rem" }} />
                     </IconButton>

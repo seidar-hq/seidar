@@ -38,7 +38,17 @@ const Bubble = styled(Box)(({ theme }) => ({
   "& img": { width: "1.6rem", height: "1.6rem", borderRadius: "0.4rem", objectFit: "contain" },
 }));
 
-export default function WalletPromo({ onConnect }: { onConnect: () => void }) {
+export default function WalletPromo({
+  onConnect,
+  title,
+  description = "Choose a supported Stellar wallet to start swapping, bridging, sending, and receiving assets securely.",
+  cta = "Connect Now",
+}: {
+  onConnect: () => void;
+  title?: React.ReactNode;
+  description?: string;
+  cta?: string;
+}) {
   return (
     <WalletPromoRoot>
       <WalletIconRow>
@@ -50,13 +60,17 @@ export default function WalletPromo({ onConnect }: { onConnect: () => void }) {
       </WalletIconRow>
       <WalletPromoText>
         <Typography variant="subtitle6" component="p" color="common.black">
-          Connect your{" "}
-          <Box component="span" sx={{ color: "primary.main" }}>
-            Wallet
-          </Box>
+          {title ?? (
+            <>
+              Connect your{" "}
+              <Box component="span" sx={{ color: "primary.main" }}>
+                Wallet
+              </Box>
+            </>
+          )}
         </Typography>
         <Typography variant="subtitle9" color="sidebar.subText" sx={{ maxWidth: "16.375rem" }}>
-          Choose a supported Stellar wallet to start swapping, bridging, sending, and receiving assets securely.
+          {description}
         </Typography>
       </WalletPromoText>
       <WalletPromoNote>
@@ -66,7 +80,7 @@ export default function WalletPromo({ onConnect }: { onConnect: () => void }) {
         </Typography>
       </WalletPromoNote>
       <WalletPromoButton variant="solid" color="primary" onClick={onConnect}>
-        Connect Now
+        {cta}
         <WalletPromoButtonIcon src="/assets/locked/walletGradient.svg" alt="" />
       </WalletPromoButton>
     </WalletPromoRoot>

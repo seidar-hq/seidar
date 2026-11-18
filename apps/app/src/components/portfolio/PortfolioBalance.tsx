@@ -27,12 +27,13 @@ import {
 } from "recharts";
 import ZoomChart from "@/components/common/ZoomChart";
 import PeriodButtons, { type Period } from "@/components/common/PeriodButtons";
-import { InsetCard, SectionHeaderLeft, SectionHeaderRow, VerticalRule } from "@/components/common/SectionCard";
+import { SectionHeaderLeft, SectionHeaderRow, VerticalRule } from "@/components/common/SectionCard";
 import Tabs, { type TabItem } from "@/components/common/Tabs";
 import TokenLogo from "@/components/common/TokenLogo";
 import { formatUsd } from "@/lib/format";
 import type { Portfolio } from "@/portfolio/usePortfolio";
-import { usePortfolioSeries, usePriceChanges, type Range } from "@/portfolio/useSeries";
+import { usePerformance, usePortfolioSeries, usePriceChanges, type Range, type SeriesPoint } from "@/portfolio/useSeries";
+import Shimmer from "@/components/common/Shimmer";
 
 type View = "all" | "assets" | "positions";
 
@@ -45,7 +46,7 @@ const TABS: TabItem[] = [
 ];
 
 const TIMELINE_PERIODS: Period<Range>[] = [
-  { value: "1d", label: "1d" },
+  { value: "1d", label: "24h" },
   { value: "7d", label: "7d" },
   { value: "30d", label: "30d" },
   { value: "90d", label: "90d" },
@@ -54,14 +55,25 @@ const TIMELINE_PERIODS: Period<Range>[] = [
 
 const PERFORMER_PERIODS: Period<Range>[] = [
   { value: "1h", label: "1h" },
-  { value: "1d", label: "1d" },
+  { value: "1d", label: "24h" },
   { value: "7d", label: "7d" },
   { value: "14d", label: "14d" },
   { value: "30d", label: "30d" },
   { value: "1y", label: "1y" },
 ];
 
-const Panel = styled(InsetCard)({ zIndex: 1, flex: 1, minHeight: 0 });
+const RANGE_LABEL: Record<Range, string> = {
+  "1h": "1h",
+  "1d": "24h",
+  "7d": "7d",
+  "14d": "14d",
+  "30d": "30d",
+  "90d": "90d",
+  "1y": "1y",
+};
+
+// Sits straight on the outer portfolio card (no inner card of its own).
+const Panel = styled(Box)({ position: "relative", zIndex: 1, flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: "1rem" });
 
 const Empty = ({ text, minHeight = "19.75rem" }: { text: string; minHeight?: string }) => (
   <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight, mt: "1rem" }}>
@@ -80,29 +92,34 @@ const compactUsd = (v: number) => {
   return `$${v.toPrecision(2)}`;
 };
 
-const Legend = ({ items }: { items: { label: string; color: string }[] }) => (
-  <Box sx={{ display: "flex", gap: "1.25rem", mb: "0.75rem" }}>
-    {items.map((i) => (
-      <Box key={i.label} sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-        <Box sx={{ width: "1rem", height: "0.3rem", borderRadius: "999rem", backgroundColor: i.color }} />
-        <Typography sx={{ fontSize: "0.9375rem", color: "common.black" }}>{i.label}</Typography>
-      </Box>
-    ))}
-  </Box>
-);
+const valueOf = (p: { assets: number; positions: number }, view: View) =>
+  view === "assets" ? p.assets : view === "positions" ? p.positions : p.assets + p.positions;
 
-function Timeline({ portfolio, view }: { portfolio: Portfolio; view: View }) {
+function Timeline({
+  portfolio,
+  view,
+  range,
+  onRangeChange,
+  series,
+  loading,
+}: {
+  portfolio: Portfolio;
+  view: View;
+  range: Range;
+  onRangeChange: (r: Range) => void;
+  series: SeriesPoint[];
+  loading: boolean;
+}) {
   const theme = useTheme();
-  const [range, setRange] = useState<Range>("7d");
-  const { series, loading } = usePortfolioSeries(portfolio.exposures, range);
-  const busy = portfolio.assetsLoading || (loading && series.length === 0);
-  const assetsColor = theme.palette.sidebar.primary;
-  const positionsColor = theme.palette.graph.yieldLine;
-  const show = { assets: view !== "positions", positions: view !== "assets" };
-  const legend = [
-    ...(show.assets ? [{ label: "Assets", color: assetsColor }] : []),
-    ...(show.positions ? [{ label: "Positions", color: positionsColor }] : []),
-  ];
+  // Draw as soon as there is a line to draw: holdings that arrive later (slow position scans,
+  // late prices) just reshape it. The placeholder shows only while there is nothing yet.
+  const busy = series.length === 0 && (portfolio.assetsLoading || loading);
+  // One line for the chosen view (assets + positions together, assets only, or positions only),
+  // green when it ends the period above where it started and red when below.
+  const points = series.map((p) => ({ t: p.time, v: valueOf(p, view) }));
+  const up = points.length < 2 || points[points.length - 1].v >= points[0].v;
+  const color = up ? theme.palette.green.main : theme.palette.error.main;
+  const label = VIEW_LABEL[view];
 
   let body: React.ReactNode;
   if (busy) body = null;
@@ -112,21 +129,17 @@ function Timeline({ portfolio, view }: { portfolio: Portfolio; view: View }) {
       <ZoomChart
         height="18rem"
         scales="shared"
+        fixed
+        fadeAfterCrosshair
         format={compactUsd}
         intraday={range === "1d" || range === "7d"}
         fitKey={`${range}:${view}`}
-        series={[
-          ...(show.assets ? [{ id: "assets", label: "Assets", color: assetsColor, kind: "area" as const, points: series.map((p) => ({ t: p.time, v: p.assets })) }] : []),
-          ...(show.positions
-            ? [{ id: "positions", label: "Positions", color: positionsColor, kind: "area" as const, points: series.map((p) => ({ t: p.time, v: p.positions })) }]
-            : []),
-        ]}
+        series={[{ id: view, label, color, kind: "area" as const, points }]}
       />
     );
 
   return (
     <Box>
-      <Legend items={legend} />
       <Box sx={{ position: "relative" }}>
         <MeasuredBlock loading={busy} height="18rem">
           {body}
@@ -137,7 +150,7 @@ function Timeline({ portfolio, view }: { portfolio: Portfolio; view: View }) {
           </Box>
         )}
       </Box>
-      <PeriodButtons periods={TIMELINE_PERIODS} value={range} onChange={setRange} />
+      <PeriodButtons periods={TIMELINE_PERIODS} value={range} onChange={onRangeChange} />
     </Box>
   );
 }
@@ -377,8 +390,7 @@ function MoverChart({ rows, good }: { rows: Mover[]; good: boolean }) {
   );
 }
 
-function Performer({ portfolio }: { portfolio: Portfolio }) {
-  const [range, setRange] = useState<Range>("1d");
+function Performer({ portfolio, range, onRangeChange }: { portfolio: Portfolio; range: Range; onRangeChange: (r: Range) => void }) {
   const { changes, loading } = usePriceChanges(portfolio.exposures, range);
 
   const { best, worst } = useMemo(() => {
@@ -432,7 +444,7 @@ function Performer({ portfolio }: { portfolio: Portfolio }) {
           {column("Worst Performer", first ? SAMPLE_MOVERS : worst, false)}
         </Box>
       </Measured>
-      <PeriodButtons periods={PERFORMER_PERIODS} value={range} onChange={setRange} />
+      <PeriodButtons periods={PERFORMER_PERIODS} value={range} onChange={onRangeChange} />
     </Box>
   );
 }
@@ -442,18 +454,51 @@ export default function PortfolioBalance({ portfolio }: { portfolio: Portfolio }
   const theme = useTheme();
   const [tab, setTab] = useState("timeline");
   const [view, setView] = useState<View>("all");
+  const [timelineRange, setTimelineRange] = useState<Range>("1d");
+  const [performerRange, setPerformerRange] = useState<Range>("1d");
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const activeRange = tab === "performer" ? performerRange : timelineRange;
+  const { series: timelineSeries, loading: seriesLoading } = usePortfolioSeries(portfolio.exposures, timelineRange);
+  const fallbackPerf = usePerformance(portfolio.exposures, activeRange, tab === "performer" ? "all" : view);
+  const perf = useMemo(() => {
+    if (tab !== "performer" && timelineSeries.length >= 2) {
+      const base = valueOf(timelineSeries[0], view);
+      const end = valueOf(timelineSeries[timelineSeries.length - 1], view);
+      const delta = end - base;
+      const pct = base > 0 ? (delta / base) * 100 : 0;
+      return { base, delta, pct, loading: false };
+    }
+    return fallbackPerf;
+  }, [tab, timelineSeries, view, fallbackPerf]);
+  const busy = portfolio.assetsLoading || portfolio.positionsLoading;
 
   return (
     <Panel>
-      <SectionHeaderRow>
-        <SectionHeaderLeft>
-          <Typography variant="h6" sx={{ fontWeight: 500, color: "common.black" }}>
-            Portfolio Balance
-          </Typography>
+      <SectionHeaderRow sx={{ alignItems: "flex-start" }}>
+        <SectionHeaderLeft sx={{ alignItems: "flex-start" }}>
+          {/* Net worth and its move over the active period, in place of a title. */}
+          <Box>
+            <Typography component="div" sx={{ fontSize: { xs: "1.5rem", sm: "1.75rem" }, fontWeight: 700, color: "common.black", lineHeight: 1.15, letterSpacing: "-0.02em" }}>
+              <Shimmer on={busy} width="10rem" height="2rem">
+                {formatUsd(portfolio.totals.totalUsd)}
+              </Shimmer>
+            </Typography>
+            {!busy && !perf.loading && perf.base > 0 && (
+              <Typography sx={{ mt: "0.125rem", fontSize: "0.875rem", whiteSpace: "nowrap" }}>
+                <Box component="span" sx={{ color: perf.delta >= 0 ? "green.main" : "error.main" }}>
+                  {perf.delta >= 0 ? "+" : "−"}
+                  {formatUsd(Math.abs(perf.delta))} ({perf.pct >= 0 ? "+" : "−"}
+                  {Math.abs(perf.pct).toFixed(2)}%)
+                </Box>
+                <Box component="span" sx={{ color: "grey.200", ml: "0.5rem" }}>
+                  {RANGE_LABEL[activeRange]}
+                </Box>
+              </Typography>
+            )}
+          </Box>
           {tab !== "performer" && (
             <>
-              <VerticalRule />
+              <VerticalRule sx={{ mt: "0.25rem" }} />
               <Tooltip
                 arrow
                 placement="top"
@@ -461,12 +506,12 @@ export default function PortfolioBalance({ portfolio }: { portfolio: Portfolio }
               >
                 <Button
                   onClick={(e) => setAnchor(e.currentTarget)}
-                  sx={{ gap: "0.5rem", p: 0, minWidth: 0, textTransform: "none", "&:hover": { backgroundColor: "transparent" } }}
+                  sx={{ gap: "0.5rem", p: 0, minWidth: 0, height: "2rem", textTransform: "none", "&:hover": { backgroundColor: "transparent" } }}
                 >
-                  <Typography variant="body1" sx={{ color: "primary.main", whiteSpace: "nowrap", fontSize: "1rem" }}>
+                  <Typography variant="body1" sx={{ color: "primary.main", whiteSpace: "nowrap", fontSize: "0.875rem" }}>
                     {VIEW_LABEL[view]}
                   </Typography>
-                  <KeyboardArrowDown sx={{ fontSize: "1.5rem", color: "primary.main" }} />
+                  <KeyboardArrowDown sx={{ fontSize: "1.25rem", color: "primary.main" }} />
                 </Button>
               </Tooltip>
               <Menu
@@ -524,9 +569,18 @@ export default function PortfolioBalance({ portfolio }: { portfolio: Portfolio }
         </SectionHeaderLeft>
         <Tabs tabs={TABS} activeTab={tab} setActiveTab={setTab} isPathProvided={false} />
       </SectionHeaderRow>
-      {tab === "timeline" && <Timeline portfolio={portfolio} view={view} />}
+      {tab === "timeline" && (
+        <Timeline
+          portfolio={portfolio}
+          view={view}
+          range={timelineRange}
+          onRangeChange={setTimelineRange}
+          series={timelineSeries}
+          loading={seriesLoading}
+        />
+      )}
       {tab === "allocation" && <Allocation portfolio={portfolio} view={view} />}
-      {tab === "performer" && <Performer portfolio={portfolio} />}
+      {tab === "performer" && <Performer portfolio={portfolio} range={performerRange} onRangeChange={setPerformerRange} />}
     </Panel>
   );
 }

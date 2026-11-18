@@ -144,7 +144,7 @@ export function RiskCard({ report, loading }: { report: RiskReport | null; loadi
       <CardTitle
         sub="How exposed this wallet is right now"
         right={
-          <Tooltip title="A summary of today's exposure from live figures (loans, price swings, concentration, stablecoins, protocols, unpriced tokens). It doesn't predict returns.">
+          <Tooltip arrow title="A summary of today's exposure from live figures (loans, price swings, concentration, stablecoins, protocols, unpriced tokens). It doesn't predict returns.">
             <InfoOutlinedIcon sx={{ fontSize: "1.125rem", color: "grey.200" }} />
           </Tooltip>
         }

@@ -7,7 +7,6 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { styled } from "@mui/material/styles";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
-import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
 import PowerSettingsNewRoundedIcon from "@mui/icons-material/PowerSettingsNewRounded";
 import { DialogCloseButton, GlassPaper, MODAL } from "@/components/common/GlassDialog";
 import { shortAddress } from "@/lib/format";
@@ -22,15 +21,6 @@ function orbGradient(address: string) {
   const hue = h % 360;
   return `radial-gradient(circle at 66% 30%, #FFFFFF 0%, hsl(${hue}, 62%, 82%) 22%, hsl(${hue}, 52%, 64%) 62%, hsl(${hue}, 48%, 56%) 100%)`;
 }
-
-const AddressButton = styled(ButtonBase)({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "0.5rem",
-  padding: "0.25rem 0.5rem",
-  borderRadius: "999rem",
-  "&:hover": { backgroundColor: MODAL.inset },
-});
 
 const DisconnectRow = styled(ButtonBase)({
   display: "flex",
@@ -47,11 +37,9 @@ const DisconnectRow = styled(ButtonBase)({
 export default function AccountModal({
   open,
   onClose,
-  onOpenWallets,
 }: {
   open: boolean;
   onClose: () => void;
-  onOpenWallets: () => void;
 }) {
   const { activeWallet, disconnect } = useWallet();
   const { byAddress } = useBalances(open && activeWallet ? [activeWallet.address] : []);
@@ -81,15 +69,12 @@ export default function AccountModal({
 
       <Box sx={{ width: "6rem", height: "6rem", borderRadius: "50%", background: orbGradient(activeWallet.address) }} />
 
-      <Tooltip title="All wallets" arrow placement="top">
-        <AddressButton onClick={onOpenWallets} aria-label="Show all wallets">
-          <WalletAvatar walletId={activeWallet.walletId} peer={activeWallet.peer} size="1.75rem" status="active" />
-          <Typography sx={{ fontSize: "1.25rem", fontWeight: 500, color: "#E3E3E3" }}>
-            {activeWallet.name || shortAddress(activeWallet.address, 4, 6)}
-          </Typography>
-          <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.25rem", color: MODAL.muted }} />
-        </AddressButton>
-      </Tooltip>
+      <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", px: "0.5rem", py: "0.25rem" }}>
+        <WalletAvatar walletId={activeWallet.walletId} peer={activeWallet.peer} size="1.75rem" status="active" />
+        <Typography sx={{ fontSize: "1.25rem", fontWeight: 500, color: "#E3E3E3" }}>
+          {activeWallet.name || shortAddress(activeWallet.address, 4, 6)}
+        </Typography>
+      </Box>
 
       <Measured loading={!bal || bal.loading} id="account-balance">
         <Box sx={{ display: "flex", alignItems: "baseline", gap: "0.375rem" }}>

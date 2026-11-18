@@ -207,7 +207,7 @@ export function AddressSearch({ autoFocus, compact }: { autoFocus?: boolean; com
           sx={{ flex: 1, fontSize: compact ? "0.875rem" : "0.9375rem", color: "common.black", fontFamily: q ? "ui-monospace, SFMono-Regular, Menlo, monospace" : undefined, minWidth: 0 }}
         />
         {!q && (
-          <Tooltip title="Paste from clipboard">
+          <Tooltip title="Paste from clipboard" arrow>
             <ButtonBase onClick={paste} sx={{ width: "2.25rem", height: "2.25rem", borderRadius: "50%", color: "grey.200", "&:hover": { color: "common.black", backgroundColor: "overlay.white08" } }}>
               <ContentPasteRoundedIcon sx={{ fontSize: "1.125rem" }} />
             </ButtonBase>

@@ -1,0 +1,336 @@
+// Plan builders: what each strategy panel asks the keeper to do, as the API's plan (kind, the
+// position it watches, the keeper's settings, the rules to install). Ratios are health factors
+// (1.30 = 130%). The guard re-checks every bound on chain; these keep the owner from signing a
+// rule set that can't work (or that a compromised keeper could loop: a boost must end at or above
+// every repay trigger on the same position).
+
+import type { Plan, RuleSpec, TriggerSpec } from "@/lib/automation";
+
+export const SLIP_BPS = 150;
+/** Pool status 0-1 lets Blend flash-borrow; above that only unwind rounds can protect. */
+export const flashOk = (status: number | null | undefined) => status == null || status <= 1;
+
+const approve = (role: string, token: string, pool: string): RuleSpec => ({ role, target: token, pool, action: "Approve", trigger: { kind: "always" } });
+
+/** Liquidation protection: repay with collateral below `trigger`, up to about `target`. On a
+ *  pool that stopped borrowing (on ice / frozen) the same protection runs as unwind rounds. */
+export function protectionPlan(o: { pool: string; coll: string; debt: string; trigger: number; target: number; flash: boolean }): Plan {
+  const ceiling = Math.max(o.target + 0.3, o.target * 1.25);
+  const rules: RuleSpec[] = o.flash
+    ? [
+        {
+          role: "repay",
+          target: o.pool,
+          pool: o.pool,
+          action: "Repay",
+          trigger: { kind: "health_below", value: o.trigger },
+          minHf: o.target,
+          maxHf: ceiling,
+          sell: o.coll,
+          buy: o.debt,
+          maxSlippageBps: SLIP_BPS,
+        },
+        approve("debt_approve", o.debt, o.pool),
+      ]
+    : [
+        {
+          role: "unwind",
+          target: o.pool,
+          pool: o.pool,
+          action: "Unwind",
+          trigger: { kind: "health_below", value: o.trigger },
+          maxHf: ceiling,
+          sell: o.coll,
+          buy: o.debt,
+          maxSlippageBps: SLIP_BPS,
+          // Rounds every ~90 s until the target (Blend's own check bounds each one).
+          cooldownLedgers: 12,
+        },
+      ];
+  return { kind: "protection", pool: o.pool, collateral: o.coll, debt: o.debt, config: { triggerHf: o.trigger, targetHf: o.target, maxSlippageBps: SLIP_BPS }, rules };
+}
+
+export function protectionIssues(trigger: number, target: number): string | null {
+  if (!(trigger >= 1.05 && trigger <= 2.95)) return "Repay below must be between 105% and 295%.";
+  if (!(target >= trigger + 0.05)) return "Repay to must be at least 5 points above the trigger.";
+  if (target > 3) return "Repay to can be at most 300%.";
+  return null;
+}
+
+/** Automated leverage management: protection plus a boost back to `boostTo` above `boostOver`.
+ *  The boost's on-chain floor never goes under the repay trigger, so the two can't loop. */
+export function leveragePlan(o: { pool: string; coll: string; debt: string; trigger: number; target: number; boost: { over: number; to: number } | null }): Plan {
+  const p = protectionPlan({ ...o, flash: true });
+  // The repay may not overshoot into the boost band.
+  const repayCeiling = o.boost ? Math.min(p.rules[0].maxHf!, o.boost.over) : p.rules[0].maxHf!;
+  const rules: RuleSpec[] = [{ ...p.rules[0], maxHf: repayCeiling }, p.rules[1]];
+  if (o.boost) {
+    const floor = Math.max(1.1, o.trigger, o.boost.to - 0.15);
+    rules.push(
+      {
+        role: "boost",
+        target: o.pool,
+        pool: o.pool,
+        action: "Boost",
+        trigger: { kind: "health_above", value: o.boost.over },
+        minHf: floor,
+        maxHf: Math.min(o.boost.over, o.boost.to + 0.15),
+        sell: o.debt,
+        buy: o.coll,
+        maxSlippageBps: SLIP_BPS,
+      },
+      approve("coll_approve", o.coll, o.pool),
+    );
+  }
+  return {
+    ...p,
+    kind: "leverage",
+    rules,
+    config: {
+      triggerHf: o.trigger,
+      targetHf: o.target,
+      boostEnabled: !!o.boost,
+      boostOver: o.boost?.over ?? null,
+      boostTo: o.boost?.to ?? null,
+      maxSlippageBps: SLIP_BPS,
+    },
+  };
+}
+
+export function leverageIssues(trigger: number, target: number, boost: { over: number; to: number } | null): string | null {
+  const base = protectionIssues(trigger, target);
+  if (base || !boost) return base;
+  if (!(boost.to >= 1.25)) return "Boost to must be at least 125%.";
+  if (!(boost.to >= trigger + 0.1)) return "Boost to must sit at least 10 points above the repay trigger, or a boost would trigger a repay.";
+  if (!(boost.over >= boost.to + 0.1)) return "Boost when over must be at least 10 points above boost to.";
+  if (!(target <= boost.over - 0.05)) return "Repay to must stay at least 5 points below the boost trigger.";
+  return null;
+}
+
+const priceTrigger = (base: string, quote: string, value: number, over: boolean): TriggerSpec => ({
+  kind: over ? "price_above" : "price_below",
+  base,
+  quote,
+  value,
+});
+
+/** Repay on price (once): when the collateral's price crosses `price`, repay to `target` (or all). */
+export function repayPricePlan(o: { pool: string; coll: string; debt: string; price: number; over: boolean; target: number | "all" }): Plan {
+  return {
+    kind: "repay_price",
+    pool: o.pool,
+    collateral: o.coll,
+    debt: o.debt,
+    config: { direction: o.over ? "over" : "under", price: o.price, targetHf: o.target === "all" ? null : o.target, full: o.target === "all", maxSlippageBps: SLIP_BPS },
+    rules: [
+      {
+        role: "repay",
+        target: o.pool,
+        pool: o.pool,
+        action: "Repay",
+        trigger: priceTrigger(o.coll, o.debt, o.price, o.over),
+        oneShot: true,
+        ...(o.target === "all" ? { repayAll: true } : { minHf: o.target }),
+        sell: o.coll,
+        buy: o.debt,
+        maxSlippageBps: SLIP_BPS,
+      },
+      approve("debt_approve", o.debt, o.pool),
+    ],
+  };
+}
+
+/** Boost on price (once): borrow more and buy collateral until the ratio is about `target`. */
+export function boostPricePlan(o: { pool: string; coll: string; debt: string; price: number; over: boolean; target: number }): Plan {
+  return {
+    kind: "boost_price",
+    pool: o.pool,
+    collateral: o.coll,
+    debt: o.debt,
+    config: { direction: o.over ? "over" : "under", price: o.price, targetHf: o.target, maxSlippageBps: SLIP_BPS },
+    rules: [
+      {
+        role: "boost",
+        target: o.pool,
+        pool: o.pool,
+        action: "Boost",
+        trigger: priceTrigger(o.coll, o.debt, o.price, o.over),
+        oneShot: true,
+        minHf: Math.max(1.1, o.target - 0.1),
+        maxHf: o.target + 0.15,
+        sell: o.debt,
+        buy: o.coll,
+        maxSlippageBps: SLIP_BPS,
+      },
+      approve("coll_approve", o.coll, o.pool),
+    ],
+  };
+}
+
+/** Stop loss / take profit: close the whole position once, to the collateral or the debt asset. */
+export function closePlan(o: { pool: string; coll: string; debt: string; price: number; stop: boolean; closeTo: "collateral" | "debt" }): Plan {
+  return {
+    kind: o.stop ? "stop_loss" : "take_profit",
+    pool: o.pool,
+    collateral: o.coll,
+    debt: o.debt,
+    config: { direction: o.stop ? "under" : "over", price: o.price, closeTo: o.closeTo, maxSlippageBps: SLIP_BPS },
+    rules: [
+      {
+        role: "close",
+        target: o.pool,
+        pool: o.pool,
+        action: "Close",
+        trigger: priceTrigger(o.coll, o.debt, o.price, !o.stop),
+        oneShot: true,
+        sell: o.coll,
+        buy: o.debt,
+        maxSlippageBps: SLIP_BPS,
+      },
+      approve("debt_approve", o.debt, o.pool),
+    ],
+  };
+}
+
+/** Collateral switch (once): move `amount` (base units, or "all") of `from` into `to`. */
+export function switchPlan(o: { pool: string; from: string; to: string; price: number; over: boolean; amount: string | "all"; held: string; inDebt: boolean }): Plan {
+  // "all": the rule allows a little interest headroom over what is held now.
+  const max = o.amount === "all" ? ((BigInt(o.held) * BigInt(102)) / BigInt(100)).toString() : o.amount;
+  return {
+    kind: "switch",
+    pool: o.pool,
+    collateral: o.from,
+    debt: o.to,
+    config: { from: o.from, to: o.to, direction: o.over ? "over" : "under", price: o.price, amount: o.amount, maxSlippageBps: SLIP_BPS },
+    rules: [
+      {
+        role: "switch",
+        target: o.pool,
+        pool: o.pool,
+        action: "Switch",
+        trigger: priceTrigger(o.from, o.to, o.price, o.over),
+        oneShot: true,
+        asset: o.to,
+        sell: o.from,
+        maxAmount: max,
+        minHf: o.inDebt ? 1.1 : 1.05,
+        maxSlippageBps: SLIP_BPS,
+      },
+      approve("approve", o.to, o.pool),
+    ],
+  };
+}
+
+/** min_rate: raw `buy` units per raw `sell` unit x 1e18, from a human price (buy per sell). */
+export function minRate(price: number, sellDecimals: number, buyDecimals: number): string {
+  const RATE = BigInt(10) ** BigInt(18);
+  return ((BigInt(Math.round(price * 1e9)) * RATE * BigInt(10) ** BigInt(buyDecimals)) / BigInt(10) ** BigInt(9 + sellDecimals)).toString();
+}
+
+/** Hands-off limit order: sell up to `amount` of `sell` once the market pays `price` (buy per sell). */
+export function limitPlan(o: { pool: string; sell: { contract: string; code: string; decimals: number }; buy: { contract: string; code: string; decimals: number }; amount: string; price: number; validUntil: number | null; expiresAt: number | null }): Plan {
+  const rate = minRate(o.price, o.sell.decimals, o.buy.decimals);
+  return {
+    kind: "limit",
+    pool: o.pool,
+    collateral: "",
+    debt: "",
+    config: {
+      sell: o.sell.contract,
+      buy: o.buy.contract,
+      sellCode: o.sell.code,
+      buyCode: o.buy.code,
+      sellDecimals: o.sell.decimals,
+      buyDecimals: o.buy.decimals,
+      maxAmount: o.amount,
+      minRate: rate,
+      price: o.price,
+      expiresAt: o.expiresAt,
+    },
+    rules: [
+      {
+        role: "swap",
+        target: o.sell.contract,
+        pool: o.pool,
+        action: "Swap",
+        trigger: { kind: "always" },
+        asset: o.buy.contract,
+        maxAmount: o.amount,
+        minRate: rate,
+        maxSlippageBps: 0,
+        cooldownLedgers: 12,
+        validUntil: o.validUntil,
+      },
+    ],
+  };
+}
+
+/** DCA: sell `fill` of `sell` for `buy` every `intervalSec` until `amount` is spent. Each run is
+ *  floored on the pool oracle (max `SLIP_BPS` worse); the rule's cooldown enforces the interval. */
+export function dcaPlan(o: { pool: string; sell: { contract: string; code: string; decimals: number }; buy: { contract: string; code: string; decimals: number }; amount: string; fill: string; intervalSec: number }): Plan {
+  return {
+    kind: "dca",
+    pool: o.pool,
+    collateral: "",
+    debt: "",
+    config: {
+      sell: o.sell.contract,
+      buy: o.buy.contract,
+      sellCode: o.sell.code,
+      buyCode: o.buy.code,
+      sellDecimals: o.sell.decimals,
+      buyDecimals: o.buy.decimals,
+      maxAmount: o.amount,
+      fill: o.fill,
+      intervalSec: o.intervalSec,
+      maxSlippageBps: SLIP_BPS,
+    },
+    rules: [
+      {
+        role: "swap",
+        target: o.sell.contract,
+        pool: o.pool,
+        action: "Swap",
+        trigger: { kind: "always" },
+        asset: o.buy.contract,
+        maxAmount: o.amount,
+        maxFill: o.fill,
+        minRate: "1",
+        maxSlippageBps: SLIP_BPS,
+        // A run at most every ~90% of the interval (5 s ledgers).
+        cooldownLedgers: Math.max(1, Math.floor((o.intervalSec / 5) * 0.9)),
+      },
+    ],
+  };
+}
+
+/** Aqua auto-compound: one Compound rule on the pool, AQUA and each pool token. */
+export function compoundPlan(o: { pool: string; oracle: string; aqua: string; tokens: string[]; minRewardUsd: number }): Plan {
+  const base = { pool: o.pool, action: "Compound" as const, trigger: { kind: "always" as const }, asset: o.oracle, maxSlippageBps: SLIP_BPS, cooldownLedgers: 720 };
+  const targets = [o.pool, o.aqua, ...o.tokens.filter((t) => t !== o.aqua)];
+  const roles = ["pool", "reward", ...o.tokens.filter((t) => t !== o.aqua).map((_, i) => `token${i}`)];
+  return {
+    kind: "lp_compound",
+    pool: o.pool,
+    collateral: "",
+    debt: "",
+    config: { minRewardUsd: o.minRewardUsd, cooldownLedgers: 720 },
+    rules: targets.map((target, i) => ({ ...base, role: roles[i], target })),
+  };
+}
+
+/** Aqua LP stop loss (once): withdraw every share once base/quote crosses `price`. */
+export function lpExitPlan(o: { pool: string; oracle: string; share: string; base: string; quote: string; price: number; over: boolean }): Plan {
+  const base = { pool: o.pool, action: "LpExit" as const, trigger: priceTrigger(o.base, o.quote, o.price, o.over), asset: o.oracle, oneShot: true, maxSlippageBps: SLIP_BPS };
+  return {
+    kind: "lp_exit",
+    pool: o.pool,
+    collateral: "",
+    debt: "",
+    config: { base: o.base, quote: o.quote, price: o.price, direction: o.over ? "over" : "under", maxSlippageBps: SLIP_BPS },
+    rules: [
+      { ...base, role: "pool", target: o.pool },
+      { ...base, role: "share", target: o.share },
+    ],
+  };
+}

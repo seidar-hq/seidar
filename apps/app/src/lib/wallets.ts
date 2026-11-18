@@ -50,6 +50,12 @@ const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "https://app.seidar.xyz";
 
 export const STELLAR_LOGO = "/assets/wallets/xlm-logo.png";
 export const MAINNET_PASSPHRASE = Networks.PUBLIC;
+/** Dev-only testnet mode (`NEXT_PUBLIC_STELLAR_NETWORK=testnet` with `next dev`, e.g. to try the
+ *  automations end to end against the testnet contracts). Production builds are always mainnet:
+ *  NODE_ENV is "production" there, so this folds to false and the bundle keeps Networks.PUBLIC. */
+export const DEV_TESTNET = process.env.NODE_ENV !== "production" && process.env.NEXT_PUBLIC_STELLAR_NETWORK === "testnet";
+/** The passphrase transactions are signed and hashed with. */
+export const NETWORK_PASSPHRASE = DEV_TESTNET ? Networks.TESTNET : Networks.PUBLIC;
 
 export const walletMeta = (id: WalletKind | null | undefined): WalletMeta | undefined =>
   // The dev-only demo portfolio (portfolio/demo.ts) shows its watch wallet as Varial.
@@ -246,7 +252,7 @@ function kit(): Promise<typeof StellarWalletsKit> {
     const modules = phone
       ? [...wc, ...freighter, ...metamask, ...lobstr, ...hana, ...rabet, new xBullModule(), new AlbedoModule()]
       : [...freighter, ...metamask, new AlbedoModule(), new xBullModule(), ...lobstr, ...rabet, ...hana, ...wc];
-    StellarWalletsKit.init({ network: Networks.PUBLIC, theme: SwkAppDarkTheme, modules });
+    StellarWalletsKit.init({ network: DEV_TESTNET ? Networks.TESTNET : Networks.PUBLIC, theme: SwkAppDarkTheme, modules });
     return StellarWalletsKit;
   })();
   return starting;
@@ -324,7 +330,7 @@ export async function kitSignTransaction(id: WalletKind, xdr: string, address?: 
   const k = await kit();
   k.setWallet(id);
   if (id === "wallet_connect") await walletConnectReady(k);
-  const r = (await k.signTransaction(xdr, { networkPassphrase: Networks.PUBLIC, address })) as unknown;
+  const r = (await k.signTransaction(xdr, { networkPassphrase: NETWORK_PASSPHRASE, address })) as unknown;
   if (typeof r === "string" && r) return r;
   const out = (r as { signedTxXdr?: unknown } | null)?.signedTxXdr;
   if (typeof out === "string" && out) return out;
@@ -340,7 +346,7 @@ export async function kitSignMessage(id: WalletKind, message: string, address: s
   const k = await kit();
   k.setWallet(id);
   if (id === "wallet_connect") await walletConnectReady(k);
-  const r = (await k.signMessage(message, { networkPassphrase: Networks.PUBLIC, address })) as unknown;
+  const r = (await k.signMessage(message, { networkPassphrase: NETWORK_PASSPHRASE, address })) as unknown;
   const out = typeof r === "string" ? r : (r as { signedMessage?: unknown } | null)?.signedMessage;
   if (typeof out === "string" && out) return out;
   // Some wallets hand back raw bytes.

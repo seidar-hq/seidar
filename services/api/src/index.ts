@@ -143,9 +143,9 @@ app.get("/prices/chart", async (c) => {
   return c.json(await priceChart(base, range, counter), 200);
 });
 
-// % change over a range for many assets: ?assets=native,CODE:ISSUER,...&range=7d
+// % change (and 24h volume when range=1d) over a range for many assets: ?assets=native,CODE:ISSUER,...&range=7d
 app.get("/prices/changes", async (c) => {
-  const { parseAsset, priceChanges, isChartRange } = await import("./price-chart.js");
+  const { parseAsset, priceChangesAndVolumes, isChartRange } = await import("./price-chart.js");
   const range = c.req.query("range") ?? "1d";
   const assets = (c.req.query("assets") ?? "")
     .split(",")
@@ -154,7 +154,7 @@ app.get("/prices/changes", async (c) => {
     .slice(0, 40);
   if (!isChartRange(range) || assets.length === 0)
     return c.json({ ok: false, error: "assets and range required" }, 400);
-  return c.json({ ok: true, range, changes: await priceChanges(assets, range) }, 200);
+  return c.json({ ok: true, range, ...(await priceChangesAndVolumes(assets, range)) }, 200);
 });
 
 // Home: Stellar assets by category, DeFi TVL, protocols, network activity (public data, cached).
@@ -441,6 +441,11 @@ app.post("/auth/verify", async (c) => {
   const r = await verifySignIn(await c.req.json().catch(() => ({})));
   return c.json(r.body, r.status as 200);
 });
+app.get("/profiles/search", async (c) => {
+  const { searchProfiles } = await import("./profiles.js");
+  const r = await searchProfiles(c.req.query("q") ?? "");
+  return c.json(r.body, r.status as 200);
+});
 app.get("/profiles", async (c) => {
   const { getProfiles } = await import("./profiles.js");
   const r = await getProfiles((c.req.query("addresses") ?? "").split(",").filter(Boolean));
@@ -456,9 +461,59 @@ app.put("/profile", async (c) => {
   const r = await saveProfile(c.req.query("address") ?? "", c.req.header("authorization"), await c.req.json().catch(() => ({})));
   return c.json(r.body, r.status as 200);
 });
+// Follows: counts are public, following needs the follower's wallet session.
+app.get("/follows", async (c) => {
+  const { getFollows } = await import("./profiles.js");
+  const r = await getFollows(c.req.query("address") ?? "", c.req.query("viewer") ?? undefined);
+  return c.json(r.body, r.status as 200);
+});
+// The wallets `address` follows (own profile's Following modal), with profile names/pictures.
+app.get("/following", async (c) => {
+  const { getFollowing } = await import("./profiles.js");
+  const r = await getFollowing(c.req.query("address") ?? "");
+  return c.json(r.body, r.status as 200);
+});
+app.put("/follow", async (c) => {
+  const { setFollow } = await import("./profiles.js");
+  const body = (await c.req.json().catch(() => ({}))) as { target?: unknown };
+  const r = await setFollow(c.req.query("address") ?? "", c.req.header("authorization"), String(body.target ?? ""), true);
+  return c.json(r.body, r.status as 200);
+});
+app.delete("/follow", async (c) => {
+  const { setFollow } = await import("./profiles.js");
+  const r = await setFollow(c.req.query("address") ?? "", c.req.header("authorization"), c.req.query("target") ?? "", false);
+  return c.json(r.body, r.status as 200);
+});
+app.put("/follow/notify", async (c) => {
+  const { setFollowNotify } = await import("./profiles.js");
+  const body = (await c.req.json().catch(() => ({}))) as { target?: unknown; notify?: unknown };
+  const r = await setFollowNotify(
+    c.req.query("address") ?? "",
+    c.req.header("authorization"),
+    String(body.target ?? ""),
+    Boolean(body.notify),
+  );
+  return c.json(r.body, r.status as 200);
+});
 app.get("/watchlist", async (c) => {
   const { getWatchlist } = await import("./profiles.js");
   const r = await getWatchlist(c.req.query("address") ?? "", c.req.header("authorization"));
+  return c.json(r.body, r.status as 200);
+});
+app.get("/workspace", async (c) => {
+  const { getWorkspace } = await import("./profiles.js");
+  const r = await getWorkspace(c.req.query("address") ?? "", c.req.header("authorization"));
+  return c.json(r.body, r.status as 200);
+});
+app.put("/workspace", async (c) => {
+  const { saveWorkspace } = await import("./profiles.js");
+  const r = await saveWorkspace(c.req.query("address") ?? "", c.req.header("authorization"), await c.req.json().catch(() => ({})));
+  return c.json(r.body, r.status as 200);
+});
+// News about one token (Watchlist News panel): publishers, Google News, Stellar feeds; optional AI summary.
+app.get("/news/token", async (c) => {
+  const { tokenNews } = await import("./token-news.js");
+  const r = await tokenNews({ code: c.req.query("code"), issuer: c.req.query("issuer"), contract: c.req.query("contract"), name: c.req.query("name") });
   return c.json(r.body, r.status as 200);
 });
 app.put("/watchlist", async (c) => {
@@ -554,8 +609,104 @@ app.post("/lending/migrate/blend-xoxno", async (c) => {
   return c.json(r.body, r.status as 200);
 });
 
+// Automations (OZ smart account + guard + keeper; services/api/src/automation.ts). Inert in
+// production until the audited contracts are deployed (automationConfig().enabled); the app gates
+// the UI on NEXT_PUBLIC_ENABLE_AUTOMATIONS and on /automation/config.enabled.
+const auto = () => import("./automation.js");
+app.get("/automation/config", async (c) => c.json((await (await auto()).getAutomationConfig()).body, 200));
+app.get("/automation/accounts", async (c) => {
+  const r = await (await auto()).listSmartAccounts(c.req.query("owner") ?? "");
+  return c.json(r.body, r.status as 200);
+});
+app.post("/automation/account/deploy", async (c) => {
+  const r = await (await auto()).deployAccount(await c.req.json().catch(() => null));
+  return c.json(r.body, r.status as 200);
+});
+app.post("/automation/account/register", async (c) => {
+  const r = await (await auto()).registerAccount(await c.req.json().catch(() => null));
+  return c.json(r.body, r.status as 200);
+});
+app.get("/automation/state", async (c) => {
+  const r = await (await auto()).listAutomation(c.req.query("owner") ?? "");
+  return c.json(r.body, r.status as 200);
+});
+app.post("/automation/account/transfer", async (c) => {
+  const r = await (await auto()).buildAccountTransfer(await c.req.json().catch(() => null));
+  return c.json(r.body, r.status as 200);
+});
+app.get("/automation/account/balances", async (c) => {
+  const r = await (await auto()).accountBalances(c.req.query("account") ?? "", (c.req.query("tokens") ?? "").split(",").filter(Boolean));
+  return c.json(r.body, r.status as 200);
+});
+app.get("/automation/aqua", async (c) => {
+  const r = await (await auto()).automationAqua(c.req.query("pool") ?? "", c.req.query("account") ?? "");
+  return c.json(r.body, r.status as 200);
+});
+app.get("/automation/rules", async (c) => {
+  const r = await (await auto()).listRules(c.req.query("account") ?? "");
+  return c.json(r.body, r.status as 200);
+});
+app.post("/automation/rule/build", async (c) => {
+  const r = await (await auto()).buildRuleStep(await c.req.json().catch(() => null));
+  return c.json(r.body, r.status as 200);
+});
+app.post("/automation/rule/remove", async (c) => {
+  const r = await (await auto()).buildRemoveRule(await c.req.json().catch(() => null));
+  return c.json(r.body, r.status as 200);
+});
+app.post("/automation/register", async (c) => {
+  const r = await (await auto()).registerAutomation(await c.req.json().catch(() => null));
+  return c.json(r.body, r.status as 200);
+});
+app.post("/automation/status", async (c) => {
+  const r = await (await auto()).setAutomationStatus(await c.req.json().catch(() => null));
+  return c.json(r.body, r.status as 200);
+});
+app.get("/automation/position", async (c) => {
+  const r = await (await auto()).automationPosition(c.req.query("account") ?? "", c.req.query("pool") ?? "", c.req.query("accountId") ?? undefined);
+  return c.json(r.body, r.status as 200);
+});
+app.get("/automation/price", async (c) => {
+  const r = await (await auto()).automationPrice(c.req.query("pool") ?? "", c.req.query("base") ?? "", c.req.query("quote") ?? "");
+  return c.json(r.body, r.status as 200);
+});
+app.get("/automation/reserves", async (c) => {
+  const r = await (await auto()).automationReserves(c.req.query("pool") ?? "", c.req.query("spoke") ?? undefined, c.req.query("hub") ?? undefined);
+  return c.json(r.body, r.status as 200);
+});
+
 // Account history with one lending protocol (decoded Horizon operations).
 // Bridge into Stellar (Allbridge Core over NEAR Intents).
+// Into Stellar from other networks: NEAR Intents 1Click, refunds kept for the recipient (intents-in.ts).
+app.get("/bridge/in/networks", async (c) => {
+  const { inNetworks } = await import("./intents-in.js");
+  return c.json(await inNetworks(), 200);
+});
+app.post("/bridge/in/quote", async (c) => {
+  const { inQuote } = await import("./intents-in.js");
+  return c.json(await inQuote(await c.req.json().catch(() => ({}))), 200);
+});
+app.get("/bridge/in/status", async (c) => {
+  const { inStatus } = await import("./intents-in.js");
+  return c.json(await inStatus(c.req.query("depositAddress") ?? "", c.req.query("memo") ?? undefined), 200);
+});
+app.post("/bridge/in/submit", async (c) => {
+  const { inSubmit } = await import("./intents-in.js");
+  return c.json(await inSubmit(await c.req.json().catch(() => ({}))), 200);
+});
+// Out of Stellar: USDC over Circle CCTP V2 with forwarding (cctp.ts).
+app.get("/bridge/out/routes", async (c) => {
+  const { cctpRoutes } = await import("./cctp.js");
+  return c.json(await cctpRoutes(), 200);
+});
+app.post("/bridge/out/build", async (c) => {
+  const { cctpBuild } = await import("./cctp.js");
+  return c.json(await cctpBuild(await c.req.json().catch(() => ({}))), 200);
+});
+app.get("/bridge/out/status", async (c) => {
+  const { cctpStatus } = await import("./cctp.js");
+  return c.json(await cctpStatus(c.req.query("hash") ?? ""), 200);
+});
 app.get("/bridge/routes", async (c) => {
   const { bridgeRoutes } = await import("./bridge.js");
   return c.json(await bridgeRoutes().catch((e) => ({ ok: false, error: String(e instanceof Error ? e.message : e).slice(0, 160) })));
@@ -780,7 +931,8 @@ export async function runWarmersOnce(at: Date): Promise<void> {
       }
     })(),
   ];
-  if (m % 2 === 0) jobs.push(import("./price-chart.js").then((x) => x.warmCharts()));
+  if (m % 10 === 0) jobs.push(import("./price-chart.js").then((x) => x.warmCharts()));
+  if (m % 2 === 1) jobs.push(withNetwork("mainnet", () => import("./follow-alerts.js").then((x) => x.checkFollowTradeAlerts())));
   // Home's market data: warmed only where Home is live (MARKET_WARM=1); until then /market/* builds on demand.
   if (m % 5 === 4 && process.env.MARKET_WARM === "1") jobs.push(import("./market.js").then((x) => x.warmMarket()));
   if (m % 5 === 0)
@@ -806,14 +958,15 @@ export async function runWarmersOnce(at: Date): Promise<void> {
 export function startWarmers(): void {
   setInterval(warmPrices, 30_000);
   warmPrices();
-  // Price charts: keep every recently viewed chart (and the common ones) warm.
+  // Price charts: keep every recently viewed chart (and the common ones) warm gently.
   const warmChartsNow = () => import("./price-chart.js").then((m) => m.warmCharts()).catch(() => null);
-  setTimeout(warmChartsNow, 15_000);
-  setInterval(warmChartsNow, 2 * 60_000);
-  // Swap activity (7-day volume, trades, fee APY) for Soroswap / Phoenix /
-  // Sushi: scan at boot and keep warm, so pool pages never wait on it.
+  setTimeout(warmChartsNow, 30_000);
+  setInterval(warmChartsNow, 10 * 60_000);
+  // Swap activity (volume, trades, fee APY) for Aqua / Soroswap / Phoenix /
+  // Sushi: scan at boot and keep warm, so pool & market pages never wait on it.
   const warmActivity = () =>
     withNetwork("mainnet", async () => {
+      await getDexPools("aqua").catch(() => null);
       for (const v of ["soroswap", "phoenix", "sushi"] as const) await getDexPools(v).catch(() => null);
     });
   setInterval(warmActivity, 5 * 60_000);
@@ -822,6 +975,10 @@ export function startWarmers(): void {
   const warmMarketNow = () => import("./market.js").then((m) => m.warmMarket()).catch(() => null);
   setTimeout(warmMarketNow, 10_000);
   setInterval(warmMarketNow, 5 * 60_000);
+  // Follow trade alerts (mainnet Horizon scan for wallets watched with notify = 1).
+  const checkFollowsNow = () =>
+    withNetwork("mainnet", () => import("./follow-alerts.js").then((m) => m.checkFollowTradeAlerts())).catch(() => null);
+  setInterval(checkFollowsNow, 60_000);
 }
 
 // Balances stream helper route: clients prefer Horizon SSE

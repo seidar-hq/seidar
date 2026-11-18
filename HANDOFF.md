@@ -1,15 +1,85 @@
-# Seidar — handoff (updated 2026-11-13)
+# Seidar — handoff (updated 2026-11-15)
 
 Read this whole file before touching code. It explains what Seidar is, where it came from, how
 the repo and production are laid out, what was built and verified, the rules the owner holds
 you to, and exactly where work stopped.
 
-**Start with §0 (current state, 2026-11-13).** Sections 1–11 are the long-form reference; where
+**Start with §0 (current state, 2026-11-15).** Sections 1–12 are the long-form reference; where
 they disagree with §0, §0 wins.
 
 ---
 
-## 0. Current state (2026-11-13)
+## 0. Current state (2026-11-15)
+
+### What changed since the 2026-11-13 handoff (2026-11-15)
+- **Search → public profiles.** The header search (`SearchDialog`) now has a **People** section:
+  usernames (case-insensitive substring), wallet prefixes, and an exact 56-char wallet (works even
+  without a profile row). Results open `/profile?address=G…`, a static-export-safe public page
+  (`app/profile/page.tsx`, `useSearchParams` in Suspense). `PublicProfile` renders the same
+  header/tabs read-only: `ProfileTabs publicView` hides Watchlist/More, `AssetTables readOnly`
+  disables row clicks, and `Transactions addresses` supports one wallet. The header shows only
+  Wallet/Wallets + Positions: no Follow button, no Followers/Following counts and no DEX trades.
+  `ProfileHeader` no longer takes public followers/following/actions props.
+- **Owner-only Following list.** The owner's `ProfileHeader` shows a clickable **Following** stat
+  (active portfolio only); it opens `FollowingDialog`, a single Fomo-style Following list with no
+  Followers/Mutuals tabs and no Send. Rows show the saved picture or DiceBear default, name/@handle
+  (or short address), and a `Following` pill whose tooltip is **Unfollow**; clicking a row opens
+  `/profile?address=…`. The count comes from `GET /follows?address=`; rows lazily load from
+  `GET /following?address=` (newest first, limit 200).
+- **No follow entry point.** The public Follow button and `FollowButton.tsx` were removed. The API's
+  `PUT /follow` remains but is unused by the app; existing follows can only be listed/unfollowed
+  from the owner's Following modal. The DEX-trades stat was removed from both profile variants.
+- **Follows API.** `services/api/src/profiles.ts`: `searchProfiles` (username + wallet prefix/exact;
+  `_` is escaped for `LIKE … ESCAPE '\'` so usernames stay literal), `followCounts`, `getFollows`,
+  `getFollowing`, `setFollow` (requires the follower's session; self-follow refused; returns fresh
+  counts after the write). Routes in `index.ts`: `GET /profiles/search?q=`,
+  `GET /follows?address=&viewer=`, `GET /following?address=`, `PUT /follow?address=` `{target}`,
+  `DELETE /follow?address=&target=`. New `follows` table (`follower`, `followee`, `created_at`,
+  primary key + `follows_followee_idx`) in both `db.ts` schemas.
+- **Default profile pictures.** Profiles without a saved picture use DiceBear's animated Gaze style
+  (`lib/avatar.ts`, 10.x, CC0). `Avatar.tsx` falls back saved picture → DiceBear → the address
+  gradient; it is used by `ProfileAvatar`, the edit-profile preview, Following rows and the share
+  card. The share card loads the default with `crossOrigin="anonymous"`; DiceBear CORS was verified
+  and `canvas.toDataURL()` succeeds (untainted).
+- **Navbar scroll-lock fix.** MUI dialogs were adding `.mui-fixed` header padding while
+  `html { overflow-y: auto; }` kept the page scrollbar, shifting the right cluster left by 10px
+  whenever Search/Feedback/Following opened. `globals.css` now uses `overflow-y: scroll`; MUI locks
+  html, the viewport widens 1270�+'1280, and the fixed header compensates 33.25�+'43.25px. Measured x
+  positions stay identical across Search, Feedback, Following and the wallet menu.
+- **Wallet session gates the dashboard.** Connecting asks for the SEP-53 signature immediately.
+  A live 7-day token for the active address (or a watch-only test wallet) unlocks the dashboard. If
+  signing is cancelled or fails, Seidar removes that wallet from the linked list and disconnects the
+  wallet kit; the header and locked cards show **Connect Wallet**, so the user starts again by
+  connecting. No sign-in prompt is shown in the app.
+- **Overview-chart crosshair fade.** `ZoomChart` now takes `fadeAfterCrosshair`; `PortfolioBalance`
+  enables it on the Timeline. A translucent surface overlay dims the pane to the right of the
+  vertical crosshair, leaving the left side, legend and price axis normal; it clears when the
+  crosshair leaves. Fixed timelines refit after container resize so the first render cannot leave
+  the data compressed into half the card.
+- **Right action column on every profile.** `components/portfolio/PortfolioColumns.tsx` is now the
+  shared portfolio grid (middle content + pinned right Swap/Send/Receive/Assets and News); both
+  `Portfolio` and `PublicProfile` use it, so a searched wallet always shows the right column like
+  your own portfolio. `Portfolio` was refactored onto it with no intended layout change.
+- **Fomo-style share sheet.** The profile share button (own or public) opens
+  `SharePortfolioDialog.tsx`: a 1080×1350 canvas card with four tabs — Portfolio (net worth, 24h,
+  chart), Top Holdings, Top Trade (best `edgeNow` from `/activity` via `useWalletPnl`, lazy-loaded
+  on first open), Top Thesis (largest holding) — plus **Save image**, **Copy image**, **Save video**
+  (3.2 s WebM/MP4 via `MediaRecorder`), copy link, X / Instagram / Telegram. Card text is real
+  Public Sans (canvas, not SVG) and uses the app palette. The video frame loop is a timer, not
+  `requestAnimationFrame`, so a background tab can't hang the export.
+- **Verified 2026-11-15 (final pass):** app `npx tsc --noEmit` + `npx next lint --dir src` clean;
+  API `npx tsc --noEmit -p .` clean. Browser: own profile showed Following 0 after cleanup and a
+  two-row Following modal with DiceBear avatars/left-aligned rows; public profile had no
+  Follow/Followers/Following/DEX text or buttons; Search and Feedback kept header buttons at
+  x=805.03125/854.03125/903.03125/952.03125/1092.03125; share-card canvas exported untainted
+  (`toDataURL`, ~1.1 MB). Test follows were deleted and screenshots removed.
+  Copy link/image couldn't be exercised from the interceptor (synthetic clicks aren't trusted
+  gestures, so the Clipboard API rejects); they use the same `navigator.clipboard` path as the
+  existing copy buttons. Unfollow needs a signing wallet; the watch-only test wallet could not
+  complete it end-to-end.
+- **Known unrelated failure:** `services/api/test/automation.test.ts` "refuses another wallet, and a
+  second automation on the same rules" still fails (the implementation returns ok on same-plan
+  replay; the test expects `/already run an automation/`). Not caused by the profile work.
 
 ### What changed since the 2026-10-31 handoff
 - **Home is gone** (removed 2026-11-13, commit `0a55fb6`). `/` is the Portfolio, always. The
@@ -47,6 +117,8 @@ they disagree with §0, §0 wins.
 - `7cacf45` api: wallet sign-in, profiles and token watchlist
 - `0a55fb6` app: token page of its own, token names link to it, Home removed
 - (this handoff update)
+- **2026-11-15 work (search, public profiles, owner-only Following, DiceBear defaults, right
+  column, share sheet, navbar scroll fix) is uncommitted; no new commits were made.**
 
 The owner said: **don't push or deploy yet.** When they say go: push `main`, deploy the API, then the
 app — from a clean worktree (memory `deploy-from-clean-tree`), because the uncommitted work below is
@@ -60,8 +132,9 @@ in the same files.
    soon"), `PortfolioBalance` with net worth + 24h move as its header, `TokensList` (category chips incl.
    Currencies and Watchlist, hover detail card), `feed/Feed.tsx` + `useFeed.ts` (Latest / Top / Watching;
    Aquarius swaps, whale trades, busy pools, 24h moves, news; ranked significance × freshness). Also
-   `lib/profile.ts`, `WalletContext` signs in right after connect (`signInOnConnect`; owner asked for the
-   signature at connect, not at first save), sliding pill in `common/Tabs.tsx`, `SwapWidget` tweaks.
+   `lib/profile.ts`, `WalletContext` signs in right after connect (`signInWallet`; owner asked for the
+   signature at connect, not at first save) and keeps the dashboard locked until a live session exists
+   (`signedIn`), sliding pill in `common/Tabs.tsx`, `SwapWidget` tweaks.
    `next.config.ts` has a dev-only `/live-api` rewrite to preview against production data.
 2. **Lend & Borrow pool-first index** (`earn/LendBorrow.tsx`, `RowAction small`, `TopList action` in
    `EarnUI.tsx`): memory `lending-index-redesign`. Owner said "leave that one for now".
@@ -80,11 +153,19 @@ in the same files.
    `explore/AssetPanels.tsx` (used by the Tokens tab), `SwapLockedWidget` nowrap.
 5. Root `package.json` has a corepack `packageManager` line again — **revert it before any commit**
    that touches that file (rule 7).
+6. **Search, public profiles, owner-only Following, DiceBear defaults and the share sheet**
+   (2026-11-15): `app/profile/page.tsx`, `components/portfolio/PublicProfile.tsx`,
+   `ProfileHeader.tsx`, `FollowingDialog.tsx`, `Avatar.tsx`, `PortfolioColumns.tsx`,
+   `SharePortfolioDialog.tsx`, `lib/avatar.ts`, `lib/follows.ts`, `SearchDialog.tsx` People,
+   `AssetTables.tsx` `readOnly`, `Transactions.tsx` `addresses`; API `profiles.ts` search/follows
+   incl. `getFollowing`, `index.ts` routes and `db.ts` `follows` table; `globals.css` navbar
+   scroll-lock fix. `FollowButton.tsx` was deleted. Details and verification in §0.
 
 ### Product direction (owner, 2026-11-11/12)
 Stay an aggregator, add quiet protection for leveraged positions (automations), and give the app life:
-a meaningful feed (not noise), token watchlist (tokens only for now; no following/followers yet), a
-profile per wallet. Reference products looked at: fomo, Jupiter (portfolio/profile layout), folio.market.
+a meaningful feed (not noise), token watchlist, public profiles with an owner-only Following list
+(2026-11-15; the public follow/follower UI was removed at the owner's request), a profile per wallet.
+Reference products looked at: fomo, Jupiter (portfolio/profile layout), folio.market.
 Tokenised stocks: Soroswap's app lists them via SODAX; a message to the Soroswap team about routing them
 through the aggregator was drafted. Bridge stays on Allbridge.
 
@@ -194,7 +275,8 @@ docker-compose.yml  local Postgres :5434 and Redis :6380
 
 ### apps/app (the product UI)
 - Routes (`src/app`): `/` and `/portfolio` = **Portfolio** (`components/portfolio/*`; `/dashboard`
-  redirects there), `/asset?asset=CODE:ISSUER|XLM` (token page, linked from every token name),
+  redirects there), `/profile?address=G…` (public read-only wallet profile; static export),
+  `/asset?asset=CODE:ISSUER|XLM` (token page, linked from every token name),
   `/explore` (dev-only flag), `/discover` (off), `/automations` (off), `/trade-swap/dex` (`?buy=CODE:ISSUER` preselects the token to buy),
   `/trade-swap/perps`, `/earn/lending&borrow[/view]`, `/earn/pools[/view]`, `/earn/vaults[/view]`, `/bridge`,
   `/transactions`, `/settings`, `/wallets`.
@@ -226,9 +308,12 @@ docker-compose.yml  local Postgres :5434 and Redis :6380
     offline; CDP offline emulation doesn't apply to the worker's own fetches).
 - Key modules:
   - `wallet/WalletContext.tsx` — wallets, portfolios (`createPortfolio`, `setActivePortfolio`),
-    active wallet; everything persisted in localStorage. Re-linking a wallet never moves it between
+    active wallet, and the per-address session state (`signedIn`); everything persisted in
+    localStorage. A cancelled or failed signature removes that wallet and disconnects the kit, so
+    reconnecting starts from the wallet picker. Re-linking a wallet never moves it between
     portfolios. Watch-only wallets exist for testing only (`?watch=G…` or `window.seidar.watch`),
-    disabled in production builds unless `NEXT_PUBLIC_ENABLE_WATCH=1`.
+    treated as signed in for local testing, and are disabled in production builds unless
+    `NEXT_PUBLIC_ENABLE_WATCH=1`.
   - `lib/wallets.ts` — Stellar Wallets Kit modules: Freighter, Albedo, xBull, LOBSTR, Rabet, HANA, plus the kit's
     **WalletConnect** module (phone wallets: Freighter / LOBSTR / Scopuly mobile; auto-connect inside Freighter
     mobile's in-app browser). WalletConnect loads lazily and only when `NEXT_PUBLIC_WC_PROJECT_ID` is set; the kit
@@ -263,6 +348,12 @@ docker-compose.yml  local Postgres :5434 and Redis :6380
     Earn with it (lend markets / pools / vaults that take the asset).
   - `components/portfolio/*` (was `components/dashboard/`) — Portfolio: PortfolioBalance (Timeline/Allocation/Performer), AssetTables,
     PerpsPositions (incl. TP/SL), News, locked states.
+  - **Public profiles / owner Following / share (2026-11-15):** `app/profile/page.tsx`,
+    `PublicProfile.tsx`, `ProfileHeader.tsx` (public read-only variant), `FollowingDialog.tsx`
+    (owner-only list/unfollow), `Avatar.tsx` + `lib/avatar.ts` (DiceBear fallback), `ProfileTabs.tsx`
+    (`publicView`), `lib/follows.ts`, `PortfolioColumns.tsx` (shared grid + pinned right action
+    column) and `SharePortfolioDialog.tsx` (canvas card, image/video/link export). `SearchDialog.tsx`
+    has the People section. `FollowButton.tsx` was removed.
   - `components/swap/SwapWidget.tsx` — Swap / Send / Receive tabs; DEX multi-select with logos;
     MAX keeps 2 XLM; slippage 0.1/0.5/1/custom; button label "EXCHANGE".
   - `components/trade/perps/*` — `usePerps.ts` (data hooks, `positionExits()` for TP/SL),
@@ -308,7 +399,8 @@ docker-compose.yml  local Postgres :5434 and Redis :6380
   `/blend/build`, `/dex/pools|positions|position|pool/history|pool/trades|cl/*|aqua/pool|liquidity/build`,
   `/vaults[/detail|/positions|/build|/snapshots|/watches]`, `/swap/quote|build|send|tokens`, `/tx/send`,
   `/bridge/routes|quote|deposit|submit`, `/zenex/market|candles|trades|account|build`,
-  `/activity`, `/history`, `/notifications`, `/tokens/icons`, `/token/logo`, `/icon`, `/fees`, `/feedback`,
+  `/activity`, `/history`, `/notifications`, `/profiles/search`, `/follows`, `/following`, `/follow`,
+  `/tokens/icons`, `/token/logo`, `/icon`, `/fees`, `/feedback`,
   `/analytics/summary|ping|admin/adjustments`, `/agent/chat`, `/market/assets|overview` (Home; `market.ts`).
 - Notable modules: `rpc.ts`, `prices.ts` (SWR spot prices, 6h retain), `price-chart.ts`,
   `positions.ts`, `pools.ts`, `lend-markets.ts`, `lending.ts` (`XOXNO_ERRORS` map), `blend.ts`
@@ -331,7 +423,9 @@ docker-compose.yml  local Postgres :5434 and Redis :6380
   changes or every 10 min; fast-changing keys `prices:spot:`, `zenex:*` ticks, `dextrades:` never
   go to KV), binds D1, and runs `runWarmersOnce` on the minute cron (prices; charts every 2 min;
   DEX pools incl. Aquarius every 5 min; vaults / Blend / XOXNO / lend markets every 5 min).
-- Tests: `npm test --workspace @seidar/api` → **35/35 pass**; `npm test --workspace @seidar/cache` → **7/7** (as of this handoff).
+- Tests: `npm test --workspace @seidar/api` was **35/35** at the 2026-11-13 handoff; as of 2026-11-15
+  the automation assertion in §0 fails (known, unrelated to profiles/follows). `npm test --workspace
+  @seidar/cache` → **7/7**.
 
 ### ⚠️ Workers runtime rule: never share a pending promise across requests without an expiry
 On Workers a promise belongs to the request that started it. When that request ends (client gone, or
@@ -687,6 +781,13 @@ Session of 2026-10-29/30 (all pushed, app + API deployed):
    - D1 starts empty: price history / 24h change from our own snapshots fill in over a day.
 11. Docs (`apps/docs`) are accurate as of `c7faeb6`; update them with any product change
    (strict link checks will catch broken references).
+12. **Public profiles / owner Following / share sheet** (2026-11-15, uncommitted): browser-verified
+   locally (§0). Public profiles have no follow UI, follower/following counts or DEX trades; the
+   owner's Following modal lists and unfollows existing follows. Unfollow needs a signing wallet and
+   was not completed with the watch-only test wallet. Copy link / copy image were not verifiable
+   through the interceptor because synthetic clicks lose the clipboard gesture; re-test both with a
+   real click before release. The API's `follows` table and `/follow*` routes must deploy before
+   (or with) the app.
 
 ---
 

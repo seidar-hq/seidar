@@ -1,10 +1,29 @@
 [workspace]
-members = ["iface", "leverage", "receiver", "fork"]
+members = [
+  # Blend one-transaction leverage (live on mainnet; see README.md / AUDIT.md).
+  "iface",
+  "leverage",
+  "receiver",
+  "fork",
+  # Automation: smart account + guard policy + keeper strategy (not deployed;
+  # see automation/SECURITY.md and AUDIT.md "Automation contracts").
+  "automation/iface",
+  "automation/account",
+  "automation/guard",
+  "automation/strategy",
+  "automation/receiver",
+  "automation/router",
+  "automation/fork",
+]
 resolver = "2"
 
 [workspace.dependencies]
 soroban-sdk = "28"
 seidar-leverage-iface = { path = "iface" }
+seidar-automation-iface = { path = "automation/iface" }
+# OpenZeppelin stellar-contracts (soroban-sdk 28), pinned to one commit: the
+# audited scope of the smart account and the Policy interface the guard implements.
+stellar-accounts = { git = "https://github.com/OpenZeppelin/stellar-contracts", rev = "33b665bc" }
 
 [profile.release]
 opt-level = "z"
