@@ -51,7 +51,9 @@ function summary(a: Automation, tokens: Tok[]): string {
     case "switch":
       return `${codeOf(tokens, String(c.from))} → ${codeOf(tokens, String(c.to))} · ${c.direction} ${c.price}`;
     case "limit":
-      return `sell ${c.sellCode} for ${c.buyCode} at ${c.price ?? "limit"}`;
+      return c.direction && c.price != null
+        ? `sell ${c.sellCode} for ${c.buyCode} · ${c.priceBaseCode ?? c.sellCode} ${c.direction === "over" ? "over" : "under"} ${c.price}`
+        : `sell ${c.sellCode} for ${c.buyCode} at ${c.price ?? "limit"}`;
     case "dca":
       return `${c.sellCode} → ${c.buyCode} every ${Math.round(Number(c.intervalSec) / 3600)}h`;
     default:

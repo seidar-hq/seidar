@@ -7,7 +7,7 @@
 //   protection   Repay rule (health below) + debt approve, or Unwind rounds on a paused pool
 //   leverage     Repay rule (health below) + debt approve, optional Boost rule (health above)
 //                + collateral approve                             — Automated Leverage Management
-//   repay_price  Repay rule (price, one-shot, to a target) + debt approve
+//   repay_price  Repay rule (price, one-shot, to a target) + debt approve, or Unwind rounds on a paused pool
 //   boost_price  Boost rule (price, one-shot, floor + ceiling) + collateral approve
 //   stop_loss    Close rule (price under, one-shot) + debt approve
 //   take_profit  Close rule (price over, one-shot) + debt approve
@@ -398,10 +398,15 @@ export async function registerAutomation(body: { owner?: string; account?: strin
       [account, network()],
     );
     // The same signed plan again (a retry, or anyone replaying it): it already runs, exactly as signed.
-    const same = live.find((r) => r.tag === tag && asJson<{ id: number }[]>(r.rules, []).every((x) => Object.values(found.ids).includes(Number(x.id))));
+    const foundIds = Object.values(found.ids).map(Number);
+    const same = live.find((r) => {
+      if (r.tag !== tag) return false;
+      const ids = asJson<{ id: number }[]>(r.rules, []).map((x) => Number(x.id));
+      return ids.length > 0 && ids.length === foundIds.length && ids.every((x) => foundIds.includes(x));
+    });
     if (same) return { status: 200, body: { ok: true, id: Number(same.id), rules: asJson(same.rules, []) } };
     const taken = new Set(live.flatMap((r) => asJson<{ id: number }[]>(r.rules, []).map((x) => Number(x.id))));
-    if (Object.values(found.ids).some((id) => taken.has(id))) return fail("these rules already run an automation");
+    if (foundIds.some((id) => taken.has(id))) return fail("these rules already run an automation");
     const rules = plan.rules.map((r) => ({ id: found.ids[r.role], role: r.role, target: r.target }));
     const { rows } = await db.query(
       `INSERT INTO automations (account, owner_wallet, kind, pool, collateral, debt, config, rules, network, tag)

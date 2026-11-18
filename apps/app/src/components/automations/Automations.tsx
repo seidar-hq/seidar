@@ -19,11 +19,11 @@ import { codeOf, pct, useAccountLabels, useAutomation, useOnChainRules, usePosit
 import { AccountPanel, LendFromAccount } from "./AccountPanel";
 import { ActivePanel } from "./ActivePanel";
 import { Inset, Panel, PanelTitle, Pick, Segment, Stat, useFlow } from "./parts";
-import { ClosePanel, DcaPanel, LeveragePanel, LimitPanel, LpPanel, PricePanel, ProtectionPanel, SwitchPanel, type StrategyCtx } from "./Strategies";
+import { ClosePanel, DcaPanel, LeveragePanel, LimitPanel, PricePanel, ProtectionPanel, SwitchPanel, type StrategyCtx } from "./Strategies";
 
 const STATUS: Record<number, string> = { 0: "Active", 1: "Active", 2: "On ice", 3: "On ice", 4: "Frozen", 5: "Frozen", 6: "In setup" };
 
-type Tab = "protection" | "leverage" | "price" | "close" | "switch" | "limit" | "dca" | "lp";
+type Tab = "protection" | "leverage" | "price" | "close" | "switch" | "limit" | "dca";
 const TABS: { value: Tab; label: string }[] = [
   { value: "protection", label: "Protection" },
   { value: "leverage", label: "Leverage" },
@@ -32,7 +32,6 @@ const TABS: { value: Tab; label: string }[] = [
   { value: "switch", label: "Switch" },
   { value: "limit", label: "Limit order" },
   { value: "dca", label: "DCA" },
-  { value: "lp", label: "Aqua LP" },
 ];
 
 function useReserves(pool: string | null, xoxno: boolean) {
@@ -83,6 +82,7 @@ export default function Automations() {
     refreshRules();
   });
   const [tab, setTab] = useState<Tab>("protection");
+  const activeTab: Tab = TABS.some((t) => t.value === tab) ? tab : "protection";
   const poolStatus = cfg?.blendPools.find((p) => p.address === pool)?.status ?? null;
   const watched = useMemo(() => {
     const base = tokens.filter((t) => t.code === "XLM" || t.code === "USDC").map((t) => t.contract);
@@ -202,15 +202,14 @@ export default function Automations() {
           )}
           {ctx && (
             <>
-              <Segment value={tab} onChange={setTab} options={TABS} />
-              {tab === "protection" && <ProtectionPanel ctx={ctx} />}
-              {tab === "leverage" && <LeveragePanel ctx={ctx} />}
-              {tab === "price" && <PricePanel ctx={ctx} />}
-              {tab === "close" && <ClosePanel ctx={ctx} />}
-              {tab === "switch" && <SwitchPanel ctx={ctx} />}
-              {tab === "limit" && <LimitPanel ctx={ctx} />}
-              {tab === "dca" && <DcaPanel ctx={ctx} />}
-              {tab === "lp" && <LpPanel ctx={ctx} />}
+              <Segment value={activeTab} onChange={setTab} options={TABS} />
+              {activeTab === "protection" && <ProtectionPanel ctx={ctx} />}
+              {activeTab === "leverage" && <LeveragePanel ctx={ctx} />}
+              {activeTab === "price" && <PricePanel ctx={ctx} />}
+              {activeTab === "close" && <ClosePanel ctx={ctx} />}
+              {activeTab === "switch" && <SwitchPanel ctx={ctx} />}
+              {activeTab === "limit" && <LimitPanel ctx={ctx} />}
+              {activeTab === "dca" && <DcaPanel ctx={ctx} />}
             </>
           )}
         </Box>

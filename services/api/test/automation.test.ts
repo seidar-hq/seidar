@@ -32,7 +32,7 @@ delete process.env.DATABASE_URL;
 const rules = await import("../src/automation-rules.js");
 const auto = await import("../src/automation.js");
 const { foreignAuth } = await import("../src/smart-account-tx.js");
-const { ruleIdsFor } = await import("../src/keeper.js");
+const { ruleIdsFor, priceTriggered } = await import("../src/keeper.js");
 const { keeperSecret } = await import("../src/keeper-main.js");
 const { useD1 } = await import("../src/db.js");
 const { withNetwork } = await import("../src/net.js");
@@ -151,6 +151,36 @@ describe("plans", () => {
     const priceRepay = repay({ trigger: { kind: "price_below", base: XLM, quote: USDC, value: 0.2 } });
     assert.equal(rules.bandsOverlap(b(priceRepay), b(boost({ minHf: 3 }))), true);
     assert.equal(rules.bandOf({ ...priceRepay, oneShot: true }), null, "one-shot rules can't loop");
+  });
+  it("accepts price_below / price_above across repay_price (flash & unwind), boost_price, close, switch and limit", () => {
+    const pxBelow = { kind: "price_below" as const, base: XLM, quote: USDC, value: 0.12 };
+    const pxAbove = { kind: "price_above" as const, base: XLM, quote: USDC, value: 0.25 };
+    const plans: Plan[] = [
+      { kind: "repay_price", pool: POOL, collateral: XLM, debt: USDC, config: { direction: "under", price: 0.12 }, rules: [repay({ trigger: pxBelow, oneShot: true }), approve("debt_approve", USDC)] },
+      { kind: "repay_price", pool: POOL, collateral: XLM, debt: USDC, config: { direction: "over", price: 0.25 }, rules: [{ role: "unwind", target: POOL, pool: POOL, action: "Unwind", trigger: pxAbove, maxHf: 2.5, sell: XLM, buy: USDC, cooldownLedgers: 12 }] },
+      { kind: "repay_price", pool: POOL, collateral: XLM, debt: USDC, config: { direction: "under", price: 0.12, full: true }, rules: [{ role: "unwind", target: POOL, pool: POOL, action: "Unwind", trigger: pxBelow, sell: XLM, buy: USDC, cooldownLedgers: 12 }] },
+      { kind: "boost_price", pool: POOL, collateral: XLM, debt: USDC, config: { direction: "over", price: 0.25 }, rules: [boost({ trigger: pxAbove, oneShot: true }), approve("coll_approve", XLM)] },
+      { kind: "boost_price", pool: POOL, collateral: XLM, debt: USDC, config: { direction: "under", price: 0.12 }, rules: [boost({ trigger: pxBelow, oneShot: true }), approve("coll_approve", XLM)] },
+      { kind: "stop_loss", pool: POOL, collateral: XLM, debt: USDC, config: { direction: "under", price: 0.12 }, rules: [{ role: "close", target: POOL, pool: POOL, action: "Close", trigger: pxBelow, oneShot: true, sell: XLM, buy: USDC }, approve("debt_approve", USDC)] },
+      { kind: "take_profit", pool: POOL, collateral: XLM, debt: USDC, config: { direction: "over", price: 0.25 }, rules: [{ role: "close", target: POOL, pool: POOL, action: "Close", trigger: pxAbove, oneShot: true, sell: XLM, buy: USDC }, approve("debt_approve", USDC)] },
+      { kind: "switch", pool: POOL, collateral: XLM, debt: USDC, config: { direction: "under", price: 0.12 }, rules: [{ role: "switch", target: POOL, pool: POOL, action: "Switch", trigger: pxBelow, oneShot: true, asset: USDC, sell: XLM, maxAmount: "1000", minHf: 1.1 }, approve("approve", USDC)] },
+      { kind: "limit", pool: POOL, collateral: "", debt: "", config: { direction: "under", price: 0.12 }, rules: [{ role: "swap", target: USDC, pool: POOL, action: "Swap", trigger: pxBelow, asset: XLM, maxAmount: "1000", minRate: "83333333333333333333", maxSlippageBps: 0, cooldownLedgers: 12 }] },
+      { kind: "limit", pool: POOL, collateral: "", debt: "", config: { direction: "over", price: 0.25 }, rules: [{ role: "swap", target: XLM, pool: POOL, action: "Swap", trigger: pxAbove, asset: USDC, maxAmount: "1000", minRate: "2500000000000000000", maxSlippageBps: 0, cooldownLedgers: 12 }] },
+    ];
+    for (const p of plans) {
+      const parsed = rules.parsePlan(JSON.parse(JSON.stringify(p)));
+      assert.ok(parsed, `parsePlan failed for ${p.kind}`);
+      assert.equal(rules.planProblem(parsed, ctx), null, `planProblem failed for ${p.kind}`);
+      const gp = sdk.scValToNative(rules.guardParams(sdk, parsed.rules[0]) as sdk.xdr.ScVal) as { trigger: [string, { base: string; quote: string; price: bigint }] };
+      const wantTag = parsed.rules[0].trigger.kind === "price_below" ? "PriceBelow" : "PriceAbove";
+      assert.equal(gp.trigger[0], wantTag);
+      assert.equal(gp.trigger[1].base, XLM);
+      assert.equal(gp.trigger[1].quote, USDC);
+      assert.ok(gp.trigger[1].price > 0n);
+    }
+    assert.match(rules.ruleProblem(repay({ trigger: { kind: "price_below", base: XLM, quote: USDC, value: 1e-8 }, oneShot: true }), ctx) ?? "", /price above 0/);
+    assert.match(rules.planProblem({ kind: "repay_price", pool: POOL, collateral: XLM, debt: USDC, config: {}, rules: [approve("debt_approve", USDC)] }, ctx) ?? "", /repay or unwind/);
+    assert.match(rules.planProblem({ kind: "repay_price", pool: POOL, collateral: XLM, debt: USDC, config: {}, rules: [repay({ trigger: pxBelow, oneShot: true }), { role: "unwind", target: POOL, pool: POOL, action: "Unwind", trigger: pxBelow }] }, ctx) ?? "", /not both/);
   });
 });
 
@@ -289,11 +319,18 @@ describe("register and the owner-only off switch (D1 SQL on sqlite)", () => {
     id = Number((r.body as { id: number }).id);
     assert.ok(id > 0);
   });
-  it("refuses another wallet, and a second automation on the same rules", async () => {
+  it("refuses another wallet, replays the same signed plan idempotently, and refuses a second automation reusing its rules", async () => {
     const other = sdk.Keypair.random().publicKey();
     assert.equal((await auto.registerAutomation({ owner: other, account: ACCOUNT, plan })).body.ok, false);
-    const again = await auto.registerAutomation({ owner: OWNER, account: ACCOUNT, plan });
-    assert.match((again.body as { error: string }).error, /already run an automation/);
+    const replay = await auto.registerAutomation({ owner: OWNER, account: ACCOUNT, plan });
+    assert.equal(replay.body.ok, true, JSON.stringify(replay.body));
+    assert.equal(Number((replay.body as { id: number }).id), id);
+    const s = (await auto.listAutomation(OWNER)).body as unknown as { automations: { id: number }[] };
+    assert.equal(s.automations.length, 1);
+    auto.useChain(fakeChain([onChain()[0], { id: 5, name: tag, target: USDC, params: xdrOf(plan.rules[1]) }]));
+    const second = await auto.registerAutomation({ owner: OWNER, account: ACCOUNT, plan });
+    assert.match((second.body as { error: string }).error, /already run an automation/);
+    auto.useChain(fakeChain(onChain()));
   });
   it("nobody can switch it off while its rules are on chain — not even with the owner's address", async () => {
     const r = await auto.setAutomationStatus({ owner: OWNER, id, status: "off" });
@@ -364,5 +401,14 @@ describe("keeper", () => {
       await assert.rejects(keeperSecret(), /required/);
     });
     delete process.env.KEEPER_SECRET;
+  });
+  it("evaluates price_below and price_above triggers accurately at 7-decimal precision", () => {
+    assert.equal(priceTriggered("under", 0.2, 0.1999999), true);
+    assert.equal(priceTriggered("under", 0.2, 0.2), false);
+    assert.equal(priceTriggered("under", 0.2, 0.2000001), false);
+    assert.equal(priceTriggered("over", 0.2, 0.2000001), true);
+    assert.equal(priceTriggered("over", 0.2, 0.2), false);
+    assert.equal(priceTriggered("over", 0.2, 0.1999999), false);
+    assert.equal(priceTriggered(undefined, 0.2, 0.1), false);
   });
 });

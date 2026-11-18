@@ -37,6 +37,7 @@ import {
   flashOk,
   leverageIssues,
   leveragePlan,
+  limitDefaults,
   limitPlan,
   lpExitPlan,
   protectionIssues,
@@ -67,6 +68,8 @@ export type StrategyCtx = {
 const FEE_NOTE = "Seidar's automation fee: 0.3% of what each keeper swap returns, inside the guard's bound.";
 const num = (v: string) => Number(v);
 const fmtPx = (v: number | null) => (v == null ? "—" : v >= 100 ? v.toFixed(2) : v.toPrecision(5));
+const priceIssue = (p: number, emptyMsg = "Enter the trigger price.") =>
+  !(p > 0) ? emptyMsg : !(Math.round(p * 1e7) > 0) ? "Enter a trigger price of at least 0.0000001." : null;
 
 function enable(ctx: StrategyCtx, title: string, plan: Plan) {
   const { signer } = ctx;
@@ -217,20 +220,35 @@ export function PricePanel({ ctx }: { ctx: StrategyCtx }) {
   const [price, setPrice] = useState("");
   const [target, setTarget] = useState("200");
   const [all, setAll] = useState<"target" | "all">("target");
-  const { price: now } = useOraclePrice(ctx.xoxno ? null : ctx.pool, pair.coll?.asset ?? null, pair.debt?.asset ?? null);
+  const boostDebt = pair.debt ?? ctx.pos?.legs.find((l) => l.asset !== pair.coll?.asset) ?? null;
+  const activeDebt = mode === "repay" ? pair.debt : boostDebt;
+  const { price: now } = useOraclePrice(ctx.xoxno ? null : ctx.pool, pair.coll?.asset ?? null, activeDebt?.asset ?? null);
   const p = num(price);
   const g = num(target) / 100;
   const flash = flashOk(ctx.poolStatus) || !!ctx.xoxno;
   const problem =
-    needPosition(ctx, pair, mode === "repay" || !!ctx.pos?.legs.some((l) => l.debt > 0)) ??
-    (!flash ? "This pool has stopped lending; use liquidation protection (unwind rounds)." : !(p > 0) ? "Enter the trigger price." : mode === "repay" && all === "target" && !(g > 1.05 && g <= 3) ? "Repay to a ratio between 105% and 300%." : mode === "boost" && !(g >= 1.2 && g <= 3) ? "Boost to a ratio between 120% and 300%." : null);
+    needPosition(ctx, pair, mode === "repay") ??
+    (mode === "boost" && !boostDebt
+      ? "Open a borrow first (or supply a second asset) so Boost knows which debt asset to borrow."
+      : mode === "boost" && !flash
+        ? "Boost on price needs a pool that still lends (flash loans)."
+        : priceIssue(p) ??
+          (mode === "repay" && all === "target" && !(g > 1.05 && g <= 3)
+            ? "Repay to a ratio between 105% and 300%."
+            : mode === "boost" && !(g >= 1.2 && g <= 3)
+              ? "Boost to a ratio between 120% and 300%."
+              : null));
   const cc = codeOf(ctx.tokens, pair.coll?.asset);
-  const dc = codeOf(ctx.tokens, pair.debt?.asset);
+  const dc = codeOf(ctx.tokens, activeDebt?.asset);
+  const onMode = (m: "repay" | "boost") => {
+    setMode(m);
+    setDir(m === "boost" ? "over" : "under");
+  };
   return (
     <Panel>
-      <PanelTitle icon={<PriceChangeOutlinedIcon />} title="Repay or boost on price" subtitle="Once, when the collateral's oracle price crosses your level: deleverage to a target, or lever up to one." />
+      <PanelTitle icon={<PriceChangeOutlinedIcon />} title="Repay or boost on price" subtitle="When the collateral's oracle price crosses your level: deleverage to a target, or lever up to one." />
       <PairPick ctx={ctx} pair={pair} />
-      <Segment value={mode} onChange={setMode} options={[{ value: "repay", label: "Repay" }, { value: "boost", label: "Boost" }]} />
+      <Segment value={mode} onChange={onMode} options={[{ value: "repay", label: "Repay" }, { value: "boost", label: "Boost" }]} />
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr 1fr" }, gap: "0.75rem" }}>
         <Pick label={`When ${cc} goes`} value={dir} onChange={setDir} options={[{ value: "under", label: "Under" }, { value: "over", label: "Over" }]} />
         <Field label={`Price (${dc} per ${cc})`} value={price} onChange={setPrice} help={`Oracle now: ${fmtPx(now)}`} />
@@ -241,22 +259,32 @@ export function PricePanel({ ctx }: { ctx: StrategyCtx }) {
         )}
       </Box>
       {mode === "repay" && <Segment value={all} onChange={setAll} options={[{ value: "target", label: "To a ratio" }, { value: "all", label: "Repay all debt" }]} />}
+      {mode === "repay" && !flash && (
+        <Inset>
+          <Typography sx={{ fontSize: "0.8125rem", color: "warning.main" }}>
+            This pool has stopped new borrowing (on ice / frozen), so repay runs as unwind rounds: each round withdraws collateral, swaps it and repays, until the target.
+          </Typography>
+        </Inset>
+      )}
       <EnableBar
         problem={problem}
         disabled={ctx.disabled}
         onClick={() =>
           pair.coll &&
+          activeDebt &&
           enable(
             ctx,
             mode === "repay" ? "Enable repay on price" : "Enable boost on price",
             mode === "repay"
-              ? repayPricePlan({ pool: ctx.pool, coll: pair.coll.asset, debt: pair.debt!.asset, price: p, over: dir === "over", target: all === "all" ? "all" : g })
-              : boostPricePlan({ pool: ctx.pool, coll: pair.coll.asset, debt: (pair.debt ?? ctx.pos!.legs.find((l) => l.asset !== pair.coll!.asset))!.asset, price: p, over: dir === "over", target: g }),
+              ? repayPricePlan({ pool: ctx.pool, coll: pair.coll.asset, debt: activeDebt.asset, price: p, triggerDir: dir === "over" ? "above" : "below", target: all === "all" ? "all" : g, flash })
+              : boostPricePlan({ pool: ctx.pool, coll: pair.coll.asset, debt: activeDebt.asset, price: p, triggerDir: dir === "over" ? "above" : "below", target: g }),
           )
         }
         notes={[
           mode === "repay"
-            ? `Runs once. The guard requires the action to reach ${all === "all" ? "no debt left" : pct(g)} in one go, so a small partial repay can't use up the rule.`
+            ? flash
+              ? `Runs once. The guard requires the action to reach ${all === "all" ? "no debt left" : pct(g)} in one go, so a small partial repay can't use up the rule.`
+              : `Runs in unwind rounds every ~90 s once ${cc} goes ${dir} ${price || "your price"}, up to ${all === "all" ? "no debt left" : pct(g)}.`
             : `Runs once. The guard keeps the result between ${pct(Math.max(1.1, g - 0.1))} and ${pct(g + 0.15)}.`,
           FEE_NOTE,
         ]}
@@ -281,13 +309,12 @@ export function ClosePanel({ ctx }: { ctx: StrategyCtx }) {
       ? "This pool has stopped lending; a one-transaction close needs a flash loan."
       : (pair.colls.length > 1 || pair.debts.length > 1) && !ctx.xoxno
         ? "Closing works on one collateral and one debt asset."
-        : !(p > 0)
-          ? "Enter the price."
-          : now != null && mode === "stop" && p >= now
+        : priceIssue(p, "Enter the price.") ??
+          (now != null && mode === "stop" && p >= now
             ? `A stop loss needs a price below the current ${fmtPx(now)}.`
             : now != null && mode === "take" && p <= now
               ? `A take profit needs a price above the current ${fmtPx(now)}.`
-              : null);
+              : null));
   return (
     <Panel>
       <PanelTitle icon={<FlagOutlinedIcon />} title="Stop loss / take profit" subtitle="Once, close the whole position when the collateral's price crosses your level." />
@@ -316,7 +343,7 @@ export function SwitchPanel({ ctx }: { ctx: StrategyCtx }) {
   const [amountMode, setAmountMode] = useState<"all" | "part">("all");
   const [amount, setAmount] = useState("");
   const from = pair.coll;
-  const targets = ctx.reserves.filter((r) => r !== from?.asset);
+  const targets = [...new Set(ctx.reserves)].filter((r) => r !== from?.asset);
   const toAsset = targets.includes(to) ? to : (targets[0] ?? "");
   const { price: now } = useOraclePrice(ctx.xoxno ? null : ctx.pool, from?.asset ?? null, toAsset || null);
   const p = num(price);
@@ -325,7 +352,7 @@ export function SwitchPanel({ ctx }: { ctx: StrategyCtx }) {
   const flash = flashOk(ctx.poolStatus) || !!ctx.xoxno;
   const problem =
     needPosition(ctx, pair, false) ??
-    (!flash ? "This pool has stopped lending; a switch needs a flash loan." : !toAsset ? "This market has no other collateral to switch into." : !(p > 0) ? "Enter the trigger price." : !base || (base !== "all" && BigInt(base) <= BigInt(0)) ? "Enter the amount to switch." : null);
+    (!flash ? "This pool has stopped lending; a switch needs a flash loan." : !toAsset ? "This market has no other collateral to switch into." : priceIssue(p) ?? (!base || (base !== "all" && BigInt(base) <= BigInt(0)) ? "Enter the amount to switch." : null));
   return (
     <Panel>
       <PanelTitle icon={<SwapHorizRoundedIcon />} title="Collateral switch" subtitle="Once, when a price crosses your level, swap one collateral into another in place." />
@@ -343,7 +370,7 @@ export function SwitchPanel({ ctx }: { ctx: StrategyCtx }) {
         onClick={() =>
           from &&
           base &&
-          enable(ctx, "Enable collateral switch", switchPlan({ pool: ctx.pool, from: from.asset, to: toAsset, price: p, over: dir === "over", amount: base, held: from.collateralBase, inDebt: (ctx.pos?.legs ?? []).some((l) => l.debt > 0) }))
+          enable(ctx, "Enable collateral switch", switchPlan({ pool: ctx.pool, from: from.asset, to: toAsset, price: p, triggerDir: dir === "over" ? "above" : "below", amount: base, held: from.collateralBase, inDebt: (ctx.pos?.legs ?? []).some((l) => l.debt > 0) }))
         }
         notes={[
           `Runs once. The guard pins the source (${codeOf(ctx.tokens, from?.asset)}), caps the amount, requires at least 99% of it to move (no dust switch), and keeps the ratio above ${pct((ctx.pos?.legs ?? []).some((l) => l.debt > 0) ? 1.1 : 1.05)}.`,
@@ -367,10 +394,20 @@ function useSwapPair(ctx: StrategyCtx) {
 
 export function LimitPanel({ ctx }: { ctx: StrategyCtx }) {
   const s = useSwapPair(ctx);
+  const defs = limitDefaults(s.sell, s.buy);
+  const [dir, setDir] = useState<"below" | "above">(defs.triggerDir);
+  useEffect(() => {
+    setDir(defs.triggerDir);
+  }, [defs.triggerDir, s.sell, s.buy]);
   const [amount, setAmount] = useState("");
   const [price, setPrice] = useState("");
   const [days, setDays] = useState("30");
-  const { price: now } = useOraclePrice(ctx.pool, s.sellTok?.contract ?? null, s.buyTok?.contract ?? null);
+  const priceBase = defs.priceBase;
+  const baseTok = priceBase === "buy" ? s.buyTok : s.sellTok;
+  const quoteTok = priceBase === "buy" ? s.sellTok : s.buyTok;
+  const baseCode = priceBase === "buy" ? s.buy : s.sell;
+  const quoteCode = priceBase === "buy" ? s.sell : s.buy;
+  const { price: now, loaded } = useOraclePrice(ctx.pool, baseTok?.contract ?? null, quoteTok?.contract ?? null);
   const amountBase = s.sellTok ? toBase(amount, s.sellTok.decimals) : null;
   const p = num(price);
   const d = num(days);
@@ -379,22 +416,31 @@ export function LimitPanel({ ctx }: { ctx: StrategyCtx }) {
       ? "Pick a Blend market above to price the order (limit orders don't use XOXNO)."
       : !s.sellTok || !s.buyTok || s.sell === s.buy
         ? "Pick two different tokens."
-        : !amountBase || BigInt(amountBase) <= BigInt(0)
-          ? "Enter how much to sell."
-          : !(p > 0)
-            ? "Enter the limit price."
-            : !(d > 0 && d <= 180)
-              ? "Expiry between 1 and 180 days."
-              : null;
+        : loaded && now == null
+          ? "The market's oracle doesn't price this pair."
+          : !amountBase || BigInt(amountBase) <= BigInt(0)
+            ? "Enter how much to sell."
+            : priceIssue(p, "Enter the limit price.") ??
+              (!(d > 0 && d <= 180) ? "Expiry between 1 and 180 days." : null);
   const validUntil = ctx.ledger ? ctx.ledger + Math.round((d * 86_400) / 5) : null;
+  const favorable = (priceBase === "buy" && dir === "below") || (priceBase === "sell" && dir === "above");
   return (
     <Panel>
-      <PanelTitle icon={<SellOutlinedIcon />} title="Limit order" subtitle="Sell from the smart account once the market pays your price — hands-off, with partial fills." />
+      <PanelTitle icon={<SellOutlinedIcon />} title="Limit order" subtitle="Sell from the smart account once the oracle price crosses your level — hands-off, with partial fills." />
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: "0.75rem" }}>
         <Pick label="Sell" value={s.sell} onChange={s.setSell} options={s.codes.map((c) => ({ value: c, label: c }))} />
         <Pick label="Buy" value={s.buy} onChange={s.setBuy} options={s.codes.map((c) => ({ value: c, label: c }))} />
+        <Pick
+          label={`When ${baseCode} goes`}
+          value={dir}
+          onChange={setDir}
+          options={[
+            { value: "below", label: "Below" },
+            { value: "above", label: "Above" },
+          ]}
+        />
+        <Field label={`Trigger price (${quoteCode} per ${baseCode})`} value={price} onChange={setPrice} help={`Oracle now: ${fmtPx(now)}`} />
         <Field label="Total to sell" value={amount} onChange={setAmount} suffix={s.sell} />
-        <Field label={`Limit price (${s.buy} per ${s.sell})`} value={price} onChange={setPrice} help={`Oracle now: ${fmtPx(now)}`} />
         <Field label="Expires after" value={days} onChange={setDays} suffix="days" />
       </Box>
       <EnableBar
@@ -413,13 +459,15 @@ export function LimitPanel({ ctx }: { ctx: StrategyCtx }) {
               buy: s.buyTok,
               amount: amountBase,
               price: p,
+              triggerDir: dir,
+              priceBase,
               validUntil,
               expiresAt: Date.now() + d * 86_400_000,
             }),
           )
         }
         notes={[
-          `The guard lets the keeper sell only ${s.sell} for ${s.buy}, at most your total, and only if the account receives at least your price after fees. The rule expires on chain after ${d || "—"} days.`,
+          `The guard lets the keeper sell only ${s.sell} for ${s.buy} when ${baseCode} is ${dir === "below" ? "under" : "over"} ${price || "your price"} ${quoteCode}, at most your total, and at least ${favorable ? "your price" : "1.5% below the trigger price"} after fees. The rule expires on chain after ${d || "—"} days.`,
           FEE_NOTE,
         ]}
       />

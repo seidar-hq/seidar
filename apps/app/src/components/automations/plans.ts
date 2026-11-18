@@ -114,47 +114,94 @@ const priceTrigger = (base: string, quote: string, value: number, over: boolean)
   value,
 });
 
-/** Repay on price (once): when the collateral's price crosses `price`, repay to `target` (or all). */
-export function repayPricePlan(o: { pool: string; coll: string; debt: string; price: number; over: boolean; target: number | "all" }): Plan {
+const dirOver = (triggerDir: "below" | "above" | undefined, over: boolean | undefined, fallback: boolean) =>
+  triggerDir ? triggerDir === "above" : (over ?? fallback);
+
+/** Repay on price: when the collateral's price crosses `price`, repay to `target` (or all).
+ *  On pools that stopped borrowing (`!flash`), runs as unwind rounds instead of a one-shot flash repay. */
+export function repayPricePlan(o: {
+  pool: string;
+  coll: string;
+  debt: string;
+  price: number;
+  triggerDir?: "below" | "above";
+  over?: boolean;
+  target: number | "all";
+  flash?: boolean;
+}): Plan {
+  const over = dirOver(o.triggerDir, o.over, false);
+  const flash = o.flash ?? true;
+  const trigger = priceTrigger(o.coll, o.debt, o.price, over);
+  const ceiling = o.target === "all" ? undefined : Math.max(o.target + 0.3, o.target * 1.25);
   return {
     kind: "repay_price",
     pool: o.pool,
     collateral: o.coll,
     debt: o.debt,
-    config: { direction: o.over ? "over" : "under", price: o.price, targetHf: o.target === "all" ? null : o.target, full: o.target === "all", maxSlippageBps: SLIP_BPS },
-    rules: [
-      {
-        role: "repay",
-        target: o.pool,
-        pool: o.pool,
-        action: "Repay",
-        trigger: priceTrigger(o.coll, o.debt, o.price, o.over),
-        oneShot: true,
-        ...(o.target === "all" ? { repayAll: true } : { minHf: o.target }),
-        sell: o.coll,
-        buy: o.debt,
-        maxSlippageBps: SLIP_BPS,
-      },
-      approve("debt_approve", o.debt, o.pool),
-    ],
+    config: {
+      direction: over ? "over" : "under",
+      price: o.price,
+      targetHf: o.target === "all" ? null : o.target,
+      full: o.target === "all",
+      maxSlippageBps: SLIP_BPS,
+    },
+    rules: flash
+      ? [
+          {
+            role: "repay",
+            target: o.pool,
+            pool: o.pool,
+            action: "Repay",
+            trigger,
+            oneShot: true,
+            ...(o.target === "all" ? { repayAll: true } : { minHf: o.target }),
+            sell: o.coll,
+            buy: o.debt,
+            maxSlippageBps: SLIP_BPS,
+          },
+          approve("debt_approve", o.debt, o.pool),
+        ]
+      : [
+          {
+            role: "unwind",
+            target: o.pool,
+            pool: o.pool,
+            action: "Unwind",
+            trigger,
+            ...(ceiling != null ? { maxHf: ceiling } : {}),
+            sell: o.coll,
+            buy: o.debt,
+            maxSlippageBps: SLIP_BPS,
+            cooldownLedgers: 12,
+          },
+        ],
   };
 }
 
 /** Boost on price (once): borrow more and buy collateral until the ratio is about `target`. */
-export function boostPricePlan(o: { pool: string; coll: string; debt: string; price: number; over: boolean; target: number }): Plan {
+export function boostPricePlan(o: {
+  pool: string;
+  coll: string;
+  debt: string;
+  price: number;
+  triggerDir?: "above" | "below";
+  over?: boolean;
+  target: number;
+}): Plan {
+  const over = dirOver(o.triggerDir, o.over, true);
   return {
     kind: "boost_price",
     pool: o.pool,
     collateral: o.coll,
     debt: o.debt,
-    config: { direction: o.over ? "over" : "under", price: o.price, targetHf: o.target, maxSlippageBps: SLIP_BPS },
+    config: { direction: over ? "over" : "under", price: o.price, targetHf: o.target, maxSlippageBps: SLIP_BPS },
     rules: [
       {
         role: "boost",
         target: o.pool,
         pool: o.pool,
         action: "Boost",
-        trigger: priceTrigger(o.coll, o.debt, o.price, o.over),
+        trigger: priceTrigger(o.coll, o.debt, o.price, over),
         oneShot: true,
         minHf: Math.max(1.1, o.target - 0.1),
         maxHf: o.target + 0.15,
@@ -193,7 +240,18 @@ export function closePlan(o: { pool: string; coll: string; debt: string; price: 
 }
 
 /** Collateral switch (once): move `amount` (base units, or "all") of `from` into `to`. */
-export function switchPlan(o: { pool: string; from: string; to: string; price: number; over: boolean; amount: string | "all"; held: string; inDebt: boolean }): Plan {
+export function switchPlan(o: {
+  pool: string;
+  from: string;
+  to: string;
+  price: number;
+  triggerDir?: "below" | "above";
+  over?: boolean;
+  amount: string | "all";
+  held: string;
+  inDebt: boolean;
+}): Plan {
+  const over = dirOver(o.triggerDir, o.over, false);
   // "all": the rule allows a little interest headroom over what is held now.
   const max = o.amount === "all" ? ((BigInt(o.held) * BigInt(102)) / BigInt(100)).toString() : o.amount;
   return {
@@ -201,14 +259,14 @@ export function switchPlan(o: { pool: string; from: string; to: string; price: n
     pool: o.pool,
     collateral: o.from,
     debt: o.to,
-    config: { from: o.from, to: o.to, direction: o.over ? "over" : "under", price: o.price, amount: o.amount, maxSlippageBps: SLIP_BPS },
+    config: { from: o.from, to: o.to, direction: over ? "over" : "under", price: o.price, amount: o.amount, maxSlippageBps: SLIP_BPS },
     rules: [
       {
         role: "switch",
         target: o.pool,
         pool: o.pool,
         action: "Switch",
-        trigger: priceTrigger(o.from, o.to, o.price, o.over),
+        trigger: priceTrigger(o.from, o.to, o.price, over),
         oneShot: true,
         asset: o.to,
         sell: o.from,
@@ -227,9 +285,42 @@ export function minRate(price: number, sellDecimals: number, buyDecimals: number
   return ((BigInt(Math.round(price * 1e9)) * RATE * BigInt(10) ** BigInt(buyDecimals)) / BigInt(10) ** BigInt(9 + sellDecimals)).toString();
 }
 
-/** Hands-off limit order: sell up to `amount` of `sell` once the market pays `price` (buy per sell). */
-export function limitPlan(o: { pool: string; sell: { contract: string; code: string; decimals: number }; buy: { contract: string; code: string; decimals: number }; amount: string; price: number; validUntil: number | null; expiresAt: number | null }): Plan {
-  const rate = minRate(o.price, o.sell.decimals, o.buy.decimals);
+const STABLE_CODES = new Set(["USDC", "EURC", "PYUSD", "USDT0", "USDGLO"]);
+
+/** Default price quoting & trigger direction for a limit pair: stable -> volatile buys dips ("below"
+ *  on the volatile token); otherwise quotes sell in buy and defaults to taking profit ("above"). */
+export function limitDefaults(sellCode: string, buyCode: string): { priceBase: "sell" | "buy"; triggerDir: "below" | "above" } {
+  return STABLE_CODES.has(sellCode) && !STABLE_CODES.has(buyCode)
+    ? { priceBase: "buy", triggerDir: "below" }
+    : { priceBase: "sell", triggerDir: "above" };
+}
+
+/** Hands-off limit order: sell up to `amount` of `sell` for `buy` once the oracle price crosses `price`. */
+export function limitPlan(o: {
+  pool: string;
+  sell: { contract: string; code: string; decimals: number };
+  buy: { contract: string; code: string; decimals: number };
+  amount: string;
+  price: number;
+  triggerDir?: "below" | "above";
+  priceBase?: "sell" | "buy";
+  validUntil: number | null;
+  expiresAt: number | null;
+}): Plan {
+  const defs = limitDefaults(o.sell.code, o.buy.code);
+  const priceBase = o.priceBase ?? defs.priceBase;
+  const triggerDir = o.triggerDir ?? defs.triggerDir;
+  const over = triggerDir === "above";
+  const base = priceBase === "buy" ? o.buy : o.sell;
+  const quote = priceBase === "buy" ? o.sell : o.buy;
+  const buyPerSell = priceBase === "buy" ? 1 / o.price : o.price;
+  // Buying dips (buy-in-sell below) and taking profit (sell-in-buy above) both clear at least the
+  // trigger rate; breakout buys / stop-limit sells allow SLIP_BPS below it so execution can fill.
+  const favorable = (priceBase === "buy" && !over) || (priceBase === "sell" && over);
+  const effective = favorable ? buyPerSell : buyPerSell * (1 - SLIP_BPS / 10_000);
+  const rawRate = minRate(effective, o.sell.decimals, o.buy.decimals);
+  const rate = BigInt(rawRate) > BigInt(0) ? rawRate : "1";
+  const slippageBps = favorable ? 0 : SLIP_BPS;
   return {
     kind: "limit",
     pool: o.pool,
@@ -245,6 +336,12 @@ export function limitPlan(o: { pool: string; sell: { contract: string; code: str
       maxAmount: o.amount,
       minRate: rate,
       price: o.price,
+      direction: over ? "over" : "under",
+      priceBase: base.contract,
+      priceQuote: quote.contract,
+      priceBaseCode: base.code,
+      priceQuoteCode: quote.code,
+      maxSlippageBps: slippageBps,
       expiresAt: o.expiresAt,
     },
     rules: [
@@ -253,11 +350,11 @@ export function limitPlan(o: { pool: string; sell: { contract: string; code: str
         target: o.sell.contract,
         pool: o.pool,
         action: "Swap",
-        trigger: { kind: "always" },
+        trigger: priceTrigger(base.contract, quote.contract, o.price, over),
         asset: o.buy.contract,
         maxAmount: o.amount,
         minRate: rate,
-        maxSlippageBps: 0,
+        maxSlippageBps: slippageBps,
         cooldownLedgers: 12,
         validUntil: o.validUntil,
       },

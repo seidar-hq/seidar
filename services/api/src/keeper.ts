@@ -212,14 +212,21 @@ const UNWIND_ROUND_MS = 90_000;
 const isUnwind = (a: Automation) => a.rules.some((r) => r.role === "unwind");
 
 /** One Unwind round (no flash loan). */
-async function sizeUnwind(a: Automation, p: Position, target: number): Promise<Built> {
+async function sizeUnwind(a: Automation, p: Position, target: number | "full"): Promise<Built> {
   const { c, d } = legs(a, p);
   const path = [a.collateral, a.debt];
-  const denom = (target * (1 - SIZING_LOSS)) / d.lf - c.cf;
-  const vTarget = denom > 0 ? Math.max(0, (target * Number(p.debtEff) - Number(p.collEff)) / denom) : 0;
   const vRoom = Math.max(0, (Number(p.collEff) - UNWIND_FLOOR * Number(p.debtEff)) / c.cf);
-  const V = Math.min(vTarget, vRoom);
-  let withdraw = BigInt(Math.floor((V / Number(c.price)) * Number(c.scalar)));
+  const maxRoom = BigInt(Math.floor((vRoom / Number(c.price)) * Number(c.scalar)));
+  let withdraw: bigint;
+  if (target === "full") {
+    const need = await quoteIn((d.debt * 1015n) / 1000n, path);
+    withdraw = need < maxRoom ? need : maxRoom;
+  } else {
+    const denom = (target * (1 - SIZING_LOSS)) / d.lf - c.cf;
+    const vTarget = denom > 0 ? Math.max(0, (target * Number(p.debtEff) - Number(p.collEff)) / denom) : 0;
+    const V = Math.min(vTarget, vRoom);
+    withdraw = BigInt(Math.floor((V / Number(c.price)) * Number(c.scalar)));
+  }
   if (withdraw > (c.collateral * 95n) / 100n) withdraw = (c.collateral * 95n) / 100n;
   if (withdraw <= 0n)
     throw new Skip(
@@ -402,6 +409,17 @@ async function sizeLimit(a: Automation): Promise<Built | null> {
     await done(a, "Filled.");
     return null;
   }
+  const dir = a.config.direction === "over" || a.config.direction === "under" ? a.config.direction : null;
+  const level = num(a.config.price ?? 0);
+  if (dir && level > 0) {
+    const base = String(a.config.priceBase ?? sell);
+    const quoteAsset = String(a.config.priceQuote ?? buy);
+    const oraclePx = await crossPrice(a.pool, base, quoteAsset);
+    if (!priceTriggered(dir, level, oraclePx)) {
+      await note(a, `Watching — price ${oraclePx.toPrecision(6)}`);
+      return null;
+    }
+  }
   const rate = BigInt(String(a.config.minRate ?? "0"));
   for (const part of [1n, 2n, 4n, 8n]) {
     const amount = left / part;
@@ -412,6 +430,7 @@ async function sizeLimit(a: Automation): Promise<Built | null> {
     if (out < (minOut * 1002n) / 1000n) continue;
     return swapOp(a, id, sell, buy, amount, q, limitLabel(a, amount, minOut, q.via));
   }
+  if (dir && level > 0) await note(a, "Triggered, waiting for swap rate to clear your limit.");
   return null; // price not there yet
 }
 
@@ -598,11 +617,16 @@ async function sizeXSwitch(a: Automation, p: XoxnoPosition): Promise<Built> {
   return { op, ruleIds: () => rule(a, "switch"), withdrawn: amount, repaid: q.amountOut, label: `Switched ${fmt(amount, f)} XOXNO collateral into ${short(to)}` };
 }
 
+/** Whether an oracle price crosses `targetPrice` in `direction` ("over" | "under") at 7-decimal precision. */
+export function priceTriggered(direction: unknown, targetPrice: unknown, currentPrice: number): boolean {
+  const level = Math.round(Number(targetPrice) * 1e7) / 1e7;
+  if (!(level > 0) || !Number.isFinite(currentPrice)) return false;
+  return direction === "over" ? currentPrice > level : direction === "under" ? currentPrice < level : false;
+}
+
 async function priceHit(a: Automation, base: string, quoteAsset: string): Promise<{ hit: boolean; price: number }> {
   const price = isX(a) ? await xoxnoCross(base, quoteAsset) : await crossPrice(a.pool, base, quoteAsset);
-  const level = num(a.config.price);
-  const hit = a.config.direction === "over" ? price > level : price < level;
-  return { hit, price };
+  return { hit: priceTriggered(a.config.direction, a.config.price, price), price };
 }
 
 async function note(a: Automation, text: string) {
@@ -649,7 +673,17 @@ export async function decide(a: Automation, p: Position | null): Promise<Built |
         if (a.kind === "boost_price") return sizeXBoost(a, x, num(a.config.targetHf));
         return sizeXRepay(a, x, "full", true);
       }
-      if (a.kind === "repay_price") return sizeRepay(a, p, a.config.full ? "full" : num(a.config.targetHf));
+      if (a.kind === "repay_price") {
+        const target = a.config.full ? "full" : num(a.config.targetHf);
+        if (isUnwind(a)) {
+          if (p.debtEff <= 0n || (target !== "full" && hf != null && hf >= target)) {
+            await done(a, target === "full" ? "Already debt-free." : `Safety ratio is already at ${(hf! * 100).toFixed(0)}%.`);
+            return null;
+          }
+          return sizeUnwind(a, p, target);
+        }
+        return sizeRepay(a, p, target);
+      }
       if (a.kind === "boost_price") return sizeBoost(a, p, num(a.config.targetHf));
       return sizeClose(a, p);
     }
@@ -809,7 +843,10 @@ async function runOne(a: Automation, keeperSecret: string) {
        VALUES ($1, $2, $3, $4, $5, $6, $7, 'executed', $8)`,
       [a.id, a.kind, p?.health ?? null, after, built.withdrawn.toString(), built.repaid.toString(), hash, built.label],
     );
-    if (ONE_SHOT.includes(a.kind)) await done(a, built.label);
+    const finished =
+      ONE_SHOT.includes(a.kind) &&
+      (!isUnwind(a) || after == null || (!a.config.full && after >= num(a.config.targetHf)));
+    if (finished) await done(a, built.label);
     else await note(a, built.label);
     await tell(a, `${built.label}${after != null && p?.health != null ? ` (safety ratio ${(p.health * 100).toFixed(0)}% -> ${(after * 100).toFixed(0)}%)` : ""}.`);
     log(`#${a.id} executed ${hash}`);

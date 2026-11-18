@@ -118,7 +118,7 @@ export function ruleProblem(s: RuleSpec, ctx: RuleContext = {}): string | null {
   if (!(Number.isInteger(cd) && cd >= 0 && cd <= 4_294_967_295)) return "cooldown must be a whole number of ledgers";
   const t = s.trigger;
   const priceT = t.kind === "price_below" || t.kind === "price_above";
-  if (priceT && (!isC(t.base) || !isC(t.quote) || t.base === t.quote || !(t.value > 0)))
+  if (priceT && (!isC(t.base) || !isC(t.quote) || t.base === t.quote || !Number.isFinite(t.value) || !(Math.round(t.value * S7) > 0)))
     return "price trigger needs two different assets and a price above 0";
   // Asset pins.
   for (const [k, v] of [["sell", s.sell], ["buy", s.buy]] as const) if (v != null && !isC(v)) return `${k} must be a contract address`;
@@ -135,6 +135,8 @@ export function ruleProblem(s: RuleSpec, ctx: RuleContext = {}): string | null {
   if (swap && (s.target === (s.asset ?? s.target) || s.target === s.pool)) return "a swap rule sells one token for another";
   const minHf = s.repayAll ? Infinity : (s.minHf ?? 0);
   const maxHf = s.maxHf ?? 0;
+  if (!s.repayAll && !Number.isFinite(minHf)) return "minHf must be a finite number";
+  if (!Number.isFinite(maxHf) || maxHf < 0) return "maxHf must be a non-negative finite number";
   if (s.repayAll && s.action !== "Repay") return "only a repay can target no debt";
   if (s.repayAll && maxHf > 0) return "a repay-everything rule has no ceiling";
   // Health ceiling: Repay / Boost / Unwind only, above 1.0, the floor/target and a health trigger.
@@ -143,7 +145,7 @@ export function ruleProblem(s: RuleSpec, ctx: RuleContext = {}): string | null {
     if (!(maxHf > 1) || !(maxHf > minHf)) return "the ceiling must be above 1.00 and above the target / floor";
     if (t.kind === "health_below" && !(maxHf > t.value)) return "the ceiling must be above the trigger";
   }
-  const healthBelow = (v: number) => v > 1 && v <= 3;
+  const healthBelow = (v: number) => Number.isFinite(v) && v > 1 && v <= 3;
   switch (s.action) {
     case "Repay":
       if (!(minHf === 0 || minHf > 1)) return "repay target must be above 1.00";
@@ -156,7 +158,7 @@ export function ruleProblem(s: RuleSpec, ctx: RuleContext = {}): string | null {
     case "Boost":
       if (!(minHf >= 1.1)) return "boost floor must be at least 1.10";
       if (s.oneShot && !(maxHf > 0)) return "a one-time boost needs a ceiling";
-      if (t.kind === "health_above") return t.value > minHf ? null : "boost trigger must be above the floor";
+      if (t.kind === "health_above") return Number.isFinite(t.value) && t.value > minHf ? null : "boost trigger must be above the floor";
       return priceT ? null : "boost needs a health or price trigger";
     case "Close":
       return priceT && s.oneShot ? null : "close needs a price trigger and runs once";
@@ -211,7 +213,7 @@ export function bandFromChain(b: { kind?: unknown; level?: unknown }): Band | nu
 const KIND_RULES: Record<string, { need: string[]; allow: string[] }> = {
   protection: { need: [], allow: ["repay", "debt_approve", "unwind"] },
   leverage: { need: ["repay", "debt_approve"], allow: ["boost", "coll_approve"] },
-  repay_price: { need: ["repay"], allow: ["debt_approve"] },
+  repay_price: { need: [], allow: ["repay", "debt_approve", "unwind"] },
   boost_price: { need: ["boost"], allow: ["coll_approve"] },
   stop_loss: { need: ["close"], allow: ["debt_approve"] },
   take_profit: { need: ["close"], allow: ["debt_approve"] },
@@ -233,7 +235,9 @@ export function planProblem(p: Plan, ctx: RuleContext = {}): string | null {
   if (new Set(roles).size !== roles.length) return "each rule has its own role";
   for (const r of shape.need) if (!roles.includes(r)) return `missing the ${r.replace("_", " ")} rule`;
   for (const r of roles) if (!shape.need.includes(r) && !shape.allow.includes(r)) return `a ${p.kind} automation has no ${r} rule`;
-  if (p.kind === "protection" && !roles.includes("repay") && !roles.includes("unwind")) return "protection needs a repay or unwind rule";
+  if ((p.kind === "protection" || p.kind === "repay_price") && !roles.includes("repay") && !roles.includes("unwind"))
+    return `${p.kind === "protection" ? "protection" : "repay price"} needs a repay or unwind rule`;
+  if (roles.includes("repay") && roles.includes("unwind")) return "use either repay or unwind, not both";
   for (const r of p.rules) {
     if (r.pool !== p.pool) return "every rule of an automation watches the same pool";
     const why = ruleProblem(r, ctx);
