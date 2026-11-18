@@ -157,7 +157,7 @@ export async function zenexMarket(id?: string) {
       zenexTickers(),
       withCache(`zenex:rates:${m.id}`, 15_000, () => getJson<RatesResp>(`/v1/markets/${m.id}/rates`).then((r) => (r as { data?: RatesResp })?.data ?? null), { swr: true }).then((r) => r.value),
       withCache(
-        `zenex:stats24:${m.id}`,
+        `zenex:stats24:v2:${m.id}`,
         30_000,
         async () => {
           const now = Math.floor(Date.now() / 1000);
@@ -166,11 +166,12 @@ export async function zenexMarket(id?: string) {
             getJson<{ data: { items: { notionalAtomic: string; occurredAt: string }[] } }>(`/v1/markets/${m.id}/trades?limit=100`).catch(() => null),
           ]);
           const candles = (candleResp.body as { candles?: { o: number; h: number; l: number; c: number }[] }).candles ?? [];
+          if (!candles.length) throw new Error("24h candles unavailable");
           const dayAgo = Date.now() - 86400_000;
           const volume = (tradesResp?.data.items ?? []).filter((x) => Date.parse(x.occurredAt) >= dayAgo).reduce((sum, x) => sum + toNum(big(x.notionalAtomic), dec), 0);
           return {
-            high: candles.length ? Math.max(...candles.map((k) => k.h)) : null,
-            low: candles.length ? Math.min(...candles.map((k) => k.l)) : null,
+            high: Math.max(...candles.map((k) => k.h)),
+            low: Math.min(...candles.map((k) => k.l)),
             open24: candles[0]?.o ?? null,
             lastClose: candles[candles.length - 1]?.c ?? null,
             volume,
@@ -300,23 +301,42 @@ export async function zenexCandles(q: { symbol?: string; resolution?: string; fr
   const from = Number(q.from) || to - 86400;
   const cb = Number(q.countback);
   const hasCb = Number.isFinite(cb) && cb > 0;
-  const isLive = to >= now - 120 || (hasCb && cb <= 5);
-  const ttl = isLive ? 2_000 : 15_000;
+  const isTail = hasCb && cb <= 5;
+  const isLive = isTail || to >= now - 120;
+  const ttl = isTail ? 3_000 : isLive ? 5_000 : 30_000;
   const cbQuery = hasCb ? `&countback=${Math.floor(cb)}` : "";
-  const key = `zenex:udf:v2:${symbol}:${resolution}:${Math.floor(from / 60)}:${isLive ? Math.floor(to / 2) : Math.floor(to / 60)}:${hasCb ? Math.floor(cb) : 0}`;
+  const spanHrs = Math.max(1, Math.round((to - from) / 3600));
+  const key = isTail
+    ? `zenex:udf:tail:${symbol}:${resolution}`
+    : isLive
+      ? `zenex:udf:live:${symbol}:${resolution}:${spanHrs}h`
+      : `zenex:udf:hist:${symbol}:${resolution}:${Math.floor(from / 3600)}:${Math.floor(to / 3600)}`;
   try {
     const out = await withCache(
       key,
       ttl,
-      () =>
-        getJson<{ s: string; t?: number[]; o?: number[]; h?: number[]; l?: number[]; c?: number[]; v?: number[] }>(
+      async () => {
+        const res = await getJson<{ s: string; t?: number[]; o?: number[]; h?: number[]; l?: number[]; c?: number[]; v?: number[] }>(
           `/v1/prices/udf/history?symbol=${encodeURIComponent(symbol)}&resolution=${resolution}&from=${from}&to=${to}${cbQuery}`,
-        ),
+        );
+        if (isLive && (!res || res.s !== "ok" || !res.t?.length)) {
+          throw new Error("Empty live candles from Zenex UDF");
+        }
+        return res;
+      },
       { swr: true },
     );
     const v = out.value;
     if (!v || v.s !== "ok" || !v.t) return { status: 200, body: { ok: true, candles: [] } };
-    const candles = v.t.map((t, i) => ({ t: t * 1000, o: v.o![i], h: v.h![i], l: v.l![i], c: v.c![i], v: v.v?.[i] ?? 0 }));
+    const hasVol = Array.isArray(v.v) && v.v.length > 0;
+    const candles = v.t.map((t, i) => ({
+      t: t * 1000,
+      o: v.o![i],
+      h: v.h![i],
+      l: v.l![i],
+      c: v.c![i],
+      ...(hasVol && v.v![i] != null ? { v: v.v![i] } : {}),
+    }));
     return { status: 200, body: { ok: true, candles } };
   } catch (e) {
     return { status: 200, body: { ok: false, error: err(e) } };

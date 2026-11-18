@@ -2,7 +2,6 @@
 
 import { memo, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Box from "@mui/material/Box";
-import CircularProgress from "@mui/material/CircularProgress";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { useTheme } from "@mui/material/styles";
@@ -44,6 +43,7 @@ type TvSymbolInfo = {
   daily_multipliers: string[];
   has_weekly_and_monthly: boolean;
   supported_resolutions: string[];
+  visible_plots_set: "ohlc" | "ohlcv" | "c";
   volume_precision: number;
   data_status: "streaming";
   format: "price";
@@ -51,6 +51,7 @@ type TvSymbolInfo = {
 
 type TvWidgetInstance = {
   onChartReady: (cb: () => void) => void;
+  headerReady?: () => Promise<void>;
   remove: () => void;
 };
 
@@ -198,6 +199,7 @@ const ZenexTvChart = memo(function ZenexTvChart({
 }) {
   const containerId = useId().replace(/:/g, "_");
   const holderRef = useRef<HTMLDivElement | null>(null);
+  const readyRef = useRef(false);
   const [ready, setReady] = useState(false);
   const [loadErr, setLoadErr] = useState<string | null>(null);
 
@@ -206,6 +208,42 @@ const ZenexTvChart = memo(function ZenexTvChart({
     let widget: TvWidgetInstance | null = null;
     const subscribers = new Map<string, SubscriberEntry>();
     let liveTouchedAt = 0;
+    let idleId: number | null = null;
+    let fallbackIdleTimer: ReturnType<typeof setTimeout> | null = null;
+    let headerRevealTimer: ReturnType<typeof setTimeout> | null = null;
+    let revealSafetyTimer: ReturnType<typeof setTimeout> | null = null;
+    let scrollTimer: ReturnType<typeof setTimeout> | null = null;
+    let scrolling = false;
+
+    readyRef.current = false;
+    if (holderRef.current) holderRef.current.style.pointerEvents = "none";
+
+    const markReady = () => {
+      if (disposed || readyRef.current) return;
+      readyRef.current = true;
+      if (revealSafetyTimer) {
+        clearTimeout(revealSafetyTimer);
+        revealSafetyTimer = null;
+      }
+      if (holderRef.current && !scrolling) {
+        holderRef.current.style.pointerEvents = "auto";
+      }
+      setReady(true);
+    };
+
+    const onPageScroll = () => {
+      scrolling = true;
+      if (holderRef.current) holderRef.current.style.pointerEvents = "none";
+      if (scrollTimer) clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(() => {
+        scrolling = false;
+        scrollTimer = null;
+        if (!disposed && readyRef.current && holderRef.current) {
+          holderRef.current.style.pointerEvents = "auto";
+        }
+      }, 120);
+    };
+    window.addEventListener("scroll", onPageScroll, { passive: true });
 
     const pushLivePrice = (price: number) => {
       if (!Number.isFinite(price) || price <= 0) return;
@@ -294,6 +332,7 @@ const ZenexTvChart = memo(function ZenexTvChart({
           daily_multipliers: ["1"],
           has_weekly_and_monthly: false,
           supported_resolutions: TV_SUPPORTED_RESOLUTIONS,
+          visible_plots_set: "ohlc",
           volume_precision: 2,
           data_status: "streaming",
           format: "price",
@@ -444,73 +483,94 @@ const ZenexTvChart = memo(function ZenexTvChart({
     setReady(false);
     setLoadErr(null);
 
-    loadTradingViewLibrary()
-      .then(() => {
-        if (disposed || !holderRef.current || !window.TradingView?.widget) return;
-        widget = new window.TradingView.widget({
-          container: holderRef.current,
-          symbol: displaySymbol,
-          interval: "60",
-          library_path: "/charting_library/",
-          custom_css_url: "/tradingview-custom.css",
-          custom_font_family: '"Public Sans", -apple-system, BlinkMacSystemFont, sans-serif',
-          locale: "en",
-          datafeed,
-          autosize: true,
-          theme: "dark",
-          timezone: "Etc/UTC",
-          time_frames: TV_TIME_FRAMES,
-          favorites: {
-            intervals: TV_FAVORITE_INTERVALS,
-          },
-          disabled_features: [
-            "header_symbol_search",
-            "symbol_search_hot_key",
-            "header_compare",
-            "header_saveload",
-          ],
-          enabled_features: [
-            "create_volume_indicator_by_default",
-            "volume_force_overlay",
-            "display_market_status",
-          ],
-          loading_screen: {
-            backgroundColor: "#141414",
-            foregroundColor: "#AEBFFF",
-          },
-          overrides: {
-            "paneProperties.background": "#141414",
-            "paneProperties.backgroundType": "solid",
-            "paneProperties.vertGridProperties.color": "#1E1E1E",
-            "paneProperties.horzGridProperties.color": "#1E1E1E",
-            "paneProperties.crossHairProperties.color": "#555555",
-            "scalesProperties.backgroundColor": "#141414",
-            "scalesProperties.textColor": "#9E9E9E",
-            "scalesProperties.lineColor": "rgba(91, 91, 91, 0.28)",
-            "mainSeriesProperties.candleStyle.upColor": "#01BA64",
-            "mainSeriesProperties.candleStyle.downColor": "#FF2126",
-            "mainSeriesProperties.candleStyle.borderUpColor": "#01BA64",
-            "mainSeriesProperties.candleStyle.borderDownColor": "#FF2126",
-            "mainSeriesProperties.candleStyle.wickUpColor": "#01BA64",
-            "mainSeriesProperties.candleStyle.wickDownColor": "#FF2126",
-            "mainSeriesProperties.priceAxisProperties.autoScale": true,
-          },
-          studies_overrides: {
-            "volume.volume.color.0": "rgba(255, 33, 38, 0.28)",
-            "volume.volume.color.1": "rgba(1, 186, 100, 0.28)",
-          },
+    const bootChart = () => {
+      if (disposed) return;
+      loadTradingViewLibrary()
+        .then(() => {
+          if (disposed || !holderRef.current || !window.TradingView?.widget) return;
+          widget = new window.TradingView.widget({
+            container: holderRef.current,
+            symbol: displaySymbol,
+            interval: "60",
+            library_path: "/charting_library/",
+            custom_css_url: "/tradingview-custom.css",
+            custom_font_family: '"Public Sans", -apple-system, BlinkMacSystemFont, sans-serif',
+            locale: "en",
+            datafeed,
+            autosize: true,
+            theme: "dark",
+            timezone: "Etc/UTC",
+            time_frames: TV_TIME_FRAMES,
+            favorites: {
+              intervals: TV_FAVORITE_INTERVALS,
+            },
+            disabled_features: [
+              "header_symbol_search",
+              "symbol_search_hot_key",
+              "header_compare",
+              "header_saveload",
+              "create_volume_indicator_by_default",
+            ],
+            enabled_features: [
+              "display_market_status",
+            ],
+            loading_screen: {
+              backgroundColor: "#141414",
+              foregroundColor: "#AEBFFF",
+            },
+            overrides: {
+              "paneProperties.background": "#141414",
+              "paneProperties.backgroundType": "solid",
+              "paneProperties.vertGridProperties.color": "#1E1E1E",
+              "paneProperties.horzGridProperties.color": "#1E1E1E",
+              "paneProperties.crossHairProperties.color": "#555555",
+              "scalesProperties.backgroundColor": "#141414",
+              "scalesProperties.textColor": "#9E9E9E",
+              "scalesProperties.lineColor": "rgba(91, 91, 91, 0.28)",
+              "mainSeriesProperties.candleStyle.upColor": "#01BA64",
+              "mainSeriesProperties.candleStyle.downColor": "#FF2126",
+              "mainSeriesProperties.candleStyle.borderUpColor": "#01BA64",
+              "mainSeriesProperties.candleStyle.borderDownColor": "#FF2126",
+              "mainSeriesProperties.candleStyle.wickUpColor": "#01BA64",
+              "mainSeriesProperties.candleStyle.wickDownColor": "#FF2126",
+              "mainSeriesProperties.priceAxisProperties.autoScale": true,
+            },
+            studies_overrides: {
+              "volume.volume.color.0": "rgba(255, 33, 38, 0.28)",
+              "volume.volume.color.1": "rgba(1, 186, 100, 0.28)",
+            },
+          });
+          revealSafetyTimer = setTimeout(markReady, 1_200);
+          widget.headerReady?.().then(() => {
+            if (!disposed) headerRevealTimer = setTimeout(markReady, 150);
+          }).catch(() => {});
+          widget.onChartReady(markReady);
+        })
+        .catch((e) => {
+          if (!disposed) setLoadErr(e instanceof Error ? e.message : "Failed to initialize chart");
         });
-        widget.onChartReady(() => {
-          if (!disposed) setReady(true);
-        });
-      })
-      .catch((e) => {
-        if (!disposed) setLoadErr(e instanceof Error ? e.message : "Failed to initialize chart");
-      });
+    };
+
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === "function") {
+      idleId = win.requestIdleCallback(bootChart, { timeout: 120 });
+    } else {
+      fallbackIdleTimer = setTimeout(bootChart, 50);
+    }
 
     return () => {
       disposed = true;
+      readyRef.current = false;
       registerTickSink(null);
+      if (idleId != null) win.cancelIdleCallback?.(idleId);
+      if (fallbackIdleTimer) clearTimeout(fallbackIdleTimer);
+      if (headerRevealTimer) clearTimeout(headerRevealTimer);
+      if (revealSafetyTimer) clearTimeout(revealSafetyTimer);
+      if (scrollTimer) clearTimeout(scrollTimer);
+      window.removeEventListener("scroll", onPageScroll);
       if (typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", onVisible);
       }
@@ -533,10 +593,12 @@ const ZenexTvChart = memo(function ZenexTvChart({
         width: "100%",
         height: { xs: "25rem", md: "33.5rem" },
         backgroundColor: "#141414",
-        contain: "layout paint style",
+        contain: "strict",
+        transform: "translateZ(0)",
+        backfaceVisibility: "hidden",
       }}
     >
-      <Box id={containerId} ref={holderRef} sx={{ width: "100%", height: "100%" }} />
+      <Box id={containerId} ref={holderRef} sx={{ width: "100%", height: "100%", pointerEvents: "none" }} />
       {!ready && (
         <Box
           sx={{
@@ -552,7 +614,14 @@ const ZenexTvChart = memo(function ZenexTvChart({
           {loadErr ? (
             <Typography sx={{ color: "grey.200", fontSize: "0.8125rem" }}>{loadErr}</Typography>
           ) : (
-            <CircularProgress size={22} sx={{ color: "primary.main" }} />
+            <Box
+              sx={{
+                width: "8.5rem",
+                height: "0.375rem",
+                borderRadius: "999px",
+                backgroundColor: "#1E1E1E",
+              }}
+            />
           )}
         </Box>
       )}

@@ -1,8 +1,15 @@
 // Node entrypoint: `npm run dev` (tsx --watch) / `npm start`.
 // Cloudflare Workers use src/index.ts directly (exported Hono app) and must
 // never bundle this file (it binds a TCP port via @hono/node-server).
+import dns from "node:dns";
+import net from "node:net";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+
+// Avoid 15–60s Happy-Eyeballs IPv6 DNS/connect stalls before IPv4 fallback in local dev Node/undici.
+dns.setDefaultResultOrder("ipv4first");
+net.setDefaultAutoSelectFamilyAttemptTimeout?.(500);
+
 import app, { startWarmers } from "./index.js";
 import { serve } from "@hono/node-server";
 
@@ -31,6 +38,10 @@ try {
 const PORT = Number(process.env.API_PORT) || 3002;
 
 startWarmers();
+// Pre-warm Zenex market stats and 1h candles in the background so /trade-swap/perps loads warm cache at once.
+void import("./zenex.js").then(({ zenexMarket, zenexCandles }) =>
+  Promise.allSettled([zenexMarket(), zenexCandles({ symbol: "XLMUSD", resolution: "60" })]),
+);
 serve({ fetch: app.fetch, port: PORT }, (info) => {
   console.log(`[api] up on :${info.port}`);
 });
