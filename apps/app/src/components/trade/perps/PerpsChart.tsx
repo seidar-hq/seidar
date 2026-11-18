@@ -10,7 +10,7 @@ import { apiJson } from "@/lib/api";
 import { formatAmount, formatUsd } from "@/lib/format";
 import { fmtPx, type PerpsMarket } from "./usePerps";
 
-type TvBar = {
+export type TvBar = {
   time: number;
   open: number;
   high: number;
@@ -19,11 +19,16 @@ type TvBar = {
   volume?: number;
 };
 
-type TvPeriodParams = {
+export type TvPeriodParams = {
   from: number;
   to: number;
   countBack?: number;
   firstDataRequest?: boolean;
+};
+
+export type TvFetchBarsResult = {
+  bars: TvBar[];
+  noData?: boolean;
 };
 
 type TvSymbolInfo = {
@@ -51,6 +56,7 @@ type TvSymbolInfo = {
 
 type TvWidgetInstance = {
   onChartReady: (cb: () => void) => void;
+  applyOverrides?: (overrides: Record<string, unknown>) => void;
   headerReady?: () => Promise<void>;
   remove: () => void;
 };
@@ -66,7 +72,7 @@ declare global {
 }
 
 const TV_SCRIPT_SRC = "/charting_library/charting_library.standalone.js";
-const TV_SUPPORTED_RESOLUTIONS = ["1", "5", "15", "60", "240", "D", "1D"];
+export const TV_SUPPORTED_RESOLUTIONS = ["1", "5", "15", "60", "240", "D", "1D"];
 const TV_FAVORITE_INTERVALS = ["1", "5", "15", "60", "240", "D"];
 const TV_TIME_FRAMES = [
   { text: "1d", resolution: "15", description: "1 Day", title: "1d" },
@@ -78,7 +84,36 @@ const TV_TIME_FRAMES = [
   { text: "5y", resolution: "1D", description: "All Available Data", title: "All" },
 ];
 
+export const TV_CHART_OVERRIDES: Record<string, string | number | boolean> = {
+  "paneProperties.background": "#1A1A1A",
+  "paneProperties.backgroundType": "solid",
+  "paneProperties.backgroundGradientStartColor": "#1A1A1A",
+  "paneProperties.backgroundGradientEndColor": "#1A1A1A",
+  "paneProperties.vertGridProperties.color": "#242424",
+  "paneProperties.horzGridProperties.color": "#242424",
+  "paneProperties.crossHairProperties.color": "#555555",
+  "scalesProperties.backgroundColor": "#1A1A1A",
+  "scalesProperties.textColor": "#9E9E9E",
+  "scalesProperties.lineColor": "rgba(91, 91, 91, 0.28)",
+  "mainSeriesProperties.candleStyle.upColor": "#01BA64",
+  "mainSeriesProperties.candleStyle.downColor": "#FF2126",
+  "mainSeriesProperties.candleStyle.borderUpColor": "#01BA64",
+  "mainSeriesProperties.candleStyle.borderDownColor": "#FF2126",
+  "mainSeriesProperties.candleStyle.wickUpColor": "#01BA64",
+  "mainSeriesProperties.candleStyle.wickDownColor": "#FF2126",
+  "mainSeriesProperties.priceAxisProperties.autoScale": true,
+};
+
 let tvScriptPromise: Promise<void> | null = null;
+
+function clearTradingViewStorage(): void {
+  if (typeof window === "undefined") return;
+  try {
+    for (const k of Object.keys(window.localStorage)) {
+      if (k.startsWith("tradingview.")) window.localStorage.removeItem(k);
+    }
+  } catch {}
+}
 
 function loadTradingViewLibrary(): Promise<void> {
   if (typeof window === "undefined") return Promise.reject(new Error("window unavailable"));
@@ -111,11 +146,36 @@ function loadTradingViewLibrary(): Promise<void> {
   return tvScriptPromise;
 }
 
-function resolutionSeconds(resolution: string): number {
+export function tvApiRes(resolution: string): string {
+  return resolution === "1D" ? "D" : resolution === "1W" ? "W" : resolution;
+}
+
+export function resolutionSeconds(resolution: string): number {
   if (resolution === "D" || resolution === "1D") return 86_400;
   if (resolution === "W" || resolution === "1W") return 7 * 86_400;
   const mins = Number(resolution);
   return Number.isFinite(mins) && mins > 0 ? mins * 60 : 3600;
+}
+
+export function dedupeTvBars(raw: TvBar[]): TvBar[] {
+  const sorted = raw.slice().sort((a, b) => a.time - b.time);
+  const out: TvBar[] = [];
+  for (const k of sorted) {
+    if (out.length && out[out.length - 1].time === k.time) {
+      const prev = out[out.length - 1];
+      out[out.length - 1] = {
+        time: k.time,
+        open: k.open,
+        high: Math.max(prev.high, k.high),
+        low: Math.min(prev.low, k.low),
+        close: k.close,
+        volume: Math.max(prev.volume ?? 0, k.volume ?? 0),
+      };
+    } else {
+      out.push({ time: k.time, open: k.open, high: k.high, low: k.low, close: k.close, volume: k.volume ?? 0 });
+    }
+  }
+  return out;
 }
 
 function priceScaleFor(price: number | null): number {
@@ -186,20 +246,38 @@ type SubscriberEntry = {
   timer: ReturnType<typeof setInterval>;
 };
 
-const ZenexTvChart = memo(function ZenexTvChart({
-  chartSymbol,
+export const TradingViewCanvas = memo(function TradingViewCanvas({
+  symbolKey,
   displaySymbol,
+  description,
+  exchange = "SEIDAR",
+  exchangeDesc = "Seidar Market Data",
+  height = { xs: "25rem", md: "33.5rem" },
   livePriceRef,
   registerTickSink,
+  fetchBars,
+  fetchLatestBars,
+  pollMs = 3_000,
 }: {
-  chartSymbol: string;
+  symbolKey: string;
   displaySymbol: string;
+  description: string;
+  exchange?: string;
+  exchangeDesc?: string;
+  height?: string | number | Record<string, string>;
   livePriceRef: { current: number | null };
   registerTickSink: (fn: ((price: number) => void) | null) => void;
+  fetchBars: (resolution: string, periodParams: TvPeriodParams) => Promise<TvFetchBarsResult>;
+  fetchLatestBars?: (resolution: string) => Promise<TvBar[]>;
+  pollMs?: number;
 }) {
   const containerId = useId().replace(/:/g, "_");
   const holderRef = useRef<HTMLDivElement | null>(null);
   const readyRef = useRef(false);
+  const fetchBarsRef = useRef(fetchBars);
+  const fetchLatestBarsRef = useRef(fetchLatestBars);
+  fetchBarsRef.current = fetchBars;
+  fetchLatestBarsRef.current = fetchLatestBars;
   const [ready, setReady] = useState(false);
   const [loadErr, setLoadErr] = useState<string | null>(null);
 
@@ -263,6 +341,7 @@ const ZenexTvChart = memo(function ZenexTvChart({
             volume: 0,
           };
           sub.lastBar = nextBar;
+          latestBarByRes.set(sub.resolution, nextBar);
           sub.onTick(nextBar);
         } else if (bucketTime === sub.lastBar.time) {
           const updated: TvBar = {
@@ -272,6 +351,7 @@ const ZenexTvChart = memo(function ZenexTvChart({
             close: price,
           };
           sub.lastBar = updated;
+          latestBarByRes.set(sub.resolution, updated);
           sub.onTick(updated);
         }
       }
@@ -285,7 +365,7 @@ const ZenexTvChart = memo(function ZenexTvChart({
           if (!disposed) {
             cb({
               supported_resolutions: TV_SUPPORTED_RESOLUTIONS,
-              exchanges: [{ value: "ZENEX", name: "Zenex", desc: "Zenex Perps" }],
+              exchanges: [{ value: exchange, name: exchange, desc: exchangeDesc }],
               symbols_types: [{ name: "crypto", value: "crypto" }],
               supports_marks: false,
               supports_timescale_marks: false,
@@ -303,10 +383,10 @@ const ZenexTvChart = memo(function ZenexTvChart({
         onResult([
           {
             symbol: displaySymbol,
-            full_name: `ZENEX:${displaySymbol}`,
-            description: `${displaySymbol} Perpetual`,
-            exchange: "ZENEX",
-            ticker: chartSymbol,
+            full_name: `${exchange}:${displaySymbol}`,
+            description,
+            exchange,
+            ticker: symbolKey,
             type: "crypto",
           },
         ]);
@@ -317,13 +397,13 @@ const ZenexTvChart = memo(function ZenexTvChart({
       ) => {
         const info: TvSymbolInfo = {
           name: displaySymbol,
-          ticker: chartSymbol,
-          description: `${displaySymbol} Perpetual`,
+          ticker: symbolKey,
+          description,
           type: "crypto",
           session: "24x7",
           timezone: "Etc/UTC",
-          exchange: "ZENEX",
-          listed_exchange: "ZENEX",
+          exchange,
+          listed_exchange: exchange,
           minmov: 1,
           pricescale: priceScaleFor(livePriceRef.current),
           has_intraday: true,
@@ -342,38 +422,18 @@ const ZenexTvChart = memo(function ZenexTvChart({
         }, 0);
       },
       getBars: async (
-        symbolInfo: TvSymbolInfo,
+        _symbolInfo: TvSymbolInfo,
         resolution: string,
         periodParams: TvPeriodParams,
         onResult: (bars: TvBar[], meta?: { noData?: boolean }) => void,
         onError: (reason: string) => void,
       ) => {
         try {
-          const ticker = symbolInfo.ticker || chartSymbol;
-          const apiRes = resolution === "1D" ? "D" : resolution === "1W" ? "W" : resolution;
-          const cbParam = periodParams.countBack ? `&countback=${periodParams.countBack}` : "";
-          const resp = await apiJson<CandleResp>(
-            `/api/zenex/candles?symbol=${encodeURIComponent(ticker)}&resolution=${encodeURIComponent(apiRes)}&from=${periodParams.from}&to=${periodParams.to}${cbParam}`,
-          );
+          const result = await fetchBarsRef.current(resolution, periodParams);
           if (disposed) return;
-          const raw = (resp?.candles ?? []).slice().sort((a, b) => a.t - b.t);
-          const deduped: TvBar[] = [];
-          for (const k of raw) {
-            if (deduped.length && deduped[deduped.length - 1].time === k.t) {
-              deduped[deduped.length - 1] = {
-                time: k.t,
-                open: k.o,
-                high: Math.max(deduped[deduped.length - 1].high, k.h),
-                low: Math.min(deduped[deduped.length - 1].low, k.l),
-                close: k.c,
-                volume: Math.max(deduped[deduped.length - 1].volume ?? 0, k.v ?? 0),
-              };
-            } else {
-              deduped.push({ time: k.t, open: k.o, high: k.h, low: k.l, close: k.c, volume: k.v ?? 0 });
-            }
-          }
+          const deduped = dedupeTvBars(result.bars);
           if (!deduped.length) {
-            onResult([], { noData: true });
+            onResult([], { noData: result.noData ?? true });
             return;
           }
           if (periodParams.firstDataRequest) {
@@ -403,7 +463,7 @@ const ZenexTvChart = memo(function ZenexTvChart({
               }
             }
           }
-          onResult(deduped, { noData: false });
+          onResult(deduped, { noData: result.noData ?? false });
         } catch (e) {
           if (!disposed) onError(e instanceof Error ? e.message : "Failed to load chart bars");
         }
@@ -414,30 +474,25 @@ const ZenexTvChart = memo(function ZenexTvChart({
         onRealtimeCallback: (bar: TvBar) => void,
         subscriberUID: string,
       ) => {
-        const ticker = symbolInfo.ticker || chartSymbol;
-        const apiRes = resolution === "1D" ? "D" : resolution === "1W" ? "W" : resolution;
+        const ticker = symbolInfo.ticker || symbolKey;
         const secPerBar = resolutionSeconds(resolution);
         const bucketMs = secPerBar * 1000;
 
         const pollLatest = async () => {
-          if (disposed || (typeof document !== "undefined" && document.hidden)) return;
+          if (disposed || !fetchLatestBarsRef.current || (typeof document !== "undefined" && document.hidden)) return;
           const entry = subscribers.get(subscriberUID);
           if (!entry) return;
-          const nowSec = Math.floor(Date.now() / 1000);
           const reqStarted = Date.now();
           try {
-            const resp = await apiJson<CandleResp>(
-              `/api/zenex/candles?symbol=${encodeURIComponent(ticker)}&resolution=${encodeURIComponent(apiRes)}&from=${nowSec - secPerBar * 3}&to=${nowSec}&countback=3`,
-            );
+            const rawBars = await fetchLatestBarsRef.current(resolution);
             if (disposed || !subscribers.has(subscriberUID)) return;
-            const bars = (resp?.candles ?? []).slice().sort((a, b) => a.t - b.t);
+            const bars = dedupeTvBars(rawBars);
             if (!bars.length) return;
             const live = livePriceRef.current;
             const keepLive = live != null && live > 0 && liveTouchedAt >= reqStarted - 4_000;
-            for (const c of bars) {
-              const incoming: TvBar = { time: c.t, open: c.o, high: c.h, low: c.l, close: c.c, volume: c.v ?? 0 };
+            for (const incoming of bars) {
               if (!entry.lastBar || incoming.time > entry.lastBar.time) {
-                const isLatest = c === bars[bars.length - 1];
+                const isLatest = incoming === bars[bars.length - 1];
                 const bar = mergeCandleWithLive(incoming, entry.lastBar, live, isLatest && keepLive);
                 entry.lastBar = bar;
                 latestBarByRes.set(resolution, bar);
@@ -454,7 +509,7 @@ const ZenexTvChart = memo(function ZenexTvChart({
           }
         };
 
-        const timer = setInterval(() => void pollLatest(), 3_000);
+        const timer = setInterval(() => void pollLatest(), pollMs);
         subscribers.set(subscriberUID, {
           symbol: ticker,
           resolution,
@@ -463,7 +518,7 @@ const ZenexTvChart = memo(function ZenexTvChart({
           lastBar: latestBarByRes.get(resolution) ?? null,
           timer,
         });
-        void pollLatest();
+        if (fetchLatestBarsRef.current) void pollLatest();
       },
       unsubscribeBars: (subscriberUID: string) => {
         const entry = subscribers.get(subscriberUID);
@@ -491,6 +546,7 @@ const ZenexTvChart = memo(function ZenexTvChart({
 
     const bootChart = () => {
       if (disposed) return;
+      clearTradingViewStorage();
       loadTradingViewLibrary()
         .then(() => {
           if (disposed || !holderRef.current || !window.TradingView?.widget) return;
@@ -499,7 +555,7 @@ const ZenexTvChart = memo(function ZenexTvChart({
             symbol: displaySymbol,
             interval: "60",
             library_path: "/charting_library/",
-            custom_css_url: "/tradingview-custom.css?v=2",
+            custom_css_url: "/tradingview-custom.css?v=3",
             custom_font_family: '"Public Sans", -apple-system, BlinkMacSystemFont, sans-serif',
             locale: "en",
             datafeed,
@@ -518,6 +574,7 @@ const ZenexTvChart = memo(function ZenexTvChart({
               "create_volume_indicator_by_default",
               "mouse_wheel_scale",
               "mouse_wheel_scroll",
+              "use_localstorage_for_settings",
             ],
             enabled_features: [
               "display_market_status",
@@ -526,30 +583,19 @@ const ZenexTvChart = memo(function ZenexTvChart({
               backgroundColor: "#1A1A1A",
               foregroundColor: "#AEBFFF",
             },
-            overrides: {
-              "paneProperties.background": "#1A1A1A",
-              "paneProperties.backgroundType": "solid",
-              "paneProperties.vertGridProperties.color": "#242424",
-              "paneProperties.horzGridProperties.color": "#242424",
-              "paneProperties.crossHairProperties.color": "#555555",
-              "scalesProperties.backgroundColor": "#1A1A1A",
-              "scalesProperties.textColor": "#9E9E9E",
-              "scalesProperties.lineColor": "rgba(91, 91, 91, 0.28)",
-              "mainSeriesProperties.candleStyle.upColor": "#01BA64",
-              "mainSeriesProperties.candleStyle.downColor": "#FF2126",
-              "mainSeriesProperties.candleStyle.borderUpColor": "#01BA64",
-              "mainSeriesProperties.candleStyle.borderDownColor": "#FF2126",
-              "mainSeriesProperties.candleStyle.wickUpColor": "#01BA64",
-              "mainSeriesProperties.candleStyle.wickDownColor": "#FF2126",
-              "mainSeriesProperties.priceAxisProperties.autoScale": true,
-            },
+            overrides: TV_CHART_OVERRIDES,
             studies_overrides: {
               "volume.volume.color.0": "rgba(255, 33, 38, 0.28)",
               "volume.volume.color.1": "rgba(1, 186, 100, 0.28)",
             },
           });
           revealSafetyTimer = setTimeout(markReady, 4_000);
-          widget.onChartReady(markReady);
+          widget.onChartReady(() => {
+            try {
+              widget?.applyOverrides?.(TV_CHART_OVERRIDES);
+            } catch {}
+            markReady();
+          });
         })
         .catch((e) => {
           if (!disposed) setLoadErr(e instanceof Error ? e.message : "Failed to initialize chart");
@@ -586,16 +632,16 @@ const ZenexTvChart = memo(function ZenexTvChart({
         widget?.remove();
       } catch {}
     };
-    // Only re-initialize TradingView if the traded market symbol changes.
+    // Re-initialize TradingView only when the chart identity changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chartSymbol, displaySymbol]);
+  }, [symbolKey, displaySymbol, exchange, description, pollMs]);
 
   return (
     <Box
       sx={{
         position: "relative",
         width: "100%",
-        height: { xs: "25rem", md: "33.5rem" },
+        height,
         backgroundColor: "#1A1A1A",
         contain: "strict",
         transform: "translateZ(0)",
@@ -630,6 +676,74 @@ const ZenexTvChart = memo(function ZenexTvChart({
         </Box>
       )}
     </Box>
+  );
+});
+
+const ZenexTvChart = memo(function ZenexTvChart({
+  chartSymbol,
+  displaySymbol,
+  livePriceRef,
+  registerTickSink,
+}: {
+  chartSymbol: string;
+  displaySymbol: string;
+  livePriceRef: { current: number | null };
+  registerTickSink: (fn: ((price: number) => void) | null) => void;
+}) {
+  const fetchBars = useCallback(
+    async (resolution: string, periodParams: TvPeriodParams): Promise<TvFetchBarsResult> => {
+      const apiRes = tvApiRes(resolution);
+      const cbParam = periodParams.countBack ? `&countback=${periodParams.countBack}` : "";
+      const resp = await apiJson<CandleResp>(
+        `/api/zenex/candles?symbol=${encodeURIComponent(chartSymbol)}&resolution=${encodeURIComponent(apiRes)}&from=${periodParams.from}&to=${periodParams.to}${cbParam}`,
+      );
+      const bars: TvBar[] = (resp?.candles ?? []).map((k) => ({
+        time: k.t,
+        open: k.o,
+        high: k.h,
+        low: k.l,
+        close: k.c,
+        volume: k.v ?? 0,
+      }));
+      return { bars, noData: bars.length === 0 };
+    },
+    [chartSymbol],
+  );
+
+  const fetchLatestBars = useCallback(
+    async (resolution: string): Promise<TvBar[]> => {
+      const apiRes = tvApiRes(resolution);
+      const secPerBar = resolutionSeconds(resolution);
+      const nowSec = Math.floor(Date.now() / 1000);
+      const resp = await apiJson<CandleResp>(
+        `/api/zenex/candles?symbol=${encodeURIComponent(chartSymbol)}&resolution=${encodeURIComponent(apiRes)}&from=${nowSec - secPerBar * 3}&to=${nowSec}&countback=3`,
+      );
+      return (resp?.candles ?? []).map((k) => ({
+        time: k.t,
+        open: k.o,
+        high: k.h,
+        low: k.l,
+        close: k.c,
+        volume: k.v ?? 0,
+      }));
+    },
+    [chartSymbol],
+  );
+
+  return (
+    <TradingViewCanvas
+      symbolKey={chartSymbol}
+      displaySymbol={displaySymbol}
+      description={`${displaySymbol} Perpetual`}
+      exchange="ZENEX"
+      exchangeDesc="Zenex Perps"
+      height={{ xs: "25rem", md: "33.5rem" }}
+      livePriceRef={livePriceRef}
+      registerTickSink={registerTickSink}
+      fetchBars={fetchBars}
+      fetchLatestBars={fetchLatestBars}
+      pollMs={3_000}
+    />
   );
 });
 

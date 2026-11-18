@@ -1,183 +1,264 @@
 "use client";
 
-// The token page's price chart: one clean line over a dot grid, a soft fill under it, a pulsing
-// dot on the latest price, a hover readout, and a left-to-right draw-in. Green when the period is
-// up, red when down. Plain SVG (no chart library): it scales to its box and stays crisp.
+import { memo, useCallback, useEffect, useRef } from "react";
+import { apiJson } from "@/lib/api";
+import {
+  TradingViewCanvas,
+  resolutionSeconds,
+  tvApiRes,
+  type TvBar,
+  type TvFetchBarsResult,
+  type TvPeriodParams,
+} from "@/components/trade/perps/PerpsChart";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import Box from "@mui/material/Box";
-import Typography from "@mui/material/Typography";
-import { priceText } from "@/components/market/marketData";
+type ZenexCandleResp = {
+  ok?: boolean;
+  candles?: { t: number; o: number; h: number; l: number; c: number; v?: number }[];
+};
 
-export type Pt = { t: number; px: number };
+type PriceChartResp = {
+  ok?: boolean;
+  points?: { t: number; px: number }[];
+};
 
-const UP = "#01BA64";
-const DOWN = "#F04438";
-const PAD_TOP = 18;
-const PAD_BOTTOM = 14;
+const RANGE_FALLBACKS: Record<string, string[]> = {
+  "1": ["1h", "1d", "7d"],
+  "5": ["1h", "1d", "7d"],
+  "15": ["1d", "7d"],
+  "60": ["30d", "7d", "1d"],
+  "240": ["30d", "7d", "1d"],
+  D: ["1y", "90d", "30d", "7d"],
+  "1D": ["1y", "90d", "30d", "7d"],
+};
 
-/** Group a price series into candles (open, high, low, close) of equal time spans. */
-function toCandles(points: Pt[], n: number) {
-  if (points.length < 2) return [];
-  const t0 = points[0].t;
-  const t1 = points[points.length - 1].t;
-  const span = Math.max(1, (t1 - t0) / n);
-  const out: { t: number; o: number; h: number; l: number; c: number }[] = [];
-  let prevClose = points[0].px;
-  for (let i = 0; i < n; i++) {
-    const from = t0 + i * span;
-    const to = from + span;
-    const inside = points.filter((p) => p.t >= from && (i === n - 1 ? p.t <= to : p.t < to));
-    if (!inside.length) {
-      out.push({ t: from + span / 2, o: prevClose, h: prevClose, l: prevClose, c: prevClose });
-      continue;
-    }
-    const pxs = inside.map((p) => p.px);
-    const c = { t: from + span / 2, o: prevClose, h: Math.max(prevClose, ...pxs), l: Math.min(prevClose, ...pxs), c: pxs[pxs.length - 1] };
-    out.push(c);
-    prevClose = c.c;
+function pointsToOhlcBars(points: { t: number; px: number }[], resolution: string): TvBar[] {
+  if (!points.length) return [];
+  const bucketMs = resolutionSeconds(resolution) * 1000;
+  const sorted = points
+    .map((p) => ({ t: p.t < 1e12 ? p.t * 1000 : p.t, px: p.px }))
+    .filter((p) => Number.isFinite(p.t) && Number.isFinite(p.px) && p.px > 0)
+    .sort((a, b) => a.t - b.t);
+  if (!sorted.length) return [];
+
+  const buckets = new Map<number, number[]>();
+  for (const p of sorted) {
+    const key = Math.floor(p.t / bucketMs) * bucketMs;
+    const arr = buckets.get(key);
+    if (arr) arr.push(p.px);
+    else buckets.set(key, [p.px]);
+  }
+
+  const out: TvBar[] = [];
+  let prevClose: number | null = null;
+  for (const [time, vals] of [...buckets.entries()].sort((a, b) => a[0] - b[0])) {
+    const open = prevClose ?? vals[0];
+    const close = vals[vals.length - 1];
+    out.push({
+      time,
+      open,
+      high: Math.max(open, ...vals),
+      low: Math.min(open, ...vals),
+      close,
+      volume: 0,
+    });
+    prevClose = close;
   }
   return out;
 }
 
-export default function PriceChart({ points, height = 300, intraday = false, mode = "line" }: { points: Pt[]; height?: number; intraday?: boolean; mode?: "line" | "candles" }) {
-  const wrap = useRef<HTMLDivElement | null>(null);
-  const [w, setW] = useState(600);
-  const [hover, setHover] = useState<number | null>(null);
-  useEffect(() => {
-    const el = wrap.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setW(Math.max(200, el.clientWidth)));
-    ro.observe(el);
-    setW(Math.max(200, el.clientWidth));
-    return () => ro.disconnect();
+function synthesizeFallbackBars(
+  spark: number[] | undefined,
+  livePrice: number | null,
+  resolution: string,
+): TvBar[] {
+  const bucketMs = resolutionSeconds(resolution) * 1000;
+  const nowBucket = Math.floor(Date.now() / bucketMs) * bucketMs;
+  const validSpark = (spark ?? []).filter((v) => Number.isFinite(v) && v > 0);
+  if (validSpark.length >= 2) {
+    const isDaily = bucketMs >= 86_400_000;
+    const count = isDaily ? validSpark.length : Math.max(validSpark.length, 24);
+    const stepMs = isDaily ? bucketMs : Math.max(bucketMs, Math.floor((24 * 3_600_000) / count));
+    const bars: TvBar[] = [];
+    let prev = validSpark[0];
+    for (let i = 0; i < count; i++) {
+      const pos = (i / Math.max(1, count - 1)) * (validSpark.length - 1);
+      const lo = Math.floor(pos);
+      const hi = Math.min(validSpark.length - 1, lo + 1);
+      const frac = pos - lo;
+      const close = validSpark[lo] * (1 - frac) + validSpark[hi] * frac;
+      const time = Math.floor((nowBucket - (count - 1 - i) * stepMs) / bucketMs) * bucketMs;
+      bars.push({
+        time,
+        open: prev,
+        high: Math.max(prev, close),
+        low: Math.min(prev, close),
+        close,
+        volume: 0,
+      });
+      prev = close;
+    }
+    return bars;
+  }
+  if (livePrice && Number.isFinite(livePrice) && livePrice > 0) {
+    return Array.from({ length: 24 }, (_, i) => ({
+      time: nowBucket - (23 - i) * bucketMs,
+      open: livePrice,
+      high: livePrice,
+      low: livePrice,
+      close: livePrice,
+      volume: 0,
+    }));
+  }
+  return [];
+}
+
+export default memo(function PriceChart({
+  code,
+  chartKey,
+  livePrice,
+  spark,
+  height = { xs: "calc(255px + 10.25rem)", sm: "calc(255px + 10.875rem)" },
+}: {
+  code: string;
+  chartKey: string | null;
+  livePrice: number | null;
+  spark?: number[];
+  height?: string | number | Record<string, string>;
+}) {
+  const isXlm = code.toUpperCase() === "XLM" && (chartKey === "native" || !chartKey);
+  const livePriceRef = useRef<number | null>(livePrice);
+  const sparkRef = useRef<number[] | undefined>(spark);
+  const tickSinkRef = useRef<((price: number) => void) | null>(null);
+  const cacheRef = useRef<Map<string, { at: number; bars: TvBar[] }>>(new Map());
+  const zenexActiveRef = useRef(false);
+
+  livePriceRef.current = livePrice;
+  sparkRef.current = spark;
+
+  const registerTickSink = useCallback((fn: ((price: number) => void) | null) => {
+    tickSinkRef.current = fn;
   }, []);
 
-  const geo = useMemo(() => {
-    if (points.length < 2) return null;
-    const xs = points.map((p) => p.t);
-    const ys = points.map((p) => p.px);
-    const x0 = Math.min(...xs);
-    const x1 = Math.max(...xs);
-    let y0 = Math.min(...ys);
-    let y1 = Math.max(...ys);
-    if (y1 - y0 < y1 * 1e-6) {
-      y0 *= 0.995;
-      y1 *= 1.005;
-    }
-    const h = height - PAD_TOP - PAD_BOTTOM;
-    const X = (t: number) => ((t - x0) / Math.max(1, x1 - x0)) * (w - 24);
-    const Y = (v: number) => PAD_TOP + (1 - (v - y0) / (y1 - y0)) * h;
-    const pts = points.map((p) => [X(p.t), Y(p.px)] as const);
-    const line = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join("");
-    const area = `${line}L${pts[pts.length - 1][0].toFixed(1)},${height}L0,${height}Z`;
-    const up = points[points.length - 1].px >= points[0].px;
-    // Candles: ~1 per 14px, at most 60.
-    const n = Math.max(12, Math.min(60, Math.floor((w - 24) / 14)));
-    const cw = ((w - 24) / n) * 0.62;
-    const candles = toCandles(points, n).map((k) => ({ x: X(k.t), o: Y(k.o), h: Y(k.h), l: Y(k.l), c: Y(k.c), up: k.c >= k.o }));
-    return { pts, line, area, up, last: pts[pts.length - 1], baseY: Y(points[0].px), candles, cw };
-  }, [points, w, height]);
-
-  // Draw-in on new data (new range or asset).
-  const svg = useRef<SVGSVGElement | null>(null);
-  const sig = points.length ? `${points[0].t}:${points.length}` : "";
   useEffect(() => {
-    const el = svg.current;
-    if (!el || !sig || typeof el.animate !== "function") return;
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-    const a = el.animate([{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)" }], { duration: 900, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
-    return () => a.cancel();
-  }, [sig]);
+    cacheRef.current.clear();
+    zenexActiveRef.current = false;
+  }, [code, chartKey]);
 
-  const color = geo?.up === false ? DOWN : UP;
-  const hp = hover != null && geo ? geo.pts[hover] : null;
-  const hv = hover != null ? points[hover] : null;
+  useEffect(() => {
+    if (livePrice && Number.isFinite(livePrice) && livePrice > 0) {
+      tickSinkRef.current?.(livePrice);
+    }
+  }, [livePrice]);
+
+  const loadPriceSeries = useCallback(
+    async (resolution: string): Promise<TvBar[]> => {
+      if (!chartKey) return synthesizeFallbackBars(sparkRef.current, livePriceRef.current, resolution);
+      const cacheKey = `${chartKey}:${resolution}`;
+      const cached = cacheRef.current.get(cacheKey);
+      if (cached && Date.now() - cached.at < 60_000) return cached.bars;
+
+      const candidates = RANGE_FALLBACKS[resolution] ?? ["30d", "7d", "1d"];
+      for (const range of candidates) {
+        const resp = await apiJson<PriceChartResp>(
+          `/api/prices/chart?asset=${encodeURIComponent(chartKey)}&range=${encodeURIComponent(range)}`,
+        ).catch(() => null);
+        if (resp?.ok && Array.isArray(resp.points) && resp.points.length >= 2) {
+          const bars = pointsToOhlcBars(resp.points, resolution);
+          if (bars.length) {
+            cacheRef.current.set(cacheKey, { at: Date.now(), bars });
+            return bars;
+          }
+        }
+      }
+      return synthesizeFallbackBars(sparkRef.current, livePriceRef.current, resolution);
+    },
+    [chartKey],
+  );
+
+  const fetchBars = useCallback(
+    async (resolution: string, periodParams: TvPeriodParams): Promise<TvFetchBarsResult> => {
+      if (isXlm && (periodParams.firstDataRequest || zenexActiveRef.current)) {
+        const apiRes = tvApiRes(resolution);
+        const cbParam = periodParams.countBack ? `&countback=${periodParams.countBack}` : "";
+        const resp = await apiJson<ZenexCandleResp>(
+          `/api/zenex/candles?symbol=XLMUSD&resolution=${encodeURIComponent(apiRes)}&from=${periodParams.from}&to=${periodParams.to}${cbParam}`,
+        ).catch(() => null);
+        const zenexBars: TvBar[] = (resp?.candles ?? []).map((k) => ({
+          time: k.t,
+          open: k.o,
+          high: k.h,
+          low: k.l,
+          close: k.c,
+          volume: k.v ?? 0,
+        }));
+        if (zenexBars.length) {
+          zenexActiveRef.current = true;
+          return { bars: zenexBars, noData: false };
+        }
+        if (!periodParams.firstDataRequest && zenexActiveRef.current) {
+          return { bars: [], noData: true };
+        }
+      }
+
+      const series = await loadPriceSeries(resolution);
+      if (!series.length) return { bars: [], noData: true };
+      if (periodParams.firstDataRequest) {
+        return { bars: series, noData: false };
+      }
+      const fromMs = periodParams.from * 1000;
+      const toMs = periodParams.to * 1000;
+      const slice = series.filter((b) => b.time >= fromMs && b.time < toMs);
+      return { bars: slice, noData: slice.length === 0 };
+    },
+    [isXlm, loadPriceSeries],
+  );
+
+  const fetchLatestBars = useCallback(
+    async (resolution: string): Promise<TvBar[]> => {
+      if (isXlm && zenexActiveRef.current) {
+        const apiRes = tvApiRes(resolution);
+        const secPerBar = resolutionSeconds(resolution);
+        const nowSec = Math.floor(Date.now() / 1000);
+        const resp = await apiJson<ZenexCandleResp>(
+          `/api/zenex/candles?symbol=XLMUSD&resolution=${encodeURIComponent(apiRes)}&from=${nowSec - secPerBar * 3}&to=${nowSec}&countback=3`,
+        ).catch(() => null);
+        return (resp?.candles ?? []).map((k) => ({
+          time: k.t,
+          open: k.o,
+          high: k.h,
+          low: k.l,
+          close: k.c,
+          volume: k.v ?? 0,
+        }));
+      }
+      if (!chartKey) return [];
+      const range = resolution === "1" || resolution === "5" ? "1h" : "1d";
+      const resp = await apiJson<PriceChartResp>(
+        `/api/prices/chart?asset=${encodeURIComponent(chartKey)}&range=${range}`,
+      ).catch(() => null);
+      if (!resp?.ok || !Array.isArray(resp.points) || !resp.points.length) return [];
+      const bars = pointsToOhlcBars(resp.points, resolution);
+      return bars.slice(-2);
+    },
+    [isXlm, chartKey],
+  );
+
+  const symbolKey = `${code}:${chartKey ?? "synth"}`;
+  const displaySymbol = `${code.toUpperCase()}/USD`;
 
   return (
-    <Box
-      ref={wrap}
-      sx={{ position: "relative", height, width: "100%", userSelect: "none" }}
-      onMouseMove={(e) => {
-        if (!geo) return;
-        const x = e.clientX - (wrap.current?.getBoundingClientRect().left ?? 0);
-        let best = 0;
-        for (let i = 1; i < geo.pts.length; i++) if (Math.abs(geo.pts[i][0] - x) < Math.abs(geo.pts[best][0] - x)) best = i;
-        setHover(best);
-      }}
-      onMouseLeave={() => setHover(null)}
-    >
-      {geo ? (
-        <svg ref={svg} width={w} height={height} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
-          <defs>
-            <linearGradient id="pcFill" x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stopColor={color} stopOpacity={0.22} />
-              <stop offset="100%" stopColor={color} stopOpacity={0} />
-            </linearGradient>
-          </defs>
-          <line x1={0} x2={w} y1={geo.baseY} y2={geo.baseY} stroke="rgba(255,255,255,0.16)" strokeDasharray="4 4" />
-          {mode === "line" ? (
-            <>
-              <path d={geo.area} fill="url(#pcFill)" />
-              <path d={geo.line} fill="none" stroke={color} strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" />
-            </>
-          ) : (
-            geo.candles.map((k, i) => {
-              const c = k.up ? UP : DOWN;
-              const top = Math.min(k.o, k.c);
-              return (
-                <g key={i}>
-                  <line x1={k.x} x2={k.x} y1={k.h} y2={k.l} stroke={c} strokeWidth={1.25} />
-                  <rect x={k.x - geo.cw / 2} y={top} width={geo.cw} height={Math.max(1.5, Math.abs(k.c - k.o))} rx={1.5} fill={c} />
-                </g>
-              );
-            })
-          )}
-          {hp && (
-            <g>
-              <line x1={hp[0]} x2={hp[0]} y1={0} y2={height} stroke="rgba(255,255,255,0.25)" strokeDasharray="3 4" />
-              <circle cx={hp[0]} cy={hp[1]} r={5} fill={color} stroke="#fff" strokeWidth={2} />
-            </g>
-          )}
-        </svg>
-      ) : null}
-      {geo && !hp && mode === "line" && (
-        <Box
-          aria-hidden
-          sx={{
-            position: "absolute",
-            left: geo.last[0] - 7,
-            top: geo.last[1] - 7,
-            width: 14,
-            height: 14,
-            borderRadius: "50%",
-            backgroundColor: color,
-            boxShadow: `0 0 0 0 ${color}`,
-            "@keyframes pcPulse": { "0%": { boxShadow: `0 0 0 0 ${color}99` }, "70%": { boxShadow: `0 0 0 12px ${color}00` }, "100%": { boxShadow: `0 0 0 0 ${color}00` } },
-            animation: "pcPulse 1.8s ease-out infinite",
-          }}
-        />
-      )}
-      {hp && hv && (
-        <Box
-          sx={{
-            position: "absolute",
-            top: 0,
-            left: Math.min(Math.max(hp[0] - 70, 0), w - 150),
-            px: "0.625rem",
-            py: "0.375rem",
-            borderRadius: "0.625rem",
-            pointerEvents: "none",
-            backgroundColor: "rgba(20,20,20,0.85)",
-            border: "0.0625rem solid rgba(255,255,255,0.1)",
-          }}
-        >
-          <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "#fff" }}>{priceText(hv.px)}</Typography>
-          <Typography sx={{ fontSize: "0.6875rem", color: "rgba(255,255,255,0.6)" }}>
-            {new Date(hv.t).toLocaleString([], intraday ? { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" } : { month: "short", day: "numeric", year: "numeric" })}
-          </Typography>
-        </Box>
-      )}
-    </Box>
+    <TradingViewCanvas
+      symbolKey={symbolKey}
+      displaySymbol={displaySymbol}
+      description={`${code.toUpperCase()} / USD`}
+      exchange="STELLAR"
+      exchangeDesc="Stellar Market"
+      height={height}
+      livePriceRef={livePriceRef}
+      registerTickSink={registerTickSink}
+      fetchBars={fetchBars}
+      fetchLatestBars={fetchLatestBars}
+      pollMs={isXlm ? 3_000 : 60_000}
+    />
   );
-}
+});

@@ -46,6 +46,8 @@ html.theme-dark:root {
 body,
 .chart-page,
 .chart-container,
+.chart-gui-wrapper,
+.chart-markup-table,
 .layout__area--top,
 .layout__area--left,
 .layout__area--bottom,

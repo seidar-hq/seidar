@@ -17,6 +17,7 @@ import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import HelpOutlineRoundedIcon from "@mui/icons-material/HelpOutlineRounded";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import LanguageRoundedIcon from "@mui/icons-material/LanguageRounded";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import PublicRoundedIcon from "@mui/icons-material/PublicRounded";
@@ -264,26 +265,34 @@ const UP = "#01BA64";
 const DOWN = "#F04438";
 const signColor = (v: number | null | undefined) => (v == null || Math.abs(v) < 0.005 ? "grey.200" : v > 0 ? UP : DOWN);
 
-/** "$354.10" with the cents in a lighter tone, as on a ticker. */
-function BigPrice({ value, busy }: { value: number | null | undefined; busy: boolean }) {
-  const s = priceText(value ?? null);
-  const i = s.indexOf(".");
-  return (
-    <Typography component="div" sx={{ fontSize: { xs: "2rem", sm: "2.375rem" }, fontWeight: 700, lineHeight: 1.1, letterSpacing: "-0.02em", color: "common.black" }}>
-      <Shimmer on={busy} width="9rem" height="2.5rem">
-        {i > 0 ? (
-          <>
-            {s.slice(0, i)}
-            <Box component="span" sx={{ color: "grey.200" }}>
-              {s.slice(i)}
-            </Box>
-          </>
-        ) : (
-          s
-        )}
-      </Shimmer>
-    </Typography>
-  );
+function assetMatches(
+  target: { code: string; issuer: string | null; contract: string | null },
+  c: string,
+  i: string | null | undefined,
+  k?: string | null,
+) {
+  return target.contract
+    ? k === target.contract || (c.toUpperCase() === target.code.toUpperCase() && !i)
+    : c === target.code && (i ?? null) === target.issuer;
+}
+
+function headPriceText(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return "—";
+  if (v >= 1000) return `$${v.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+  if (v >= 1) return `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (v >= 0.001) return `$${v.toFixed(5).replace(/(\.\d{4,})0+$/, "$1")}`;
+  return `$${v.toPrecision(3)}`;
+}
+
+function compactStatUsd(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return "—";
+  const a = Math.abs(v);
+  const fmt = (n: number, suffix: string) =>
+    `$${(Math.abs(n) >= 100 ? n.toFixed(0) : n.toFixed(2).replace(/\.?0+$/, ""))}${suffix}`;
+  if (a >= 1e9) return fmt(v / 1e9, "b");
+  if (a >= 1e6) return fmt(v / 1e6, "m");
+  if (a >= 1e3) return fmt(v / 1e3, "k");
+  return `$${v.toFixed(a >= 1 ? 2 : 0)}`;
 }
 
 // ---------------------------------------------------------------- left column
@@ -313,24 +322,153 @@ function useFromPage() {
   return from;
 }
 
-/** The token's name row: large logo, full name, watchlist star. */
-function TokenHead({ code, issuer, contract, a }: { code: string; issuer: string | null; contract: string | null; a: MarketAsset | null }) {
+/** The token's name row: large logo, full name, watchlist star, live price and market stats. */
+function TokenHead({
+  code,
+  issuer,
+  contract,
+  a,
+  busy,
+  price,
+  ch24,
+  liquidityUsd,
+  vol24h,
+}: {
+  code: string;
+  issuer: string | null;
+  contract: string | null;
+  a: MarketAsset | null;
+  busy: boolean;
+  price: number | null;
+  ch24: number | null;
+  liquidityUsd: number | null;
+  vol24h: number | null;
+}) {
   const watch = useTokenWatchlist();
   const id = tokenWatchId({ code, issuer, contract });
   const on = watch.has(id);
   const title = a?.name && a.name !== code ? a.name : code === "XLM" ? "Stellar Lumens" : code;
   return (
-    <Box sx={{ display: "flex", alignItems: "center", gap: "0.875rem" }}>
-      <TokenLogo code={code} issuer={issuer} contract={contract} src={a?.icon} size="4rem" />
-      <Box sx={{ minWidth: 0, flex: 1, display: "flex", alignItems: "center", gap: "0.375rem" }}>
-        <Typography sx={{ fontSize: "1.6rem", fontWeight: 500, color: "common.black", lineHeight: 1.2 }} noWrap>
-          {title}
+    <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "1rem 1.5rem", px: "0.125rem" }}>
+      <Box sx={{ display: "flex", alignItems: "center", gap: "0.875rem", minWidth: 0 }}>
+        <TokenLogo code={code} issuer={issuer} contract={contract} src={a?.icon} size="3.25rem" />
+        <Box sx={{ minWidth: 0, display: "flex", alignItems: "center", gap: "0.25rem" }}>
+          <Typography sx={{ fontSize: { xs: "1.35rem", sm: "1.5rem" }, fontWeight: 500, color: "common.black", lineHeight: 1.2 }} noWrap>
+            {title}
+          </Typography>
+          <Tooltip title={on ? "Remove from watchlist" : "Add to watchlist"} arrow>
+            <IconButton onClick={() => watch.toggle(id)} sx={{ color: on ? "#F5B83D" : "grey.200", p: "0.375rem" }}>
+              {on ? <StarRoundedIcon sx={{ fontSize: "1.5rem" }} /> : <StarBorderRoundedIcon sx={{ fontSize: "1.5rem" }} />}
+            </IconButton>
+          </Tooltip>
+        </Box>
+      </Box>
+
+      <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: { xs: "1rem 1.25rem", sm: "1rem 1.5rem" }, ml: "auto" }}>
+        <Typography
+          component="div"
+          sx={{
+            fontSize: { xs: "1.5rem", sm: "1.75rem" },
+            fontWeight: 600,
+            lineHeight: 1.15,
+            letterSpacing: "-0.02em",
+            color: "common.black",
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          <Shimmer on={busy && price == null} width="6.5rem" height="2rem">
+            {headPriceText(price)}
+          </Shimmer>
         </Typography>
-        <Tooltip title={on ? "Remove from watchlist" : "Add to watchlist"} arrow>
-          <IconButton onClick={() => watch.toggle(id)} sx={{ color: on ? "#F5B83D" : "grey.200", p: "0.375rem" }}>
-            {on ? <StarRoundedIcon sx={{ fontSize: "1.625rem" }} /> : <StarBorderRoundedIcon sx={{ fontSize: "1.625rem" }} />}
-          </IconButton>
-        </Tooltip>
+
+        <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: { xs: "0.875rem 1.125rem", sm: "0.875rem 1.375rem" } }}>
+          <Box sx={{ display: "flex", flexDirection: "column", gap: "0.15rem" }}>
+            <Box sx={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
+              <Typography sx={{ fontSize: "0.75rem", fontWeight: 500, color: "grey.200", lineHeight: 1.2 }}>MC</Typography>
+              <Tooltip title="Circulating supply multiplied by current USD price." arrow>
+                <InfoOutlinedIcon sx={{ fontSize: "0.75rem", color: "grey.200", opacity: 0.75, cursor: "help" }} />
+              </Tooltip>
+            </Box>
+            <Typography
+              sx={{
+                fontSize: "0.9375rem",
+                fontWeight: 600,
+                color: "common.black",
+                fontVariantNumeric: "tabular-nums",
+                lineHeight: 1.25,
+                borderBottom: "1px dotted rgba(158, 158, 158, 0.55)",
+                pb: "0.0625rem",
+                width: "fit-content",
+              }}
+            >
+              {compactStatUsd(a?.marketCap ?? null)}
+            </Typography>
+          </Box>
+
+          <Box sx={{ display: "flex", flexDirection: "column", gap: "0.15rem" }}>
+            <Typography sx={{ fontSize: "0.75rem", fontWeight: 500, color: "grey.200", lineHeight: 1.2, whiteSpace: "nowrap" }}>
+              24h Change
+            </Typography>
+            <Typography
+              sx={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.25rem",
+                fontSize: "0.9375rem",
+                fontWeight: 600,
+                color: ch24 == null ? "grey.200" : ch24 > 0 ? "#01BA64" : "#FF2D55",
+                fontVariantNumeric: "tabular-nums",
+                lineHeight: 1.25,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {ch24 == null ? (
+                "—"
+              ) : (
+                <>
+                  <Box component="span" sx={{ fontSize: "0.6875rem", lineHeight: 1 }}>
+                    {ch24 > 0 ? "▲" : "▼"}
+                  </Box>
+                  {`${Math.abs(ch24) < 0.005 ? "0" : Math.abs(ch24).toFixed(2).replace(/\.?0+$/, "")}%`}
+                </>
+              )}
+            </Typography>
+          </Box>
+
+          <Box sx={{ display: "flex", flexDirection: "column", gap: "0.15rem" }}>
+            <Typography sx={{ fontSize: "0.75rem", fontWeight: 500, color: "grey.200", lineHeight: 1.2 }}>
+              Liquidity
+            </Typography>
+            <Typography
+              sx={{
+                fontSize: "0.9375rem",
+                fontWeight: 600,
+                color: "common.black",
+                fontVariantNumeric: "tabular-nums",
+                lineHeight: 1.25,
+              }}
+            >
+              {compactStatUsd(liquidityUsd)}
+            </Typography>
+          </Box>
+
+          <Box sx={{ display: "flex", flexDirection: "column", gap: "0.15rem" }}>
+            <Typography sx={{ fontSize: "0.75rem", fontWeight: 500, color: "grey.200", lineHeight: 1.2, whiteSpace: "nowrap" }}>
+              24h Vol
+            </Typography>
+            <Typography
+              sx={{
+                fontSize: "0.9375rem",
+                fontWeight: 600,
+                color: "common.black",
+                fontVariantNumeric: "tabular-nums",
+                lineHeight: 1.25,
+              }}
+            >
+              {compactStatUsd(vol24h)}
+            </Typography>
+          </Box>
+        </Box>
       </Box>
     </Box>
   );
@@ -531,51 +669,7 @@ function OverviewTab({
 
 // ---------------------------------------------------------------- centre column
 
-// Ranges: the chart API serves 1h / 1d / 7d / 1y; 6H is the last six hours of the 1d series.
-const RANGES: { id: string; label: string; api: string; sliceMs?: number; intraday: boolean }[] = [
-  { id: "1h", label: "1H", api: "1h", intraday: true },
-  { id: "6h", label: "6H", api: "1d", sliceMs: 6 * 3600_000, intraday: true },
-  { id: "1d", label: "24H", api: "1d", intraday: true },
-  { id: "7d", label: "7D", api: "7d", intraday: true },
-  { id: "all", label: "All", api: "1y", intraday: false },
-];
-
-/** Candles and line icons for the chart-type toggle. */
-const CandlesIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
-    <path d="M4 2v12M8 4v9M12 3v10" />
-    <rect x="2.6" y="5" width="2.8" height="5" rx="0.6" fill="currentColor" stroke="none" />
-    <rect x="6.6" y="6" width="2.8" height="4" rx="0.6" />
-    <rect x="10.6" y="4.5" width="2.8" height="6" rx="0.6" fill="currentColor" stroke="none" />
-  </svg>
-);
-const LineIcon = () => (
-  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M2 14h12" opacity="0.5" />
-    <path d="M2.5 11 6 7l2.5 2.5L13.5 3.5" />
-  </svg>
-);
-
-const MODES: { id: "line" | "candles"; label: string; icon: React.ReactNode }[] = [
-  { id: "candles", label: "Candles", icon: <CandlesIcon /> },
-  { id: "line", label: "Line", icon: <LineIcon /> },
-];
-
-function ChartCard({ code, chartKey, a, busy, trades }: { code: string; chartKey: string | null; a: MarketAsset | null; busy: boolean; trades: ReturnType<typeof useTrades> }) {
-  const [range, setRange] = useState("1d");
-  const [mode, setMode] = useState<"line" | "candles">("line");
-  const r = RANGES.find((x) => x.id === range) ?? RANGES[2];
-  const chart = useChart(chartKey, r.api);
-  const pts = useMemo(() => {
-    const all = chart.points.map((p) => ({ t: p.t, px: p.px }));
-    if (!r.sliceMs || !all.length) return all;
-    const end = all[all.length - 1].t;
-    return all.filter((p) => p.t >= end - r.sliceMs!);
-  }, [chart.points, r.sliceMs]);
-  const first = pts[0]?.px;
-  const last = a?.price ?? pts[pts.length - 1]?.px ?? null;
-  const delta = first != null && last != null ? last - first : null;
-  const pct = first ? ((last! - first) / first) * 100 : null;
+function ChartCard({ code, chartKey, price, spark, trades }: { code: string; chartKey: string | null; price: number | null; spark?: number[]; trades: ReturnType<typeof useTrades> }) {
   // Today's buyers (most recent first, distinct wallets) for the line under the chart card.
   const buyers = useMemo(() => {
     const seen = new Set<string>();
@@ -590,76 +684,8 @@ function ChartCard({ code, chartKey, a, busy, trades }: { code: string; chartKey
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-      <Card sx={{ p: { xs: "1.125rem", sm: "1.375rem" }, pb: { xs: "0.875rem", sm: "1rem" } }}>
-        <BigPrice value={last} busy={busy && last == null} />
-        <Typography sx={{ mt: "0.25rem", fontSize: "0.9375rem", fontWeight: 600, color: signColor(pct) }}>
-          {delta != null && pct != null ? `${delta >= 0 ? "+" : "−"}${priceText(Math.abs(delta))} (${delta >= 0 ? "+" : "−"}${Math.abs(pct).toFixed(2)}%)` : "—"}
-        </Typography>
-        <Box sx={{ mt: "1.25rem" }}>
-          {!chartKey ? (
-            <Box sx={{ height: 255, display: "grid", placeItems: "center" }}>
-              <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }}>No price history for Soroban-only tokens yet.</Typography>
-            </Box>
-          ) : chart.loading && !pts.length ? (
-            <Shimmer on width="100%" height="255px" />
-          ) : pts.length < 2 ? (
-            <Box sx={{ height: 255, display: "grid", placeItems: "center" }}>
-              <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }}>Not enough trades in this period to draw a chart.</Typography>
-            </Box>
-          ) : (
-            <PriceChart points={pts} height={255} intraday={r.intraday} mode={mode} />
-          )}
-        </Box>
-
-        {/* Minimal bottom period bar (plus subtle line/candles toggle on the right) */}
-        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", mt: "1rem" }}>
-          <Box sx={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
-            {RANGES.map((x) => {
-              const on = range === x.id;
-              return (
-                <ButtonBase
-                  key={x.id}
-                  onClick={() => setRange(x.id)}
-                  aria-pressed={on}
-                  sx={{
-                    px: "0.625rem",
-                    height: "1.875rem",
-                    borderRadius: "0.5rem",
-                    fontSize: "0.8125rem",
-                    fontWeight: 600,
-                    color: on ? "common.black" : "grey.200",
-                    backgroundColor: on ? "overlay.white16" : "transparent",
-                    transition: "background-color 140ms ease, color 140ms ease",
-                    "&:hover": { color: "common.black", backgroundColor: on ? "overlay.white16" : "overlay.white08" },
-                  }}
-                >
-                  {x.label}
-                </ButtonBase>
-              );
-            })}
-          </Box>
-          <Box sx={{ display: "flex", alignItems: "center", gap: "0.125rem" }}>
-            {MODES.map((m) => (
-              <Tooltip key={m.id} title={m.label} arrow>
-                <ButtonBase
-                  onClick={() => setMode(m.id)}
-                  aria-pressed={mode === m.id}
-                  aria-label={m.label}
-                  sx={{
-                    width: "1.875rem",
-                    height: "1.875rem",
-                    borderRadius: "0.5rem",
-                    color: mode === m.id ? "common.black" : "grey.200",
-                    backgroundColor: mode === m.id ? "overlay.white16" : "transparent",
-                    "&:hover": { color: "common.black" },
-                  }}
-                >
-                  {m.icon}
-                </ButtonBase>
-              </Tooltip>
-            ))}
-          </Box>
-        </Box>
+      <Card sx={{ p: 0, overflow: "hidden", width: "100%" }}>
+        <PriceChart code={code} chartKey={chartKey} livePrice={price} spark={spark} />
       </Card>
 
       {trades.supported && (
@@ -824,11 +850,38 @@ const TWO_COL = "(min-width: 56rem)";
 export default function Asset() {
   const { code, issuer, contract, id, chartKey } = useAssetParam();
   const { assets, loading } = useMarketAssets();
+  const { pools } = usePools();
+  const { markets } = useLendMarkets();
+  const { rows: vaults } = useVaultList();
   const a = assets.find((x) => x.id === id) ?? null;
   const busy = loading && !a;
   const trades = useTrades(code, issuer, contract);
   const day = useChart(chartKey, "1d");
   const today = day.points.length >= 2 ? { low: Math.min(...day.points.map((p) => p.px)), high: Math.max(...day.points.map((p) => p.px)) } : null;
+  const headPrice = a?.price ?? (day.points.length ? day.points[day.points.length - 1].px : null);
+  const ch24 = a?.change24h ?? day.change;
+  const target = useMemo(() => ({ code, issuer, contract }), [code, issuer, contract]);
+  const { liquidityUsd, vol24h } = useMemo(() => {
+    const dexTvl = pools.reduce(
+      (s, p) => (p.legs.some((l) => assetMatches(target, l.code, l.issuer, l.contract)) ? s + (p.tvlUsd ?? 0) : s),
+      0,
+    );
+    const lendVaultTvl =
+      markets.reduce((s, m) => (assetMatches(target, m.code, m.issuer, m.contract) ? s + (m.suppliedUsd ?? 0) : s), 0) +
+      vaults.reduce(
+        (s, v) => (!v.paused && (contract ? v.asset === contract : v.assetCode === code && !issuer) ? s + (v.tvlUsd ?? 0) : s),
+        0,
+      );
+    const poolVol = pools.reduce(
+      (s, p) => (p.legs.some((l) => assetMatches(target, l.code, l.issuer, l.contract)) ? s + (p.volume24hUsd ?? 0) : s),
+      0,
+    );
+    return {
+      liquidityUsd: dexTvl > 0 ? dexTvl : lendVaultTvl > 0 ? lendVaultTvl : null,
+      vol24h: a?.volume24h ?? (poolVol > 0 ? poolVol : null),
+    };
+  }, [pools, markets, vaults, target, contract, code, issuer, a?.volume24h]);
+
   const router = useRouter();
   const [tab, setTab] = useState<PageTab>("overview");
   const from = useFromPage();
@@ -880,8 +933,8 @@ export default function Asset() {
         {/* Main column: breadcrumb, token header, chart card, activity tabs. */}
         <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem", ...pinnedColumnAt(TWO_COL) }} {...mainCol}>
           {breadcrumb}
-          <TokenHead code={code} issuer={issuer} contract={contract} a={a} />
-          <ChartCard code={code} chartKey={chartKey} a={a} busy={busy} trades={trades} />
+          <TokenHead code={code} issuer={issuer} contract={contract} a={a} busy={busy} price={headPrice} ch24={ch24} liquidityUsd={liquidityUsd} vol24h={vol24h} />
+          <ChartCard code={code} chartKey={chartKey} price={headPrice} spark={a?.spark} trades={trades} />
           <Box>
             <Tabs tab={tab} onTab={setTab} />
             {tab === "overview" ? (
