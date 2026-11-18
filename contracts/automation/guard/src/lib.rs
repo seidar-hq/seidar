@@ -438,7 +438,7 @@ fn check_trigger(e: &Env, p: &GuardParams, health: i128, oracle: &Address) {
 }
 
 fn check_live(e: &Env, p: &GuardParams, account: &Address, rule_id: u32) {
-    if p.one_shot && e.storage().persistent().has(&Key::Spent(account.clone(), rule_id)) {
+    if e.storage().persistent().has(&Key::Spent(account.clone(), rule_id)) {
         panic_with_error!(e, GuardError::Spent);
     }
     let now = e.ledger().sequence();
@@ -549,7 +549,7 @@ fn enforce_flash(e: &Env, c: &ContractContext, p: &GuardParams, account: &Addres
     let age = p.max_oracle_age;
     let flash_value = value(e, &st.oracle, &flash.asset, flash.amount, age);
     let (mut withdrawn, mut repaid, mut supplied) = (0i128, 0i128, 0i128);
-    let cancel = flash.amount + MAX_FLASH_DUST;
+    let cancel = flash.amount.checked_add(MAX_FLASH_DUST).unwrap_or_else(|| panic_with_error!(e, GuardError::BadArgs));
     // Switch: raw amounts of the flashed collateral withdrawn / repaid, in total.
     let (mut sw_out, mut sw_back) = (0i128, 0i128);
     let mut pulls: Map<Address, i128> = Map::new(e);
@@ -1122,6 +1122,7 @@ impl Policy for SeidarGuard {
 
     fn install(e: &Env, params: GuardParams, context_rule: ContextRule, smart_account: Address) {
         smart_account.require_auth();
+        let me = e.current_contract_address();
         let price_trigger = matches!(params.trigger, Trigger::PriceBelow(_) | Trigger::PriceAbove(_));
         let price_ok = match &params.trigger {
             Trigger::PriceBelow(c) | Trigger::PriceAbove(c) => valid_price(c),
@@ -1162,8 +1163,14 @@ impl Policy for SeidarGuard {
             && params.max_amount >= 0
             && params.min_rate >= 0
             && params.strategy != params.pool
+            && params.strategy != smart_account
+            && params.strategy != me
+            && params.pool != smart_account
+            && params.pool != me
             && params.router != params.pool
             && params.router != params.strategy
+            && params.router != smart_account
+            && params.router != me
             && (params.account_id == 0 || is_flash(params.action))
             && params.max_fill >= 0
             && (params.max_fill == 0 || params.action == Action::Swap)
@@ -1394,7 +1401,10 @@ impl SeidarGuard {
                 let in_unit = 10i128.pow(token::Client::new(&e, &token_in).decimals());
                 let out_unit = 10i128.pow(token::Client::new(&e, &token_out).decimals());
                 let in_value = keep(&e, &p, mul(&e, in_px, amount) / in_unit);
-                let floor = (mul(&e, in_value, out_unit) + out_px - 1) / out_px;
+                let floor = mul(&e, in_value, out_unit)
+                    .checked_add(out_px - 1)
+                    .unwrap_or_else(|| panic_with_error!(&e, GuardError::BadArgs))
+                    / out_px;
                 if floor > min_out {
                     min_out = floor;
                 }
@@ -1405,6 +1415,15 @@ impl SeidarGuard {
             &SwapArmed { token: token_in, amount, rule_id, ledger: e.ledger().sequence() },
         );
         (p.router, min_out)
+    }
+
+    /// Swap phase 2 (strategy only): clear any leftover `SwapArmed` record
+    /// if the swap ran without consuming it via `enforce_swap` (e.g., when
+    /// authorized through the owner's rule 0).
+    pub fn settle_swap(e: Env, account: Address, rule_id: u32) {
+        let p = load(&e, &account, rule_id);
+        p.strategy.require_auth();
+        e.storage().temporary().remove(&Key::SwapArmed(account));
     }
 
     /// LP phase 1 (Compound / LpExit), called by the rule's strategy: check
@@ -1626,6 +1645,13 @@ impl SeidarGuard {
         }
         if p.action == Action::Switch && !tokens.contains(&p.asset) {
             tokens.push_back(p.asset.clone());
+        }
+        if p.action == Action::Boost {
+            for pin in [&p.sell, &p.buy].into_iter().flatten() {
+                if !tokens.contains(pin) {
+                    tokens.push_back(pin.clone());
+                }
+            }
         }
         // A price trigger's assets are valued in the same batched read.
         if let Trigger::PriceBelow(c) | Trigger::PriceAbove(c) = &p.trigger {

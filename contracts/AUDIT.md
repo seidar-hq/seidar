@@ -186,3 +186,53 @@ Not deployed on any network. `scripts/deploy-automation.mjs <testnet|mainnet>` u
 the addresses + the account WASM hash for `services/api` env (`SEIDAR_GUARD/STRATEGY/RECEIVER/
 ROUTER/KEEPER`, `SEIDAR_ACCOUNT_WASM_HASH`) and the UI flag `NEXT_PUBLIC_ENABLE_AUTOMATIONS=1`. The
 keeper runs as its own process: `KEEPER_SECRET=S... npm run keeper --workspace @seidar/api`.
+
+## Third-pass line-by-line review & fixes (2026-11-18)
+
+Re-audited every Rust module in `contracts/automation/{account,guard,strategy,receiver,router,iface}/src/*.rs`,
+pinned OpenZeppelin `stellar-accounts` rev `33b665bc` (`smart_account/{mod.rs,storage.rs}`, `policies/mod.rs`),
+contract/API/UI wiring across `services/api/src/{automation-rules.ts,automation.ts,smart-account-tx.ts,keeper.ts}`
+and `apps/app/src/components/automations/{plans.ts,Strategies.tsx}`, plus release WASM artifacts and live
+testnet/mainnet fee profiles.
+
+| # | Sev | Finding | Fix | Test |
+|---|---|---|---|---|
+| C1 | Medium | `guard::arm_x` omitted pinned `p.sell` and `p.buy` when building `tokens` for `xoxno::usd_prices`. An `Action::Boost` rule targeting a debt (`p.sell`) or collateral (`p.buy`) leg not yet present in `positions` under a health trigger could pass `arm_x`, then fail in `settle_x -> x_net` with `GuardError::NotAllowed` (#2) when looking up the new leg's asset in `st.tokens`. | For `Action::Boost`, `arm_x` now appends `p.sell` and `p.buy` (if absent) to `tokens` so both are priced at arm time alongside existing position assets. Scoped to `Boost` so `Switch`/`Repay` keep rejecting invalid/unheld pins inside `enforce_x`. | `xoxno::an_xoxno_boost_prices_pinned_assets_absent_from_positions`, `xoxno::an_xoxno_switch_keeps_its_source` |
+| C2 | Low | `guard::check_live` gated `Key::Spent` behind `if p.one_shot && ...`, even though `enforce_swap` writes `Key::Spent` when a repeating `Action::Swap` exhausts `max_amount` and `usage()` reports it unconditionally. A spent Swap rule went through oracle pricing in `arm_swap` before failing later in `enforce_swap` with `OverBudget`. | `check_live` now checks `Key::Spent` unconditionally so spent `Swap` rules fail fast in `arm_swap` with `GuardError::Spent` (#10). | `actions::spent_swap_rule_fails_fast_at_arm_and_swap_clears_armed_state` |
+| C3 | Low | `strategy::swap` had no guard settle call; invoking `strategy::swap` via owner rule `0` (bypassing `enforce_swap`) left `Key::SwapArmed` in temporary storage for that ledger. | Added `SeidarGuard::settle_swap(account, rule_id)` (strategy-auth-required, clears `Key::SwapArmed(account)`) and invoked it at the end of `SeidarStrategy::swap`. | `actions::spent_swap_rule_fails_fast_at_arm_and_swap_clears_armed_state` |
+| C4 | Low / Hardening | `guard::install` checked `target != account/strategy/guard` and `strategy != pool`, `router != pool`, `router != strategy`, but did not check `pool`/`router`/`strategy` against `smart_account` or `guard` for non-pool-targeted rules (`Approve`, `Swap`, `Compound`, `LpExit`). `enforce_flash` and `arm_swap` had unchecked integer additions; `SeidarRouter::__constructor` did not share `set_aggregator`'s self-address rejection. | `guard::install` now rejects any aliasing across `{smart_account, guard, strategy, pool, router}`; `enforce_flash` (`flash.amount.checked_add(MAX_FLASH_DUST)`) and `arm_swap` (`checked_add(out_px - 1)`) return `GuardError::BadArgs` on overflow; `SeidarRouter::__constructor` validates `aggregator` through shared `set_agg`. | `second_pass::second_pass_install_bounds` |
+
+### Cross-layer wiring & open findings (`services/api/` and `apps/app/`, outside `contracts/`)
+
+Exact function names, `GuardParams` layout, ScVal ordering/encodings, fee/slippage caps (`MAX_FEE_BPS = 100`,
+`max_slippage_bps <= 300`), oracle age bounds (`1..=3600`), and error codes align between `contracts/automation/`
+and `services/api/src/{automation-rules.ts,automation.ts,smart-account-tx.ts,keeper.ts}`. Four off-chain
+issues were identified for follow-up outside this crate scope:
+
+1. **`services/api/src/keeper.ts` (`decide` Unwind continuation, L646–L651):** submits `sizeUnwind` whenever
+   `continuing && hf < target` even after Round 1 lifts health to `>= triggerHf`, whereas `guard::arm_u`
+   requires `check_trigger` (`health < triggerHf`) on every round. Round 2+ above `triggerHf` reverts `NotTriggered` (#4).
+2. **`services/api/src/keeper.ts` (`sizeSwitch` `"all"`, L358–L366):** sizes from live `f.collateral - dust(f)` without
+   clamping to `rule.params.max_amount` (`1.02 * held` at install), causing `OverBudget` (#14) if collateral grows > 2%.
+3. **`services/api/src/keeper.ts` (`sizeXSwitch`, L615):** passes DEX `q.amountOut` directly as `quoted_out` (`x_switch`
+   takes `fee_bps` of `quoted_out`), whereas `guard::settle_x` caps `fee <= moved * fee_bps / 10_000` using XOXNO oracle value.
+4. **`apps/app/src/components/automations/Strategies.tsx` (`LimitPanel` L425):** sets `validUntil` to `null` (`None`
+   on-chain) if `ctx.ledger` is unavailable while persisting UI `expiresAt`.
+
+### Build artifacts (`stellar contract build`) & measured deployment costs (2026-11-18)
+
+Protocol check: both `https://mainnet.sorobanrpc.com` and `https://soroban-testnet.stellar.org` report
+`contractMaxSizeBytes = 131,072` (mainnet `minPersistentTtl = 2,073,600` ledgers vs testnet `120,960`).
+
+| Contract | Release WASM (bytes) | SHA-256 | Mainnet Sim Upload (XLM) | Testnet Live Upload (XLM) | Testnet Live Create (XLM) |
+|---|---:|---|---:|---:|---:|
+| `account` (`seidar_account.wasm`) | 42,552 | `2dd992f87637b897b7f0e5f6e12adc2c4ed707258359d674d59f381d023aa8dd` | 47.1772380 | 0.0105602 *(cached)* | 0.0132912 *(per user)* |
+| `guard` (`seidar_guard.wasm`) | 66,114 | `fec5bee5e7f20d1c53fe2da6d584e0cb7c77953a4ad374200325c66830c3551c` | 87.7765488 | 6.2779333 *(fresh)* | 0.0019109 |
+| `strategy` (`seidar_strategy.wasm`) | 32,310 | `7f17d71534f2a8dee9c226f5f229c6b181650f12f1bcbca3eb7767d21aba154d` | 45.5550153 | 3.2485798 *(fresh)* | 0.0079073 *(incl. receiver)* |
+| `receiver` (`seidar_automation_receiver.wasm`) | 9,950 | `be260dc135c91de589c96a1c898a338869ea13cb824050955718de7cef2d4179` | 14.6413109 | 0.0025975 *(cached)* | 0 *(29,050 stroops standalone)* |
+| `router` (`seidar_router.wasm`) | 9,284 | `76cf4b14da0c6db04e827b5e98aaccdf186168890a1d161ab6d400214acc260b` | 13.8943083 | 0.9909198 *(fresh)* | 0.0039670 |
+
+- Mainnet upload simulation total (all 5 WASMs fresh): **2,090,444,213 stroops (209.0444213 XLM)**, ~\$28.81 USD at CoinGecko spot `\$0.137802`/XLM (`simulateTransaction` on `createCustomContract` cannot run on mainnet before upload, returning `HostError: Error(Storage, MissingValue)`).
+- Testnet live suite instantiate (`router` + `guard` + `strategy`/`receiver`): **137,852 stroops (0.0137852 XLM)**; per-user `SeidarAccount` instantiate: **132,912 stroops (0.0132912 XLM)** (`writeBytes: 864`).
+- Legacy leverage WASMs rebuilt identically (`seidar_leverage.wasm` 14,230 B `21f8cc85…ba68`, `seidar_leverage_receiver.wasm` 6,811 B `cdb667ee…1707`).
+

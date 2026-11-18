@@ -511,3 +511,19 @@ fn an_xoxno_boost_stays_under_its_ceiling() {
     // 20 USDC more debt lands near ~2.9, above the 2.0 ceiling.
     assert_eq!(try_x_boost(&x, r), Err(xerr(19)));
 }
+
+#[test]
+fn an_xoxno_boost_prices_pinned_assets_absent_from_positions() {
+    let x = setup(COLL, 0);
+    let e = &x.s.f.e;
+    e.mock_all_auths();
+    // Only XLM collateral and XLM debt exist in positions; USDC is pinned as `sell` (borrowed debt).
+    XoxnoClient::new(e, &x.controller).borrow(&x.s.account, &x.id, &vec![e, (x.xlm.clone(), 200_0000000i128)], &None);
+    let mut p = xparams(&x, Action::Boost, Trigger::HealthAbove(25_000_000));
+    p.min_hf = 15_000_000;
+    p.sell = Some(x.s.f.usdc.clone());
+    p.buy = Some(x.s.f.xlm.clone());
+    let r = rule(&x, p);
+    let after = try_x_boost(&x, r).expect("pinned sell asset missing from initial positions must still be priced at arm_x");
+    assert!(after >= 15_000_000);
+}

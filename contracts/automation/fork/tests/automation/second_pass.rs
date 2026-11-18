@@ -355,10 +355,19 @@ fn second_pass_install_bounds() {
         ("a rule on the account itself", s.account.clone(), GuardParams { cooldown_ledgers: 720, ..params(&s, Action::Compound, Trigger::Always) }),
         ("a rule on the strategy", s.strategy.clone(), GuardParams { cooldown_ledgers: 720, ..params(&s, Action::Compound, Trigger::Always) }),
         ("a rule on the guard", s.guard.clone(), params(&s, Action::Approve, Trigger::Always)),
+        ("pool = account", s.f.usdc.clone(), GuardParams { pool: s.account.clone(), ..params(&s, Action::Approve, Trigger::Always) }),
+        ("pool = guard", s.f.usdc.clone(), GuardParams { pool: s.guard.clone(), ..params(&s, Action::Approve, Trigger::Always) }),
+        ("router = account", s.f.usdc.clone(), GuardParams { router: s.account.clone(), ..params(&s, Action::Approve, Trigger::Always) }),
+        ("router = guard", s.f.usdc.clone(), GuardParams { router: s.guard.clone(), ..params(&s, Action::Approve, Trigger::Always) }),
+        ("strategy = account", s.f.usdc.clone(), GuardParams { strategy: s.account.clone(), ..params(&s, Action::Approve, Trigger::Always) }),
+        ("strategy = guard", s.f.usdc.clone(), GuardParams { strategy: s.guard.clone(), ..params(&s, Action::Approve, Trigger::Always) }),
     ];
     for (why, target, p) in refused {
         assert_eq!(try_install(&s, &target, p), Err(err(8)), "{why} must be refused");
     }
+    s.f.e.mock_all_auths();
+    let router = seidar_strategy::SeidarStrategyClient::new(&s.f.e, &s.strategy).fee().0;
+    assert_eq!(seidar_router::SeidarRouterClient::new(&s.f.e, &router).try_set_aggregator(&router), Err(Ok(err(1))));
 }
 
 // ---------- B6: the account keeps its guards ----------

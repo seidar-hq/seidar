@@ -451,6 +451,33 @@ fn limit_order_partial_fills_up_to_the_budget() {
 }
 
 #[test]
+fn spent_swap_rule_fails_fast_at_arm_and_swap_clears_armed_state() {
+    let c = swap_case(1_000_0000000, 97);
+    run_swap(&c, 1_000_0000000).expect("full fill spends swap budget");
+    advance(&c.s, 1_000);
+    let e = &c.s.f.e;
+    e.mock_all_auths();
+    let arm_err = SeidarGuardClient::new(e, &c.s.guard)
+        .try_arm_swap(&c.s.account, &c.rule, &c.s.f.xlm, &c.s.f.usdc, &1_0000000)
+        .err()
+        .and_then(|x| x.ok());
+    assert_eq!(arm_err, Some(soroban_sdk::Error::from_contract_error(10)), "arm_swap must fail fast with GuardError::Spent");
+
+    // Owner-authorized swaps (rule 0) bypass enforce_swap; strategy.swap must still clear SwapArmed.
+    let c2 = swap_case(1_000_0000000, 97);
+    let s = &c2.s;
+    let e = &s.f.e;
+    let amount = 400_0000000i128;
+    let routes = route(&s.f, Via::SoroswapPair, &s.f.xlm, &s.f.usdc, amount);
+    e.mock_all_auths_allowing_non_root_auth();
+    SeidarStrategyClient::new(e, &s.strategy).swap(&s.account, &c2.rule, &s.f.xlm, &s.f.usdc, &amount, &routes, &deadline(s));
+    let root = invocation(&s.f.xlm, "transfer", std::vec![sv(e, s.account.clone()), sv(e, s.strategy.clone()), sv(e, amount)], std::vec![]);
+    e.set_auths(&keeper_auths(e, &s.account, &s.keeper, vec![e, c2.rule], root));
+    let leftover = token::Client::new(e, &s.f.xlm).try_transfer(&s.account, &s.strategy, &amount);
+    assert!(leftover.is_err(), "settle_swap must clear SwapArmed");
+}
+
+#[test]
 fn keeper_cannot_transfer_to_itself_through_a_swap_rule() {
     let c = swap_case(1_000_0000000, 97);
     let s = &c.s;

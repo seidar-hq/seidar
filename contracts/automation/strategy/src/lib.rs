@@ -595,6 +595,11 @@ impl SeidarStrategy {
         }
         pay(&e, &token_out, &account, s.net);
         pay(&e, &token_in, &account, s.unspent);
+        let _: Val = e.invoke_contract(
+            &cfg.guard,
+            &Symbol::new(&e, "settle_swap"),
+            (account.clone(), rule_id).into_val(&e),
+        );
         Executed { account, kind: Symbol::new(&e, "swap"), amount_in: amount, amount_out: s.net, health_after: i128::MAX }
             .publish(&e);
         s.net

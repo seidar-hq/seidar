@@ -79,14 +79,21 @@ fn admin(e: &Env) -> Address {
     e.storage().instance().get(&Key::Admin).unwrap()
 }
 
+fn set_agg(e: &Env, aggregator: &Address) {
+    if *aggregator == e.current_contract_address() {
+        panic_with_error!(e, RouterError::BadArgs);
+    }
+    e.storage().instance().set(&Key::Aggregator, aggregator);
+}
+
 #[contract]
 pub struct SeidarRouter;
 
 #[contractimpl]
 impl SeidarRouter {
     pub fn __constructor(e: Env, admin: Address, aggregator: Address) {
+        set_agg(&e, &aggregator);
         e.storage().instance().set(&Key::Admin, &admin);
-        e.storage().instance().set(&Key::Aggregator, &aggregator);
     }
 
     /// Sell `amount` of `token_in` from `user` for `token_out` along
@@ -141,10 +148,7 @@ impl SeidarRouter {
     /// Point at a new aggregator (admin), e.g. when Soroswap redeploys it.
     pub fn set_aggregator(e: Env, aggregator: Address) {
         admin(&e).require_auth();
-        if aggregator == e.current_contract_address() {
-            panic_with_error!(&e, RouterError::BadArgs);
-        }
-        e.storage().instance().set(&Key::Aggregator, &aggregator);
+        set_agg(&e, &aggregator);
         AggregatorChanged { aggregator }.publish(&e);
     }
 
