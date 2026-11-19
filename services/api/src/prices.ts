@@ -191,17 +191,22 @@ const CB_SPOT: Record<string, string> = {
   USDC: "USDC-USD",
 };
 
+// Cooldown after a Coinbase network/timeout failure so blocked hosts don't stall every /prices read.
+let coinbaseSpotBlockedUntil = 0;
+let coinbaseExBlockedUntil = 0;
+
 async function coinbaseSpot(code: string): Promise<number | null> {
   const pair = CB_SPOT[code.toUpperCase()];
-  if (!pair) return null;
+  if (!pair || Date.now() < coinbaseSpotBlockedUntil) return null;
   try {
     const body = (await fetchJson(
       `https://api.coinbase.com/v2/prices/${pair}/spot`,
-      12000,
+      4000,
     )) as { data?: { amount?: string } };
     const n = Number(body?.data?.amount);
     return n > 0 ? n : null;
   } catch {
+    coinbaseSpotBlockedUntil = Date.now() + 5 * 60_000;
     return null;
   }
 }
@@ -293,10 +298,11 @@ export async function priceHistory(
 export async function coinbaseChange(code: string): Promise<number | null> {
   const pair = CB_SPOT[code.toUpperCase()];
   if (!pair) return code.toUpperCase() in STABLES ? 0 : null;
+  if (Date.now() < coinbaseExBlockedUntil) return null;
   try {
     const candles = (await fetchJson(
       `https://api.exchange.coinbase.com/products/${pair}/candles?granularity=86400`,
-      12000,
+      4000,
     )) as number[][];
     if (!Array.isArray(candles) || candles.length < 2) return null;
     // Buckets are [time, low, high, open, close, volume]; order is not
@@ -310,6 +316,7 @@ export async function coinbaseChange(code: string): Promise<number | null> {
     if (!(prev > 0 && last > 0)) return null;
     return ((last - prev) / prev) * 100;
   } catch {
+    coinbaseExBlockedUntil = Date.now() + 5 * 60_000;
     return null;
   }
 }

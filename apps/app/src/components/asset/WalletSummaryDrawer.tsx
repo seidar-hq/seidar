@@ -657,7 +657,7 @@ export function WalletSummaryDrawer({
         },
         paper: {
           sx: {
-            width: { xs: "100%", sm: "29rem" },
+            width: { xs: "100%", sm: "35rem" },
             maxWidth: "100vw",
             backgroundColor: "surfaceBg.section",
             borderLeft: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
