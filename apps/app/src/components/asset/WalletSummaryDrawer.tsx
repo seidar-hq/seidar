@@ -21,11 +21,12 @@ import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import FilterAltOutlinedIcon from "@mui/icons-material/FilterAltOutlined";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import ScheduleOutlinedIcon from "@mui/icons-material/ScheduleOutlined";
 import StarBorderRoundedIcon from "@mui/icons-material/StarBorderRounded";
 import StarRoundedIcon from "@mui/icons-material/StarRounded";
 import Shimmer from "@/components/common/Shimmer";
+import Skeleton from "@/components/common/Skeleton";
 import TokenLogo from "@/components/common/TokenLogo";
 import { compactNum, compactUsd, type MarketAsset } from "@/components/market/marketData";
 import Avatar from "@/components/portfolio/Avatar";
@@ -195,7 +196,226 @@ function FollowButton({ address, compact }: { address: string; compact?: boolean
   );
 }
 
-/** Hover-triggered floating subcard matching Seidar's Portfolio Assets card animation and palette. */
+const CIRCLE_USDC_ISSUER = "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
+const USD_STABLES = new Set(["USDC", "PYUSD", "USDX", "USDGLO", "YUSDC"]);
+
+export type WalletBiggestWin = { code: string; issuer: string | null; pnlUsd: number };
+export type WalletHoverSummary = {
+  holdingsUsd: number | null;
+  pnlUsd: number | null;
+  winRate: number | null;
+  avgHoldTimeMs: number | null;
+  biggestWins: WalletBiggestWin[];
+};
+
+type HorizonAccountTrade = {
+  ledger_close_time?: string;
+  base_account?: string;
+  counter_account?: string;
+  base_amount?: string;
+  counter_amount?: string;
+  base_asset_type?: string;
+  base_asset_code?: string;
+  base_asset_issuer?: string;
+  counter_asset_type?: string;
+  counter_asset_code?: string;
+  counter_asset_issuer?: string;
+  base_is_seller?: boolean;
+};
+
+function fmtHoldTime(ms: number | null | undefined): string {
+  if (ms == null || !Number.isFinite(ms) || ms < 0) return "—";
+  if (ms < 60_000) return "<1m";
+  const totalMin = Math.round(ms / 60_000);
+  if (totalMin < 60) return `${totalMin}m`;
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  if (h < 24) return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  const d = Math.floor(h / 24);
+  const remH = h % 24;
+  return remH > 0 && d < 14 ? `${d}d ${remH}h` : `${d}d`;
+}
+
+async function computeHoverSummaryFromHorizon(address: string, marketAssets: MarketAsset[]): Promise<WalletHoverSummary> {
+  const [acctRes, tradesRes] = await Promise.all([
+    fetch(`${HORIZON}/accounts/${address}`, { cache: "no-store" })
+      .then(async (r) => (r.ok ? ((await r.json()) as { balances?: { asset_type?: string; asset_code?: string; asset_issuer?: string; balance?: string }[] }) : null))
+      .catch(() => null),
+    fetch(`${HORIZON}/accounts/${address}/trades?order=desc&limit=200`, { cache: "no-store" })
+      .then(async (r) => (r.ok ? ((await r.json()) as { _embedded?: { records?: HorizonAccountTrade[] } }) : null))
+      .catch(() => null),
+  ]);
+
+  const byKey = new Map<string, MarketAsset>();
+  for (const m of marketAssets) {
+    const key = m.code === "XLM" && !m.issuer ? "XLM:" : `${m.code.toUpperCase()}:${m.issuer ?? ""}`;
+    byKey.set(key, m);
+  }
+  const priceOf = (code: string, issuer: string | null): number | null => {
+    const c = code.toUpperCase();
+    const m = byKey.get(c === "XLM" && !issuer ? "XLM:" : `${c}:${issuer ?? ""}`);
+    if (m?.price != null && Number.isFinite(m.price) && m.price > 0) return m.price;
+    if (c === "USDC" && issuer === CIRCLE_USDC_ISSUER) return 1;
+    if (m && USD_STABLES.has(c)) return 1;
+    return null;
+  };
+  const isStable = (code: string, issuer: string | null) =>
+    USD_STABLES.has(code.toUpperCase()) && (issuer === CIRCLE_USDC_ISSUER || byKey.has(`${code.toUpperCase()}:${issuer ?? ""}`));
+
+  let holdingsUsd: number | null = null;
+  if (acctRes?.balances) {
+    let total = 0;
+    for (const b of acctRes.balances) {
+      const amt = Number(b.balance ?? 0);
+      if (!(amt > 0)) continue;
+      const code = b.asset_type === "native" ? "XLM" : (b.asset_code ?? "").toUpperCase();
+      const issuer = b.asset_type === "native" ? null : (b.asset_issuer ?? null);
+      const px = priceOf(code, issuer);
+      if (px != null) total += amt * px;
+    }
+    holdingsUsd = total;
+  }
+
+  const trades = (tradesRes?._embedded?.records ?? [])
+    .map((r) => {
+      if (r.base_account === address && r.counter_account === address) return null;
+      const time = r.ledger_close_time ? Date.parse(r.ledger_close_time) : NaN;
+      const baseAmt = Number(r.base_amount);
+      const ctrAmt = Number(r.counter_amount);
+      if (!Number.isFinite(time) || !(baseAmt > 0) || !(ctrAmt > 0)) return null;
+      const base = { code: r.base_asset_type === "native" ? "XLM" : (r.base_asset_code ?? "?").toUpperCase(), issuer: r.base_asset_type === "native" ? null : (r.base_asset_issuer ?? null) };
+      const ctr = { code: r.counter_asset_type === "native" ? "XLM" : (r.counter_asset_code ?? "?").toUpperCase(), issuer: r.counter_asset_type === "native" ? null : (r.counter_asset_issuer ?? null) };
+      let soldBase: boolean;
+      if (r.base_account === address) soldBase = !!r.base_is_seller;
+      else if (r.counter_account === address) soldBase = !r.base_is_seller;
+      else return null;
+      return {
+        time,
+        sold: soldBase ? { ...base, amount: baseAmt } : { ...ctr, amount: ctrAmt },
+        bought: soldBase ? { ...ctr, amount: ctrAmt } : { ...base, amount: baseAmt },
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => !!x)
+    .sort((a, b) => a.time - b.time);
+
+  type Lot = { code: string; issuer: string | null; qty: number; costUsd: number; weightedEntryMs: number; realizedPnl: number; closedWins: number; closedLosses: number; holdTimes: number[] };
+  const lots = new Map<string, Lot>();
+  const getLot = (code: string, issuer: string | null) => {
+    const k = code === "XLM" && !issuer ? "XLM:" : `${code}:${issuer ?? ""}`;
+    let l = lots.get(k);
+    if (!l) {
+      l = { code, issuer, qty: 0, costUsd: 0, weightedEntryMs: 0, realizedPnl: 0, closedWins: 0, closedLosses: 0, holdTimes: [] };
+      lots.set(k, l);
+    }
+    return l;
+  };
+
+  let evalEdges = 0;
+  let posEdges = 0;
+  let edgeSum = 0;
+  const edgeWins = new Map<string, WalletBiggestWin>();
+
+  for (const s of trades) {
+    const sPx = priceOf(s.sold.code, s.sold.issuer);
+    const bPx = priceOf(s.bought.code, s.bought.issuer);
+    const sUsd = sPx != null ? s.sold.amount * sPx : null;
+    const bUsd = bPx != null ? s.bought.amount * bPx : null;
+    if (sUsd != null && bUsd != null) {
+      const edge = bUsd - sUsd;
+      evalEdges++;
+      edgeSum += edge;
+      if (edge > 0) {
+        posEdges++;
+        const k = s.bought.code === "XLM" && !s.bought.issuer ? "XLM:" : `${s.bought.code}:${s.bought.issuer ?? ""}`;
+        const prev = edgeWins.get(k);
+        edgeWins.set(k, { code: s.bought.code, issuer: s.bought.issuer, pnlUsd: (prev?.pnlUsd ?? 0) + edge });
+      }
+    }
+    const proceeds = bUsd ?? sUsd;
+    if (proceeds != null && proceeds > 0 && !isStable(s.sold.code, s.sold.issuer)) {
+      const lot = getLot(s.sold.code, s.sold.issuer);
+      if (lot.qty > 1e-9) {
+        const m = Math.min(s.sold.amount, lot.qty);
+        const basis = (m / lot.qty) * lot.costUsd;
+        const p = (m / s.sold.amount) * proceeds - basis;
+        lot.realizedPnl += p;
+        lot.holdTimes.push(Math.max(0, s.time - lot.weightedEntryMs));
+        if (p > 0) lot.closedWins++;
+        else lot.closedLosses++;
+        lot.qty -= m;
+        lot.costUsd -= basis;
+      }
+    }
+    const spent = sUsd ?? bUsd;
+    if (spent != null && spent > 0 && !isStable(s.bought.code, s.bought.issuer)) {
+      const lot = getLot(s.bought.code, s.bought.issuer);
+      const nextQty = lot.qty + s.bought.amount;
+      lot.weightedEntryMs = nextQty > 0 ? (lot.qty * lot.weightedEntryMs + s.bought.amount * s.time) / nextQty : s.time;
+      lot.qty = nextQty;
+      lot.costUsd += spent;
+    }
+  }
+
+  let lotPnl = 0;
+  let hasLot = false;
+  let wins = 0;
+  let losses = 0;
+  const holds: number[] = [];
+  const winTokens: WalletBiggestWin[] = [];
+  for (const l of lots.values()) {
+    wins += l.closedWins;
+    losses += l.closedLosses;
+    holds.push(...l.holdTimes);
+    const px = priceOf(l.code, l.issuer);
+    const unrl = l.qty > 1e-9 && l.costUsd > 0 && px != null ? l.qty * px - l.costUsd : 0;
+    const tokPnl = l.realizedPnl + unrl;
+    if (l.closedWins + l.closedLosses > 0 || (l.qty > 1e-9 && l.costUsd > 0 && px != null)) {
+      hasLot = true;
+      lotPnl += tokPnl;
+    }
+    if (tokPnl > 0.01) winTokens.push({ code: l.code, issuer: l.issuer, pnlUsd: tokPnl });
+  }
+  winTokens.sort((a, b) => b.pnlUsd - a.pnlUsd);
+  const fbWins = [...edgeWins.values()].filter((w) => w.pnlUsd > 0.01).sort((a, b) => b.pnlUsd - a.pnlUsd);
+  const totalClosed = wins + losses;
+  return {
+    holdingsUsd,
+    pnlUsd: hasLot ? lotPnl : evalEdges > 0 ? edgeSum : null,
+    winRate: totalClosed > 0 ? (wins / totalClosed) * 100 : evalEdges > 0 ? (posEdges / evalEdges) * 100 : null,
+    avgHoldTimeMs: holds.length > 0 ? holds.reduce((s, x) => s + x, 0) / holds.length : null,
+    biggestWins: (winTokens.length ? winTokens : fbWins).slice(0, 4),
+  };
+}
+
+function useWalletHoverSummary(address: string | null, enabled: boolean, marketAssets: MarketAsset[]) {
+  const assetsRef = useRef(marketAssets);
+  assetsRef.current = marketAssets;
+  const { value, loading } = useShared<WalletHoverSummary | null>(
+    enabled && address ? `wallet:hover:${address}` : null,
+    async () => {
+      if (!address) return null;
+      const r = await apiJson<WalletHoverSummary & { ok?: boolean }>(
+        `/api/asset/wallet-summary?address=${encodeURIComponent(address)}`,
+        undefined,
+        15_000,
+      );
+      if (r?.ok) {
+        return {
+          holdingsUsd: r.holdingsUsd ?? null,
+          pnlUsd: r.pnlUsd ?? null,
+          winRate: r.winRate ?? null,
+          avgHoldTimeMs: r.avgHoldTimeMs ?? null,
+          biggestWins: Array.isArray(r.biggestWins) ? r.biggestWins : [],
+        };
+      }
+      return computeHoverSummaryFromHorizon(address, assetsRef.current);
+    },
+    300_000,
+  );
+  return { summary: value, loading: loading && !value };
+}
+
+/** Hover-triggered floating subcard matching Jupiter's wallet popover with Seidar's inner-card palette. */
 export function WalletHoverCard({
   open,
   anchorEl,
@@ -204,11 +424,10 @@ export function WalletHoverCard({
   holder,
   trader,
   priceUsd,
+  marketAssets = [],
   placement = "right-start",
   onCardEnter,
   onCardLeave,
-  onFilterWallet,
-  onOpenSummary,
 }: {
   open: boolean;
   anchorEl: HTMLElement | null;
@@ -217,19 +436,29 @@ export function WalletHoverCard({
   holder?: HolderLike | null;
   trader?: TraderSummary | null;
   priceUsd: number | null;
+  marketAssets?: MarketAsset[];
   placement?: "right-start" | "left-start";
   onCardEnter: () => void;
   onCardLeave: () => void;
-  onFilterWallet?: (address: string) => void;
-  onOpenSummary?: (address: string) => void;
 }) {
-  const holdUsd = holder && priceUsd != null ? holder.balance * priceUsd : null;
-  const pnl = trader?.realisedPnl ?? null;
-  const boughtUsd = trader?.boughtUsd ?? 0;
+  const active = open && !!(anchorEl && address);
+  const { summary, loading } = useWalletHoverSummary(address, active, marketAssets);
+  const tokenHoldUsd = holder && priceUsd != null ? holder.balance * priceUsd : null;
+  const holdingsUsd = summary?.holdingsUsd ?? tokenHoldUsd;
+  const pnlUsd = summary?.pnlUsd ?? trader?.realisedPnl ?? null;
+  const winRate = summary?.winRate ?? null;
+  const avgHoldTimeMs = summary?.avgHoldTimeMs ?? null;
+  const wins = summary?.biggestWins ?? [];
+
+  const pnlNonZero = pnlUsd != null && Math.abs(pnlUsd) >= 0.005;
+  const pnlColor = !pnlNonZero ? "grey.200" : pnlUsd! > 0 ? UP : DOWN;
+  const pnlText = pnlNonZero
+    ? `${pnlUsd! > 0 ? "+" : "-"}${compactUsd(Math.abs(pnlUsd!))}`
+    : "$0.00";
 
   return (
     <Popper
-      open={open && !!(anchorEl && address)}
+      open={active}
       anchorEl={anchorEl}
       placement={placement}
       transition
@@ -240,7 +469,7 @@ export function WalletHoverCard({
       sx={{ zIndex: 1400 }}
     >
       {({ TransitionProps }) => (
-        <Fade {...TransitionProps} timeout={{ enter: 320, exit: 220 }}>
+        <Fade {...TransitionProps} timeout={{ enter: 260, exit: 180 }}>
           <Box
             onMouseEnter={onCardEnter}
             onMouseLeave={onCardLeave}
@@ -248,28 +477,28 @@ export function WalletHoverCard({
             sx={{
               "@keyframes seidarWalletCardInR": { from: { transform: "translateX(-0.5rem)" }, to: { transform: "translateX(0)" } },
               "@keyframes seidarWalletCardInL": { from: { transform: "translateX(0.5rem)" }, to: { transform: "translateX(0)" } },
-              animation: `${placement === "left-start" ? "seidarWalletCardInL" : "seidarWalletCardInR"} 340ms cubic-bezier(0.2, 0.8, 0.2, 1)`,
+              animation: `${placement === "left-start" ? "seidarWalletCardInL" : "seidarWalletCardInR"} 280ms cubic-bezier(0.2, 0.8, 0.2, 1)`,
             }}
           >
             {address && (
               <Box
                 sx={(t) => ({
-                  width: "16.5rem",
-                  p: "0.875rem 1rem",
+                  width: "18rem",
+                  p: "1rem 1.125rem",
                   borderRadius: "1rem",
-                  backgroundColor: t.palette.surfaceBg.section,
-                  border: `0.0625rem solid ${t.palette.overlay.white08}`,
-                  boxShadow: "0 1rem 2.5rem rgba(0, 0, 0, 0.45)",
+                  backgroundColor: t.palette.surfaceBg.softInset,
+                  border: `0.0625rem solid ${t.palette.overlay.white10}`,
+                  boxShadow: "0 1.25rem 3rem rgba(0, 0, 0, 0.55)",
                   display: "flex",
                   flexDirection: "column",
-                  gap: "0.75rem",
+                  gap: "0.875rem",
                 })}
               >
                 <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", minWidth: 0 }}>
-                    <Avatar address={address} size="1.75rem" />
+                  <Box sx={{ display: "flex", alignItems: "center", gap: "0.5625rem", minWidth: 0 }}>
+                    <Avatar address={address} size="2rem" />
                     <Box sx={{ minWidth: 0 }}>
-                      <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "common.black", lineHeight: 1.25 }} noWrap>
+                      <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "common.black", lineHeight: 1.25 }} noWrap>
                         {label ?? shortAddress(address, 4, 4)}
                       </Typography>
                       {label && (
@@ -282,94 +511,85 @@ export function WalletHoverCard({
                   <FollowButton address={address} compact />
                 </Box>
 
-                <Box
-                  sx={{
-                    display: "grid",
-                    gridTemplateColumns: "1fr 1fr",
-                    gap: "0.625rem",
-                    p: "0.625rem 0.75rem",
-                    borderRadius: "0.75rem",
-                    backgroundColor: "overlay.white04",
-                    border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
-                  }}
-                >
+                <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.875rem 1rem", pt: "0.125rem" }}>
                   <Box>
-                    <Typography sx={{ fontSize: "0.6875rem", color: "grey.200" }}>Holdings</Typography>
-                    <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
-                      {holdUsd != null ? compactUsd(holdUsd) : holder ? compactNum(holder.balance) : "—"}
-                    </Typography>
-                    {holder?.pct != null && (
-                      <Typography sx={{ fontSize: "0.6875rem", color: "grey.200" }}>
-                        {holder.pct < 0.01 ? "<0.01%" : `${holder.pct.toFixed(2)}%`}
+                    <Typography sx={{ fontSize: "0.75rem", color: "grey.200", mb: "0.2rem" }}>Holdings</Typography>
+                    {loading && holdingsUsd == null ? (
+                      <Shimmer on width="4.5rem" height="1.25rem" />
+                    ) : (
+                      <Typography sx={{ fontSize: "1rem", fontWeight: 700, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+                        {holdingsUsd != null ? (holdingsUsd > 0 ? compactUsd(holdingsUsd) : "$0.00") : "—"}
                       </Typography>
                     )}
                   </Box>
+
                   <Box>
-                    <Typography sx={{ fontSize: "0.6875rem", color: "grey.200" }}>PnL</Typography>
-                    <Typography
-                      sx={{
-                        fontSize: "0.875rem",
-                        fontWeight: 700,
-                        fontVariantNumeric: "tabular-nums",
-                        color: pnl == null ? "grey.200" : pnl >= 0 ? UP : DOWN,
-                      }}
-                    >
-                      {pnl == null ? "—" : `${pnl >= 0 ? "+" : "−"}${compactUsd(Math.abs(pnl))}`}
-                    </Typography>
+                    <Typography sx={{ fontSize: "0.75rem", color: "grey.200", mb: "0.2rem" }}>PnL</Typography>
+                    {loading && pnlUsd == null ? (
+                      <Shimmer on width="4.5rem" height="1.25rem" />
+                    ) : (
+                      <Typography sx={{ fontSize: "1rem", fontWeight: 700, color: pnlColor, fontVariantNumeric: "tabular-nums" }}>
+                        {pnlText}
+                      </Typography>
+                    )}
                   </Box>
+
                   <Box>
-                    <Typography sx={{ fontSize: "0.6875rem", color: "grey.200" }}>Bought</Typography>
-                    <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
-                      {boughtUsd > 0 ? compactUsd(boughtUsd) : "—"}
-                    </Typography>
+                    <Typography sx={{ fontSize: "0.75rem", color: "grey.200", mb: "0.2rem" }}>Win Rate</Typography>
+                    {loading ? (
+                      <Shimmer on width="3.5rem" height="1.25rem" />
+                    ) : (
+                      <Typography sx={{ fontSize: "1rem", fontWeight: 700, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+                        {winRate != null ? `${Number.isInteger(Math.round(winRate * 10) / 10) ? Math.round(winRate) : winRate.toFixed(1)}%` : "—"}
+                      </Typography>
+                    )}
                   </Box>
+
                   <Box>
-                    <Typography sx={{ fontSize: "0.6875rem", color: "grey.200" }}>Avg entry</Typography>
-                    <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
-                      {fmtPrice(trader?.avgEntry)}
-                    </Typography>
+                    <Typography sx={{ fontSize: "0.75rem", color: "grey.200", mb: "0.2rem" }}>Avg Hold Time</Typography>
+                    {loading ? (
+                      <Shimmer on width="4rem" height="1.25rem" />
+                    ) : (
+                      <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", color: "common.black" }}>
+                        <ScheduleOutlinedIcon sx={{ fontSize: "0.95rem", color: "grey.200" }} />
+                        <Typography sx={{ fontSize: "1rem", fontWeight: 700, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+                          {fmtHoldTime(avgHoldTimeMs)}
+                        </Typography>
+                      </Box>
+                    )}
                   </Box>
                 </Box>
 
-                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.375rem" }}>
-                  {onFilterWallet && (
-                    <ButtonBase
-                      onClick={() => onFilterWallet(address)}
-                      sx={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "0.25rem",
-                        height: "1.625rem",
-                        px: "0.625rem",
-                        borderRadius: "999rem",
-                        fontSize: "0.75rem",
-                        fontWeight: 500,
-                        color: "grey.200",
-                        backgroundColor: "overlay.white05",
-                        "&:hover": { color: "common.black", backgroundColor: "overlay.white10" },
-                      }}
-                    >
-                      <FilterAltOutlinedIcon sx={{ fontSize: "0.8125rem" }} />
-                      Filter trades
-                    </ButtonBase>
-                  )}
-                  {onOpenSummary && (
-                    <ButtonBase
-                      onClick={() => onOpenSummary(address)}
-                      sx={{
-                        ml: "auto",
-                        height: "1.625rem",
-                        px: "0.6875rem",
-                        borderRadius: "999rem",
-                        fontSize: "0.75rem",
-                        fontWeight: 600,
-                        color: "common.black",
-                        backgroundColor: "surfaceBg.pill",
-                        "&:hover": { backgroundColor: "overlay.white16" },
-                      }}
-                    >
-                      Summary →
-                    </ButtonBase>
+                <Box>
+                  <Typography sx={{ fontSize: "0.75rem", color: "grey.200", mb: "0.4375rem" }}>Biggest Wins</Typography>
+                  {loading ? (
+                    <Box sx={{ display: "flex", alignItems: "center" }}>
+                      {[0, 1, 2].map((i) => (
+                        <Box key={i} sx={{ ml: i ? "-0.375rem" : 0, borderRadius: "50%", border: (t) => `2px solid ${t.palette.surfaceBg.softInset}`, lineHeight: 0 }}>
+                          <Skeleton variant="circular" width="1.75rem" height="1.75rem" />
+                        </Box>
+                      ))}
+                    </Box>
+                  ) : wins.length ? (
+                    <Box sx={{ display: "flex", alignItems: "center" }}>
+                      {wins.map((w, i) => (
+                        <Tooltip key={`${w.code}:${w.issuer ?? ""}`} title={`${w.code} (+${compactUsd(w.pnlUsd)})`} arrow>
+                          <Box
+                            sx={{
+                              ml: i ? "-0.375rem" : 0,
+                              borderRadius: "50%",
+                              border: (t) => `2px solid ${t.palette.surfaceBg.softInset}`,
+                              lineHeight: 0,
+                              backgroundColor: "surfaceBg.softInset",
+                            }}
+                          >
+                            <TokenLogo code={w.code} issuer={w.issuer} size="1.75rem" />
+                          </Box>
+                        </Tooltip>
+                      ))}
+                    </Box>
+                  ) : (
+                    <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: "grey.200" }}>—</Typography>
                   )}
                 </Box>
               </Box>
@@ -657,7 +877,7 @@ export function WalletSummaryDrawer({
         },
         paper: {
           sx: {
-            width: { xs: "100%", sm: "35rem" },
+            width: { xs: "100%", sm: "41rem" },
             maxWidth: "100vw",
             backgroundColor: "surfaceBg.section",
             borderLeft: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,

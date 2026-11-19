@@ -193,6 +193,11 @@ app.get("/asset/holders", async (c) => {
   const r = await assetHolders(c.req.query("asset") ?? "");
   return c.json(r.body, r.status as 200);
 });
+app.get("/asset/wallet-summary", async (c) => {
+  const { assetWalletSummary } = await import("./asset-activity.js");
+  const r = await assetWalletSummary(c.req.query("address") ?? "");
+  return c.json(r.body, r.status as 200);
+});
 
 app.get("/prices/history", async (c) => {
   const code = c.req.query("code") ?? "";

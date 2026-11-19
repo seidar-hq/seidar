@@ -12,10 +12,12 @@ export default function Avatar({
   address,
   src,
   size,
+  animated = true,
 }: {
   address: string;
   src?: string | null;
   size: string;
+  animated?: boolean;
 }) {
   // 0: the saved picture (or DiceBear when there is none); 1: DiceBear after a broken saved
   // picture; 2: the address gradient when even DiceBear can't load.
@@ -28,8 +30,10 @@ export default function Avatar({
   return (
     <Box
       component="img"
-      src={step === 0 && src ? src : dicebearAvatar(address)}
+      src={step === 0 && src ? src : dicebearAvatar(address, animated)}
       alt=""
+      loading="lazy"
+      decoding="async"
       onError={() => setStep((s) => (s === 0 && src ? 1 : 2))}
       sx={{
         width: size,

@@ -171,7 +171,7 @@ export function useTrades(code: string, issuer: string | null, contract: string 
     };
   }, [code, issuer, contract, supported, isXlm, isUsdc]);
 
-  return { trades, loading, supported, capped, counter };
+  return useMemo(() => ({ trades, loading, supported, capped, counter }), [trades, loading, supported, capped, counter]);
 }
 
 /** Per-wallet trading summary derived from fetched DEX trades (excluding liquidity pools). */

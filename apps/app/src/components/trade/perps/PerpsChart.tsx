@@ -310,8 +310,10 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
     };
 
     const onPageScroll = () => {
-      scrolling = true;
-      if (holderRef.current) holderRef.current.style.pointerEvents = "none";
+      if (!scrolling) {
+        scrolling = true;
+        if (holderRef.current) holderRef.current.style.pointerEvents = "none";
+      }
       if (scrollTimer) clearTimeout(scrollTimer);
       scrollTimer = setTimeout(() => {
         scrolling = false;
@@ -319,7 +321,7 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
         if (!disposed && readyRef.current && holderRef.current) {
           holderRef.current.style.pointerEvents = "auto";
         }
-      }, 120);
+      }, 160);
     };
     window.addEventListener("scroll", onPageScroll, { passive: true });
 

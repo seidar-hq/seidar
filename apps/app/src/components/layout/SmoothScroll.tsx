@@ -15,25 +15,79 @@ const OVERLAY = ".MuiModal-root, .MuiPopover-root, .MuiPopper-root, .MuiDialog-r
 const TOUCH = "(pointer: coarse)";
 const IDLE_MS = 900;
 
+/** Tolerance (px) for subpixel DPI rounding on nested scroll boundaries. */
+const SCROLL_EPS = 2;
+
+function isScrollOverflow(v: string) {
+  return v === "auto" || v === "scroll" || v === "overlay";
+}
+
+/** Walk up from `target` to find the nearest inner container that can still scroll along the gesture axis. */
+function findScrollable(target: EventTarget | null, dx: number, dy: number): HTMLElement | null {
+  if (dx === 0 && dy === 0) return null;
+  let el: HTMLElement | null =
+    target instanceof Element ? (target as HTMLElement) : target instanceof Node ? target.parentElement : null;
+  const horiz = Math.abs(dx) > Math.abs(dy);
+  while (el && el !== document.body && el !== document.documentElement) {
+    if (horiz) {
+      if (el.scrollWidth > el.clientWidth + SCROLL_EPS && isScrollOverflow(getComputedStyle(el).overflowX)) {
+        const can = dx > 0 ? el.scrollLeft + el.clientWidth < el.scrollWidth - SCROLL_EPS : el.scrollLeft > SCROLL_EPS;
+        if (can) return el;
+      }
+    } else if (el.scrollHeight > el.clientHeight + SCROLL_EPS && isScrollOverflow(getComputedStyle(el).overflowY)) {
+      const can = dy > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - SCROLL_EPS : el.scrollTop > SCROLL_EPS;
+      if (can) return el;
+    }
+    el = el.parentElement;
+  }
+  return null;
+}
+
 export default function SmoothScroll() {
   const lenis = useRef<Lenis | null>(null);
   const thumb = useRef<HTMLDivElement | null>(null);
   const pathname = usePathname();
 
   useEffect(() => {
-    // Pull-to-refresh: a swipe that starts pulling down at the very top belongs to the browser for
-    // the whole gesture (returning false leaves the event unhandled, so it isn't prevented).
+    // Pull-to-refresh and nested containers: hand control directly to the browser without Lenis
+    // inertia fighting native nested scrolling.
     let native = false;
-    const handOff = ({ deltaY, event }: { deltaY: number; event: Event }) => {
-      if (!event.type.startsWith("touch")) return true;
-      if (event.type === "touchstart") {
-        native = false;
-        return true;
+    const coarse = window.matchMedia(TOUCH);
+    const stopSmooth = () => {
+      const cur = lenis.current;
+      if (cur?.isSmooth) {
+        cur.stop();
+        cur.start();
       }
-      if (event.type === "touchmove" && !native && deltaY < 0 && (lenis.current?.animatedScroll ?? window.scrollY) <= 0) native = true;
-      const handled = !native;
-      if (event.type === "touchend") native = false;
-      return handled;
+    };
+    const handOff = ({ deltaX, deltaY, event }: { deltaX: number; deltaY: number; event: Event }) => {
+      if (event.type.startsWith("touch")) {
+        if (event.type === "touchstart") {
+          native = false;
+          return true;
+        }
+        if (event.type === "touchmove" && !native) {
+          if (
+            (deltaY < 0 && (lenis.current?.animatedScroll ?? window.scrollY) <= 0) ||
+            !!findScrollable(event.target, deltaX, deltaY)
+          ) {
+            native = true;
+            stopSmooth();
+          }
+        }
+        const handled = !native;
+        if (event.type === "touchend") native = false;
+        return handled;
+      }
+      if (event.target instanceof Element && event.target.closest(OVERLAY)) {
+        stopSmooth();
+        return false;
+      }
+      if (findScrollable(event.target, deltaX, deltaY)) {
+        stopSmooth();
+        return false;
+      }
+      return true;
     };
     const l = new Lenis({
       virtualScroll: handOff,
@@ -44,7 +98,8 @@ export default function SmoothScroll() {
       syncTouchLerp: 0.075,
       touchInertiaExponent: 1.7,
       touchMultiplier: 1,
-      allowNestedScroll: true,
+      allowNestedScroll: false,
+      naiveDimensions: true,
       stopInertiaOnNavigate: true,
       prevent: (node) => !!node.closest?.(OVERLAY),
     });
@@ -54,7 +109,7 @@ export default function SmoothScroll() {
     let idle: ReturnType<typeof setTimeout> | undefined;
     const onScroll = () => {
       const el = thumb.current;
-      if (!el || !window.matchMedia(TOUCH).matches) return;
+      if (!el || !coarse.matches) return;
       const view = window.innerHeight;
       const total = document.documentElement.scrollHeight;
       if (total <= view + 1) return;

@@ -283,9 +283,9 @@ export const pinnedColumnAt = (query: string) => ({
     paddingTop: "6.9rem",
     paddingBottom: "1rem",
     overflowY: "auto",
-    // Browser default ("auto") on purpose: Lenis's allowNestedScroll (layout/SmoothScroll) scrolls this
-    // column natively while it has room and hands the wheel back to the page at its two ends. So either
-    // column can bring the footer up, and scrolling up at the page's bottom lifts it away again.
+    overscrollBehaviorY: "contain",
+    // Browser default ("auto") on purpose: SmoothScroll hands nested scrolling natively to this
+    // column while it has room and passes the wheel back to the page at its two ends.
     scrollbarWidth: "none",
     "&::-webkit-scrollbar": { display: "none" },
     "& > *": { flexShrink: 0 },

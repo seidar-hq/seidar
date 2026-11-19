@@ -3,15 +3,14 @@
 // Token page activity tabs under the chart: Holders, Traders, Trades, and My Orders.
 // Uses live Stellar Index top holders + Stellar Expert directory labels, Horizon DEX trades,
 // Horizon account offers, and Seidar wallet follow state.
-// Hovering a wallet opens WalletHoverCard (with Follow); clicking a row opens WalletSummaryDrawer.
+// Hovering a wallet name or avatar opens WalletHoverCard; clicking a row opens WalletSummaryDrawer.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
-import IconButton from "@mui/material/IconButton";
-import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import type { Theme } from "@mui/material/styles";
 import AccountBalanceWalletOutlinedIcon from "@mui/icons-material/AccountBalanceWalletOutlined";
 import FilterAltOutlinedIcon from "@mui/icons-material/FilterAltOutlined";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
@@ -20,7 +19,7 @@ import SwapVertRoundedIcon from "@mui/icons-material/SwapVertRounded";
 import TuneRoundedIcon from "@mui/icons-material/TuneRounded";
 import ConnectWalletButton from "@/components/common/ConnectWalletButton";
 import Shimmer from "@/components/common/Shimmer";
-import { compactNum, compactUsd } from "@/components/market/marketData";
+import { compactNum, compactUsd, type MarketAsset } from "@/components/market/marketData";
 import Avatar from "@/components/portfolio/Avatar";
 import { apiJson } from "@/lib/api";
 import { useFollowing } from "@/lib/follows";
@@ -59,6 +58,193 @@ function explorerOp(opId: string) {
   return `https://stellar.expert/explorer/public/op/${opId}`;
 }
 
+function fmtTableUsd(v: number): string {
+  if (!Number.isFinite(v) || Math.abs(v) < 0.005) return "$0.00";
+  if (Math.abs(v) < 1) return `$${Math.abs(v).toFixed(2)}`;
+  return compactUsd(Math.abs(v));
+}
+
+function computePnlMetrics(
+  holdAmt: number | null,
+  trader: TraderSummary | undefined,
+  priceUsd: number | null,
+): { totalPnlUsd: number; totalPnlPct: number; unrealizedUsd: number; unrealizedPct: number } {
+  const canUnrl = holdAmt != null && holdAmt > 0 && !!trader?.avgEntry && priceUsd != null && priceUsd > 0;
+  const unrealizedUsd = canUnrl ? holdAmt! * (priceUsd! - trader!.avgEntry!) : 0;
+  const unrealizedPct = canUnrl ? ((priceUsd! - trader!.avgEntry!) / trader!.avgEntry!) * 100 : 0;
+  const totalPnlUsd = (trader?.realisedPnl ?? 0) + unrealizedUsd;
+  const costBasis =
+    trader && trader.boughtUsd > 0 ? trader.boughtUsd : holdAmt && trader?.avgEntry ? holdAmt * trader.avgEntry : 0;
+  const totalPnlPct = costBasis > 0 ? (totalPnlUsd / costBasis) * 100 : (trader?.realisedPct ?? 0);
+  return { totalPnlUsd, totalPnlPct, unrealizedUsd, unrealizedPct };
+}
+
+function PnlCell({ usd, pct }: { usd: number; pct: number }) {
+  if (!Number.isFinite(usd) || Math.abs(usd) < 0.005) {
+    return (
+      <div className="seidar-pnl-cell">
+        <div className="seidar-pnl-val" data-tone="zero">
+          $0.00
+        </div>
+        <div className="seidar-pnl-pct" data-tone="zero">
+          0.00%
+        </div>
+      </div>
+    );
+  }
+  const pos = usd > 0;
+  const tone = pos ? "up" : "down";
+  const cleanPct = Number.isFinite(pct) ? Math.abs(pct) : 0;
+  return (
+    <div className="seidar-pnl-cell">
+      <div className="seidar-pnl-val" data-tone={tone}>
+        {pos ? "" : "-"}
+        {fmtTableUsd(usd)}
+      </div>
+      <div className="seidar-pnl-pct" data-tone={tone}>
+        {pos ? "▲" : "▼"} {cleanPct.toFixed(2)}%
+      </div>
+    </div>
+  );
+}
+
+const TABLE_WRAP_SX = {
+  overflowX: "auto",
+  maxHeight: "35.5rem",
+  overflowY: "auto",
+  overscrollBehaviorY: "contain",
+  "& table": {
+    width: "100%",
+    borderCollapse: "collapse",
+  },
+  "& thead": {
+    position: "sticky",
+    top: 0,
+    zIndex: 1,
+    backgroundColor: "surfaceBg.section",
+  },
+  "& th": {
+    fontSize: "0.8125rem",
+    fontWeight: 500,
+    color: "grey.200",
+    py: "0.75rem",
+    px: "0.875rem",
+    whiteSpace: "nowrap",
+    borderBottom: (t: Theme) => `0.0625rem solid ${t.palette.overlay.white08}`,
+  },
+  "& td": {
+    py: "0.75rem",
+    px: "0.875rem",
+    fontSize: "0.9375rem",
+    color: "common.black",
+    whiteSpace: "nowrap",
+    fontVariantNumeric: "tabular-nums",
+    borderBottom: (t: Theme) => `0.0625rem solid ${t.palette.overlay.white08}`,
+  },
+  "& tbody tr": {
+    transition: "background-color 120ms ease",
+  },
+  "& tbody tr[data-clickable='1']": {
+    cursor: "pointer",
+  },
+  "& tbody tr:hover": {
+    backgroundColor: "overlay.white05",
+  },
+  "& .seidar-wallet-trigger": {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "0.625rem",
+    verticalAlign: "middle",
+    cursor: "pointer",
+  },
+  "& .seidar-wallet-name": {
+    fontSize: "0.9375rem",
+    fontWeight: 600,
+    color: "grey.100",
+    borderBottom: "1px dotted rgba(255, 255, 255, 0.3)",
+    transition: "color 140ms ease, border-bottom-color 140ms ease",
+  },
+  "& .seidar-wallet-name[data-labeled='1']": {
+    color: "common.black",
+  },
+  "& .seidar-wallet-trigger:hover .seidar-wallet-name": {
+    color: "#FFFFFF",
+    borderBottomColor: "#FFFFFF",
+  },
+  "& .seidar-rank-badge": {
+    position: "absolute",
+    bottom: -2,
+    right: -4,
+    px: "0.28rem",
+    borderRadius: "999rem",
+    backgroundColor: "#262626",
+    border: "1px solid rgba(255,255,255,0.16)",
+    fontSize: "0.625rem",
+    fontWeight: 700,
+    lineHeight: 1.3,
+    color: "#FFFFFF",
+  },
+  "& .seidar-pct-pill": {
+    px: "0.4375rem",
+    py: "0.0625rem",
+    borderRadius: "999rem",
+    backgroundColor: "overlay.white08",
+    fontSize: "0.75rem",
+    color: "grey.200",
+  },
+  "& .seidar-icon-btn": {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    background: "transparent",
+    border: "none",
+    p: "0.25rem",
+    borderRadius: "999rem",
+    cursor: "pointer",
+    color: "grey.200",
+    transition: "color 120ms ease, background-color 120ms ease",
+    "&:hover": {
+      color: "common.black",
+      backgroundColor: "overlay.white08",
+    },
+    "&[data-active='1']": {
+      color: "common.black",
+    },
+  },
+  "& .seidar-pnl-cell": {
+    display: "inline-flex",
+    flexDirection: "column",
+    alignItems: "flex-end",
+    lineHeight: 1.3,
+  },
+  "& .seidar-pnl-val": {
+    fontSize: "0.9375rem",
+    fontWeight: 600,
+    "&[data-tone='up']": { color: UP },
+    "&[data-tone='down']": { color: DOWN },
+    "&[data-tone='zero']": { color: "grey.200", fontWeight: 500 },
+  },
+  "& .seidar-pnl-pct": {
+    fontSize: "0.75rem",
+    fontWeight: 500,
+    "&[data-tone='up']": { color: UP },
+    "&[data-tone='down']": { color: DOWN },
+    "&[data-tone='zero']": { color: "grey.200" },
+  },
+  "& .seidar-side-badge": {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    px: "0.5625rem",
+    py: "0.1875rem",
+    borderRadius: "0.375rem",
+    fontSize: "0.8125rem",
+    fontWeight: 600,
+    "&[data-side='buy']": { color: UP, backgroundColor: "rgba(1, 186, 100, 0.14)" },
+    "&[data-side='sell']": { color: DOWN, backgroundColor: "rgba(255, 45, 85, 0.14)" },
+  },
+} as const;
+
 /** Shared top holders fetch (cached 5m on client, 10m SWR on API). */
 export function useAssetHolders(code: string, issuer: string | null, contract: string | null) {
   const assetParam = useMemo(() => {
@@ -74,17 +260,23 @@ export function useAssetHolders(code: string, issuer: string | null, contract: s
     5 * 60_000,
   );
 
-  return {
-    holders: value?.holders ?? [],
-    holderCount: value?.holderCount ?? null,
-    totalSupply: value?.totalSupply ?? null,
-    loading: loading && !value,
-  };
+  return useMemo(
+    () => ({
+      holders: value?.holders ?? [],
+      holderCount: value?.holderCount ?? null,
+      totalSupply: value?.totalSupply ?? null,
+      loading: loading && !value,
+    }),
+    [value, loading],
+  );
 }
 
 /** Batch directory labels for wallets seen in Trades / Traders. */
 export function useDirectoryMap(addresses: string[]) {
-  const keyList = useMemo(() => [...new Set(addresses.filter((a) => /^G[A-Z2-7]{55}$/.test(a)))].slice(0, 60).sort(), [addresses]);
+  const keyList = useMemo(
+    () => [...new Set(addresses.filter((a) => /^G[A-Z2-7]{55}$/.test(a)))].slice(0, 60).sort(),
+    [addresses],
+  );
   const key = keyList.length ? `dir:${keyList.slice(0, 8).join(",")}:${keyList.length}` : null;
   const { value } = useShared<DirResp | null>(
     key,
@@ -94,14 +286,17 @@ export function useDirectoryMap(addresses: string[]) {
   return value?.directory ?? {};
 }
 
-/** Shared hover debounce state matching TokensList: smooth Fade in/out + side anchor. */
+/** Shared hover debounce state: triggers only on the wallet avatar + name element. */
 function useHoverCard<T>() {
   const [hover, setHover] = useState<{ el: HTMLElement; data: T } | null>(null);
   const [open, setOpen] = useState(false);
+  const openRef = useRef(false);
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const clearTimers = () => {
+  openRef.current = open;
+
+  const clearTimers = useCallback(() => {
     if (openTimer.current) {
       clearTimeout(openTimer.current);
       openTimer.current = null;
@@ -110,36 +305,48 @@ function useHoverCard<T>() {
       clearTimeout(closeTimer.current);
       closeTimer.current = null;
     }
-  };
+  }, []);
 
-  useEffect(() => () => clearTimers(), []);
+  useEffect(() => () => clearTimers(), [clearTimers]);
 
-  const enterTrigger = (el: HTMLElement, data: T) => {
-    const anchor = el.querySelector<HTMLElement>("[data-wallet-anchor]") ?? el;
+  const enterTrigger = useCallback(
+    (el: HTMLElement, data: T) => {
+      clearTimers();
+      if (openRef.current) {
+        setHover({ el, data });
+        return;
+      }
+      openTimer.current = setTimeout(() => {
+        openTimer.current = null;
+        openRef.current = true;
+        setHover({ el, data });
+        setOpen(true);
+      }, 200);
+    },
+    [clearTimers],
+  );
+
+  const leave = useCallback(() => {
     clearTimers();
-    if (open) {
-      setHover({ el: anchor, data });
-      return;
-    }
-    openTimer.current = setTimeout(() => {
-      setHover({ el: anchor, data });
-      setOpen(true);
-    }, 220);
-  };
+    if (!openRef.current) return;
+    closeTimer.current = setTimeout(() => {
+      closeTimer.current = null;
+      openRef.current = false;
+      setOpen(false);
+    }, 180);
+  }, [clearTimers]);
 
-  const leave = () => {
+  const enterCard = useCallback(() => {
     clearTimers();
-    closeTimer.current = setTimeout(() => setOpen(false), 200);
-  };
+  }, [clearTimers]);
 
-  const enterCard = () => {
+  const closeNow = useCallback(() => {
+    const hadTimers = !!(openTimer.current || closeTimer.current);
     clearTimers();
-  };
-
-  const closeNow = () => {
-    clearTimers();
+    if (!openRef.current && !hadTimers) return;
+    openRef.current = false;
     setOpen(false);
-  };
+  }, [clearTimers]);
 
   return { open, hover, enterTrigger, enterCard, leave, closeNow };
 }
@@ -186,29 +393,9 @@ function TableSkeleton({ rows = 6 }: { rows?: number }) {
   );
 }
 
-const headCellSx = {
-  fontSize: "0.8125rem",
-  fontWeight: 500,
-  color: "grey.200",
-  py: "0.75rem",
-  px: "0.875rem",
-  whiteSpace: "nowrap",
-  borderBottom: (t: { palette: { overlay: { white08: string } } }) => `0.0625rem solid ${t.palette.overlay.white08}`,
-};
-
-const bodyCellSx = {
-  py: "0.75rem",
-  px: "0.875rem",
-  fontSize: "0.9375rem",
-  color: "common.black",
-  whiteSpace: "nowrap",
-  fontVariantNumeric: "tabular-nums",
-  borderBottom: (t: { palette: { overlay: { white08: string } } }) => `0.0625rem solid ${t.palette.overlay.white08}`,
-};
-
 // ---------------------------------------------------------------- Holders
 
-export function HoldersTab({
+export const HoldersTab = memo(function HoldersTab({
   code,
   holders,
   holderCount,
@@ -217,6 +404,8 @@ export function HoldersTab({
   loading,
   priceUsd,
   tradersByAddress,
+  marketAssets,
+  active = true,
   onFilterTrades,
   onSelectWallet,
 }: {
@@ -228,6 +417,8 @@ export function HoldersTab({
   loading: boolean;
   priceUsd: number | null;
   tradersByAddress: Map<string, TraderSummary>;
+  marketAssets?: MarketAsset[];
+  active?: boolean;
   onFilterTrades: (address: string) => void;
   onSelectWallet: (address: string) => void;
 }) {
@@ -236,6 +427,10 @@ export function HoldersTab({
   const [knownOnly, setKnownOnly] = useState(false);
   const [followingOnly, setFollowingOnly] = useState(false);
   const { open, hover, enterTrigger, enterCard, leave, closeNow } = useHoverCard<TokenHolder>();
+
+  useEffect(() => {
+    if (!active) closeNow();
+  }, [active, closeNow]);
 
   useEffect(() => {
     if (followingOnly && viewer && following.people == null && !following.loading) void following.load();
@@ -267,7 +462,13 @@ export function HoldersTab({
     <Box>
       <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "0.625rem", px: "1.125rem", py: "0.9375rem" }}>
         <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem" }}>
-          <PillBtn active={!knownOnly && !followingOnly} onClick={() => { setKnownOnly(false); setFollowingOnly(false); }}>
+          <PillBtn
+            active={!knownOnly && !followingOnly}
+            onClick={() => {
+              setKnownOnly(false);
+              setFollowingOnly(false);
+            }}
+          >
             <TuneRoundedIcon sx={{ fontSize: "1rem" }} />
             All
           </PillBtn>
@@ -286,7 +487,19 @@ export function HoldersTab({
         )}
       </Box>
 
-      <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "1rem", px: "1.125rem", py: "0.625rem", borderTop: (t) => `0.0625rem solid ${t.palette.overlay.white08}`, borderBottom: (t) => `0.0625rem solid ${t.palette.overlay.white08}`, backgroundColor: "overlay.white02" }}>
+      <Box
+        sx={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: "1rem",
+          px: "1.125rem",
+          py: "0.625rem",
+          borderTop: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
+          borderBottom: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
+          backgroundColor: "overlay.white02",
+        }}
+      >
         <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: "common.black" }}>Top 100</Typography>
         <Typography sx={{ fontSize: "0.875rem", color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
           Holding{" "}
@@ -311,122 +524,103 @@ export function HoldersTab({
           </Typography>
         </Box>
       ) : (
-        <Box onScroll={closeNow} sx={{ overflowX: "auto", maxHeight: "36rem", overflowY: "auto" }}>
-          <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", minWidth: "42rem" }}>
-            <Box component="thead" sx={{ position: "sticky", top: 0, zIndex: 1, backgroundColor: "surfaceBg.section" }}>
-              <Box component="tr">
-                <Box component="th" sx={{ ...headCellSx, textAlign: "left" }}>Holder</Box>
-                <Box component="th" sx={{ ...headCellSx, textAlign: "left" }}>Holding</Box>
-                <Box component="th" sx={{ ...headCellSx, textAlign: "right" }}>PnL</Box>
-                <Box component="th" sx={{ ...headCellSx, textAlign: "right" }}>Bought</Box>
-                <Box component="th" sx={{ ...headCellSx, textAlign: "right" }}>Avg entry</Box>
-              </Box>
-            </Box>
-            <Box component="tbody">
+        <Box onScroll={closeNow} sx={TABLE_WRAP_SX}>
+          <table style={{ minWidth: "46rem" }}>
+            <thead>
+              <tr>
+                <th style={{ textAlign: "left" }}>Holder</th>
+                <th style={{ textAlign: "left" }}>Holding</th>
+                <th style={{ textAlign: "right" }}>PnL</th>
+                <th style={{ textAlign: "right" }}>Unrealized</th>
+                <th style={{ textAlign: "right" }}>Bought</th>
+                <th style={{ textAlign: "right" }}>Avg entry</th>
+              </tr>
+            </thead>
+            <tbody>
               {rows.map((h) => {
                 const usd = priceUsd != null ? h.balance * priceUsd : null;
                 const pct = h.pct ?? (supplyDenom && supplyDenom > 0 ? (h.balance / supplyDenom) * 100 : null);
                 const barPct = maxBal > 0 ? Math.max(4, Math.min(100, (h.balance / maxBal) * 100)) : 0;
                 const tInfo = tradersByAddress.get(h.address);
+                const pnl = computePnlMetrics(h.balance, tInfo, priceUsd);
+                const hasBought = !!(tInfo && tInfo.boughtUsd > 0);
+                const hasEntry = !!tInfo?.avgEntry;
                 return (
-                  <Box
-                    component="tr"
+                  <tr
                     key={h.address}
+                    data-clickable="1"
                     onClick={() => {
                       closeNow();
                       onSelectWallet(h.address);
                     }}
-                    sx={{ cursor: "pointer", "&:hover": { backgroundColor: "overlay.white05" }, transition: "background-color 120ms ease" }}
                   >
-                    <Box
-                      component="td"
-                      sx={bodyCellSx}
-                      onMouseEnter={(e) => enterTrigger(e.currentTarget, h)}
-                      onMouseLeave={leave}
-                    >
-                      <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>
-                        <Tooltip title="Filter trades by holder" arrow>
-                          <IconButton
-                            size="small"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              closeNow();
-                              onFilterTrades(h.address);
-                            }}
-                            sx={{ color: "grey.200", p: "0.25rem", "&:hover": { color: "common.black" } }}
-                          >
-                            <FilterAltOutlinedIcon sx={{ fontSize: "1rem" }} />
-                          </IconButton>
-                        </Tooltip>
-                        <Box data-wallet-anchor sx={{ display: "inline-flex", alignItems: "center", gap: "0.625rem" }}>
-                          <Box sx={{ position: "relative", display: "inline-flex" }}>
-                            <Avatar address={h.address} size="2rem" />
-                            <Box
-                              sx={{
-                                position: "absolute",
-                                bottom: -2,
-                                right: -4,
-                                px: "0.28rem",
-                                borderRadius: "999rem",
-                                backgroundColor: "#262626",
-                                border: "1px solid rgba(255,255,255,0.16)",
-                                fontSize: "0.625rem",
-                                fontWeight: 700,
-                                lineHeight: 1.3,
-                                color: "common.black",
-                              }}
-                            >
-                              {h.rank}
-                            </Box>
-                          </Box>
-                          <Typography
-                            component="span"
-                            sx={{
-                              fontSize: "0.9375rem",
-                              fontWeight: 600,
-                              color: h.label ? "common.black" : "grey.100",
-                              borderBottom: "1px dotted rgba(255,255,255,0.25)",
-                              "&:hover": { color: "common.black" },
-                            }}
-                          >
+                    <td>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>
+                        <button
+                          type="button"
+                          className="seidar-icon-btn"
+                          title="Filter trades by holder"
+                          aria-label="Filter trades by holder"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            closeNow();
+                            onFilterTrades(h.address);
+                          }}
+                        >
+                          <FilterAltOutlinedIcon sx={{ fontSize: "1rem" }} />
+                        </button>
+                        <span
+                          data-wallet-anchor
+                          className="seidar-wallet-trigger"
+                          onMouseEnter={(e) => enterTrigger(e.currentTarget, h)}
+                          onMouseLeave={leave}
+                        >
+                          <span style={{ position: "relative", display: "inline-flex" }}>
+                            <Avatar address={h.address} size="2rem" animated={false} />
+                            <span className="seidar-rank-badge">{h.rank}</span>
+                          </span>
+                          <span className="seidar-wallet-name" data-labeled={h.label ? "1" : undefined}>
                             {h.label ?? shortAddress(h.address, 4, 4)}
-                          </Typography>
-                        </Box>
-                      </Box>
-                    </Box>
+                          </span>
+                        </span>
+                      </div>
+                    </td>
 
-                    <Box component="td" sx={bodyCellSx}>
-                      <Box sx={{ display: "flex", flexDirection: "column", gap: "0.3rem", minWidth: "9.5rem" }}>
-                        <Box sx={{ display: "flex", alignItems: "center", gap: "0.4375rem" }}>
-                          <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
-                            {usd != null ? compactUsd(usd) : `${compactNum(h.balance)} ${code}`}
-                          </Typography>
+                    <td>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "0.3rem", minWidth: "9.5rem" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.4375rem" }}>
+                          <span style={{ fontWeight: 600 }}>
+                            {usd != null ? fmtTableUsd(usd) : `${compactNum(h.balance)} ${code}`}
+                          </span>
                           {pct != null && (
-                            <Box sx={{ px: "0.4375rem", py: "0.0625rem", borderRadius: "999rem", backgroundColor: "overlay.white08", fontSize: "0.75rem", color: "grey.200" }}>
+                            <span className="seidar-pct-pill">
                               {pct < 0.01 ? "<0.01%" : `${pct.toFixed(2)}%`}
-                            </Box>
+                            </span>
                           )}
-                        </Box>
-                        <Box sx={{ width: "7.5rem", height: "0.2rem", borderRadius: "999rem", backgroundColor: "overlay.white08", overflow: "hidden" }}>
-                          <Box sx={{ width: `${barPct}%`, height: "100%", borderRadius: "999rem", backgroundColor: "rgba(255, 255, 255, 0.58)" }} />
-                        </Box>
-                      </Box>
-                    </Box>
+                        </div>
+                        <div style={{ width: "7.5rem", height: "0.2rem", borderRadius: "999rem", backgroundColor: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
+                          <div style={{ width: `${barPct}%`, height: "100%", borderRadius: "999rem", backgroundColor: "rgba(255, 255, 255, 0.58)" }} />
+                        </div>
+                      </div>
+                    </td>
 
-                    <Box component="td" sx={{ ...bodyCellSx, textAlign: "right", color: tInfo?.realisedPnl == null ? "grey.200" : tInfo.realisedPnl >= 0 ? UP : DOWN, fontWeight: 600 }}>
-                      {tInfo?.realisedPnl == null ? "—" : `${tInfo.realisedPnl >= 0 ? "+" : "−"}${compactUsd(Math.abs(tInfo.realisedPnl))}`}
-                    </Box>
-                    <Box component="td" sx={{ ...bodyCellSx, textAlign: "right", color: tInfo && tInfo.boughtUsd > 0 ? "common.black" : "grey.200" }}>
-                      {tInfo && tInfo.boughtUsd > 0 ? compactUsd(tInfo.boughtUsd) : "—"}
-                    </Box>
-                    <Box component="td" sx={{ ...bodyCellSx, textAlign: "right", color: tInfo?.avgEntry ? "common.black" : "grey.200" }}>
-                      {fmtPrice(tInfo?.avgEntry)}
-                    </Box>
-                  </Box>
+                    <td style={{ textAlign: "right" }}>
+                      <PnlCell usd={pnl.totalPnlUsd} pct={pnl.totalPnlPct} />
+                    </td>
+                    <td style={{ textAlign: "right" }}>
+                      <PnlCell usd={pnl.unrealizedUsd} pct={pnl.unrealizedPct} />
+                    </td>
+                    <td style={{ textAlign: "right", color: hasBought ? undefined : "#9E9E9E" }}>
+                      {hasBought ? fmtTableUsd(tInfo!.boughtUsd) : "$0.00"}
+                    </td>
+                    <td style={{ textAlign: "right", color: hasEntry ? undefined : "#9E9E9E" }}>
+                      {hasEntry ? fmtPrice(tInfo!.avgEntry) : "$0.00"}
+                    </td>
+                  </tr>
                 );
               })}
-            </Box>
-          </Box>
+            </tbody>
+          </table>
         </Box>
       )}
 
@@ -438,31 +632,26 @@ export function HoldersTab({
         holder={hover?.data ?? null}
         trader={hover ? tradersByAddress.get(hover.data.address) ?? null : null}
         priceUsd={priceUsd}
+        marketAssets={marketAssets}
         placement="right-start"
         onCardEnter={enterCard}
         onCardLeave={leave}
-        onFilterWallet={(a) => {
-          closeNow();
-          onFilterTrades(a);
-        }}
-        onOpenSummary={(a) => {
-          closeNow();
-          onSelectWallet(a);
-        }}
       />
     </Box>
   );
-}
+});
 
 // ---------------------------------------------------------------- Traders
 
-export function TradersTab({
+export const TradersTab = memo(function TradersTab({
   code,
   traders,
   holdersByAddress,
   directory,
   loading,
   priceUsd,
+  marketAssets,
+  active = true,
   onFilterTrades,
   onSelectWallet,
 }: {
@@ -472,6 +661,8 @@ export function TradersTab({
   directory: Record<string, DirEntry>;
   loading: boolean;
   priceUsd: number | null;
+  marketAssets?: MarketAsset[];
+  active?: boolean;
   onFilterTrades: (address: string) => void;
   onSelectWallet: (address: string) => void;
 }) {
@@ -482,6 +673,10 @@ export function TradersTab({
   const [followingOnly, setFollowingOnly] = useState(false);
   const [stillHolding, setStillHolding] = useState(false);
   const { open, hover, enterTrigger, enterCard, leave, closeNow } = useHoverCard<TraderSummary>();
+
+  useEffect(() => {
+    if (!active) closeNow();
+  }, [active, closeNow]);
 
   useEffect(() => {
     if (followingOnly && viewer && following.people == null && !following.loading) void following.load();
@@ -509,7 +704,18 @@ export function TradersTab({
 
   return (
     <Box>
-      <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", px: "1.125rem", py: "0.9375rem", borderBottom: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
+      <Box
+        sx={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "0.5rem",
+          px: "1.125rem",
+          py: "0.9375rem",
+          borderBottom: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
+        }}
+      >
         <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem" }}>
           <PillBtn onClick={() => setSortBy(nextSort[sortBy])}>
             <TuneRoundedIcon sx={{ fontSize: "1rem" }} />
@@ -544,137 +750,105 @@ export function TradersTab({
           </Typography>
         </Box>
       ) : (
-        <Box onScroll={closeNow} sx={{ overflowX: "auto", maxHeight: "36rem", overflowY: "auto" }}>
-          <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", minWidth: "44rem" }}>
-            <Box component="thead" sx={{ position: "sticky", top: 0, zIndex: 1, backgroundColor: "surfaceBg.section" }}>
-              <Box component="tr">
-                <Box component="th" sx={{ ...headCellSx, textAlign: "left" }}>Trader</Box>
-                <Box component="th" sx={{ ...headCellSx, textAlign: "left" }}>Holding</Box>
-                <Box component="th" sx={{ ...headCellSx, textAlign: "right" }}>Realised PnL</Box>
-                <Box component="th" sx={{ ...headCellSx, textAlign: "right" }}>Bought</Box>
-                <Box component="th" sx={{ ...headCellSx, textAlign: "right" }}>Sold</Box>
-                <Box component="th" sx={{ ...headCellSx, textAlign: "right" }}>Avg entry</Box>
-              </Box>
-            </Box>
-            <Box component="tbody">
+        <Box onScroll={closeNow} sx={TABLE_WRAP_SX}>
+          <table style={{ minWidth: "48rem" }}>
+            <thead>
+              <tr>
+                <th style={{ textAlign: "left" }}>Trader</th>
+                <th style={{ textAlign: "left" }}>Holding</th>
+                <th style={{ textAlign: "right" }}>PnL</th>
+                <th style={{ textAlign: "right" }}>Unrealized</th>
+                <th style={{ textAlign: "right" }}>Bought</th>
+                <th style={{ textAlign: "right" }}>Sold</th>
+                <th style={{ textAlign: "right" }}>Avg entry</th>
+              </tr>
+            </thead>
+            <tbody>
               {rows.map((t, i) => {
                 const holder = holdersByAddress.get(t.address);
+                const holdAmt = holder ? holder.balance : null;
                 const holdUsd = holder && priceUsd != null ? holder.balance * priceUsd : null;
                 const dLabel = directory[t.address]?.label ?? holder?.label ?? null;
+                const pnl = computePnlMetrics(holdAmt, t, priceUsd);
+                const hasBought = t.boughtUsd > 0;
+                const hasSold = t.soldUsd > 0;
+                const hasEntry = !!t.avgEntry;
                 return (
-                  <Box
-                    component="tr"
+                  <tr
                     key={t.address}
+                    data-clickable="1"
                     onClick={() => {
                       closeNow();
                       onSelectWallet(t.address);
                     }}
-                    sx={{ cursor: "pointer", "&:hover": { backgroundColor: "overlay.white05" }, transition: "background-color 120ms ease" }}
                   >
-                    <Box
-                      component="td"
-                      sx={bodyCellSx}
-                      onMouseEnter={(e) => enterTrigger(e.currentTarget, t)}
-                      onMouseLeave={leave}
-                    >
-                      <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>
-                        <Tooltip title="Filter trades by trader" arrow>
-                          <IconButton
-                            size="small"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              closeNow();
-                              onFilterTrades(t.address);
-                            }}
-                            sx={{ color: "grey.200", p: "0.25rem", "&:hover": { color: "common.black" } }}
-                          >
-                            <FilterAltOutlinedIcon sx={{ fontSize: "1rem" }} />
-                          </IconButton>
-                        </Tooltip>
-                        <Box data-wallet-anchor sx={{ display: "inline-flex", alignItems: "center", gap: "0.625rem" }}>
-                          <Box sx={{ position: "relative", display: "inline-flex" }}>
-                            <Avatar address={t.address} size="2rem" />
-                            <Box
-                              sx={{
-                                position: "absolute",
-                                bottom: -2,
-                                right: -4,
-                                px: "0.28rem",
-                                borderRadius: "999rem",
-                                backgroundColor: "#262626",
-                                border: "1px solid rgba(255,255,255,0.16)",
-                                fontSize: "0.625rem",
-                                fontWeight: 700,
-                                lineHeight: 1.3,
-                                color: "common.black",
-                              }}
-                            >
-                              {i + 1}
-                            </Box>
-                          </Box>
-                          <Typography
-                            component="span"
-                            sx={{
-                              fontSize: "0.9375rem",
-                              fontWeight: 600,
-                              color: dLabel ? "common.black" : "grey.100",
-                              borderBottom: "1px dotted rgba(255,255,255,0.25)",
-                              "&:hover": { color: "common.black" },
-                            }}
-                          >
+                    <td>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>
+                        <button
+                          type="button"
+                          className="seidar-icon-btn"
+                          title="Filter trades by trader"
+                          aria-label="Filter trades by trader"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            closeNow();
+                            onFilterTrades(t.address);
+                          }}
+                        >
+                          <FilterAltOutlinedIcon sx={{ fontSize: "1rem" }} />
+                        </button>
+                        <span
+                          data-wallet-anchor
+                          className="seidar-wallet-trigger"
+                          onMouseEnter={(e) => enterTrigger(e.currentTarget, t)}
+                          onMouseLeave={leave}
+                        >
+                          <span style={{ position: "relative", display: "inline-flex" }}>
+                            <Avatar address={t.address} size="2rem" animated={false} />
+                            <span className="seidar-rank-badge">{i + 1}</span>
+                          </span>
+                          <span className="seidar-wallet-name" data-labeled={dLabel ? "1" : undefined}>
                             {dLabel ?? shortAddress(t.address, 4, 4)}
-                          </Typography>
-                        </Box>
-                      </Box>
-                    </Box>
+                          </span>
+                        </span>
+                      </div>
+                    </td>
 
-                    <Box component="td" sx={bodyCellSx}>
-                      {holdUsd != null ? (
-                        <Box sx={{ display: "flex", alignItems: "center", gap: "0.4375rem" }}>
-                          <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black" }}>{compactUsd(holdUsd)}</Typography>
+                    <td>
+                      {holdUsd != null && holdUsd > 0 ? (
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.4375rem" }}>
+                          <span style={{ fontWeight: 600 }}>{fmtTableUsd(holdUsd)}</span>
                           {holder?.pct != null && (
-                            <Box sx={{ px: "0.4375rem", py: "0.0625rem", borderRadius: "999rem", backgroundColor: "overlay.white08", fontSize: "0.75rem", color: "grey.200" }}>
+                            <span className="seidar-pct-pill">
                               {holder.pct < 0.01 ? "<0.01%" : `${holder.pct.toFixed(2)}%`}
-                            </Box>
+                            </span>
                           )}
-                        </Box>
+                        </div>
                       ) : (
-                        <Typography sx={{ fontSize: "0.9375rem", color: "grey.200" }}>—</Typography>
+                        <span style={{ color: "#9E9E9E" }}>$0.00</span>
                       )}
-                    </Box>
+                    </td>
 
-                    <Box component="td" sx={{ ...bodyCellSx, textAlign: "right" }}>
-                      {t.realisedPnl != null ? (
-                        <Box>
-                          <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: t.realisedPnl >= 0 ? UP : DOWN }}>
-                            {t.realisedPnl >= 0 ? "+" : "−"}
-                            {compactUsd(Math.abs(t.realisedPnl))}
-                          </Typography>
-                          {t.realisedPct != null && (
-                            <Typography sx={{ fontSize: "0.75rem", color: t.realisedPnl >= 0 ? UP : DOWN }}>
-                              {t.realisedPct >= 0 ? "▲" : "▼"} {Math.abs(t.realisedPct).toFixed(2)}%
-                            </Typography>
-                          )}
-                        </Box>
-                      ) : (
-                        <Typography sx={{ fontSize: "0.9375rem", color: "grey.200" }}>—</Typography>
-                      )}
-                    </Box>
-
-                    <Box component="td" sx={{ ...bodyCellSx, textAlign: "right" }}>
-                      {t.boughtUsd > 0 ? compactUsd(t.boughtUsd) : "—"}
-                    </Box>
-                    <Box component="td" sx={{ ...bodyCellSx, textAlign: "right" }}>
-                      {t.soldUsd > 0 ? compactUsd(t.soldUsd) : "—"}
-                    </Box>
-                    <Box component="td" sx={{ ...bodyCellSx, textAlign: "right", color: t.avgEntry ? "common.black" : "grey.200" }}>
-                      {fmtPrice(t.avgEntry)}
-                    </Box>
-                  </Box>
+                    <td style={{ textAlign: "right" }}>
+                      <PnlCell usd={pnl.totalPnlUsd} pct={pnl.totalPnlPct} />
+                    </td>
+                    <td style={{ textAlign: "right" }}>
+                      <PnlCell usd={pnl.unrealizedUsd} pct={pnl.unrealizedPct} />
+                    </td>
+                    <td style={{ textAlign: "right", color: hasBought ? undefined : "#9E9E9E" }}>
+                      {hasBought ? fmtTableUsd(t.boughtUsd) : "$0.00"}
+                    </td>
+                    <td style={{ textAlign: "right", color: hasSold ? undefined : "#9E9E9E" }}>
+                      {hasSold ? fmtTableUsd(t.soldUsd) : "$0.00"}
+                    </td>
+                    <td style={{ textAlign: "right", color: hasEntry ? undefined : "#9E9E9E" }}>
+                      {hasEntry ? fmtPrice(t.avgEntry) : "$0.00"}
+                    </td>
+                  </tr>
                 );
               })}
-            </Box>
-          </Box>
+            </tbody>
+          </table>
         </Box>
       )}
 
@@ -686,25 +860,18 @@ export function TradersTab({
         holder={hover ? holdersByAddress.get(hover.data.address) ?? null : null}
         trader={hover?.data ?? null}
         priceUsd={priceUsd}
+        marketAssets={marketAssets}
         placement="right-start"
         onCardEnter={enterCard}
         onCardLeave={leave}
-        onFilterWallet={(a) => {
-          closeNow();
-          onFilterTrades(a);
-        }}
-        onOpenSummary={(a) => {
-          closeNow();
-          onSelectWallet(a);
-        }}
       />
     </Box>
   );
-}
+});
 
 // ---------------------------------------------------------------- Trades
 
-export function TradesTab({
+export const TradesTab = memo(function TradesTab({
   code,
   trades,
   tradersByAddress,
@@ -713,6 +880,8 @@ export function TradesTab({
   loading,
   supported,
   xlmUsd,
+  marketAssets,
+  active = true,
   walletFilter,
   onWalletFilter,
   onSelectWallet,
@@ -725,6 +894,8 @@ export function TradesTab({
   loading: boolean;
   supported: boolean;
   xlmUsd: number | null;
+  marketAssets?: MarketAsset[];
+  active?: boolean;
   walletFilter: string | null;
   onWalletFilter: (addr: string | null) => void;
   onSelectWallet: (address: string) => void;
@@ -740,9 +911,14 @@ export function TradesTab({
   const [showDate, setShowDate] = useState(false);
   const { open, hover, enterTrigger, enterCard, leave, closeNow } = useHoverCard<string>();
   const [scrolledDown, setScrolledDown] = useState(false);
+  const scrolledDownRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const latestHeadRef = useRef<string | null>(null);
   const [pendingNew, setPendingNew] = useState(0);
+
+  useEffect(() => {
+    if (!active) closeNow();
+  }, [active, closeNow]);
 
   useEffect(() => {
     if (followingOnly && viewer && following.people == null && !following.loading) void following.load();
@@ -792,7 +968,8 @@ export function TradesTab({
     return m || 1;
   }, [rows, xlmUsd]);
 
-  const activeFiltersCount = (sideFilter !== "all" ? 1 : 0) + (walletFilter ? 1 : 0) + (myWalletOnly ? 1 : 0) + (followingOnly ? 1 : 0) + (minUsd > 0 ? 1 : 0);
+  const activeFiltersCount =
+    (sideFilter !== "all" ? 1 : 0) + (walletFilter ? 1 : 0) + (myWalletOnly ? 1 : 0) + (followingOnly ? 1 : 0) + (minUsd > 0 ? 1 : 0);
 
   if (!supported) {
     return (
@@ -806,7 +983,17 @@ export function TradesTab({
 
   return (
     <Box sx={{ position: "relative" }}>
-      <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem", px: "1.125rem", py: "0.9375rem", borderBottom: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
+      <Box
+        sx={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: "0.5rem",
+          px: "1.125rem",
+          py: "0.9375rem",
+          borderBottom: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
+        }}
+      >
         <PillBtn active={showFilters || sideFilter !== "all"} onClick={() => setShowFilters((v) => !v)}>
           <TuneRoundedIcon sx={{ fontSize: "1rem" }} />
           Filters
@@ -829,10 +1016,7 @@ export function TradesTab({
           Following
         </PillBtn>
 
-        <PillBtn
-          active={minUsd > 0}
-          onClick={() => setMinUsd((v) => (v === 0 ? 100 : v === 100 ? 1000 : 0))}
-        >
+        <PillBtn active={minUsd > 0} onClick={() => setMinUsd((v) => (v === 0 ? 100 : v === 100 ? 1000 : 0))}>
           {minUsd === 0 ? "All sizes" : minUsd === 100 ? "≥ $100" : "≥ $1.00k"}
         </PillBtn>
 
@@ -894,32 +1078,46 @@ export function TradesTab({
           onScroll={(e) => {
             closeNow();
             const top = e.currentTarget.scrollTop;
-            setScrolledDown(top > 60);
+            const down = top > 60;
+            if (down !== scrolledDownRef.current) {
+              scrolledDownRef.current = down;
+              setScrolledDown(down);
+            }
             if (top <= 16 && pendingNew > 0) setPendingNew(0);
           }}
-          sx={{ overflowX: "auto", maxHeight: "36rem", overflowY: "auto" }}
+          sx={TABLE_WRAP_SX}
         >
-          <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", minWidth: "42rem" }}>
-            <Box component="thead" sx={{ position: "sticky", top: 0, zIndex: 1, backgroundColor: "surfaceBg.section" }}>
-              <Box component="tr">
-                <Box component="th" sx={{ ...headCellSx, textAlign: "left" }}>
-                  <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
-                    <ButtonBase onClick={() => setShowDate((v) => !v)} sx={{ fontSize: "0.8125rem", color: "grey.200", "&:hover": { color: "common.black" } }}>
+          <table style={{ minWidth: "42rem" }}>
+            <thead>
+              <tr>
+                <th style={{ textAlign: "left" }}>
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
+                    <button
+                      type="button"
+                      onClick={() => setShowDate((v) => !v)}
+                      style={{ background: "none", border: "none", color: "inherit", font: "inherit", cursor: "pointer", padding: 0 }}
+                    >
                       {showDate ? "Date" : "Age"}
-                    </ButtonBase>
-                    <IconButton size="small" onClick={() => setSortAsc((v) => !v)} sx={{ color: "grey.200", p: "0.15rem", "&:hover": { color: "common.black" } }}>
+                    </button>
+                    <button
+                      type="button"
+                      className="seidar-icon-btn"
+                      title="Toggle sort order"
+                      aria-label="Toggle sort order"
+                      onClick={() => setSortAsc((v) => !v)}
+                    >
                       <SwapVertRoundedIcon sx={{ fontSize: "0.95rem" }} />
-                    </IconButton>
-                  </Box>
-                </Box>
-                <Box component="th" sx={{ ...headCellSx, textAlign: "left" }}>Type</Box>
-                <Box component="th" sx={{ ...headCellSx, textAlign: "right" }}>Price</Box>
-                <Box component="th" sx={{ ...headCellSx, textAlign: "right" }}>{code}</Box>
-                <Box component="th" sx={{ ...headCellSx, textAlign: "right" }}>Volume</Box>
-                <Box component="th" sx={{ ...headCellSx, textAlign: "right" }}>Trader</Box>
-              </Box>
-            </Box>
-            <Box component="tbody">
+                    </button>
+                  </div>
+                </th>
+                <th style={{ textAlign: "left" }}>Type</th>
+                <th style={{ textAlign: "right" }}>Price</th>
+                <th style={{ textAlign: "right" }}>{code}</th>
+                <th style={{ textAlign: "right" }}>Volume</th>
+                <th style={{ textAlign: "right" }}>Trader</th>
+              </tr>
+            </thead>
+            <tbody>
               {rows.map((t) => {
                 const isBuy = t.side === "buy";
                 const pxUsd = tradeUsdPrice(t, xlmUsd);
@@ -928,64 +1126,41 @@ export function TradesTab({
                 const actor = tradeActor(t);
                 const isPool = !!actor && actor.startsWith("pool:");
                 const walletActor = actor && !isPool && /^G[A-Z2-7]{55}$/.test(actor) ? actor : null;
-                const actorLabel = walletActor ? directory[walletActor]?.label ?? holdersByAddress.get(walletActor)?.label ?? shortAddress(walletActor, 3, 3) : "AMM Pool";
+                const dLabel = walletActor ? directory[walletActor]?.label ?? holdersByAddress.get(walletActor)?.label ?? null : null;
+                const actorLabel = walletActor ? dLabel ?? shortAddress(walletActor, 3, 3) : "AMM Pool";
 
                 return (
-                  <Box
-                    component="tr"
+                  <tr
                     key={t.id}
+                    data-clickable={walletActor ? "1" : undefined}
                     onClick={() => {
                       if (!walletActor) return;
                       closeNow();
                       onSelectWallet(walletActor);
                     }}
-                    sx={{ cursor: walletActor ? "pointer" : "default", "&:hover": { backgroundColor: "overlay.white05" }, transition: "background-color 120ms ease" }}
                   >
-                    <Box component="td" sx={{ ...bodyCellSx, color: "grey.200" }}>
+                    <td style={{ color: "#9E9E9E" }}>
                       {showDate ? fmtDateTime(t.time) : fmtAge(t.time)}
-                    </Box>
+                    </td>
 
-                    <Box component="td" sx={bodyCellSx}>
-                      <Box
-                        component="span"
-                        sx={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          px: "0.5625rem",
-                          py: "0.1875rem",
-                          borderRadius: "0.375rem",
-                          fontSize: "0.8125rem",
-                          fontWeight: 600,
-                          color: isBuy ? UP : DOWN,
-                          backgroundColor: isBuy ? "rgba(1, 186, 100, 0.14)" : "rgba(255, 45, 85, 0.14)",
-                        }}
-                      >
+                    <td>
+                      <span className="seidar-side-badge" data-side={isBuy ? "buy" : "sell"}>
                         {isBuy ? "Buy" : "Sell"}
-                      </Box>
-                    </Box>
+                      </span>
+                    </td>
 
-                    <Box component="td" sx={{ ...bodyCellSx, textAlign: "right" }}>
+                    <td style={{ textAlign: "right" }}>
                       {pxUsd != null ? fmtPrice(pxUsd) : `${t.price.toPrecision(4)} ${t.counter}`}
-                    </Box>
+                    </td>
 
-                    <Box component="td" sx={{ ...bodyCellSx, textAlign: "right", color: "grey.100" }}>
+                    <td style={{ textAlign: "right", color: "#F5F5F5" }}>
                       {compactNum(t.amount)}
-                    </Box>
+                    </td>
 
-                    <Box
-                      component="td"
-                      sx={{
-                        ...bodyCellSx,
-                        textAlign: "right",
-                        fontWeight: 600,
-                        color: isBuy ? UP : DOWN,
-                        position: "relative",
-                      }}
-                    >
+                    <td style={{ textAlign: "right", fontWeight: 600, color: isBuy ? UP : DOWN, position: "relative" }}>
                       {volUsd != null && fillPct > 2 && (
-                        <Box
-                          sx={{
+                        <span
+                          style={{
                             position: "absolute",
                             top: "0.25rem",
                             bottom: "0.25rem",
@@ -996,66 +1171,64 @@ export function TradesTab({
                           }}
                         />
                       )}
-                      <Box component="span" sx={{ position: "relative" }}>
-                        {volUsd != null ? (volUsd >= 1000 ? `$${volUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : `$${volUsd.toFixed(volUsd >= 1 ? 2 : 4)}`) : `${compactNum(t.amount * t.price)} ${t.counter}`}
-                      </Box>
-                    </Box>
+                      <span style={{ position: "relative" }}>
+                        {volUsd != null
+                          ? volUsd >= 1000
+                            ? `$${volUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+                            : `$${volUsd.toFixed(volUsd >= 1 ? 2 : 4)}`
+                          : `${compactNum(t.amount * t.price)} ${t.counter}`}
+                      </span>
+                    </td>
 
-                    <Box component="td" sx={{ ...bodyCellSx, textAlign: "right" }}>
-                      <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.4375rem", justifyContent: "flex-end" }}>
+                    <td style={{ textAlign: "right" }}>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: "0.4375rem", justifyContent: "flex-end" }}>
                         {walletActor ? (
-                          <Box
-                            component="span"
+                          <span
                             data-wallet-anchor
+                            className="seidar-wallet-trigger"
                             onMouseEnter={(e) => enterTrigger(e.currentTarget, walletActor)}
                             onMouseLeave={leave}
-                            sx={{
-                              fontSize: "0.9375rem",
-                              fontWeight: 500,
-                              color: "grey.100",
-                              borderBottom: "1px dotted rgba(255,255,255,0.25)",
-                              "&:hover": { color: "common.black" },
-                            }}
                           >
-                            {actorLabel}
-                          </Box>
+                            <span className="seidar-wallet-name" data-labeled={dLabel ? "1" : undefined}>
+                              {actorLabel}
+                            </span>
+                          </span>
                         ) : (
-                          <Typography sx={{ fontSize: "0.9375rem", color: "grey.200" }}>{actorLabel}</Typography>
+                          <span style={{ color: "#9E9E9E" }}>{actorLabel}</span>
                         )}
                         {walletActor && (
-                          <Tooltip title="Filter by trader" arrow>
-                            <IconButton
-                              size="small"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onWalletFilter(walletFilter === walletActor ? null : walletActor);
-                              }}
-                              sx={{ color: walletFilter === walletActor ? "common.black" : "grey.200", p: "0.2rem", "&:hover": { color: "common.black" } }}
-                            >
-                              <FilterAltOutlinedIcon sx={{ fontSize: "0.95rem" }} />
-                            </IconButton>
-                          </Tooltip>
-                        )}
-                        <Tooltip title="View operation on Stellar Expert" arrow>
-                          <IconButton
-                            component="a"
-                            href={explorerOp(t.opId)}
-                            target="_blank"
-                            rel="noreferrer"
-                            size="small"
-                            onClick={(e) => e.stopPropagation()}
-                            sx={{ color: "grey.200", p: "0.2rem", "&:hover": { color: "common.black" } }}
+                          <button
+                            type="button"
+                            className="seidar-icon-btn"
+                            title="Filter by trader"
+                            aria-label="Filter by trader"
+                            data-active={walletFilter === walletActor ? "1" : undefined}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onWalletFilter(walletFilter === walletActor ? null : walletActor);
+                            }}
                           >
-                            <OpenInNewIcon sx={{ fontSize: "0.95rem" }} />
-                          </IconButton>
-                        </Tooltip>
-                      </Box>
-                    </Box>
-                  </Box>
+                            <FilterAltOutlinedIcon sx={{ fontSize: "0.95rem" }} />
+                          </button>
+                        )}
+                        <a
+                          className="seidar-icon-btn"
+                          href={explorerOp(t.opId)}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="View operation on Stellar Expert"
+                          aria-label="View operation on Stellar Expert"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <OpenInNewIcon sx={{ fontSize: "0.95rem" }} />
+                        </a>
+                      </div>
+                    </td>
+                  </tr>
                 );
               })}
-            </Box>
-          </Box>
+            </tbody>
+          </table>
         </Box>
       )}
 
@@ -1067,21 +1240,14 @@ export function TradesTab({
         holder={hover ? holdersByAddress.get(hover.data) ?? null : null}
         trader={hover ? tradersByAddress.get(hover.data) ?? null : null}
         priceUsd={xlmUsd != null && trades[0] ? tradeUsdPrice(trades[0], xlmUsd) : null}
+        marketAssets={marketAssets}
         placement="left-start"
         onCardEnter={enterCard}
         onCardLeave={leave}
-        onFilterWallet={(a) => {
-          closeNow();
-          onWalletFilter(a);
-        }}
-        onOpenSummary={(a) => {
-          closeNow();
-          onSelectWallet(a);
-        }}
       />
     </Box>
   );
-}
+});
 
 // ---------------------------------------------------------------- My Orders
 
@@ -1103,7 +1269,7 @@ function matchesOfferAsset(
   return side.asset_code === code && (side.asset_issuer ?? null) === issuer;
 }
 
-export function MyOrdersTab({
+export const MyOrdersTab = memo(function MyOrdersTab({
   code,
   issuer,
   contract,
@@ -1166,19 +1332,19 @@ export function MyOrdersTab({
   }
 
   return (
-    <Box sx={{ overflowX: "auto", maxHeight: "36rem", overflowY: "auto" }}>
-      <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", minWidth: "38rem" }}>
-        <Box component="thead" sx={{ position: "sticky", top: 0, zIndex: 1, backgroundColor: "surfaceBg.section" }}>
-          <Box component="tr">
-            <Box component="th" sx={{ ...headCellSx, textAlign: "left" }}>Side</Box>
-            <Box component="th" sx={{ ...headCellSx, textAlign: "left" }}>Pair</Box>
-            <Box component="th" sx={{ ...headCellSx, textAlign: "right" }}>Amount</Box>
-            <Box component="th" sx={{ ...headCellSx, textAlign: "right" }}>Offer Price</Box>
-            <Box component="th" sx={{ ...headCellSx, textAlign: "right" }}>Updated</Box>
-            <Box component="th" sx={{ ...headCellSx, textAlign: "right" }}>Offer</Box>
-          </Box>
-        </Box>
-        <Box component="tbody">
+    <Box sx={TABLE_WRAP_SX}>
+      <table style={{ minWidth: "38rem" }}>
+        <thead>
+          <tr>
+            <th style={{ textAlign: "left" }}>Side</th>
+            <th style={{ textAlign: "left" }}>Pair</th>
+            <th style={{ textAlign: "right" }}>Amount</th>
+            <th style={{ textAlign: "right" }}>Offer Price</th>
+            <th style={{ textAlign: "right" }}>Updated</th>
+            <th style={{ textAlign: "right" }}>Offer</th>
+          </tr>
+        </thead>
+        <tbody>
           {offers.map((o) => {
             const isBuy = matchesOfferAsset(o.buying, code, issuer);
             const sellCode = o.selling.asset_type === "native" ? "XLM" : (o.selling.asset_code ?? "Asset");
@@ -1187,47 +1353,41 @@ export function MyOrdersTab({
             const px = Number(o.price);
             const tokenAmt = isBuy && px > 0 ? amt * px : amt;
             return (
-              <Box component="tr" key={o.id} sx={{ "&:hover": { backgroundColor: "overlay.white05" } }}>
-                <Box component="td" sx={bodyCellSx}>
-                  <Box
-                    component="span"
-                    sx={{
-                      px: "0.5625rem",
-                      py: "0.1875rem",
-                      borderRadius: "0.375rem",
-                      fontSize: "0.8125rem",
-                      fontWeight: 600,
-                      color: isBuy ? UP : DOWN,
-                      backgroundColor: isBuy ? "rgba(1, 186, 100, 0.14)" : "rgba(255, 45, 85, 0.14)",
-                    }}
-                  >
+              <tr key={o.id}>
+                <td>
+                  <span className="seidar-side-badge" data-side={isBuy ? "buy" : "sell"}>
                     {isBuy ? "Buy" : "Sell"}
-                  </Box>
-                </Box>
-                <Box component="td" sx={bodyCellSx}>
+                  </span>
+                </td>
+                <td>
                   {code} / {isBuy ? sellCode : buyCode}
-                </Box>
-                <Box component="td" sx={{ ...bodyCellSx, textAlign: "right" }}>
+                </td>
+                <td style={{ textAlign: "right" }}>
                   {Number.isFinite(tokenAmt) ? `${compactNum(tokenAmt)} ${code}` : "—"}
-                </Box>
-                <Box component="td" sx={{ ...bodyCellSx, textAlign: "right" }}>
+                </td>
+                <td style={{ textAlign: "right" }}>
                   {Number.isFinite(px) && px > 0 ? `${(isBuy ? 1 / px : px).toPrecision(4)} ${isBuy ? sellCode : buyCode}` : "—"}
-                </Box>
-                <Box component="td" sx={{ ...bodyCellSx, textAlign: "right", color: "grey.200" }}>
+                </td>
+                <td style={{ textAlign: "right", color: "#9E9E9E" }}>
                   {o.last_modified_time ? fmtAge(Date.parse(o.last_modified_time)) : "—"}
-                </Box>
-                <Box component="td" sx={{ ...bodyCellSx, textAlign: "right" }}>
-                  <Tooltip title="View account offers on Stellar Expert" arrow>
-                    <IconButton component="a" href={explorerAccount(address!)} target="_blank" rel="noreferrer" size="small" sx={{ color: "grey.200", p: "0.25rem", "&:hover": { color: "common.black" } }}>
-                      <OpenInNewIcon sx={{ fontSize: "0.95rem" }} />
-                    </IconButton>
-                  </Tooltip>
-                </Box>
-              </Box>
+                </td>
+                <td style={{ textAlign: "right" }}>
+                  <a
+                    className="seidar-icon-btn"
+                    href={explorerAccount(address!)}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="View account offers on Stellar Expert"
+                    aria-label="View account offers on Stellar Expert"
+                  >
+                    <OpenInNewIcon sx={{ fontSize: "0.95rem" }} />
+                  </a>
+                </td>
+              </tr>
             );
           })}
-        </Box>
-      </Box>
+        </tbody>
+      </table>
     </Box>
   );
-}
+});
