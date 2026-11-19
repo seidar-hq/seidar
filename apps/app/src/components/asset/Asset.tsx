@@ -41,8 +41,9 @@ import { useWallet } from "@/wallet/WalletContext";
 import { pinnedColumnAt, usePinnedColumn } from "@/components/earn/EarnUI";
 import AssetTrade from "./AssetTrade";
 import PriceChart from "./PriceChart";
-import { HoldersTab, MyOrdersTab, TradersTab, TradesTab, useAssetHolders } from "./AssetActivity";
-import { aggregateTraders, useTrades } from "./useTrades";
+import { HoldersTab, MyOrdersTab, TradersTab, TradesTab, useAssetHolders, useDirectoryMap } from "./AssetActivity";
+import { WalletSummaryDrawer } from "./WalletSummaryDrawer";
+import { aggregateTraders, tradeActor, useTrades } from "./useTrades";
 
 type Chart = { ok?: boolean; error?: string; points?: { t: number; px: number }[]; change?: number | null; volumeUsd?: number | null };
 
@@ -85,25 +86,25 @@ function useChart(chartKey: string | null, range: string) {
 
 /** A titled section inside the page's tab card. */
 const SideCard = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <Box sx={{ display: "flex", flexDirection: "column", gap: "0.75rem", p: "0.75rem" }}>
-    <Typography sx={{ fontSize: "1.0625rem", fontWeight: 700, color: "common.black" }}>{title}</Typography>
+  <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", p: "1rem" }}>
+    <Typography sx={{ fontSize: "1.125rem", fontWeight: 700, color: "common.black" }}>{title}</Typography>
     {children}
   </Box>
 );
 
 const Line = ({ label, value, sub, busy }: { label: string; value: string; sub?: string; busy?: boolean }) => (
-  <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", py: "0.375rem", gap: "1rem" }}>
-    <Typography variant="subtitle3" color="grey.200">
+  <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", py: "0.4375rem", gap: "1rem" }}>
+    <Typography sx={{ fontSize: "0.9375rem", color: "grey.200" }}>
       {label}
     </Typography>
     <Box sx={{ textAlign: "right", flexShrink: 0, whiteSpace: "nowrap" }}>
-      <Typography sx={{ fontSize: "0.9375rem", color: "common.black", fontWeight: 500, lineHeight: 1.4 }} component="div">
+      <Typography sx={{ fontSize: "1rem", color: "common.black", fontWeight: 600, lineHeight: 1.4 }} component="div">
         <Shimmer on={!!busy} width="5rem">
           {value}
         </Shimmer>
       </Typography>
       {sub && (
-        <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>
+        <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>
           <Shimmer on={!!busy} width="3rem">
             {sub}
           </Shimmer>
@@ -240,20 +241,20 @@ function EarnWith({ code, issuer, contract }: { code: string; issuer: string | n
             <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem", minWidth: 0 }}>
               {o.legs.length > 1 ? <PairLogos legs={o.legs} size="2rem" /> : <TokenLogo code={o.legs[0].code} issuer={o.legs[0].issuer} contract={o.legs[0].contract} size="2rem" />}
               <Box sx={{ minWidth: 0 }}>
-                <Typography sx={{ fontSize: "0.9375rem", color: "common.black", fontWeight: 500 }} noWrap>
+                <Typography sx={{ fontSize: "1rem", color: "common.black", fontWeight: 600 }} noWrap>
                   {o.title}
                 </Typography>
-                <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem", mt: "0.125rem" }}>
+                <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem", mt: "0.1875rem" }}>
                   {o.protocol.logo && (
-                    <Box component="img" src={o.protocol.logo} alt="" sx={{ width: "0.9375rem", height: "0.9375rem", borderRadius: "50%", objectFit: "cover" }} />
+                    <Box component="img" src={o.protocol.logo} alt="" sx={{ width: "1rem", height: "1rem", borderRadius: "50%", objectFit: "cover" }} />
                   )}
-                  <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }} noWrap>
+                  <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }} noWrap>
                     {o.protocol.name} · {o.kind} · {o.sub}
                   </Typography>
                 </Box>
               </Box>
             </Box>
-            <Typography sx={{ fontSize: "0.9375rem", color: "green.main", flexShrink: 0 }}>{o.apy == null ? "—" : `${o.apy.toFixed(2)}% APY`}</Typography>
+            <Typography sx={{ fontSize: "1rem", fontWeight: 600, color: "green.main", flexShrink: 0 }}>{o.apy == null ? "—" : `${o.apy.toFixed(2)}% APY`}</Typography>
           </ButtonBase>
         ))
       )}
@@ -464,21 +465,21 @@ function about(code: string, a: MarketAsset | null, issuer: string | null, contr
 }
 
 const InfoRow = ({ label, tip, value, mono }: { label: string; tip?: string; value: React.ReactNode; mono?: boolean }) => (
-  <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", py: "0.4375rem" }}>
+  <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", py: "0.5rem" }}>
     <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem", minWidth: 0 }}>
-      <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }} noWrap>
+      <Typography sx={{ fontSize: "0.9375rem", color: "grey.200" }} noWrap>
         {label}
       </Typography>
       {tip && (
         <Tooltip title={tip} arrow>
-          <HelpOutlineRoundedIcon sx={{ fontSize: "0.875rem", color: "grey.200", opacity: 0.7, cursor: "help" }} />
+          <HelpOutlineRoundedIcon sx={{ fontSize: "0.9375rem", color: "grey.200", opacity: 0.7, cursor: "help" }} />
         </Tooltip>
       )}
     </Box>
     <Typography
       component="div"
       sx={{
-        fontSize: "0.875rem",
+        fontSize: "0.9375rem",
         fontWeight: 600,
         color: "common.black",
         textAlign: "right",
@@ -525,10 +526,10 @@ function OverviewTab({
   const moveLabel = ch24 == null ? "No 24h change" : ch24 >= 2 ? "Strong positive move" : ch24 > 0 ? "Positive move" : ch24 <= -2 ? "Sharp pullback" : ch24 < 0 ? "Negative move" : "Flat";
 
   const cellSx = {
-    p: "1.25rem",
+    p: "1.375rem",
     display: "flex",
     flexDirection: "column",
-    gap: "0.75rem",
+    gap: "0.875rem",
   };
   const colDivider = (t: { palette: { overlay: { white08: string } } }) => `0.0625rem solid ${t.palette.overlay.white08}`;
 
@@ -538,8 +539,8 @@ function OverviewTab({
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" } }}>
         <Box sx={{ ...cellSx, borderBottom: { xs: colDivider, md: "none" }, borderRight: { xs: "none", md: colDivider } }}>
           <Box>
-            <Typography sx={{ fontSize: "1rem", fontWeight: 600, color: "common.black" }}>Market data</Typography>
-            <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", mt: "0.125rem" }}>Live market data</Typography>
+            <Typography sx={{ fontSize: "1.125rem", fontWeight: 700, color: "common.black" }}>Market data</Typography>
+            <Typography sx={{ fontSize: "0.875rem", color: "grey.200", mt: "0.1875rem" }}>Live market data</Typography>
           </Box>
           <Box>
             <InfoRow label="Market cap" tip="Circulating supply multiplied by current USD price." value={compactUsd(a?.marketCap)} />
@@ -551,8 +552,8 @@ function OverviewTab({
 
         <Box sx={{ ...cellSx, borderBottom: { xs: colDivider, md: "none" }, borderRight: { xs: "none", md: colDivider } }}>
           <Box>
-            <Typography sx={{ fontSize: "1rem", fontWeight: 600, color: "common.black" }}>Supply</Typography>
-            <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", mt: "0.125rem" }}>Token supply</Typography>
+            <Typography sx={{ fontSize: "1.125rem", fontWeight: 700, color: "common.black" }}>Supply</Typography>
+            <Typography sx={{ fontSize: "0.875rem", color: "grey.200", mt: "0.1875rem" }}>Token supply</Typography>
           </Box>
           <Box>
             <InfoRow label="Total supply" tip="Total issued supply on Stellar." value={a ? `${compactNum(a.supply)} ${code}` : "—"} />
@@ -562,8 +563,8 @@ function OverviewTab({
 
         <Box sx={cellSx}>
           <Box>
-            <Typography sx={{ fontSize: "1rem", fontWeight: 600, color: "common.black" }}>Price extremes</Typography>
-            <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", mt: "0.125rem" }}>7-day and 24-hour extremes</Typography>
+            <Typography sx={{ fontSize: "1.125rem", fontWeight: 700, color: "common.black" }}>Price extremes</Typography>
+            <Typography sx={{ fontSize: "0.875rem", color: "grey.200", mt: "0.1875rem" }}>7-day and 24-hour extremes</Typography>
           </Box>
           <Box>
             <InfoRow label="7d high" tip="Highest daily price over the last 7 days." value={high7d != null ? priceText(high7d) : "—"} />
@@ -576,76 +577,76 @@ function OverviewTab({
 
       {/* Bottom 2-column section inside the same card: Asset snapshot, Market signals */}
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, borderTop: colDivider }}>
-        <Box sx={{ p: "1.25rem", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: "1rem", borderBottom: { xs: colDivider, md: "none" }, borderRight: { xs: "none", md: colDivider } }}>
+        <Box sx={{ p: "1.375rem", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: "1.125rem", borderBottom: { xs: colDivider, md: "none" }, borderRight: { xs: "none", md: colDivider } }}>
           <Box>
-            <Typography sx={{ fontSize: "1rem", fontWeight: 600, color: "common.black", mb: "0.5rem" }}>Asset snapshot</Typography>
-            <Typography sx={{ fontSize: "0.875rem", color: "grey.200", lineHeight: 1.55 }}>{text}</Typography>
+            <Typography sx={{ fontSize: "1.125rem", fontWeight: 700, color: "common.black", mb: "0.5rem" }}>Asset snapshot</Typography>
+            <Typography sx={{ fontSize: "0.9375rem", color: "grey.200", lineHeight: 1.6 }}>{text}</Typography>
           </Box>
-          <Box sx={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-            <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", py: "0.375rem" }}>
+          <Box sx={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
+            <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", py: "0.4375rem" }}>
               <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", color: "grey.200" }}>
-                <PublicRoundedIcon sx={{ fontSize: "1rem" }} />
-                <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }}>Category</Typography>
+                <PublicRoundedIcon sx={{ fontSize: "1.0625rem" }} />
+                <Typography sx={{ fontSize: "0.9375rem", color: "grey.200" }}>Category</Typography>
               </Box>
-              <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: "common.black" }}>
+              <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black" }}>
                 {a?.cats?.length ? a.cats.map(categoryLabel).join(", ") : "Stellar asset"}
               </Typography>
             </Box>
             {a?.domain && (
-              <Box component="a" href={`https://${a.domain}`} target="_blank" rel="noreferrer" sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", py: "0.375rem", textDecoration: "none", "&:hover .link-val": { textDecoration: "underline" } }}>
+              <Box component="a" href={`https://${a.domain}`} target="_blank" rel="noreferrer" sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", py: "0.4375rem", textDecoration: "none", "&:hover .link-val": { textDecoration: "underline" } }}>
                 <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", color: "grey.200" }}>
-                  <LanguageRoundedIcon sx={{ fontSize: "1rem" }} />
-                  <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }}>Website</Typography>
+                  <LanguageRoundedIcon sx={{ fontSize: "1.0625rem" }} />
+                  <Typography sx={{ fontSize: "0.9375rem", color: "grey.200" }}>Website</Typography>
                 </Box>
-                <Typography className="link-val" sx={{ fontSize: "0.875rem", fontWeight: 600, color: "common.black" }}>
+                <Typography className="link-val" sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black" }}>
                   {a.domain}
                 </Typography>
               </Box>
             )}
-            <Box component="a" href={expert} target="_blank" rel="noreferrer" sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", py: "0.375rem", textDecoration: "none", "&:hover .link-val": { textDecoration: "underline" } }}>
+            <Box component="a" href={expert} target="_blank" rel="noreferrer" sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", py: "0.4375rem", textDecoration: "none", "&:hover .link-val": { textDecoration: "underline" } }}>
               <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", color: "grey.200" }}>
-                <OpenInNewIcon sx={{ fontSize: "1rem" }} />
-                <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }}>Explorer</Typography>
+                <OpenInNewIcon sx={{ fontSize: "1.0625rem" }} />
+                <Typography sx={{ fontSize: "0.9375rem", color: "grey.200" }}>Explorer</Typography>
               </Box>
-              <Typography className="link-val" sx={{ fontSize: "0.875rem", fontWeight: 600, color: "common.black" }}>
+              <Typography className="link-val" sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black" }}>
                 Stellar Expert
               </Typography>
             </Box>
           </Box>
         </Box>
 
-        <Box sx={{ p: "1.25rem", display: "flex", flexDirection: "column", gap: "0.875rem" }}>
-          <Typography sx={{ fontSize: "1rem", fontWeight: 600, color: "common.black" }}>Market signals</Typography>
-          <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem", flex: 1 }}>
-            <Box sx={{ p: "0.875rem", borderRadius: "0.75rem", backgroundColor: "overlay.white04", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
-              <Typography sx={{ fontSize: "0.75rem", color: "grey.200", mb: "0.25rem" }}>24h</Typography>
-              <Typography sx={{ fontSize: "1.25rem", fontWeight: 600, color: signColor(ch24) }}>
+        <Box sx={{ p: "1.375rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
+          <Typography sx={{ fontSize: "1.125rem", fontWeight: 700, color: "common.black" }}>Market signals</Typography>
+          <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.875rem", flex: 1 }}>
+            <Box sx={{ p: "1rem", borderRadius: "0.75rem", backgroundColor: "overlay.white04", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
+              <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", mb: "0.25rem" }}>24h</Typography>
+              <Typography sx={{ fontSize: "1.375rem", fontWeight: 700, color: signColor(ch24) }}>
                 {ch24 == null ? "—" : `${ch24 >= 0 ? "+" : "−"}${Math.abs(ch24).toFixed(2)}%`}
               </Typography>
-              <Typography sx={{ fontSize: "0.75rem", color: "grey.200", mt: "0.25rem" }}>{moveLabel}</Typography>
+              <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", mt: "0.25rem" }}>{moveLabel}</Typography>
             </Box>
-            <Box sx={{ p: "0.875rem", borderRadius: "0.75rem", backgroundColor: "overlay.white04", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
-              <Typography sx={{ fontSize: "0.75rem", color: "grey.200", mb: "0.25rem" }}>Current</Typography>
-              <Typography sx={{ fontSize: "1.25rem", fontWeight: 600, color: "common.black" }}>
+            <Box sx={{ p: "1rem", borderRadius: "0.75rem", backgroundColor: "overlay.white04", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
+              <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", mb: "0.25rem" }}>Current</Typography>
+              <Typography sx={{ fontSize: "1.375rem", fontWeight: 700, color: "common.black" }}>
                 {price != null ? priceText(price) : "—"}
               </Typography>
-              <Typography sx={{ fontSize: "0.75rem", color: "grey.200", mt: "0.25rem" }}>{posLabel}</Typography>
+              <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", mt: "0.25rem" }}>{posLabel}</Typography>
             </Box>
-            <Box sx={{ p: "0.875rem", borderRadius: "0.75rem", backgroundColor: "overlay.white04", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
-              <Typography sx={{ fontSize: "0.75rem", color: "grey.200", mb: "0.25rem" }}>Day high</Typography>
-              <Typography sx={{ fontSize: "1.25rem", fontWeight: 600, color: "common.black" }}>
+            <Box sx={{ p: "1rem", borderRadius: "0.75rem", backgroundColor: "overlay.white04", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
+              <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", mb: "0.25rem" }}>Day high</Typography>
+              <Typography sx={{ fontSize: "1.375rem", fontWeight: 700, color: "common.black" }}>
                 {today ? priceText(today.high) : "—"}
               </Typography>
-              <Typography sx={{ fontSize: "0.75rem", color: "grey.200", mt: "0.25rem" }}>
+              <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", mt: "0.25rem" }}>
                 {highPct != null ? `${Math.max(0, highPct).toFixed(1)}% above now` : "24h peak"}
               </Typography>
             </Box>
-            <Box sx={{ p: "0.875rem", borderRadius: "0.75rem", backgroundColor: "overlay.white04", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
-              <Typography sx={{ fontSize: "0.75rem", color: "grey.200", mb: "0.25rem" }}>Day low</Typography>
-              <Typography sx={{ fontSize: "1.25rem", fontWeight: 600, color: "common.black" }}>
+            <Box sx={{ p: "1rem", borderRadius: "0.75rem", backgroundColor: "overlay.white04", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
+              <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", mb: "0.25rem" }}>Day low</Typography>
+              <Typography sx={{ fontSize: "1.375rem", fontWeight: 700, color: "common.black" }}>
                 {today ? priceText(today.low) : "—"}
               </Typography>
-              <Typography sx={{ fontSize: "0.75rem", color: "grey.200", mt: "0.25rem" }}>
+              <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", mt: "0.25rem" }}>
                 {lowPct != null ? `${Math.max(0, lowPct).toFixed(1)}% below now` : "24h trough"}
               </Typography>
             </Box>
@@ -770,14 +771,14 @@ function Tabs({
         role="tab"
         aria-selected={active}
         sx={{
-          px: "0.75rem",
-          height: "3rem",
-          fontSize: "0.9375rem",
+          px: "0.875rem",
+          height: "3.25rem",
+          fontSize: { xs: "0.9375rem", sm: "1.0625rem" },
           fontWeight: active ? 600 : 500,
           whiteSpace: "nowrap",
           display: "inline-flex",
           alignItems: "center",
-          gap: "0.375rem",
+          gap: "0.4375rem",
           color: active ? "common.black" : "grey.200",
           transition: "color 160ms ease",
           "&:hover": { color: "common.black" },
@@ -785,7 +786,7 @@ function Tabs({
       >
         <span>{t.label}</span>
         {t.id === "holders" && holdersCount != null && (
-          <Box component="span" sx={{ fontSize: "0.8125rem", fontWeight: 500, color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
+          <Box component="span" sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
             {compactNum(holdersCount)}
           </Box>
         )}
@@ -905,7 +906,17 @@ export default function Asset() {
   const holdersByAddress = useMemo(() => new Map(holdersState.holders.map((h) => [h.address, h])), [holdersState.holders]);
   const tradersByAddress = useMemo(() => new Map(traders.map((t) => [t.address, t])), [traders]);
   const holdersCount = holdersState.holderCount ?? a?.holders ?? null;
+  const dirAddresses = useMemo(() => {
+    const out = traders.slice(0, 50).map((t) => t.address);
+    for (const tr of trades.trades.slice(0, 60)) {
+      const actor = tradeActor(tr);
+      if (actor && !actor.startsWith("pool:")) out.push(actor);
+    }
+    return out;
+  }, [traders, trades.trades]);
+  const directory = useDirectoryMap(dirAddresses);
   const [walletFilter, setWalletFilter] = useState<string | null>(null);
+  const [selectedWallet, setSelectedWallet] = useState<string | null>(null);
   const day = useChart(chartKey, "1d");
   const today = day.points.length >= 2 ? { low: Math.min(...day.points.map((p) => p.px)), high: Math.max(...day.points.map((p) => p.px)) } : null;
   const headPrice = a?.price ?? (day.points.length ? day.points[day.points.length - 1].px : null);
@@ -944,13 +955,14 @@ export default function Asset() {
   const [tab, setTab] = useState<PageTab>("overview");
   useEffect(() => {
     setWalletFilter(null);
+    setSelectedWallet(null);
   }, [id]);
   const filterToTrades = (address: string) => {
     setWalletFilter(address);
     setTab("trades");
   };
-  // Two columns: each scrolls on its own (pinned, screen-tall), as on the vault and lending pages.
-  const mainCol = usePinnedColumn();
+  // Like Portfolio / Lend / Vaults: the page scrolls the left column and footer naturally,
+  // while the right column (Buy/Sell + News) stays pinned at screen height.
   const rightCol = usePinnedColumn();
 
   return (
@@ -966,8 +978,8 @@ export default function Asset() {
           [`@media ${TWO_COL}`]: { gridTemplateColumns: "minmax(0, 1fr) minmax(23rem, 26rem)" },
         }}
       >
-        {/* Main column: token header, chart card, unified activity & details card. */}
-        <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem", ...pinnedColumnAt(TWO_COL) }} {...mainCol}>
+        {/* Main column: scrolls naturally with the page (matching PortfolioColumns). */}
+        <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem" }}>
           <TokenHead code={code} issuer={issuer} contract={contract} a={a} busy={busy} price={headPrice} ch24={ch24} liquidityUsd={liquidityUsd} vol24h={vol24h} />
           <ChartCard code={code} chartKey={chartKey} price={headPrice} spark={a?.spark} trades={trades} />
           <Card sx={{ p: 0, overflow: "hidden" }}>
@@ -987,6 +999,7 @@ export default function Asset() {
                   priceUsd={headPrice}
                   tradersByAddress={tradersByAddress}
                   onFilterTrades={filterToTrades}
+                  onSelectWallet={setSelectedWallet}
                 />
               )}
               {tab === "traders" && (
@@ -994,21 +1007,26 @@ export default function Asset() {
                   code={code}
                   traders={traders}
                   holdersByAddress={holdersByAddress}
+                  directory={directory}
                   loading={trades.loading}
                   priceUsd={headPrice}
                   onFilterTrades={filterToTrades}
+                  onSelectWallet={setSelectedWallet}
                 />
               )}
               {tab === "trades" && (
                 <TradesTab
                   code={code}
                   trades={trades.trades}
+                  tradersByAddress={tradersByAddress}
+                  holdersByAddress={holdersByAddress}
+                  directory={directory}
                   loading={trades.loading}
                   supported={trades.supported}
                   xlmUsd={xlmUsd}
-                  holdersByAddress={holdersByAddress}
                   walletFilter={walletFilter}
                   onWalletFilter={setWalletFilter}
+                  onSelectWallet={setSelectedWallet}
                 />
               )}
               {tab === "earn" && (
@@ -1038,6 +1056,25 @@ export default function Asset() {
           <NewsCard code={code} name={a?.name ?? null} />
         </Box>
       </Box>
+
+      <WalletSummaryDrawer
+        address={selectedWallet}
+        onClose={() => setSelectedWallet(null)}
+        code={code}
+        issuer={issuer}
+        contract={contract}
+        chartKey={chartKey}
+        asset={a}
+        priceUsd={headPrice}
+        ch24={ch24}
+        xlmUsd={xlmUsd}
+        holder={selectedWallet ? holdersByAddress.get(selectedWallet) ?? null : null}
+        trader={selectedWallet ? tradersByAddress.get(selectedWallet) ?? null : null}
+        allTrades={trades.trades}
+        directoryLabel={selectedWallet ? directory[selectedWallet]?.label ?? holdersByAddress.get(selectedWallet)?.label ?? null : null}
+        supplyDenom={holdersState.totalSupply ?? a?.supply ?? null}
+        onFilterTrades={filterToTrades}
+      />
     </>
   );
 }
