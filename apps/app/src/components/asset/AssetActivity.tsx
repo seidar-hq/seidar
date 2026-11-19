@@ -94,9 +94,10 @@ export function useDirectoryMap(addresses: string[]) {
   return value?.directory ?? {};
 }
 
-/** Shared hover debounce state so moving from an address link onto the Popper keeps it open cleanly. */
+/** Shared hover debounce state matching TokensList: smooth Fade in/out + side anchor. */
 function useHoverCard<T>() {
   const [hover, setHover] = useState<{ el: HTMLElement; data: T } | null>(null);
+  const [open, setOpen] = useState(false);
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -114,28 +115,33 @@ function useHoverCard<T>() {
   useEffect(() => () => clearTimers(), []);
 
   const enterTrigger = (el: HTMLElement, data: T) => {
+    const anchor = el.querySelector<HTMLElement>("[data-wallet-anchor]") ?? el;
     clearTimers();
-    openTimer.current = setTimeout(() => setHover({ el, data }), 50);
+    if (open) {
+      setHover({ el: anchor, data });
+      return;
+    }
+    openTimer.current = setTimeout(() => {
+      setHover({ el: anchor, data });
+      setOpen(true);
+    }, 220);
   };
 
   const leave = () => {
     clearTimers();
-    closeTimer.current = setTimeout(() => setHover(null), 200);
+    closeTimer.current = setTimeout(() => setOpen(false), 200);
   };
 
   const enterCard = () => {
-    if (closeTimer.current) {
-      clearTimeout(closeTimer.current);
-      closeTimer.current = null;
-    }
+    clearTimers();
   };
 
   const closeNow = () => {
     clearTimers();
-    setHover(null);
+    setOpen(false);
   };
 
-  return { hover, enterTrigger, enterCard, leave, closeNow };
+  return { open, hover, enterTrigger, enterCard, leave, closeNow };
 }
 
 const PillBtn = ({
@@ -229,7 +235,7 @@ export function HoldersTab({
   const following = useFollowing(viewer);
   const [knownOnly, setKnownOnly] = useState(false);
   const [followingOnly, setFollowingOnly] = useState(false);
-  const { hover, enterTrigger, enterCard, leave, closeNow } = useHoverCard<TokenHolder>();
+  const { open, hover, enterTrigger, enterCard, leave, closeNow } = useHoverCard<TokenHolder>();
 
   useEffect(() => {
     if (followingOnly && viewer && following.people == null && !following.loading) void following.load();
@@ -305,7 +311,7 @@ export function HoldersTab({
           </Typography>
         </Box>
       ) : (
-        <Box sx={{ overflowX: "auto", maxHeight: "36rem", overflowY: "auto" }}>
+        <Box onScroll={closeNow} sx={{ overflowX: "auto", maxHeight: "36rem", overflowY: "auto" }}>
           <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", minWidth: "42rem" }}>
             <Box component="thead" sx={{ position: "sticky", top: 0, zIndex: 1, backgroundColor: "surfaceBg.section" }}>
               <Box component="tr">
@@ -352,7 +358,7 @@ export function HoldersTab({
                             <FilterAltOutlinedIcon sx={{ fontSize: "1rem" }} />
                           </IconButton>
                         </Tooltip>
-                        <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.625rem" }}>
+                        <Box data-wallet-anchor sx={{ display: "inline-flex", alignItems: "center", gap: "0.625rem" }}>
                           <Box sx={{ position: "relative", display: "inline-flex" }}>
                             <Avatar address={h.address} size="2rem" />
                             <Box
@@ -425,12 +431,14 @@ export function HoldersTab({
       )}
 
       <WalletHoverCard
+        open={open}
         anchorEl={hover?.el ?? null}
         address={hover?.data.address ?? null}
         label={hover?.data.label}
         holder={hover?.data ?? null}
         trader={hover ? tradersByAddress.get(hover.data.address) ?? null : null}
         priceUsd={priceUsd}
+        placement="right-start"
         onCardEnter={enterCard}
         onCardLeave={leave}
         onFilterWallet={(a) => {
@@ -473,7 +481,7 @@ export function TradersTab({
   const [knownOnly, setKnownOnly] = useState(false);
   const [followingOnly, setFollowingOnly] = useState(false);
   const [stillHolding, setStillHolding] = useState(false);
-  const { hover, enterTrigger, enterCard, leave, closeNow } = useHoverCard<TraderSummary>();
+  const { open, hover, enterTrigger, enterCard, leave, closeNow } = useHoverCard<TraderSummary>();
 
   useEffect(() => {
     if (followingOnly && viewer && following.people == null && !following.loading) void following.load();
@@ -536,7 +544,7 @@ export function TradersTab({
           </Typography>
         </Box>
       ) : (
-        <Box sx={{ overflowX: "auto", maxHeight: "36rem", overflowY: "auto" }}>
+        <Box onScroll={closeNow} sx={{ overflowX: "auto", maxHeight: "36rem", overflowY: "auto" }}>
           <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", minWidth: "44rem" }}>
             <Box component="thead" sx={{ position: "sticky", top: 0, zIndex: 1, backgroundColor: "surfaceBg.section" }}>
               <Box component="tr">
@@ -583,7 +591,7 @@ export function TradersTab({
                             <FilterAltOutlinedIcon sx={{ fontSize: "1rem" }} />
                           </IconButton>
                         </Tooltip>
-                        <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.625rem" }}>
+                        <Box data-wallet-anchor sx={{ display: "inline-flex", alignItems: "center", gap: "0.625rem" }}>
                           <Box sx={{ position: "relative", display: "inline-flex" }}>
                             <Avatar address={t.address} size="2rem" />
                             <Box
@@ -671,12 +679,14 @@ export function TradersTab({
       )}
 
       <WalletHoverCard
+        open={open}
         anchorEl={hover?.el ?? null}
         address={hover?.data.address ?? null}
         label={hover ? directory[hover.data.address]?.label ?? holdersByAddress.get(hover.data.address)?.label ?? null : null}
         holder={hover ? holdersByAddress.get(hover.data.address) ?? null : null}
         trader={hover?.data ?? null}
         priceUsd={priceUsd}
+        placement="right-start"
         onCardEnter={enterCard}
         onCardLeave={leave}
         onFilterWallet={(a) => {
@@ -728,7 +738,7 @@ export function TradesTab({
   const [minUsd, setMinUsd] = useState<0 | 100 | 1000>(0);
   const [sortAsc, setSortAsc] = useState(false);
   const [showDate, setShowDate] = useState(false);
-  const { hover, enterTrigger, enterCard, leave, closeNow } = useHoverCard<string>();
+  const { open, hover, enterTrigger, enterCard, leave, closeNow } = useHoverCard<string>();
   const [scrolledDown, setScrolledDown] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const latestHeadRef = useRef<string | null>(null);
@@ -882,6 +892,7 @@ export function TradesTab({
         <Box
           ref={scrollRef}
           onScroll={(e) => {
+            closeNow();
             const top = e.currentTarget.scrollTop;
             setScrolledDown(top > 60);
             if (top <= 16 && pendingNew > 0) setPendingNew(0);
@@ -995,6 +1006,7 @@ export function TradesTab({
                         {walletActor ? (
                           <Box
                             component="span"
+                            data-wallet-anchor
                             onMouseEnter={(e) => enterTrigger(e.currentTarget, walletActor)}
                             onMouseLeave={leave}
                             sx={{
@@ -1048,12 +1060,14 @@ export function TradesTab({
       )}
 
       <WalletHoverCard
+        open={open}
         anchorEl={hover?.el ?? null}
         address={hover?.data ?? null}
         label={hover ? directory[hover.data]?.label ?? holdersByAddress.get(hover.data)?.label ?? null : null}
         holder={hover ? holdersByAddress.get(hover.data) ?? null : null}
         trader={hover ? tradersByAddress.get(hover.data) ?? null : null}
         priceUsd={xlmUsd != null && trades[0] ? tradeUsdPrice(trades[0], xlmUsd) : null}
+        placement="left-start"
         onCardEnter={enterCard}
         onCardLeave={leave}
         onFilterWallet={(a) => {

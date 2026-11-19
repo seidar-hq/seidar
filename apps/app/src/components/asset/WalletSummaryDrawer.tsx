@@ -10,17 +10,17 @@ import { useRouter } from "next/navigation";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Drawer from "@mui/material/Drawer";
+import Fade from "@mui/material/Fade";
 import IconButton from "@mui/material/IconButton";
 import InputBase from "@mui/material/InputBase";
 import Popper from "@mui/material/Popper";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import { useTheme } from "@mui/material/styles";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import FavoriteBorderRoundedIcon from "@mui/icons-material/FavoriteBorderRounded";
-import FavoriteRoundedIcon from "@mui/icons-material/FavoriteRounded";
 import FilterAltOutlinedIcon from "@mui/icons-material/FilterAltOutlined";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import StarBorderRoundedIcon from "@mui/icons-material/StarBorderRounded";
@@ -165,7 +165,7 @@ function useAccountTokenBalance(address: string | null, code: string, issuer: st
   return { balance, loading };
 }
 
-/** Shared Follow pill button styled for both the hover subcard and drawer. */
+/** Shared Follow pill button styled with Seidar card colors (text only, no heart icon). */
 function FollowButton({ address, compact }: { address: string; compact?: boolean }) {
   const follow = useFollow(address);
   return (
@@ -177,48 +177,47 @@ function FollowButton({ address, compact }: { address: string; compact?: boolean
       sx={{
         display: "inline-flex",
         alignItems: "center",
-        gap: "0.375rem",
-        height: compact ? "2rem" : "2.25rem",
-        px: compact ? "0.75rem" : "0.875rem",
+        justifyContent: "center",
+        height: compact ? "1.75rem" : "2.125rem",
+        px: compact ? "0.75rem" : "0.9375rem",
         borderRadius: "999rem",
-        fontSize: "0.875rem",
+        fontSize: compact ? "0.75rem" : "0.875rem",
         fontWeight: 600,
         whiteSpace: "nowrap",
         color: follow.isFollowing ? UP : "common.black",
-        backgroundColor: follow.isFollowing ? "rgba(1, 186, 100, 0.14)" : "overlay.white08",
+        backgroundColor: follow.isFollowing ? "rgba(1, 186, 100, 0.14)" : "surfaceBg.pill",
         border: (t) => `0.0625rem solid ${follow.isFollowing ? "rgba(1, 186, 100, 0.35)" : t.palette.overlay.white15}`,
         "&:hover": { backgroundColor: follow.isFollowing ? "rgba(1, 186, 100, 0.22)" : "overlay.white16" },
       }}
     >
-      {follow.isFollowing ? (
-        <FavoriteRoundedIcon sx={{ fontSize: "1rem", color: UP }} />
-      ) : (
-        <FavoriteBorderRoundedIcon sx={{ fontSize: "1rem" }} />
-      )}
       {follow.busy ? "…" : follow.isFollowing ? "Following" : "Follow"}
     </ButtonBase>
   );
 }
 
-/** Hover-triggered floating subcard (no backdrop) with Follow and quick wallet stats. */
+/** Hover-triggered floating subcard matching Seidar's Portfolio Assets card animation and palette. */
 export function WalletHoverCard({
+  open,
   anchorEl,
   address,
   label,
   holder,
   trader,
   priceUsd,
+  placement = "right-start",
   onCardEnter,
   onCardLeave,
   onFilterWallet,
   onOpenSummary,
 }: {
+  open: boolean;
   anchorEl: HTMLElement | null;
   address: string | null;
   label?: string | null;
   holder?: HolderLike | null;
   trader?: TraderSummary | null;
   priceUsd: number | null;
+  placement?: "right-start" | "left-start";
   onCardEnter: () => void;
   onCardLeave: () => void;
   onFilterWallet?: (address: string) => void;
@@ -230,140 +229,153 @@ export function WalletHoverCard({
 
   return (
     <Popper
-      open={!!(anchorEl && address)}
+      open={open && !!(anchorEl && address)}
       anchorEl={anchorEl}
-      placement="bottom-start"
+      placement={placement}
+      transition
       modifiers={[
-        { name: "offset", options: { offset: [0, 6] } },
+        { name: "offset", options: { offset: [-8, 14] } },
         { name: "preventOverflow", options: { padding: 12 } },
       ]}
       sx={{ zIndex: 1400 }}
     >
-      {address && (
-        <Box
-          onMouseEnter={onCardEnter}
-          onMouseLeave={onCardLeave}
-          onClick={(e) => e.stopPropagation()}
-          sx={{
-            width: "21rem",
-            p: "1.125rem",
-            borderRadius: "1rem",
-            backgroundColor: "#1B1E23",
-            border: (t) => `0.0625rem solid ${t.palette.overlay.white15}`,
-            boxShadow: "0 1.25rem 3rem rgba(0, 0, 0, 0.65)",
-            display: "flex",
-            flexDirection: "column",
-            gap: "1rem",
-          }}
-        >
-          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem" }}>
-            <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem", minWidth: 0 }}>
-              <Avatar address={address} size="2.25rem" />
-              <Box sx={{ minWidth: 0 }}>
-                <Typography sx={{ fontSize: "1rem", fontWeight: 700, color: "common.black" }} noWrap>
-                  {label ?? shortAddress(address, 4, 4)}
-                </Typography>
-                {label && (
-                  <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", fontFamily: "ui-monospace, monospace" }} noWrap>
-                    {shortAddress(address, 4, 4)}
-                  </Typography>
-                )}
-              </Box>
-            </Box>
-            <FollowButton address={address} compact />
-          </Box>
-
+      {({ TransitionProps }) => (
+        <Fade {...TransitionProps} timeout={{ enter: 320, exit: 220 }}>
           <Box
+            onMouseEnter={onCardEnter}
+            onMouseLeave={onCardLeave}
+            onClick={(e) => e.stopPropagation()}
             sx={{
-              display: "grid",
-              gridTemplateColumns: "1fr 1fr",
-              gap: "0.875rem",
-              p: "0.875rem",
-              borderRadius: "0.75rem",
-              backgroundColor: "overlay.white04",
-              border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
+              "@keyframes seidarWalletCardInR": { from: { transform: "translateX(-0.5rem)" }, to: { transform: "translateX(0)" } },
+              "@keyframes seidarWalletCardInL": { from: { transform: "translateX(0.5rem)" }, to: { transform: "translateX(0)" } },
+              animation: `${placement === "left-start" ? "seidarWalletCardInL" : "seidarWalletCardInR"} 340ms cubic-bezier(0.2, 0.8, 0.2, 1)`,
             }}
           >
-            <Box>
-              <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>Holdings</Typography>
-              <Typography sx={{ fontSize: "1.0625rem", fontWeight: 700, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
-                {holdUsd != null ? compactUsd(holdUsd) : holder ? compactNum(holder.balance) : "—"}
-              </Typography>
-              {holder?.pct != null && (
-                <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>
-                  {holder.pct < 0.01 ? "<0.01%" : `${holder.pct.toFixed(2)}%`} of supply
-                </Typography>
-              )}
-            </Box>
-            <Box>
-              <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>PnL</Typography>
-              <Typography
-                sx={{
-                  fontSize: "1.0625rem",
-                  fontWeight: 700,
-                  fontVariantNumeric: "tabular-nums",
-                  color: pnl == null ? "grey.200" : pnl >= 0 ? UP : DOWN,
-                }}
+            {address && (
+              <Box
+                sx={(t) => ({
+                  width: "16.5rem",
+                  p: "0.875rem 1rem",
+                  borderRadius: "1rem",
+                  backgroundColor: t.palette.surfaceBg.section,
+                  border: `0.0625rem solid ${t.palette.overlay.white08}`,
+                  boxShadow: "0 1rem 2.5rem rgba(0, 0, 0, 0.45)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.75rem",
+                })}
               >
-                {pnl == null ? "—" : `${pnl >= 0 ? "+" : "−"}${compactUsd(Math.abs(pnl))}`}
-              </Typography>
-            </Box>
-            <Box>
-              <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>Bought</Typography>
-              <Typography sx={{ fontSize: "1rem", fontWeight: 700, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
-                {boughtUsd > 0 ? compactUsd(boughtUsd) : "—"}
-              </Typography>
-            </Box>
-            <Box>
-              <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>Avg entry</Typography>
-              <Typography sx={{ fontSize: "1rem", fontWeight: 700, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
-                {fmtPrice(trader?.avgEntry)}
-              </Typography>
-            </Box>
-          </Box>
+                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", minWidth: 0 }}>
+                    <Avatar address={address} size="1.75rem" />
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "common.black", lineHeight: 1.25 }} noWrap>
+                        {label ?? shortAddress(address, 4, 4)}
+                      </Typography>
+                      {label && (
+                        <Typography sx={{ fontSize: "0.6875rem", color: "grey.200", fontFamily: "ui-monospace, monospace" }} noWrap>
+                          {shortAddress(address, 4, 4)}
+                        </Typography>
+                      )}
+                    </Box>
+                  </Box>
+                  <FollowButton address={address} compact />
+                </Box>
 
-          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
-            {onFilterWallet && (
-              <ButtonBase
-                onClick={() => onFilterWallet(address)}
-                sx={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "0.375rem",
-                  height: "2rem",
-                  px: "0.75rem",
-                  borderRadius: "999rem",
-                  fontSize: "0.8125rem",
-                  fontWeight: 500,
-                  color: "grey.200",
-                  backgroundColor: "overlay.white05",
-                  "&:hover": { color: "common.black", backgroundColor: "overlay.white10" },
-                }}
-              >
-                <FilterAltOutlinedIcon sx={{ fontSize: "0.95rem" }} />
-                Filter trades
-              </ButtonBase>
-            )}
-            {onOpenSummary && (
-              <ButtonBase
-                onClick={() => onOpenSummary(address)}
-                sx={{
-                  ml: "auto",
-                  height: "2rem",
-                  px: "0.875rem",
-                  borderRadius: "999rem",
-                  fontSize: "0.8125rem",
-                  fontWeight: 600,
-                  color: "common.black",
-                  backgroundColor: "overlay.white08",
-                  "&:hover": { backgroundColor: "overlay.white16" },
-                }}
-              >
-                View summary →
-              </ButtonBase>
+                <Box
+                  sx={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr 1fr",
+                    gap: "0.625rem",
+                    p: "0.625rem 0.75rem",
+                    borderRadius: "0.75rem",
+                    backgroundColor: "overlay.white04",
+                    border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
+                  }}
+                >
+                  <Box>
+                    <Typography sx={{ fontSize: "0.6875rem", color: "grey.200" }}>Holdings</Typography>
+                    <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+                      {holdUsd != null ? compactUsd(holdUsd) : holder ? compactNum(holder.balance) : "—"}
+                    </Typography>
+                    {holder?.pct != null && (
+                      <Typography sx={{ fontSize: "0.6875rem", color: "grey.200" }}>
+                        {holder.pct < 0.01 ? "<0.01%" : `${holder.pct.toFixed(2)}%`}
+                      </Typography>
+                    )}
+                  </Box>
+                  <Box>
+                    <Typography sx={{ fontSize: "0.6875rem", color: "grey.200" }}>PnL</Typography>
+                    <Typography
+                      sx={{
+                        fontSize: "0.875rem",
+                        fontWeight: 700,
+                        fontVariantNumeric: "tabular-nums",
+                        color: pnl == null ? "grey.200" : pnl >= 0 ? UP : DOWN,
+                      }}
+                    >
+                      {pnl == null ? "—" : `${pnl >= 0 ? "+" : "−"}${compactUsd(Math.abs(pnl))}`}
+                    </Typography>
+                  </Box>
+                  <Box>
+                    <Typography sx={{ fontSize: "0.6875rem", color: "grey.200" }}>Bought</Typography>
+                    <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+                      {boughtUsd > 0 ? compactUsd(boughtUsd) : "—"}
+                    </Typography>
+                  </Box>
+                  <Box>
+                    <Typography sx={{ fontSize: "0.6875rem", color: "grey.200" }}>Avg entry</Typography>
+                    <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+                      {fmtPrice(trader?.avgEntry)}
+                    </Typography>
+                  </Box>
+                </Box>
+
+                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.375rem" }}>
+                  {onFilterWallet && (
+                    <ButtonBase
+                      onClick={() => onFilterWallet(address)}
+                      sx={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.25rem",
+                        height: "1.625rem",
+                        px: "0.625rem",
+                        borderRadius: "999rem",
+                        fontSize: "0.75rem",
+                        fontWeight: 500,
+                        color: "grey.200",
+                        backgroundColor: "overlay.white05",
+                        "&:hover": { color: "common.black", backgroundColor: "overlay.white10" },
+                      }}
+                    >
+                      <FilterAltOutlinedIcon sx={{ fontSize: "0.8125rem" }} />
+                      Filter trades
+                    </ButtonBase>
+                  )}
+                  {onOpenSummary && (
+                    <ButtonBase
+                      onClick={() => onOpenSummary(address)}
+                      sx={{
+                        ml: "auto",
+                        height: "1.625rem",
+                        px: "0.6875rem",
+                        borderRadius: "999rem",
+                        fontSize: "0.75rem",
+                        fontWeight: 600,
+                        color: "common.black",
+                        backgroundColor: "surfaceBg.pill",
+                        "&:hover": { backgroundColor: "overlay.white16" },
+                      }}
+                    >
+                      Summary →
+                    </ButtonBase>
+                  )}
+                </Box>
+              </Box>
             )}
           </Box>
-        </Box>
+        </Fade>
       )}
     </Popper>
   );
@@ -381,6 +393,7 @@ function SummaryPriceChart({
   walletTrades: Trade[];
   xlmUsd: number | null;
 }) {
+  const theme = useTheme();
   const key = chartKey ? `chart:${range}:${chartKey}` : null;
   const { value, loading } = useShared<ChartResp | null>(
     key,
@@ -539,7 +552,7 @@ function SummaryPriceChart({
         {/* Wallet Buy (B) & Sell (S) execution markers */}
         {markers.map((m) => (
           <g key={m.id}>
-            <circle cx={m.x} cy={m.y} r="7" fill={m.side === "buy" ? UP : DOWN} stroke="#141619" strokeWidth="1.5" />
+            <circle cx={m.x} cy={m.y} r="7" fill={m.side === "buy" ? UP : DOWN} stroke={theme.palette.surfaceBg.section} strokeWidth="1.5" />
             <text x={m.x} y={m.y + 3.2} textAnchor="middle" fill="#FFFFFF" fontSize="8.5" fontWeight="700" fontFamily="Public Sans, sans-serif">
               {m.side === "buy" ? "B" : "S"}
             </text>
@@ -646,8 +659,8 @@ export function WalletSummaryDrawer({
           sx: {
             width: { xs: "100%", sm: "29rem" },
             maxWidth: "100vw",
-            backgroundColor: "#141619",
-            borderLeft: (t) => `0.0625rem solid ${t.palette.overlay.white10}`,
+            backgroundColor: "surfaceBg.section",
+            borderLeft: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
             backgroundImage: "none",
             display: "flex",
             flexDirection: "column",
