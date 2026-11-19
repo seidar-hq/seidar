@@ -530,6 +530,12 @@ app.get("/news/token", async (c) => {
   const r = await tokenNews({ code: c.req.query("code"), issuer: c.req.query("issuer"), contract: c.req.query("contract"), name: c.req.query("name") });
   return c.json(r.body, r.status as 200);
 });
+// Live DeFi feed (Portfolio Feed tab): Blend auctions/lending/rates, vaults, Zenex perps, depegs & spikes.
+app.get("/feed", async (c) => {
+  const { getLiveFeed } = await import("./feed.js");
+  const r = await getLiveFeed();
+  return c.json(r.body, r.status as 200);
+});
 app.put("/watchlist", async (c) => {
   const { saveWatchlist } = await import("./profiles.js");
   const r = await saveWatchlist(c.req.query("address") ?? "", c.req.header("authorization"), await c.req.json().catch(() => ({})));

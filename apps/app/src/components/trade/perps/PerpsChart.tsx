@@ -237,6 +237,32 @@ type CandleResp = {
   candles?: { t: number; o: number; h: number; l: number; c: number; v?: number }[];
 };
 
+function isIframeScrollOverflow(v: string): boolean {
+  return v === "auto" || v === "scroll" || v === "overlay";
+}
+
+function isIframeScrollable(target: EventTarget | null, doc: Document, dx: number, dy: number): boolean {
+  if (dx === 0 && dy === 0) return false;
+  const view = doc.defaultView ?? window;
+  const node = target && typeof target === "object" && "nodeType" in target ? (target as Node) : null;
+  let el: HTMLElement | null = node?.nodeType === 1 ? (node as HTMLElement) : node?.parentElement ?? null;
+  const horiz = Math.abs(dx) > Math.abs(dy);
+  while (el && el !== doc.body && el !== doc.documentElement) {
+    const cs = view.getComputedStyle(el);
+    if (horiz) {
+      if (el.scrollWidth > el.clientWidth + 2 && isIframeScrollOverflow(cs.overflowX)) {
+        const can = dx > 0 ? el.scrollLeft + el.clientWidth < el.scrollWidth - 2 : el.scrollLeft > 2;
+        if (can) return true;
+      }
+    } else if (el.scrollHeight > el.clientHeight + 2 && isIframeScrollOverflow(cs.overflowY)) {
+      const can = dy > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 2 : el.scrollTop > 2;
+      if (can) return true;
+    }
+    el = el.parentElement;
+  }
+  return false;
+}
+
 type SubscriberEntry = {
   symbol: string;
   resolution: string;
@@ -290,11 +316,65 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
     let idleId: number | null = null;
     let fallbackIdleTimer: ReturnType<typeof setTimeout> | null = null;
     let revealSafetyTimer: ReturnType<typeof setTimeout> | null = null;
-    let scrollTimer: ReturnType<typeof setTimeout> | null = null;
-    let scrolling = false;
+    let boundWin: Window | null = null;
+    let boundIframe: HTMLIFrameElement | null = null;
+    let mo: MutationObserver | null = null;
 
     readyRef.current = false;
     if (holderRef.current) holderRef.current.style.pointerEvents = "none";
+
+    const onIframeWheel = (e: WheelEvent) => {
+      if (disposed || e.ctrlKey) return;
+      const doc = boundIframe?.contentDocument;
+      if (doc && isIframeScrollable(e.target, doc, e.deltaX, e.deltaY)) return;
+      e.preventDefault();
+      holderRef.current?.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaX: e.deltaX,
+          deltaY: e.deltaY,
+          deltaMode: e.deltaMode,
+          ctrlKey: e.ctrlKey,
+          shiftKey: e.shiftKey,
+          altKey: e.altKey,
+          metaKey: e.metaKey,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    };
+
+    const detachIframeWheel = () => {
+      if (boundWin) {
+        try {
+          boundWin.removeEventListener("wheel", onIframeWheel, { capture: true });
+        } catch {}
+        boundWin = null;
+      }
+      if (boundIframe) {
+        boundIframe.removeEventListener("load", attachIframeWheel);
+        boundIframe = null;
+      }
+    };
+
+    function attachIframeWheel() {
+      if (disposed) return;
+      const iframe = holderRef.current?.querySelector("iframe");
+      if (!iframe) return;
+      try {
+        const cw = iframe.contentWindow;
+        if (!cw || (boundIframe === iframe && boundWin === cw)) return;
+        detachIframeWheel();
+        boundIframe = iframe;
+        boundWin = cw;
+        iframe.addEventListener("load", attachIframeWheel);
+        cw.addEventListener("wheel", onIframeWheel, { passive: false, capture: true });
+      } catch {}
+    }
+
+    if (holderRef.current && typeof MutationObserver !== "undefined") {
+      mo = new MutationObserver(() => attachIframeWheel());
+      mo.observe(holderRef.current, { childList: true, subtree: true });
+    }
 
     const markReady = () => {
       if (disposed || readyRef.current) return;
@@ -303,27 +383,12 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
         clearTimeout(revealSafetyTimer);
         revealSafetyTimer = null;
       }
-      if (holderRef.current && !scrolling) {
+      if (holderRef.current) {
         holderRef.current.style.pointerEvents = "auto";
       }
+      attachIframeWheel();
       setReady(true);
     };
-
-    const onPageScroll = () => {
-      if (!scrolling) {
-        scrolling = true;
-        if (holderRef.current) holderRef.current.style.pointerEvents = "none";
-      }
-      if (scrollTimer) clearTimeout(scrollTimer);
-      scrollTimer = setTimeout(() => {
-        scrolling = false;
-        scrollTimer = null;
-        if (!disposed && readyRef.current && holderRef.current) {
-          holderRef.current.style.pointerEvents = "auto";
-        }
-      }, 160);
-    };
-    window.addEventListener("scroll", onPageScroll, { passive: true });
 
     const pushLivePrice = (price: number) => {
       if (!Number.isFinite(price) || price <= 0) return;
@@ -628,8 +693,8 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
       if (idleId != null) win.cancelIdleCallback?.(idleId);
       if (fallbackIdleTimer) clearTimeout(fallbackIdleTimer);
       if (revealSafetyTimer) clearTimeout(revealSafetyTimer);
-      if (scrollTimer) clearTimeout(scrollTimer);
-      window.removeEventListener("scroll", onPageScroll);
+      mo?.disconnect();
+      detachIframeWheel();
       if (typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", onVisible);
       }
@@ -814,7 +879,7 @@ function TipRow({ label, value, color }: { label: string; value: string; color?:
   );
 }
 
-export default function PerpsChart({ market }: { market: PerpsMarket | null }) {
+const PerpsChart = memo(function PerpsChart({ market }: { market: PerpsMarket | null }) {
   const theme = useTheme();
   const s = market?.stats24h;
   const markPrice = market?.price?.mid ?? null;
@@ -1156,4 +1221,6 @@ export default function PerpsChart({ market }: { market: PerpsMarket | null }) {
       </Box>
     </Box>
   );
-}
+});
+
+export default PerpsChart;

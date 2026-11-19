@@ -1216,9 +1216,7 @@ export default function Asset() {
         </Box>
         {/* Right column: buy / sell and news. */}
         <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem", ...pinnedColumnAt(TWO_COL) }} {...rightCol}>
-          <Box sx={{ [`@media ${TWO_COL}`]: { mt: "2.9rem" } }}>
-            <AssetTrade code={code} issuer={issuer} contract={contract} icon={a?.icon ?? null} />
-          </Box>
+          <AssetTrade code={code} issuer={issuer} contract={contract} icon={a?.icon ?? null} />
           <NewsCard code={code} name={a?.name ?? null} />
         </Box>
       </Box>

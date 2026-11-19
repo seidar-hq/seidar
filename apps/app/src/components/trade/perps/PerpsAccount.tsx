@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -180,7 +180,7 @@ function PositionDialog({ position, market, initialMode = "close", onClose }: { 
 }
 
 /** Account summary: equity, margin used, unrealised PnL, wallet USDC and claimable credit. */
-export function AccountCard({ account, loading }: { account: PerpsAccount | null; loading: boolean }) {
+export const AccountCard = memo(function AccountCard({ account, loading }: { account: PerpsAccount | null; loading: boolean }) {
   const { isConnected } = useWallet();
   const usdc = useUsdcBalance();
   const { run, dialog } = usePerpsTx();
@@ -230,65 +230,72 @@ export function AccountCard({ account, loading }: { account: PerpsAccount | null
       {dialog}
     </Box>
   );
-}
+});
 
 /** Positions / Open Orders / Order History / Trades / Closed. */
-export default function PerpsTables({ account, market, loading }: { account: PerpsAccount | null; market: PerpsMarket | null; loading: boolean }) {
+const PerpsTables = memo(function PerpsTables({ account, market, loading }: { account: PerpsAccount | null; market: PerpsMarket | null; loading: boolean }) {
   const { isConnected } = useWallet();
   const [tab, setTab] = useState("positions");
   const [managing, setManaging] = useState<{ position: PerpsPosition; mode: Mode } | null>(null);
   const { run, dialog } = usePerpsTx();
+  const runRef = useRef(run);
+  runRef.current = run;
   const a = account;
+  const markMid = market?.price?.mid ?? null;
+  const openOrders = a?.openOrders;
 
-  const posCols: Column<PerpsPosition>[] = [
-    { id: "side", header: "Market", cell: (p) => <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}><T>XLM/USD</T><SideTag side={p.side} /></Box> },
-    { id: "size", header: "Size", cell: (p) => <Box><T>{formatAmount(p.size, 2)} XLM</T><T size="0.75rem" color="grey.200">{formatUsd(p.notional)}</T></Box>, sortValue: (p) => p.notional },
-    { id: "entry", header: "Entry", cell: (p) => <T>${fmtPx(p.entryPrice)}</T> },
-    { id: "mark", header: "Mark", cell: (p) => <T>${fmtPx(market?.price?.mid ?? p.markPrice)}</T> },
-    { id: "liq", header: "Liq. price", cell: (p) => <T color="orange.main">${fmtPx(p.liquidationPrice)}</T> },
-    { id: "margin", header: "Margin", cell: (p) => <Box><T>{formatUsd(p.margin)}</T><T size="0.75rem" color="grey.200">{p.leverage.toFixed(1)}x</T></Box> },
-    { id: "pnl", header: "Net PnL", cell: (p) => <Box><T color={pnlColor(p.netPnl)}>{formatUsd(p.netPnl)}</T><T size="0.75rem" color={pnlColor(p.netPnl)}>{p.netPnlPct.toFixed(2)}%</T></Box>, sortValue: (p) => p.netPnl },
-    {
-      id: "tpsl",
-      header: "TP / SL",
-      cell: (p) => {
-        const { tp, sl } = positionExits(a?.openOrders, p.side);
-        const exit = (label: string, prices: number[], mode: Mode, color: string) => (
-          <ButtonBase onClick={() => setManaging({ position: p, mode })} sx={{ justifyContent: "flex-start", fontSize: "0.875rem", color: prices.length ? color : "grey.200", "&:hover": { textDecoration: "underline" } }}>
-            {label} {prices.length ? prices.map((v) => `$${fmtPx(v)}`).join(", ") : "Set"}
-          </ButtonBase>
-        );
-        return (
-          <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-start" }}>
-            {exit("TP", tp, "tp", "green.main")}
-            {exit("SL", sl, "sl", "error.main")}
-          </Box>
-        );
+  const posCols = useMemo<Column<PerpsPosition>[]>(
+    () => [
+      { id: "side", header: "Market", cell: (p) => <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}><T>XLM/USD</T><SideTag side={p.side} /></Box> },
+      { id: "size", header: "Size", cell: (p) => <Box><T>{formatAmount(p.size, 2)} XLM</T><T size="0.75rem" color="grey.200">{formatUsd(p.notional)}</T></Box>, sortValue: (p) => p.notional },
+      { id: "entry", header: "Entry", cell: (p) => <T>${fmtPx(p.entryPrice)}</T> },
+      { id: "mark", header: "Mark", cell: (p) => <T>${fmtPx(markMid ?? p.markPrice)}</T> },
+      { id: "liq", header: "Liq. price", cell: (p) => <T color="orange.main">${fmtPx(p.liquidationPrice)}</T> },
+      { id: "margin", header: "Margin", cell: (p) => <Box><T>{formatUsd(p.margin)}</T><T size="0.75rem" color="grey.200">{p.leverage.toFixed(1)}x</T></Box> },
+      { id: "pnl", header: "Net PnL", cell: (p) => <Box><T color={pnlColor(p.netPnl)}>{formatUsd(p.netPnl)}</T><T size="0.75rem" color={pnlColor(p.netPnl)}>{p.netPnlPct.toFixed(2)}%</T></Box>, sortValue: (p) => p.netPnl },
+      {
+        id: "tpsl",
+        header: "TP / SL",
+        cell: (p) => {
+          const { tp, sl } = positionExits(openOrders, p.side);
+          const exit = (label: string, prices: number[], mode: Mode, color: string) => (
+            <ButtonBase onClick={() => setManaging({ position: p, mode })} sx={{ justifyContent: "flex-start", fontSize: "0.875rem", color: prices.length ? color : "grey.200", "&:hover": { textDecoration: "underline" } }}>
+              {label} {prices.length ? prices.map((v) => `$${fmtPx(v)}`).join(", ") : "Set"}
+            </ButtonBase>
+          );
+          return (
+            <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-start" }}>
+              {exit("TP", tp, "tp", "green.main")}
+              {exit("SL", sl, "sl", "error.main")}
+            </Box>
+          );
+        },
       },
-    },
-    {
-      id: "funding",
-      header: (
-        <Tooltip arrow placement="top" title="Funding accrued on this position since it last settled. Negative: you pay it from margin when the position changes or closes. Positive: you earn it, and it's paid to your claimable credit.">
-          <span>Funding</span>
-        </Tooltip>
-      ),
-      cell: (p) => <T color={p.pendingFunding > 0 ? "error.main" : p.pendingFunding < 0 ? "green.main" : "common.black"}>{p.pendingFunding > 0 ? "−" : p.pendingFunding < 0 ? "+" : ""}{formatUsd(Math.abs(p.pendingFunding))}</T>,
-    },
-    {
-      id: "actions",
-      header: "",
-      align: "right",
-      cell: (p) => (
-        <Box sx={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end" }}>
-          <Button size="small" variant="outlined" color="cancel" onClick={() => setManaging({ position: p, mode: "close" })} sx={{ borderRadius: "999rem" }}>Manage</Button>
-          <Button size="small" variant="solid" onClick={() => void run(`Close ${p.side}`, { action: "close", side: p.side })} sx={{ borderRadius: "999rem" }}>Close</Button>
-        </Box>
-      ),
-    },
-  ];
+      {
+        id: "funding",
+        header: (
+          <Tooltip arrow placement="top" title="Funding accrued on this position since it last settled. Negative: you pay it from margin when the position changes or closes. Positive: you earn it, and it's paid to your claimable credit.">
+            <span>Funding</span>
+          </Tooltip>
+        ),
+        cell: (p) => <T color={p.pendingFunding > 0 ? "error.main" : p.pendingFunding < 0 ? "green.main" : "common.black"}>{p.pendingFunding > 0 ? "−" : p.pendingFunding < 0 ? "+" : ""}{formatUsd(Math.abs(p.pendingFunding))}</T>,
+      },
+      {
+        id: "actions",
+        header: "",
+        align: "right",
+        cell: (p) => (
+          <Box sx={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end" }}>
+            <Button size="small" variant="outlined" color="cancel" onClick={() => setManaging({ position: p, mode: "close" })} sx={{ borderRadius: "999rem" }}>Manage</Button>
+            <Button size="small" variant="solid" onClick={() => void runRef.current(`Close ${p.side}`, { action: "close", side: p.side })} sx={{ borderRadius: "999rem" }}>Close</Button>
+          </Box>
+        ),
+      },
+    ],
+    [markMid, openOrders],
+  );
 
-  const orderCols = (open: boolean): Column<PerpsOrder>[] => [
+  const buildOrderCols = (open: boolean): Column<PerpsOrder>[] => [
     { id: "placed", header: "Placed", cell: (o) => <T size="0.875rem">{when(o.placedAt)}</T> },
     { id: "type", header: "Type", cell: (o) => <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}><T>{o.label}</T><SideTag side={o.side} /></Box> },
     { id: "size", header: "Size", cell: (o) => <T>{o.fullClose ? "Full position" : o.notional ? formatUsd(o.notional) : "—"}</T> },
@@ -316,12 +323,12 @@ export default function PerpsTables({ account, market, loading }: { account: Per
           cell: (o) =>
             o.expired ? (
               <Tooltip arrow placement="top" title={`Cancelling it returns what it holds: the ${formatAmount(o.execFee, 2)} USDC keeper fee${o.margin ? ` and ${formatAmount(o.margin, 2)} USDC margin` : ""}.`}>
-                <Button size="small" variant="outlined" color="cancel" onClick={() => void run(`Reclaim expired order #${o.id}`, { action: "cancel", orderId: o.id })} sx={{ borderRadius: "999rem" }}>
+                <Button size="small" variant="outlined" color="cancel" onClick={() => void runRef.current(`Reclaim expired order #${o.id}`, { action: "cancel", orderId: o.id })} sx={{ borderRadius: "999rem" }}>
                   Reclaim
                 </Button>
               </Tooltip>
             ) : (
-              <Button size="small" variant="outlined" color="cancel" onClick={() => void run(`Cancel order #${o.id}`, { action: "cancel", orderId: o.id })} sx={{ borderRadius: "999rem" }}>
+              <Button size="small" variant="outlined" color="cancel" onClick={() => void runRef.current(`Cancel order #${o.id}`, { action: "cancel", orderId: o.id })} sx={{ borderRadius: "999rem" }}>
                 Cancel
               </Button>
             ),
@@ -329,44 +336,56 @@ export default function PerpsTables({ account, market, loading }: { account: Per
       : { id: "tx", header: "Transaction", cell: (o) => <TxLink tx={o.tx} /> },
   ];
 
-  const fillCols: Column<PerpsFill>[] = [
-    { id: "at", header: "Time", cell: (f) => <T size="0.875rem">{when(f.at)}</T> },
-    { id: "side", header: "Fill", cell: (f) => <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}><T>{f.kind === "increase" ? "Open" : f.kind === "decrease" ? "Close" : f.kind}</T><SideTag side={f.side} /></Box> },
-    { id: "price", header: "Price", cell: (f) => <T>${fmtPx(f.price)}</T> },
-    { id: "size", header: "Size", cell: (f) => <T>{formatUsd(f.notional)}</T> },
-    { id: "pnl", header: "PnL", cell: (f) => <T color={pnlColor(f.pnl)}>{f.pnl ? formatUsd(f.pnl) : "—"}</T> },
-    { id: "fees", header: "Fees", cell: (f) => <T color="grey.200">{formatUsd(f.fees)}</T> },
-    { id: "tx", header: "Transaction", cell: (f) => <TxLink tx={f.tx} /> },
-  ];
+  const openOrderCols = useMemo(() => buildOrderCols(true), []);
+  const historyOrderCols = useMemo(() => buildOrderCols(false), []);
 
-  const closedCols: Column<PerpsClosed>[] = [
-    { id: "closed", header: "Closed", cell: (c) => <T size="0.875rem">{when(c.closedAt)}</T> },
-    { id: "side", header: "Side", cell: (c) => <SideTag side={c.side} /> },
-    { id: "size", header: "Size", cell: (c) => <T>{formatAmount(c.size, 2)} XLM</T> },
-    { id: "entry", header: "Entry → Exit", cell: (c) => <T>${fmtPx(c.entryPrice)} → ${fmtPx(c.exitPrice)}</T> },
-    { id: "lev", header: "Leverage", cell: (c) => <T>{c.leverage.toFixed(1)}x</T> },
-    { id: "pnl", header: "Net PnL", cell: (c) => <T color={pnlColor(c.netPnl)}>{formatUsd(c.netPnl)}</T>, sortValue: (c) => c.netPnl },
-    { id: "reason", header: "Reason", cell: (c) => <T color="grey.200">{c.reason === "user" ? "Closed" : c.reason}</T> },
-  ];
+  const fillCols = useMemo<Column<PerpsFill>[]>(
+    () => [
+      { id: "at", header: "Time", cell: (f) => <T size="0.875rem">{when(f.at)}</T> },
+      { id: "side", header: "Fill", cell: (f) => <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}><T>{f.kind === "increase" ? "Open" : f.kind === "decrease" ? "Close" : f.kind}</T><SideTag side={f.side} /></Box> },
+      { id: "price", header: "Price", cell: (f) => <T>${fmtPx(f.price)}</T> },
+      { id: "size", header: "Size", cell: (f) => <T>{formatUsd(f.notional)}</T> },
+      { id: "pnl", header: "PnL", cell: (f) => <T color={pnlColor(f.pnl)}>{f.pnl ? formatUsd(f.pnl) : "—"}</T> },
+      { id: "fees", header: "Fees", cell: (f) => <T color="grey.200">{formatUsd(f.fees)}</T> },
+      { id: "tx", header: "Transaction", cell: (f) => <TxLink tx={f.tx} /> },
+    ],
+    [],
+  );
 
-  const tabs = [
-    { id: "positions", label: `Positions${a?.positions.length ? ` (${a.positions.length})` : ""}` },
-    { id: "open", label: `Open Orders${a?.openOrders.length ? ` (${a.openOrders.filter((o) => !o.expired).length}${a.openOrders.some((o) => o.expired) ? ` · ${a.openOrders.filter((o) => o.expired).length} expired` : ""})` : ""}` },
-    { id: "history", label: "Order History" },
-    { id: "fills", label: "Trades" },
-    { id: "closed", label: "Closed" },
-  ];
+  const closedCols = useMemo<Column<PerpsClosed>[]>(
+    () => [
+      { id: "closed", header: "Closed", cell: (c) => <T size="0.875rem">{when(c.closedAt)}</T> },
+      { id: "side", header: "Side", cell: (c) => <SideTag side={c.side} /> },
+      { id: "size", header: "Size", cell: (c) => <T>{formatAmount(c.size, 2)} XLM</T> },
+      { id: "entry", header: "Entry → Exit", cell: (c) => <T>${fmtPx(c.entryPrice)} → ${fmtPx(c.exitPrice)}</T> },
+      { id: "lev", header: "Leverage", cell: (c) => <T>{c.leverage.toFixed(1)}x</T> },
+      { id: "pnl", header: "Net PnL", cell: (c) => <T color={pnlColor(c.netPnl)}>{formatUsd(c.netPnl)}</T>, sortValue: (c) => c.netPnl },
+      { id: "reason", header: "Reason", cell: (c) => <T color="grey.200">{c.reason === "user" ? "Closed" : c.reason}</T> },
+    ],
+    [],
+  );
+
+  const tabs = useMemo(
+    () => [
+      { id: "positions", label: `Positions${a?.positions.length ? ` (${a.positions.length})` : ""}`, padding: "0 0.75rem" },
+      { id: "open", label: `Open Orders${a?.openOrders.length ? ` (${a.openOrders.filter((o) => !o.expired).length}${a.openOrders.some((o) => o.expired) ? ` · ${a.openOrders.filter((o) => o.expired).length} expired` : ""})` : ""}`, padding: "0 0.75rem" },
+      { id: "history", label: "Order History", padding: "0 0.75rem" },
+      { id: "fills", label: "Trades", padding: "0 0.75rem" },
+      { id: "closed", label: "Closed", padding: "0 0.75rem" },
+    ],
+    [a?.positions.length, a?.openOrders],
+  );
   const empty = isConnected ? undefined : "Connect a wallet to see your perps activity";
   const busy = loading && !a;
 
   return (
     <Box sx={{ ...cardSx, height: "100%", minHeight: 0, boxSizing: "border-box" }}>
       <Box sx={{ alignSelf: "flex-start", maxWidth: "100%", overflowX: "auto", flexShrink: 0 }}>
-        <Tabs tabs={tabs.map((t) => ({ ...t, padding: "0 0.75rem" }))} activeTab={tab} setActiveTab={setTab} isPathProvided={false} />
+        <Tabs tabs={tabs} activeTab={tab} setActiveTab={setTab} isPathProvided={false} />
       </Box>
       {tab === "positions" && <DataTable skeletonId="perps-positions" columns={posCols} rows={a?.positions ?? []} isLoading={busy} emptyDataText={empty ?? "No open positions"} emptyMinHeight="12rem" fill getRowId={(p) => p.side} />}
-      {tab === "open" && <DataTable skeletonId="perps-open" columns={orderCols(true)} rows={a?.openOrders ?? []} isLoading={busy} emptyDataText={empty ?? "No open orders"} emptyMinHeight="12rem" fill getRowId={(o) => String(o.id)} />}
-      {tab === "history" && <DataTable skeletonId="perps-history" columns={orderCols(false)} rows={a?.orderHistory ?? []} isLoading={busy} emptyDataText={empty ?? "No orders yet"} emptyMinHeight="12rem" fill getRowId={(o) => String(o.id)} pageSize={10} />}
+      {tab === "open" && <DataTable skeletonId="perps-open" columns={openOrderCols} rows={a?.openOrders ?? []} isLoading={busy} emptyDataText={empty ?? "No open orders"} emptyMinHeight="12rem" fill getRowId={(o) => String(o.id)} />}
+      {tab === "history" && <DataTable skeletonId="perps-history" columns={historyOrderCols} rows={a?.orderHistory ?? []} isLoading={busy} emptyDataText={empty ?? "No orders yet"} emptyMinHeight="12rem" fill getRowId={(o) => String(o.id)} pageSize={10} />}
       {tab === "fills" && <DataTable skeletonId="perps-fills" columns={fillCols} rows={a?.fills ?? []} isLoading={busy} emptyDataText={empty ?? "No trades yet"} emptyMinHeight="12rem" fill getRowId={(f) => f.id} pageSize={10} />}
       {tab === "closed" && <DataTable skeletonId="perps-closed" columns={closedCols} rows={a?.closed ?? []} isLoading={busy} emptyDataText={empty ?? "No closed positions yet"} emptyMinHeight="12rem" fill getRowId={(c) => c.id} pageSize={10} />}
       {a && !a.indexed && <Typography sx={{ fontSize: "0.75rem", color: "orange.main" }}>Zenex&apos;s history index is unreachable right now; positions are read on-chain.</Typography>}
@@ -374,4 +393,6 @@ export default function PerpsTables({ account, market, loading }: { account: Per
       {dialog}
     </Box>
   );
-}
+});
+
+export default PerpsTables;

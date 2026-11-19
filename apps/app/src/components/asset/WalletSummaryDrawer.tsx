@@ -423,7 +423,7 @@ export function WalletHoverCard({
   label,
   holder,
   trader,
-  priceUsd,
+  priceUsd = null,
   marketAssets = [],
   placement = "right-start",
   onCardEnter,
@@ -435,7 +435,7 @@ export function WalletHoverCard({
   label?: string | null;
   holder?: HolderLike | null;
   trader?: TraderSummary | null;
-  priceUsd: number | null;
+  priceUsd?: number | null;
   marketAssets?: MarketAsset[];
   placement?: "right-start" | "left-start";
   onCardEnter: () => void;
@@ -455,6 +455,10 @@ export function WalletHoverCard({
   const pnlText = pnlNonZero
     ? `${pnlUsd! > 0 ? "+" : "-"}${compactUsd(Math.abs(pnlUsd!))}`
     : "$0.00";
+  const hasWinRate = winRate != null && Number.isFinite(winRate) && winRate > 0;
+  const winRateText = hasWinRate
+    ? `${Number.isInteger(Math.round(winRate * 100) / 100) ? Math.round(winRate) : winRate.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")}%`
+    : "0.00%";
 
   return (
     <Popper
@@ -539,8 +543,8 @@ export function WalletHoverCard({
                     {loading ? (
                       <Shimmer on width="3.5rem" height="1.25rem" />
                     ) : (
-                      <Typography sx={{ fontSize: "1rem", fontWeight: 700, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
-                        {winRate != null ? `${Number.isInteger(Math.round(winRate * 10) / 10) ? Math.round(winRate) : winRate.toFixed(1)}%` : "—"}
+                      <Typography sx={{ fontSize: "1rem", fontWeight: 700, color: hasWinRate ? "common.black" : "grey.200", fontVariantNumeric: "tabular-nums" }}>
+                        {winRateText}
                       </Typography>
                     )}
                   </Box>

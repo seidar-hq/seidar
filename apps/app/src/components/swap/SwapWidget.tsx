@@ -522,16 +522,30 @@ export default function SwapWidget({ onPairChange, extraTabs = [], showInsights 
   const shown = useDeferredValue(tab);
   const { address } = useWallet();
   const tokens = useSwapTokens(address);
-  const tabs = [
+  const rawTabs = [
     ...SWAP_TABS,
     ...(showInsights ? [{ id: "insights", label: "Insights" }] : []),
     ...extraTabs.map((t) => ({ id: t.id, label: t.label })),
   ];
+  const compactTabs = rawTabs.length >= 5;
+  const tabs = compactTabs ? rawTabs.map((t) => ({ ...t, padding: "0 0.35rem" })) : rawTabs;
 
   return (
     <Root>
       <SwapAccordion elevation={0} expanded sx={{ flex: 1 }}>
-        <SwapSummary>
+        <SwapSummary
+          sx={
+            compactTabs
+              ? {
+                  "& .MuiAccordionSummary-content": {
+                    overflowX: "auto",
+                    scrollbarWidth: "none",
+                    "&::-webkit-scrollbar": { display: "none" },
+                  },
+                }
+              : undefined
+          }
+        >
           <Tabs tabs={tabs} activeTab={tab} setActiveTab={setTab} isPathProvided={false} fullWidth />
         </SwapSummary>
         <SwapDetails sx={{ p: 0 }}>

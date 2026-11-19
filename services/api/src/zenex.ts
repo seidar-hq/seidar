@@ -344,26 +344,58 @@ export async function zenexCandles(q: { symbol?: string; resolution?: string; fr
   }
 }
 
-/** Recent market trades (indexed). */
+type RawZenexTrade = {
+  id: string;
+  side: string;
+  kind: string;
+  priceAtomic: string;
+  notionalAtomic: string;
+  marginAtomic?: string;
+  pnlAtomic?: string;
+  account?: string;
+  user?: string;
+  trader?: string;
+  occurredAt: string;
+  transactionHash: string;
+};
+
+/** Recent market trades (indexed, 10s SWR cache shared across Perps & Feed). */
 export async function zenexTrades(id?: string, limit = 30) {
   try {
     const m = await marketCfg(id);
-    const r = await getJson<{ data: { items: { id: string; side: string; kind: string; priceAtomic: string; notionalAtomic: string; occurredAt: string; transactionHash: string }[] } }>(
-      `/v1/markets/${m.id}/trades?limit=${Math.min(100, Math.max(1, limit))}`,
+    const n = Math.min(100, Math.max(1, Number.isFinite(limit) ? Math.floor(limit) : 30));
+    const market = m.id.toUpperCase().replace("-", "/");
+    const cached = await withCache<RawZenexTrade[]>(
+      `zenex:trades:v1:${m.id}:${n}`,
+      10_000,
+      async () => {
+        const r = await getJson<{ data: { items: RawZenexTrade[] } }>(`/v1/markets/${m.id}/trades?limit=${n}`);
+        return r.data.items ?? [];
+      },
+      { swr: true },
     );
+    if (!cached.value) throw new Error("Zenex trades unavailable");
     return {
       status: 200,
       body: {
         ok: true,
-        trades: r.data.items.map((t) => ({
-          id: t.id,
-          side: t.side,
-          kind: t.kind,
-          price: px(big(t.priceAtomic)),
-          notional: toNum(big(t.notionalAtomic), m.collateralDecimals),
-          at: t.occurredAt,
-          tx: t.transactionHash,
-        })),
+        trades: cached.value.map((t) => {
+          const rawAcct = t.account ?? t.user ?? t.trader ?? null;
+          const account = typeof rawAcct === "string" && isAddr(rawAcct) ? rawAcct : null;
+          return {
+            id: t.id,
+            market,
+            side: t.side,
+            kind: t.kind,
+            price: px(big(t.priceAtomic)),
+            notional: toNum(big(t.notionalAtomic), m.collateralDecimals),
+            margin: t.marginAtomic ? toNum(big(t.marginAtomic), m.collateralDecimals) : null,
+            pnl: t.pnlAtomic != null && t.pnlAtomic !== "" ? toNum(big(t.pnlAtomic), m.collateralDecimals) : null,
+            account,
+            at: t.occurredAt,
+            tx: t.transactionHash,
+          };
+        }),
       },
     };
   } catch (e) {

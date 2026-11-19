@@ -12,6 +12,7 @@ import { pinnedColumnAt, usePinnedColumn } from "@/components/earn/EarnUI";
 import { useWallet } from "@/wallet/WalletContext";
 import News from "./News";
 import TokensList from "./TokensList";
+import Feed from "./feed/Feed";
 
 const NARROW = "@media (max-width: 54.25rem)";
 
@@ -27,8 +28,15 @@ const PINNED = {
 /** The action card's tabs beyond Swap / Send / Receive. */
 const EXTRA_TABS = [
   { id: "tokens", label: "Assets", node: <TokensList /> },
-  // Feed is hidden for now; its code stays in ./feed. To show it again, import Feed from "./feed/Feed" and add:
-  // { id: "feed", label: "Feed", node: <Box sx={{ height: "33.5rem", display: "flex", flexDirection: "column" }}><Feed /></Box> },
+  {
+    id: "feed",
+    label: "Feed",
+    node: (
+      <Box sx={{ height: "33.5rem", display: "flex", flexDirection: "column" }}>
+        <Feed />
+      </Box>
+    ),
+  },
 ];
 
 export default function PortfolioColumns({ children, actionsEnabled = true }: { children: React.ReactNode; actionsEnabled?: boolean }) {
@@ -44,7 +52,7 @@ export default function PortfolioColumns({ children, actionsEnabled = true }: { 
           display: "grid",
           gap: "1rem",
           alignItems: "start",
-          gridTemplateColumns: "minmax(12.5rem, 1fr) 25rem",
+          gridTemplateColumns: "minmax(12.5rem, 1fr) 26.5rem",
           [NARROW]: { gridTemplateColumns: "1fr" },
         }}
       >

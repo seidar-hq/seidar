@@ -1,35 +1,188 @@
 "use client";
 
-// The Portfolio feed's data: what happened on Stellar DeFi, and how much it matters.
-//
-// Sources (all live): swaps on the busiest Aquarius pools, 24h price moves on listed tokens, and
-// Lumen Loop news. From the swaps it also derives "whale" trades (big for *that* pool) and busy
-// pools (several different traders in one pool within minutes).
-//
-// Ranking ("Top"): an item's score = significance x freshness.
-//   significance: how big it is against its own market (a swap vs the pool's median trade, a price
-//     move vs a normal day, weighted by market cap), plus a bump when it touches what you watch;
-//   freshness: exponential decay (trades fade in about an hour, news and price moves over hours).
-// "Latest" is plain time order; "Watching" keeps only items about your starred tokens or watched
-// wallets. Noise is dropped before ranking: dust swaps and self-sized churn never surface as whales.
+// Portfolio Feed data layer: combines live backend /api/feed signals (Blend auctions/liquidations,
+// lending supplies/borrows/config, rate & utilization shifts, depegs, vault flows & share-price moves,
+// at-risk pool aggregates, Zenex perps trades, short-term price spikes) with live Aquarius swaps,
+// 24h market movers, and Lumen Loop news.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiJson } from "@/lib/api";
 import { useMarketAssets, type MarketAsset } from "@/components/market/marketData";
 
-export type FeedKind = "swap" | "whale" | "busy" | "move" | "news";
+export type FeedKind = "perps" | "lending" | "rates" | "vaults" | "swap" | "whale" | "move" | "news";
+
 export const FEED_KINDS: { id: FeedKind; label: string; hint: string }[] = [
-  { id: "swap", label: "Swaps", hint: "Every swap on the busiest pools" },
-  { id: "whale", label: "Whale trades", hint: "Swaps far larger than the pool's usual size" },
-  { id: "busy", label: "Busy pools", hint: "Several traders in one pool within minutes" },
-  { id: "move", label: "Price moves", hint: "Big 24h moves on established tokens" },
+  { id: "perps", label: "Zenex Perps", hint: "Long & short opens, closes, and liquidations" },
+  { id: "lending", label: "Lending & Auctions", hint: "Blend supplies, borrows, liquidations & config changes" },
+  { id: "rates", label: "Rates & Risk", hint: "APR/utilization shifts, depegs & at-risk pools" },
+  { id: "vaults", label: "Vaults", hint: "Vault deposits, withdrawals & share-price shifts" },
+  { id: "swap", label: "DEX Swaps", hint: "Live swaps on the busiest Aquarius pools" },
+  { id: "whale", label: "Whale moves", hint: "Large swaps, lending moves, vaults & perps trades" },
+  { id: "move", label: "Price moves", hint: "Short-term spikes & big 24h moves" },
   { id: "news", label: "News", hint: "Stellar ecosystem news (Lumen Loop)" },
 ];
 
 export type Leg = { code: string; amount: number };
 export type Swap = { id: string; time: number; account: string | null; tx: string; pool: string; pair: string; legs: Leg[]; usd: number | null };
+
+export type ServerFeedEvent =
+  | {
+      kind: "liquidation";
+      id: string;
+      time: number;
+      status: "started" | "filled";
+      auctionType: "liquidation" | "bad_debt" | "interest";
+      pool: string;
+      poolName: string;
+      borrower: string;
+      borrowerLabel?: string | null;
+      filler: string | null;
+      fillerLabel?: string | null;
+      lotCode: string;
+      lotAmount: number;
+      lotUsd: number | null;
+      bidCode: string;
+      bidAmount: number;
+      bidUsd: number | null;
+      fillPct: number | null;
+      impliedPrice: number | null;
+      oraclePrice: number | null;
+      discountPct: number | null;
+      startLedger: number | null;
+      tx: string;
+    }
+  | {
+      kind: "lend";
+      id: string;
+      time: number;
+      action: "supply" | "borrow" | "withdraw" | "repay";
+      account: string;
+      accountLabel?: string | null;
+      protocol: "blend";
+      pool: string;
+      poolName: string;
+      code: string;
+      amount: number;
+      usd: number | null;
+      poolTvlUsd: number | null;
+      poolSharePct: number | null;
+      rateApy: number | null;
+      utilPct: number | null;
+      large: boolean;
+      tx: string;
+    }
+  | {
+      kind: "rate_shift";
+      id: string;
+      time: number;
+      protocol: "blend" | "xoxno";
+      pool: string;
+      poolName: string;
+      code: string;
+      metric: "borrow_apr" | "supply_apy" | "utilization";
+      prevRate: number | null;
+      nextRate: number;
+      supplyApy: number | null;
+      borrowApy: number | null;
+      utilPct: number | null;
+      suppliedUsd: number | null;
+    }
+  | {
+      kind: "depeg";
+      id: string;
+      time: number;
+      mode: "stable_peg" | "oracle_gap";
+      code: string;
+      price: number;
+      refPrice: number;
+      devPct: number;
+      venue: string;
+      pool?: string;
+    }
+  | {
+      kind: "vault";
+      id: string;
+      time: number;
+      action: "deposit" | "withdraw" | "share_price" | "tvl_shift";
+      protocol: string;
+      vault: string;
+      vaultName: string;
+      code: string;
+      account: string | null;
+      accountLabel?: string | null;
+      amount: number | null;
+      usd: number | null;
+      vaultTvlUsd: number | null;
+      tvlSharePct: number | null;
+      sharePrice: number | null;
+      prevSharePrice?: number | null;
+      deltaPct?: number | null;
+      large: boolean;
+      tx: string | null;
+    }
+  | {
+      kind: "config";
+      id: string;
+      time: number;
+      protocol: "blend";
+      pool: string;
+      poolName: string;
+      change: "status" | "collateral_factor" | "pool_params" | "reserve";
+      summary: string;
+      detail: string;
+      code?: string | null;
+      tx?: string | null;
+    }
+  | {
+      kind: "at_risk";
+      id: string;
+      time: number;
+      venue: "blend" | "zenex";
+      pool: string;
+      poolName: string;
+      collateralCode: string;
+      borrowedUsd: number;
+      collateralUsd: number;
+      utilPct: number | null;
+      ltvPct: number | null;
+      cushionPct: number | null;
+      summary: string;
+      detail: string;
+    }
+  | {
+      kind: "perps";
+      id: string;
+      time: number;
+      market: string;
+      code: string;
+      side: "long" | "short";
+      action: "open" | "close" | "liquidated";
+      notional: number;
+      price: number;
+      margin: number | null;
+      pnl: number | null;
+      account: string | null;
+      accountLabel?: string | null;
+      tx: string;
+    }
+  | {
+      kind: "spike";
+      id: string;
+      time: number;
+      code: string;
+      issuer: string | null;
+      contract: string | null;
+      icon: string | null;
+      price: number;
+      changePct: number;
+      windowMin: number;
+      marketCap: number | null;
+    };
+
 export type FeedItem =
-  | { kind: "swap" | "whale"; id: string; time: number; score: number; swap: Swap; times?: number }
+  | (ServerFeedEvent & { score: number })
+  | { kind: "swap"; id: string; time: number; score: number; swap: Swap }
+  | { kind: "whale"; id: string; time: number; score: number; swap: Swap }
   | { kind: "busy"; id: string; time: number; score: number; pair: string; pool: string; traders: number; swaps: number; usd: number; accounts: string[] }
   | { kind: "move"; id: string; time: number; score: number; asset: MarketAsset; change: number }
   | { kind: "news"; id: string; time: number; score: number; title: string; link: string };
@@ -37,7 +190,6 @@ export type FeedItem =
 type RawTrade = { type: string; time: number | null; account: string | null; tx: string | null; legs: Leg[] };
 type Pool = { address: string; pair: string };
 
-// The busiest Aquarius pools by 24h volume (refreshed from the API; these stand in until it answers).
 const FALLBACK_POOLS: Pool[] = [
   { address: "CBBMQBNHB2FYVZYV7VNHOJHUMTFJLR4PUMRVQYNW6RHIKZO2NQMIBUCV", pair: "XLM/USDC" },
   { address: "CA6PUJLBYKZKUEKLZJMKBZLEKP2OTHANDEOWSFF44FTSYLKQPIICCJBE", pair: "XLM/USDC" },
@@ -47,14 +199,12 @@ const FALLBACK_POOLS: Pool[] = [
 ];
 const POOLS = 5;
 const POLL_MS = 20_000;
-const PER_POOL = 60;
-/** Swaps smaller than this are noise (arbitrage pennies, test trades). */
-const MIN_SWAP_USD = 5;
+const PER_POOL = 50;
+const MIN_SWAP_USD = 15;
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 
-/** Rank helpers (exported for tests and the leaderboard). */
 export const median = (xs: number[]) => {
   if (!xs.length) return 0;
   const s = [...xs].sort((a, b) => a - b);
@@ -63,7 +213,6 @@ export const median = (xs: number[]) => {
 };
 const decay = (ageMs: number, halfLifeMs: number) => Math.pow(0.5, Math.max(0, ageMs) / halfLifeMs);
 
-/** A swap is a whale when it's both big in dollars and far above its pool's median trade. */
 export const isWhale = (usd: number, poolMedian: number) => usd >= 2_500 && usd >= 8 * Math.max(poolMedian, 25);
 
 async function topPools(): Promise<Pool[]> {
@@ -72,7 +221,7 @@ async function topPools(): Promise<Pool[]> {
   return rows.length ? rows.slice(0, POOLS).map((x) => ({ address: x.address, pair: x.pair })) : FALLBACK_POOLS;
 }
 
-/** Live swaps across the top pools, polled; the same swap keeps the same object (memoised rows). */
+/** Live Aquarius swaps across the top pools, polled every 20s. */
 export function useSwaps() {
   const [swaps, setSwaps] = useState<Omit<Swap, "usd">[]>([]);
   const [loading, setLoading] = useState(true);
@@ -93,15 +242,16 @@ export function useSwaps() {
       setFailed(lists.every((x) => !x.r?.ok));
       const next: Omit<Swap, "usd">[] = [];
       const seen = new Map<string, Omit<Swap, "usd">>();
-      for (const { p, r } of lists)
+      for (const { p, r } of lists) {
         for (const t of r?.trades ?? []) {
           if (t.type !== "swap" || !t.tx || !t.time) continue;
           const id = `${t.tx}:${p.address}:${t.legs.map((l) => `${l.code}${l.amount}`).join("|")}`;
-          if (seen.has(id)) continue; // the API can repeat an event
+          if (seen.has(id)) continue;
           const s = known.current.get(id) ?? { id, time: t.time, account: t.account, tx: t.tx, pool: p.address, pair: p.pair, legs: t.legs };
           seen.set(id, s);
           next.push(s);
         }
+      }
       known.current = seen;
       next.sort((a, b) => b.time - a.time);
       setSwaps(next);
@@ -117,12 +267,42 @@ export function useSwaps() {
   return { swaps, loading, failed };
 }
 
+/** Live multi-protocol backend DeFi signals (/api/feed), polled every 20s. */
+function useServerFeed() {
+  const [events, setEvents] = useState<ServerFeedEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    const load = async () => {
+      const r = await apiJson<{ ok?: boolean; events?: ServerFeedEvent[] }>("/api/feed", undefined, 25_000).catch(() => null);
+      if (!live) return;
+      if (r?.ok && Array.isArray(r.events)) {
+        setEvents(r.events);
+        setFailed(false);
+      } else if (!events.length) {
+        setFailed(true);
+      }
+      setLoading(false);
+    };
+    void load();
+    const timer = setInterval(load, POLL_MS);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return { events, loading, failed };
+}
+
 type News = { title: string; link: string; pubDate: string };
 function useNews() {
   const [news, setNews] = useState<News[]>([]);
   useEffect(() => {
     let live = true;
-    // The News card's source (a Pages Function on the live site; dev borrows it).
     fetch("/api/news", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((j: { items?: News[] } | null) => live && setNews((j?.items ?? []).slice(0, 15)))
@@ -134,13 +314,60 @@ function useNews() {
   return news;
 }
 
-// Price moves are stamped when first seen this visit, so they don't keep jumping back to the top.
 const firstSeen = new Map<string, number>();
 
 export type Scope = "latest" | "top" | "watching";
 
+function scoreServerEvent(ev: ServerFeedEvent, now: number, watched: boolean): number {
+  const age = now - ev.time;
+  const watchBoost = watched ? 0.9 : 0;
+  switch (ev.kind) {
+    case "liquidation":
+      return (3.4 + watchBoost + Math.log10(1 + (ev.lotUsd ?? 100) / 1000) * 0.4) * decay(age, 4 * HOUR);
+    case "depeg":
+      return (3.2 + Math.min(2, Math.abs(ev.devPct) / 2) + watchBoost) * decay(age, 4 * HOUR);
+    case "rate_shift":
+      return (2.5 + watchBoost) * decay(age, 2 * HOUR);
+    case "lend":
+      return ((ev.large ? 2.3 : 1.05) + watchBoost + Math.log10(1 + (ev.usd ?? 100) / 1000) * 0.4) * decay(age, ev.large ? 3 * HOUR : 45 * MIN);
+    case "vault":
+      return ((ev.large || ev.action === "share_price" || ev.action === "tvl_shift" ? 2.1 : 1.0) + watchBoost) * decay(age, 2 * HOUR);
+    case "at_risk":
+      return (2.0 + watchBoost) * decay(age, 3 * HOUR);
+    case "config":
+      return (1.9 + watchBoost) * decay(age, 4 * HOUR);
+    case "perps":
+      return (1.25 + (ev.action === "liquidated" ? 1.8 : 0) + (ev.notional >= 5_000 ? 0.9 : 0) + Math.log10(1 + ev.notional / 1000) * 0.5 + watchBoost) * decay(age, 45 * MIN);
+    case "spike":
+      return (1.6 + Math.abs(ev.changePct) / 3 + watchBoost) * decay(age, HOUR);
+  }
+}
+
+function serverTouches(ev: ServerFeedEvent, watchTokens: Set<string>, watchWallets: Set<string>): boolean {
+  switch (ev.kind) {
+    case "liquidation":
+      return watchWallets.has(ev.borrower) || (!!ev.filler && watchWallets.has(ev.filler)) || watchTokens.has(ev.lotCode.toUpperCase()) || watchTokens.has(ev.bidCode.toUpperCase());
+    case "lend":
+      return watchWallets.has(ev.account) || watchTokens.has(ev.code.toUpperCase());
+    case "rate_shift":
+    case "depeg":
+      return watchTokens.has(ev.code.toUpperCase());
+    case "vault":
+      return (!!ev.account && watchWallets.has(ev.account)) || watchTokens.has(ev.code.toUpperCase());
+    case "config":
+      return !!ev.code && watchTokens.has(ev.code.toUpperCase());
+    case "at_risk":
+      return watchTokens.has(ev.collateralCode.toUpperCase());
+    case "perps":
+      return (!!ev.account && watchWallets.has(ev.account)) || watchTokens.has(ev.code.toUpperCase());
+    case "spike":
+      return watchTokens.has(ev.code.toUpperCase());
+  }
+}
+
 export function useFeed(opts: { kinds: Set<FeedKind>; scope: Scope; watchTokens: Set<string>; watchWallets: Set<string> }) {
-  const { swaps: raw, loading, failed } = useSwaps();
+  const { swaps: raw, loading: swapsLoading, failed: swapsFailed } = useSwaps();
+  const { events: serverEvents, loading: serverLoading, failed: serverFailed } = useServerFeed();
   const { assets } = useMarketAssets();
   const news = useNews();
   const [now, setNow] = useState(() => Date.now());
@@ -155,7 +382,6 @@ export function useFeed(opts: { kinds: Set<FeedKind>; scope: Scope; watchTokens:
     return m;
   }, [assets]);
 
-  // USD size of each swap: its largest priced leg.
   const swaps: Swap[] = useMemo(
     () =>
       raw.map((s) => {
@@ -171,13 +397,18 @@ export function useFeed(opts: { kinds: Set<FeedKind>; scope: Scope; watchTokens:
 
   const all = useMemo(() => {
     const items: FeedItem[] = [];
+
+    for (const ev of serverEvents) {
+      const watched = serverTouches(ev, opts.watchTokens, opts.watchWallets);
+      items.push({ ...ev, score: scoreServerEvent(ev, now, watched) });
+    }
+
     const byPool = new Map<string, Swap[]>();
     for (const s of swaps) byPool.set(s.pool, [...(byPool.get(s.pool) ?? []), s]);
 
     for (const [, list] of byPool) {
       const med = median(list.map((s) => s.usd ?? 0).filter((v) => v > 0));
       for (const s of list) {
-        // Noise: dust swaps (arbitrage pennies, tests) never reach the feed.
         if (s.usd != null && s.usd < MIN_SWAP_USD) continue;
         const usd = s.usd ?? 0;
         const whale = isWhale(usd, med);
@@ -186,8 +417,6 @@ export function useFeed(opts: { kinds: Set<FeedKind>; scope: Scope; watchTokens:
         const sig = Math.log10(1 + rel) + (whale ? 1.2 : 0) + (watched ? 0.8 : 0) + Math.log10(1 + usd / 1000) * 0.4;
         items.push({ kind: whale ? "whale" : "swap", id: s.id, time: s.time, score: sig * decay(now - s.time, 45 * MIN), swap: s });
       }
-      // Busy pool: far more traders than *this* pool usually has in 10 minutes (a bot-heavy pool's
-      // normal churn isn't news), at least 4, and at most one alert per pool per half hour.
       const sorted = [...list].sort((a, b) => a.time - b.time);
       const buckets = new Map<number, Set<string>>();
       for (const x of sorted) if (x.account) buckets.set(Math.floor(x.time / (10 * MIN)), (buckets.get(Math.floor(x.time / (10 * MIN))) ?? new Set()).add(x.account));
@@ -218,10 +447,12 @@ export function useFeed(opts: { kinds: Set<FeedKind>; scope: Scope; watchTokens:
       }
     }
 
-    // Price moves: established tokens (market cap >= $250k) that moved 6%+ in 24h.
+    // 24h market moves: avoid duplicating if a fresh spike for the same code is already present.
+    const spikedCodes = new Set(serverEvents.filter((e) => e.kind === "spike").map((e) => e.code.toUpperCase()));
     for (const a of assets) {
       const c = a.change24h;
       if (c == null || Math.abs(c) < 6 || (a.marketCap ?? 0) < 250_000 || a.price == null) continue;
+      if (spikedCodes.has(a.code.toUpperCase())) continue;
       const id = `move:${a.id}:${new Date(now).toISOString().slice(0, 10)}`;
       if (!firstSeen.has(id)) firstSeen.set(id, now);
       const t = firstSeen.get(id)!;
@@ -235,48 +466,89 @@ export function useFeed(opts: { kinds: Set<FeedKind>; scope: Scope; watchTokens:
       if (!Number.isFinite(t)) continue;
       items.push({ kind: "news", id: `news:${n.link}`, time: t, score: 0.9 * decay(now - t, 12 * HOUR), title: n.title, link: n.link });
     }
+
     const unique = new Map<string, FeedItem>();
     for (const it of items) if (!unique.has(it.id)) unique.set(it.id, it);
     return [...unique.values()];
-  }, [swaps, assets, news, now, opts.watchTokens, opts.watchWallets]);
+  }, [serverEvents, swaps, assets, news, now, opts.watchTokens, opts.watchWallets]);
 
   const items = useMemo(() => {
-    const touches = (it: FeedItem) =>
-      it.kind === "swap" || it.kind === "whale"
-        ? (it.swap.account && opts.watchWallets.has(it.swap.account)) || it.swap.legs.some((l) => opts.watchTokens.has(l.code.toUpperCase()))
-        : it.kind === "busy"
-          ? it.pair.split("/").some((c) => opts.watchTokens.has(c.toUpperCase())) || it.accounts.some((a) => opts.watchWallets.has(a))
-          : it.kind === "move"
-            ? opts.watchTokens.has(it.asset.code.toUpperCase())
-            : false;
-    // A whale is also a swap: it shows when either "Whale trades" or "Swaps" is on.
-    const kindOn = (it: FeedItem) => opts.kinds.has(it.kind) || (it.kind === "whale" && opts.kinds.has("swap"));
+    const touches = (it: FeedItem) => {
+      if (it.kind === "swap" || it.kind === "whale") {
+        return (!!it.swap.account && opts.watchWallets.has(it.swap.account)) || it.swap.legs.some((l) => opts.watchTokens.has(l.code.toUpperCase()));
+      }
+      if (it.kind === "busy") {
+        return it.pair.split("/").some((c) => opts.watchTokens.has(c.toUpperCase())) || it.accounts.some((a) => opts.watchWallets.has(a));
+      }
+      if (it.kind === "move") return opts.watchTokens.has(it.asset.code.toUpperCase());
+      if (it.kind === "news") return false;
+      return serverTouches(it, opts.watchTokens, opts.watchWallets);
+    };
+
+    const kindOn = (it: FeedItem) => {
+      switch (it.kind) {
+        case "perps":
+          return opts.kinds.has("perps") || (it.notional >= 5_000 && opts.kinds.has("whale"));
+        case "liquidation":
+        case "config":
+          return opts.kinds.has("lending");
+        case "lend":
+          return opts.kinds.has("lending") || (it.large && opts.kinds.has("whale"));
+        case "rate_shift":
+        case "depeg":
+        case "at_risk":
+          return opts.kinds.has("rates");
+        case "vault":
+          return opts.kinds.has("vaults") || (it.large && opts.kinds.has("whale"));
+        case "swap":
+        case "busy":
+          return opts.kinds.has("swap");
+        case "whale":
+          return opts.kinds.has("whale") || opts.kinds.has("swap");
+        case "spike":
+        case "move":
+          return opts.kinds.has("move");
+        case "news":
+          return opts.kinds.has("news");
+      }
+    };
+
     const list = all.filter((it) => kindOn(it) && (opts.scope !== "watching" || touches(it)));
-    return opts.scope === "top" ? list.sort((a, b) => b.score - a.score).slice(0, 80) : list.sort((a, b) => b.time - a.time).slice(0, 120);
+    return opts.scope === "top"
+      ? list.sort((a, b) => b.score - a.score).slice(0, 80)
+      : list.sort((a, b) => b.time - a.time).slice(0, 120);
   }, [all, opts.kinds, opts.scope, opts.watchTokens, opts.watchWallets]);
 
-  // Daily recap (pinned): the day in a few lines, from the same data.
   const recap = useMemo(() => {
     const lines: string[] = [];
-    const big = assets.filter((a) => (a.marketCap ?? 0) >= 1_000_000 && a.change24h != null);
-    const up = [...big].sort((a, b) => (b.change24h ?? 0) - (a.change24h ?? 0))[0];
-    const down = [...big].sort((a, b) => (a.change24h ?? 0) - (b.change24h ?? 0))[0];
     const xlm = assets.find((a) => a.code === "XLM");
-    if (xlm?.price != null && xlm.change24h != null)
+    if (xlm?.price != null && xlm.change24h != null) {
       lines.push(`$XLM is ${xlm.change24h >= 0 ? "up" : "down"} ${Math.abs(xlm.change24h).toFixed(2)}% in 24h at $${xlm.price.toFixed(4)}.`);
-    if (up && (up.change24h ?? 0) > 0) lines.push(`Top mover: $${up.code} ${(up.change24h ?? 0).toFixed(2)}% in 24h.`);
-    if (down && (down.change24h ?? 0) < 0) lines.push(`Biggest drop: $${down.code} ${(down.change24h ?? 0).toFixed(2)}% in 24h.`);
+    }
+    const perpsCount = serverEvents.filter((e) => e.kind === "perps").length;
+    const perpsVol = serverEvents.filter((e): e is Extract<ServerFeedEvent, { kind: "perps" }> => e.kind === "perps").reduce((s, e) => s + e.notional, 0);
+    if (perpsCount > 0) {
+      lines.push(`Zenex Perps: ${perpsCount} recent fill${perpsCount === 1 ? "" : "s"} totaling $${Math.round(perpsVol).toLocaleString()}.`);
+    }
+    const liqCount = serverEvents.filter((e) => e.kind === "liquidation").length;
+    if (liqCount > 0) {
+      lines.push(`Blend auctions: ${liqCount} active/filled auction${liqCount === 1 ? "" : "s"} in the last 24h.`);
+    }
     const hour = swaps.filter((s) => now - s.time <= HOUR);
     if (hour.length) {
       const vol = hour.reduce((t, s) => t + (s.usd ?? 0), 0);
-      const traders = new Set(hour.map((s) => s.account).filter(Boolean)).size;
-      lines.push(`Last hour on the busiest Aquarius pools: ${hour.length} swaps by ${traders} traders, about $${Math.round(vol).toLocaleString()}.`);
+      lines.push(`Aquarius top pools: ${hour.length} swaps (~$${Math.round(vol).toLocaleString()}) in the last hour.`);
     }
-    const biggest = [...swaps].sort((a, b) => (b.usd ?? 0) - (a.usd ?? 0))[0];
-    if (biggest?.usd) lines.push(`Largest recent swap: $${Math.round(biggest.usd).toLocaleString()} on ${biggest.pair}.`);
     if (news[0]) lines.push(`In the news: ${news[0].title}`);
     return lines.length ? { date: new Date(now), lines } : null;
-  }, [assets, swaps, news, now]);
+  }, [assets, serverEvents, swaps, news, now]);
 
-  return { items, recap, swaps, loading, failed, now };
+  return {
+    items,
+    recap,
+    swaps,
+    loading: swapsLoading && serverLoading,
+    failed: swapsFailed && serverFailed && !items.length,
+    now,
+  };
 }

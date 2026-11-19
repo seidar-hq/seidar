@@ -289,7 +289,9 @@ export default function DataTable<Row>({
               position: "relative",
               width: "100%",
               backgroundColor: "transparent",
-              ...(fill ? { flex: "1 1 auto", minHeight: 0, scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } } : {}),
+              ...(fill
+                ? { flex: "1 1 auto", minHeight: 0, overscrollBehaviorY: "contain", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }
+                : {}),
             }}
           >
             <Table sx={{ border: "none", borderRadius: "1rem", width: "100%", tableLayout: "auto", backgroundColor: "transparent" }}>
