@@ -41,7 +41,8 @@ import { useWallet } from "@/wallet/WalletContext";
 import { pinnedColumnAt, usePinnedColumn } from "@/components/earn/EarnUI";
 import AssetTrade from "./AssetTrade";
 import PriceChart from "./PriceChart";
-import { useTrades } from "./useTrades";
+import { HoldersTab, MyOrdersTab, TradersTab, TradesTab, useAssetHolders } from "./AssetActivity";
+import { aggregateTraders, useTrades } from "./useTrades";
 
 type Chart = { ok?: boolean; error?: string; points?: { t: number; px: number }[]; change?: number | null; volumeUsd?: number | null };
 
@@ -523,11 +524,19 @@ function OverviewTab({
   const lowPct = today && price != null && price > 0 ? ((price - today.low) / price) * 100 : null;
   const moveLabel = ch24 == null ? "No 24h change" : ch24 >= 2 ? "Strong positive move" : ch24 > 0 ? "Positive move" : ch24 <= -2 ? "Sharp pullback" : ch24 < 0 ? "Negative move" : "Flat";
 
+  const cellSx = {
+    p: "1.25rem",
+    display: "flex",
+    flexDirection: "column",
+    gap: "0.75rem",
+  };
+  const colDivider = (t: { palette: { overlay: { white08: string } } }) => `0.0625rem solid ${t.palette.overlay.white08}`;
+
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-      {/* Top 3-card row: Market data, Supply, Price extremes */}
-      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" }, gap: "1rem" }}>
-        <Card sx={{ p: "1.125rem", display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+    <Box sx={{ display: "flex", flexDirection: "column" }}>
+      {/* Top 3-column section inside one unified card: Market data, Supply, Price extremes */}
+      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, 1fr)" } }}>
+        <Box sx={{ ...cellSx, borderBottom: { xs: colDivider, md: "none" }, borderRight: { xs: "none", md: colDivider } }}>
           <Box>
             <Typography sx={{ fontSize: "1rem", fontWeight: 600, color: "common.black" }}>Market data</Typography>
             <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", mt: "0.125rem" }}>Live market data</Typography>
@@ -538,22 +547,20 @@ function OverviewTab({
             <InfoRow label="7d DEX volume" tip="7-day Stellar DEX and pool trading volume." value={compactUsd(a?.volume7d)} />
             <InfoRow label="Holders" tip="Funded accounts holding this asset." value={a?.holders == null ? "—" : compactNum(a.holders)} />
           </Box>
-        </Card>
+        </Box>
 
-        <Card sx={{ p: "1.125rem", display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+        <Box sx={{ ...cellSx, borderBottom: { xs: colDivider, md: "none" }, borderRight: { xs: "none", md: colDivider } }}>
           <Box>
             <Typography sx={{ fontSize: "1rem", fontWeight: 600, color: "common.black" }}>Supply</Typography>
             <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", mt: "0.125rem" }}>Token supply</Typography>
           </Box>
           <Box>
             <InfoRow label="Total supply" tip="Total issued supply on Stellar." value={a ? `${compactNum(a.supply)} ${code}` : "—"} />
-            <InfoRow label="Decimals" tip="Smallest divisible precision on Stellar." value="7" />
-            <InfoRow label="Network" tip="Underlying settlement network." value="Stellar" />
             <InfoRow label={contract ? "Contract" : "Issuer"} tip="On-chain identifier on Stellar." value={contract ? shortAddress(contract, 5, 5) : issuer ? shortAddress(issuer, 5, 5) : "Native"} mono={!!(contract || issuer)} />
           </Box>
-        </Card>
+        </Box>
 
-        <Card sx={{ p: "1.125rem", display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+        <Box sx={cellSx}>
           <Box>
             <Typography sx={{ fontSize: "1rem", fontWeight: 600, color: "common.black" }}>Price extremes</Typography>
             <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", mt: "0.125rem" }}>7-day and 24-hour extremes</Typography>
@@ -564,12 +571,12 @@ function OverviewTab({
             <InfoRow label="24h high" tip="Highest price in the last 24 hours." value={today ? priceText(today.high) : "—"} />
             <InfoRow label="24h range" tip="24-hour low to high range." value={today ? `${priceText(today.low)} – ${priceText(today.high)}` : "—"} />
           </Box>
-        </Card>
+        </Box>
       </Box>
 
-      {/* Bottom 2-card row: Asset snapshot, Market signals */}
-      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, gap: "1rem" }}>
-        <Card sx={{ p: "1.125rem", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: "1rem" }}>
+      {/* Bottom 2-column section inside the same card: Asset snapshot, Market signals */}
+      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, borderTop: colDivider }}>
+        <Box sx={{ p: "1.25rem", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: "1rem", borderBottom: { xs: colDivider, md: "none" }, borderRight: { xs: "none", md: colDivider } }}>
           <Box>
             <Typography sx={{ fontSize: "1rem", fontWeight: 600, color: "common.black", mb: "0.5rem" }}>Asset snapshot</Typography>
             <Typography sx={{ fontSize: "0.875rem", color: "grey.200", lineHeight: 1.55 }}>{text}</Typography>
@@ -605,9 +612,9 @@ function OverviewTab({
               </Typography>
             </Box>
           </Box>
-        </Card>
+        </Box>
 
-        <Card sx={{ p: "1.125rem", display: "flex", flexDirection: "column", gap: "0.875rem" }}>
+        <Box sx={{ p: "1.25rem", display: "flex", flexDirection: "column", gap: "0.875rem" }}>
           <Typography sx={{ fontSize: "1rem", fontWeight: 600, color: "common.black" }}>Market signals</Typography>
           <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem", flex: 1 }}>
             <Box sx={{ p: "0.875rem", borderRadius: "0.75rem", backgroundColor: "overlay.white04", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
@@ -643,7 +650,7 @@ function OverviewTab({
               </Typography>
             </Box>
           </Box>
-        </Card>
+        </Box>
       </Box>
     </Box>
   );
@@ -706,61 +713,115 @@ function ago(t: number) {
   return `${Math.floor(s / 86400)}d`;
 }
 
-const PAGE_TABS = [
+const PRIMARY_TABS = [
   { id: "overview", label: "Overview" },
+  { id: "holders", label: "Holders" },
+  { id: "traders", label: "Traders" },
+  { id: "trades", label: "Trades" },
   { id: "earn", label: "Earn" },
-  { id: "holding", label: "Your holding" },
 ] as const;
-type PageTab = (typeof PAGE_TABS)[number]["id"];
 
-/** Evenly spaced tabs, a dark underline under the active label that slides between them. */
-function Tabs({ tab, onTab }: { tab: PageTab; onTab: (t: PageTab) => void }) {
+const PERSONAL_TABS = [
+  { id: "holding", label: "My Holdings" },
+  { id: "orders", label: "My Orders" },
+] as const;
+
+type PageTab = (typeof PRIMARY_TABS)[number]["id"] | (typeof PERSONAL_TABS)[number]["id"];
+
+/** Activity & details tab bar across the top of the unified lower card. */
+function Tabs({
+  tab,
+  onTab,
+  holdersCount,
+}: {
+  tab: PageTab;
+  onTab: (t: PageTab) => void;
+  holdersCount: number | null;
+}) {
   const refs = useRef<Record<string, HTMLElement | null>>({});
   const [bar, setBar] = useState<{ left: number; width: number } | null>(null);
   const [animate, setAnimate] = useState(false);
+
   useLayoutEffect(() => {
     const place = () => {
       const el = refs.current[tab];
-      if (el) setBar({ left: el.offsetLeft + 8, width: el.offsetWidth - 16 });
+      if (el) setBar({ left: el.offsetLeft + 6, width: Math.max(16, el.offsetWidth - 12) });
     };
     place();
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
-  }, [tab]);
+  }, [tab, holdersCount]);
+
   useEffect(() => {
     if (!bar || animate) return;
     const r = requestAnimationFrame(() => setAnimate(true));
     return () => cancelAnimationFrame(r);
   }, [bar, animate]);
+
+  const renderTab = (t: { id: PageTab; label: string }) => {
+    const active = tab === t.id;
+    return (
+      <ButtonBase
+        key={t.id}
+        ref={(el: HTMLButtonElement | null) => {
+          refs.current[t.id] = el;
+        }}
+        onClick={() => onTab(t.id)}
+        role="tab"
+        aria-selected={active}
+        sx={{
+          px: "0.75rem",
+          height: "3rem",
+          fontSize: "0.9375rem",
+          fontWeight: active ? 600 : 500,
+          whiteSpace: "nowrap",
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "0.375rem",
+          color: active ? "common.black" : "grey.200",
+          transition: "color 160ms ease",
+          "&:hover": { color: "common.black" },
+        }}
+      >
+        <span>{t.label}</span>
+        {t.id === "holders" && holdersCount != null && (
+          <Box component="span" sx={{ fontSize: "0.8125rem", fontWeight: 500, color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
+            {compactNum(holdersCount)}
+          </Box>
+        )}
+      </ButtonBase>
+    );
+  };
+
   return (
-    <Box sx={{ position: "relative", display: "grid", gridTemplateColumns: `repeat(${PAGE_TABS.length}, 1fr)`, borderBottom: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
-      {PAGE_TABS.map((t) => (
-        <Box key={t.id} sx={{ display: "flex", justifyContent: "center" }}>
-          <ButtonBase
-            ref={(el: HTMLButtonElement | null) => {
-              refs.current[t.id] = el;
-            }}
-            onClick={() => onTab(t.id)}
-            role="tab"
-            aria-selected={tab === t.id}
-            sx={{ px: "1rem", height: "3rem", fontSize: "1rem", fontWeight: 600, color: tab === t.id ? "common.black" : "grey.200", transition: "color 180ms ease", "&:hover": { color: "common.black" } }}
-          >
-            {t.label}
-          </ButtonBase>
-        </Box>
-      ))}
+    <Box
+      sx={{
+        position: "relative",
+        display: "flex",
+        alignItems: "center",
+        gap: "0.25rem",
+        px: "0.5rem",
+        overflowX: "auto",
+        borderBottom: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
+        scrollbarWidth: "none",
+        "&::-webkit-scrollbar": { display: "none" },
+      }}
+    >
+      {PRIMARY_TABS.map(renderTab)}
+      <Box sx={{ width: "0.0625rem", height: "1.125rem", backgroundColor: "overlay.white15", mx: "0.375rem", flexShrink: 0 }} />
+      {PERSONAL_TABS.map(renderTab)}
       {bar && (
         <Box
           sx={{
             position: "absolute",
-            bottom: -1,
+            bottom: 0,
             left: 0,
-            height: "0.1875rem",
+            height: "0.15rem",
             borderRadius: "999rem",
             backgroundColor: "common.black",
             width: bar.width,
             transform: `translateX(${bar.left}px)`,
-            transition: animate ? "transform 320ms cubic-bezier(0.22, 1, 0.36, 1), width 320ms cubic-bezier(0.22, 1, 0.36, 1)" : "none",
+            transition: animate ? "transform 280ms cubic-bezier(0.22, 1, 0.36, 1), width 280ms cubic-bezier(0.22, 1, 0.36, 1)" : "none",
           }}
         />
       )}
@@ -837,7 +898,14 @@ export default function Asset() {
   const { rows: vaults } = useVaultList();
   const a = assets.find((x) => x.id === id) ?? null;
   const busy = loading && !a;
+  const xlmUsd = assets.find((x) => x.id === "XLM")?.price ?? null;
   const trades = useTrades(code, issuer, contract);
+  const holdersState = useAssetHolders(code, issuer, contract);
+  const traders = useMemo(() => aggregateTraders(trades.trades, xlmUsd), [trades.trades, xlmUsd]);
+  const holdersByAddress = useMemo(() => new Map(holdersState.holders.map((h) => [h.address, h])), [holdersState.holders]);
+  const tradersByAddress = useMemo(() => new Map(traders.map((t) => [t.address, t])), [traders]);
+  const holdersCount = holdersState.holderCount ?? a?.holders ?? null;
+  const [walletFilter, setWalletFilter] = useState<string | null>(null);
   const day = useChart(chartKey, "1d");
   const today = day.points.length >= 2 ? { low: Math.min(...day.points.map((p) => p.px)), high: Math.max(...day.points.map((p) => p.px)) } : null;
   const headPrice = a?.price ?? (day.points.length ? day.points[day.points.length - 1].px : null);
@@ -874,6 +942,13 @@ export default function Asset() {
   }, [pools, markets, vaults, target, contract, code, issuer, a?.volume24h, a?.volume7d, day.volumeUsd, tradesVol24h]);
 
   const [tab, setTab] = useState<PageTab>("overview");
+  useEffect(() => {
+    setWalletFilter(null);
+  }, [id]);
+  const filterToTrades = (address: string) => {
+    setWalletFilter(address);
+    setTab("trades");
+  };
   // Two columns: each scrolls on its own (pinned, screen-tall), as on the vault and lending pages.
   const mainCol = usePinnedColumn();
   const rightCol = usePinnedColumn();
@@ -891,23 +966,64 @@ export default function Asset() {
           [`@media ${TWO_COL}`]: { gridTemplateColumns: "minmax(0, 1fr) minmax(23rem, 26rem)" },
         }}
       >
-        {/* Main column: token header, chart card, activity tabs. */}
+        {/* Main column: token header, chart card, unified activity & details card. */}
         <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem", ...pinnedColumnAt(TWO_COL) }} {...mainCol}>
           <TokenHead code={code} issuer={issuer} contract={contract} a={a} busy={busy} price={headPrice} ch24={ch24} liquidityUsd={liquidityUsd} vol24h={vol24h} />
           <ChartCard code={code} chartKey={chartKey} price={headPrice} spark={a?.spark} trades={trades} />
-          <Box>
-            <Tabs tab={tab} onTab={setTab} />
-            {tab === "overview" ? (
-              <Box key="overview" sx={{ mt: "1rem", "@keyframes assetTabIn": { from: { opacity: 0 }, to: { opacity: 1 } }, animation: "assetTabIn 220ms ease-out" }}>
+          <Card sx={{ p: 0, overflow: "hidden" }}>
+            <Tabs tab={tab} onTab={setTab} holdersCount={holdersCount} />
+            <Box key={tab} sx={{ "@keyframes assetTabIn": { from: { opacity: 0 }, to: { opacity: 1 } }, animation: "assetTabIn 200ms ease-out" }}>
+              {tab === "overview" && (
                 <OverviewTab code={code} issuer={issuer} contract={contract} a={a} today={today} dayChange={day.change} vol24h={vol24h} />
-              </Box>
-            ) : (
-              <Card sx={{ mt: "1rem", p: "0.5rem", height: "28rem", overflowY: "auto", "@keyframes assetTabIn": { from: { opacity: 0 }, to: { opacity: 1 } }, animation: "assetTabIn 220ms ease-out" }} key={tab}>
-                {tab === "earn" && <EarnWith code={code} issuer={issuer} contract={contract} />}
-                {tab === "holding" && <YourHolding code={code} issuer={issuer} contract={contract} />}
-              </Card>
-            )}
-          </Box>
+              )}
+              {tab === "holders" && (
+                <HoldersTab
+                  code={code}
+                  holders={holdersState.holders}
+                  holderCount={holdersCount}
+                  totalSupply={holdersState.totalSupply}
+                  marketSupply={a?.supply ?? null}
+                  loading={holdersState.loading}
+                  priceUsd={headPrice}
+                  tradersByAddress={tradersByAddress}
+                  onFilterTrades={filterToTrades}
+                />
+              )}
+              {tab === "traders" && (
+                <TradersTab
+                  code={code}
+                  traders={traders}
+                  holdersByAddress={holdersByAddress}
+                  loading={trades.loading}
+                  priceUsd={headPrice}
+                  onFilterTrades={filterToTrades}
+                />
+              )}
+              {tab === "trades" && (
+                <TradesTab
+                  code={code}
+                  trades={trades.trades}
+                  loading={trades.loading}
+                  supported={trades.supported}
+                  xlmUsd={xlmUsd}
+                  holdersByAddress={holdersByAddress}
+                  walletFilter={walletFilter}
+                  onWalletFilter={setWalletFilter}
+                />
+              )}
+              {tab === "earn" && (
+                <Box sx={{ p: "0.5rem" }}>
+                  <EarnWith code={code} issuer={issuer} contract={contract} />
+                </Box>
+              )}
+              {tab === "holding" && (
+                <Box sx={{ p: "0.5rem" }}>
+                  <YourHolding code={code} issuer={issuer} contract={contract} />
+                </Box>
+              )}
+              {tab === "orders" && <MyOrdersTab code={code} issuer={issuer} contract={contract} />}
+            </Box>
+          </Card>
           {!busy && !a && (
             <Typography variant="subtitle3" color="grey.200">
               {code} isn&apos;t in Seidar&apos;s market list, so market figures aren&apos;t shown; the chart, trades and your holding still are.

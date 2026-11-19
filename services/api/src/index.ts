@@ -184,6 +184,15 @@ app.get("/discover/resolve", async (c) => {
   const r = await resolveAddress(c.req.query("q") ?? "");
   return c.json(r.body, r.status as 200);
 });
+app.get("/discover/directory", async (c) => {
+  const { lookupDirectory } = await import("./asset-activity.js");
+  return c.json({ ok: true, directory: await lookupDirectory(c.req.query("addresses") ?? "") }, 200);
+});
+app.get("/asset/holders", async (c) => {
+  const { assetHolders } = await import("./asset-activity.js");
+  const r = await assetHolders(c.req.query("asset") ?? "");
+  return c.json(r.body, r.status as 200);
+});
 
 app.get("/prices/history", async (c) => {
   const code = c.req.query("code") ?? "";

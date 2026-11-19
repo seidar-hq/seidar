@@ -14,16 +14,35 @@ const POLL_MS = 30_000;
 
 export type Trade = {
   id: string;
+  opId: string;
   time: number;
   side: "buy" | "sell";
   /** Amount of this asset traded. */
   amount: number;
-  /** Price in the counter asset (XLM, or USDC for XLM itself). */
+  /** Price in the counter asset (XLM or USDC). */
   price: number;
   counter: "XLM" | "USDC";
   buyer: string | null;
   seller: string | null;
   kind: "orderbook" | "liquidity_pool";
+};
+
+export type TraderSummary = {
+  address: string;
+  boughtAmount: number;
+  boughtUsd: number;
+  buyCount: number;
+  soldAmount: number;
+  soldUsd: number;
+  sellCount: number;
+  netAmount: number;
+  volumeUsd: number;
+  avgEntry: number | null;
+  avgExit: number | null;
+  realisedPnl: number | null;
+  realisedPct: number | null;
+  tradesCount: number;
+  lastTradeTime: number;
 };
 
 type Rec = {
@@ -46,9 +65,22 @@ function assetQuery(prefix: "base" | "counter", code: string, issuer: string | n
   return `${prefix}_asset_type=${type}&${prefix}_asset_code=${encodeURIComponent(code)}&${prefix}_asset_issuer=${issuer}`;
 }
 
+export function tradeUsdPrice(t: Trade, xlmUsd: number | null): number | null {
+  if (t.counter === "USDC") return t.price;
+  return xlmUsd != null && xlmUsd > 0 ? t.price * xlmUsd : null;
+}
+
+export function tradeActor(t: Trade): string | null {
+  const primary = t.side === "buy" ? t.buyer : t.seller;
+  if (primary && !primary.startsWith("pool:")) return primary;
+  const fallback = t.side === "buy" ? t.seller : t.buyer;
+  return fallback ?? primary ?? null;
+}
+
 export function useTrades(code: string, issuer: string | null, contract: string | null) {
   const supported = !contract && (code === "XLM" || !!issuer);
   const isXlm = code === "XLM" && !issuer;
+  const isUsdc = code === "USDC" && issuer === USDC_ISSUER;
   const counter: "XLM" | "USDC" = isXlm ? "USDC" : "XLM";
   const [trades, setTrades] = useState<Trade[]>([]);
   const [loading, setLoading] = useState(supported);
@@ -62,14 +94,22 @@ export function useTrades(code: string, issuer: string | null, contract: string 
     }
     let live = true;
     const base = assetQuery("base", code, isXlm ? null : issuer);
-    const ctr = isXlm ? assetQuery("counter", "USDC", USDC_ISSUER) : assetQuery("counter", "XLM", null);
-    const load = async () => {
+    const counters: { label: "XLM" | "USDC"; q: string; pages: number }[] = isXlm
+      ? [{ label: "USDC", q: assetQuery("counter", "USDC", USDC_ISSUER), pages: PAGES }]
+      : isUsdc
+        ? [{ label: "XLM", q: assetQuery("counter", "XLM", null), pages: PAGES }]
+        : [
+            { label: "XLM", q: assetQuery("counter", "XLM", null), pages: 4 },
+            { label: "USDC", q: assetQuery("counter", "USDC", USDC_ISSUER), pages: 2 },
+          ];
+
+    const fetchCounter = async (cfg: { label: "XLM" | "USDC"; q: string; pages: number }) => {
       const out: Trade[] = [];
-      let url: string | null = `${HORIZON}/trades?${base}&${ctr}&order=desc&limit=200`;
+      let url: string | null = `${HORIZON}/trades?${base}&${cfg.q}&order=desc&limit=200`;
       let pages = 0;
       const since = Date.now() - 24 * 3600_000;
       try {
-        while (url && pages < PAGES) {
+        while (url && pages < cfg.pages) {
           const r = await fetch(url, { cache: "no-store" });
           if (!r.ok) break;
           const j = (await r.json()) as { _embedded?: { records?: Rec[] }; _links?: { next?: { href?: string } } };
@@ -84,11 +124,12 @@ export function useTrades(code: string, issuer: string | null, contract: string 
             const ctrParty = x.counter_account ?? (x.counter_liquidity_pool_id ? `pool:${x.counter_liquidity_pool_id}` : null);
             out.push({
               id: x.id,
+              opId: x.id.split("-")[0] ?? x.id,
               time: t,
               side: x.base_is_seller ? "sell" : "buy",
               amount,
               price: ctrAmt / amount,
-              counter,
+              counter: cfg.label,
               seller: x.base_is_seller ? baseParty : ctrParty,
               buyer: x.base_is_seller ? ctrParty : baseParty,
               kind: x.trade_type,
@@ -101,9 +142,24 @@ export function useTrades(code: string, issuer: string | null, contract: string 
       } catch {
         /* keep what loaded */
       }
+      return { out, hitCap: pages >= cfg.pages && !!url };
+    };
+
+    const load = async () => {
+      const results = await Promise.all(counters.map(fetchCounter));
       if (!live) return;
-      setCapped(pages >= PAGES && !!url);
-      setTrades(out);
+      const seen = new Set<string>();
+      const merged: Trade[] = [];
+      for (const res of results) {
+        for (const t of res.out) {
+          if (seen.has(t.id)) continue;
+          seen.add(t.id);
+          merged.push(t);
+        }
+      }
+      merged.sort((a, b) => b.time - a.time);
+      setCapped(results.some((r) => r.hitCap));
+      setTrades(merged);
       setLoading(false);
     };
     setLoading(true);
@@ -113,9 +169,59 @@ export function useTrades(code: string, issuer: string | null, contract: string 
       live = false;
       clearInterval(timer);
     };
-  }, [code, issuer, contract, supported, isXlm, counter]);
+  }, [code, issuer, contract, supported, isXlm, isUsdc]);
 
   return { trades, loading, supported, capped, counter };
+}
+
+/** Per-wallet trading summary derived from fetched DEX trades (excluding liquidity pools). */
+export function aggregateTraders(trades: Trade[], xlmUsd: number | null): TraderSummary[] {
+  const by = new Map<string, Omit<TraderSummary, "netAmount" | "volumeUsd" | "avgEntry" | "avgExit" | "realisedPnl" | "realisedPct" | "tradesCount">>();
+  const touch = (addr: string) => {
+    let cur = by.get(addr);
+    if (!cur) {
+      cur = { address: addr, boughtAmount: 0, boughtUsd: 0, buyCount: 0, soldAmount: 0, soldUsd: 0, sellCount: 0, lastTradeTime: 0 };
+      by.set(addr, cur);
+    }
+    return cur;
+  };
+  for (const t of trades) {
+    const pxUsd = tradeUsdPrice(t, xlmUsd);
+    const usd = pxUsd != null ? t.amount * pxUsd : 0;
+    if (t.buyer && !t.buyer.startsWith("pool:")) {
+      const a = touch(t.buyer);
+      a.boughtAmount += t.amount;
+      a.boughtUsd += usd;
+      a.buyCount += 1;
+      a.lastTradeTime = Math.max(a.lastTradeTime, t.time);
+    }
+    if (t.seller && !t.seller.startsWith("pool:")) {
+      const a = touch(t.seller);
+      a.soldAmount += t.amount;
+      a.soldUsd += usd;
+      a.sellCount += 1;
+      a.lastTradeTime = Math.max(a.lastTradeTime, t.time);
+    }
+  }
+  return [...by.values()]
+    .map((a) => {
+      const avgEntry = a.boughtAmount > 0 && a.boughtUsd > 0 ? a.boughtUsd / a.boughtAmount : null;
+      const avgExit = a.soldAmount > 0 && a.soldUsd > 0 ? a.soldUsd / a.soldAmount : null;
+      const matchedSoldCost = avgEntry != null && a.soldAmount > 0 ? a.soldAmount * avgEntry : null;
+      const realisedPnl = matchedSoldCost != null && a.soldUsd > 0 && a.buyCount > 0 && a.sellCount > 0 ? a.soldUsd - matchedSoldCost : null;
+      const realisedPct = realisedPnl != null && matchedSoldCost != null && matchedSoldCost > 0 ? (realisedPnl / matchedSoldCost) * 100 : null;
+      return {
+        ...a,
+        netAmount: a.boughtAmount - a.soldAmount,
+        volumeUsd: a.boughtUsd + a.soldUsd,
+        avgEntry,
+        avgExit,
+        realisedPnl,
+        realisedPct,
+        tradesCount: a.buyCount + a.sellCount,
+      };
+    })
+    .sort((x, y) => y.volumeUsd - x.volumeUsd || y.tradesCount - x.tradesCount);
 }
 
 export type WindowStats = { buys: number; sells: number; buyVol: number; sellVol: number; buyers: number; sellers: number; change: number | null; trades: number };

@@ -40,11 +40,11 @@ async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Prom
 }
 
 type SeEvent = { ts: number; topics?: string[]; contract: string };
-type SeDirectory = { address: string; name?: string; domain?: string; tags?: string[] };
+export type SeDirectory = { address: string; name?: string; domain?: string; tags?: string[] };
 type SeValue = { total?: number; balances?: { asset: string; value?: number }[] };
 
 /** Directory labels (exchanges, issuers, known services) for up to 50 addresses. */
-async function directory(addresses: string[]): Promise<Map<string, SeDirectory>> {
+export async function directory(addresses: string[]): Promise<Map<string, SeDirectory>> {
   const out = new Map<string, SeDirectory>();
   for (let i = 0; i < addresses.length; i += 40) {
     const q = addresses.slice(i, i + 40).map((a) => `address[]=${a}`).join("&");
