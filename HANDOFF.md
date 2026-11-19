@@ -236,9 +236,8 @@ history; backend separated from the frontend like real_seidar.
 
 ## 3. Owner rules (non-negotiable)
 
-1. **Commit, push and deploy only when the owner asks** (since 2026-11; earlier sessions committed and
-   pushed on their own). End commit messages with
-   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Message style: `area: summary`.
+1. **Always commit completed work locally; push and deploy only when the owner asks** (updated 2026-11-19).
+   End commit messages with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Message style: `area: summary`.
 2. **No "Cropr" text anywhere.** Everything is Seidar.
 3. **Stellar mainnet only. Dark theme only.** No chain pickers, no theme toggle, no testnet UI.
 4. **Give straight answers** when something isn't done or doesn't work. Report gaps as
