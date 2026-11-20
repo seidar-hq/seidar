@@ -49,7 +49,7 @@ export default function PortfolioColumns({ children, actionsEnabled = true }: { 
           gap: "1rem",
           alignItems: "start",
           [SPLIT]: { alignItems: "stretch" },
-          gridTemplateColumns: "minmax(12.5rem, 1fr) 26.5rem",
+          gridTemplateColumns: "minmax(12.5rem, 1fr) 25rem",
           [NARROW]: { gridTemplateColumns: "1fr" },
         }}
       >
