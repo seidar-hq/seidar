@@ -23,14 +23,14 @@ import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import TokenLogo from "@/components/common/TokenLogo";
 import { isStable } from "@/components/discover/discoverData";
 import { riskColor } from "@/components/discover/risk";
-import { marketHref, useLendMarkets } from "@/components/earn/lendData";
+import { blndApr, marketHref, useBlndPrice, useLendMarkets } from "@/components/earn/lendData";
 import { poolHref, usePools, venueMeta } from "@/components/earn/poolData";
 import { useVaultList, vaultHref, vaultProtocol } from "@/components/earn/vaultData";
 import { assetHref, compactUsd, useMarketAssets, type MarketAsset } from "@/components/market/marketData";
 import { fmtPx, usePerpsAccounts } from "@/components/trade/perps/usePerps";
 import { AUTOMATIONS_ENABLED } from "@/lib/features";
 import { formatAmount, formatUsd } from "@/lib/format";
-import { assetKey, usePortfolio } from "@/portfolio/usePortfolio";
+import { usePortfolio } from "@/portfolio/usePortfolio";
 import { usePriceChanges } from "@/portfolio/useSeries";
 import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
@@ -232,17 +232,19 @@ export default function InsightsTab() {
   const { activeWallet, openConnectModal } = useWallet();
   const address = activeWallet?.address ?? null;
 
-  // Insights follows the active connected signer so actions match what can actually be signed.
-  const portfolio = usePortfolio(address ? [address] : []);
-  const balances = useBalances(address ? [address] : []);
-  const walletBalance = address ? balances.byAddress[address] : null;
+  // Scan every tracked/connected portfolio wallet for idle balances, claimable rewards, positions and risk.
+  const portfolio = usePortfolio();
+  const hasAccount = portfolio.addresses.length > 0 || !!activeWallet;
+  const perpsAddress = address ?? portfolio.addresses[0] ?? null;
+  const balances = useBalances(portfolio.addresses);
   const { changes } = usePriceChanges(portfolio.exposures, "1d");
   const { assets: marketAssets } = useMarketAssets();
   const { markets, loading: lendLoading } = useLendMarkets();
+  const blndPrice = useBlndPrice();
   const { rows: vaultRows, loading: vaultsLoading } = useVaultList();
-  const { pools } = usePools();
-  const { byAddress: perpsByAddress } = usePerpsAccounts(address ? [address] : []);
-  const perpsAcct = address ? (perpsByAddress[`zenex:acct:${address}`] ?? null) : null;
+  const { pools, loading: poolsLoading } = usePools();
+  const { byAddress: perpsByAddress } = usePerpsAccounts(perpsAddress ? [perpsAddress] : []);
+  const perpsAcct = perpsAddress ? (perpsByAddress[`zenex:acct:${perpsAddress}`] ?? null) : null;
 
   // Stable session seeds so random fallback selection among top live opportunities does not flicker across polls.
   const [fallbackSeeds] = useState(() => [Math.random(), Math.random()]);
@@ -256,12 +258,18 @@ export default function InsightsTab() {
     return m;
   }, [marketAssets]);
 
-  const busy = !!activeWallet && (portfolio.assetsLoading || portfolio.positionsLoading || !!walletBalance?.loading || balances.refreshing);
-  const balanceError = !!walletBalance?.error && !walletBalance.loading;
+  const anyBalanceLoading = portfolio.addresses.some((a) => balances.byAddress[a]?.loading);
+  const balanceError =
+    portfolio.addresses.length > 0 &&
+    portfolio.addresses.every((a) => {
+      const b = balances.byAddress[a];
+      return !!b?.error && !b.loading;
+    });
+  const busy = hasAccount && (portfolio.assetsLoading || portfolio.positionsLoading || anyBalanceLoading || balances.refreshing);
 
   // 1. Claimable rewards (Blend BLND + Aquarius LP rewards + Zenex claimable USDC + future native rewards slot).
   const claimItems = useMemo<InsightItem[]>(() => {
-    if (!address) return [];
+    if (!hasAccount) return [];
     const perpsCredit = perpsAcct?.ok ? Math.max(0, perpsAcct.claimableCredit ?? 0) : 0;
     const protocolRewardsUsd = Math.max(0, portfolio.totals.rewardsUsd);
     const nativeRewardsUsd = 0; // Reserved hook for future native Seidar rewards when enabled.
@@ -293,29 +301,38 @@ export default function InsightsTab() {
         icon: <RedeemOutlinedIcon />,
       },
     ];
-  }, [address, perpsAcct, portfolio.totals.rewardsUsd, portfolio.totals.claimableBlnd, portfolio.supplied]);
+  }, [hasAccount, perpsAcct, portfolio.totals.rewardsUsd, portfolio.totals.claimableBlnd, portfolio.supplied]);
 
-  // 2. Earn opportunities (live Lend markets + Vaults + DEX pools) & per-idle-token matching.
+  // 2. Earn opportunities (live Lend markets including BLND emissions + Vaults + DEX pools) & per-idle-token matching.
   const yieldOpps = useMemo<YieldOpp[]>(() => {
+    const canonCode = (c: string) => {
+      const up = c.trim().toUpperCase();
+      return up === "NATIVE" ? "XLM" : up;
+    };
     const out: YieldOpp[] = [];
     for (const m of markets) {
-      if ((m.status != null && m.status >= 4) || m.supplyApy == null || m.supplyApy <= 0 || m.supplyApy > 250 || m.suppliedUsd < 1_000) continue;
-      const code = m.code.toUpperCase();
+      if (m.status != null && m.status >= 4) continue;
+      if (m.suppliedUsd < 1_000) continue;
+      const baseApy = Math.max(0, m.supplyApy ?? 0);
+      const emissionApy = m.protocol === "blend" ? (blndApr(m, "supply", blndPrice) ?? 0) : 0;
+      const totalApy = baseApy + emissionApy;
+      if (totalApy <= 0 || totalApy > 250) continue;
+      const code = canonCode(m.code);
       out.push({
         kind: "single",
         code,
         issuer: m.issuer ?? marketByCode.get(code)?.issuer ?? null,
         tokens: [code],
-        apy: m.supplyApy,
+        apy: totalApy,
         tvlUsd: m.suppliedUsd,
         protocol: m.protocol === "blend" ? `Blend · ${m.poolName}` : `XOXNO · ${m.poolName}`,
         href: marketHref(m),
-        score: Math.log10(Math.max(m.suppliedUsd, 1_000)) * 2 + Math.min(m.supplyApy, 30) / 5,
+        score: Math.log10(Math.max(m.suppliedUsd, 1_000)) * 2 + Math.min(totalApy, 30) / 5,
       });
     }
     for (const v of vaultRows) {
       if (v.paused || v.apyPct == null || v.apyPct <= 0 || v.apyPct > 250 || v.tvlUsd < 1_000) continue;
-      const code = v.assetCode.toUpperCase();
+      const code = canonCode(v.assetCode);
       out.push({
         kind: "single",
         code,
@@ -335,7 +352,7 @@ export default function InsightsTab() {
         kind: "lp",
         code: p.pair,
         issuer: null,
-        tokens: p.legs.map((l) => l.code.toUpperCase()),
+        tokens: p.legs.map((l) => canonCode(l.code)),
         apy: p.apyPct,
         tvlUsd: tvl,
         protocol: `${venueMeta(p.protocol).name} · ${p.pair} LP`,
@@ -344,34 +361,33 @@ export default function InsightsTab() {
       });
     }
     return out;
-  }, [markets, vaultRows, pools, marketByCode]);
+  }, [markets, vaultRows, pools, marketByCode, blndPrice]);
 
   const earnItems = useMemo<InsightItem[]>(() => {
-    const usableAssets = portfolio.assets.filter((token) => {
-      if (!token.listed) return false;
-      const spendable = token.spendable ?? (token.code.toUpperCase() === "XLM" && !token.issuer ? Math.max(0, token.amount - 1) : token.amount);
-      return spendable > 0 && (token.price == null || spendable * token.price >= 1);
-    });
+    const canonCode = (c: string) => {
+      const up = c.trim().toUpperCase();
+      return up === "NATIVE" ? "XLM" : up;
+    };
 
-    const idleAssets = usableAssets
-      .map((token) => {
-        const spendable = token.spendable ?? (token.code.toUpperCase() === "XLM" && !token.issuer ? Math.max(0, token.amount - 1) : token.amount);
-        const exposure = portfolio.exposures.find((e) => e.key === assetKey(token.code, token.issuer));
-        const impliedLendAmount = token.price
-          ? portfolio.supplied
-              .filter((p) => p.kind === "lend" && p.amount == null && p.code === token.code && p.issuer === token.issuer)
-              .reduce((sum, p) => sum + p.usd / token.price!, 0)
-          : 0;
-        const deployedAmount = Math.max(0, exposure?.positions ?? 0) + impliedLendAmount;
-        const idleAmount = Math.max(0, spendable - deployedAmount);
-        return { token, idleAmount, idleUsd: idleAmount * (token.price ?? 0) };
+    // portfolio.assets already reflects wallet-only (idle) balances, NOT deployed lending/LP collateral.
+    // Subtracting exposure.positions here previously wiped out idle XLM whenever a wallet also had open positions.
+    const idleAssets = portfolio.assets
+      .filter((token) => {
+        const codeUp = canonCode(token.code);
+        return token.listed || codeUp === "XLM" || marketByCode.has(codeUp);
       })
-      .filter((row) => row.idleAmount > 0 && (row.token.price == null || row.idleUsd >= 1))
-      .sort((a, b) => b.idleUsd - a.idleUsd);
+      .map((token) => {
+        const codeUp = canonCode(token.code);
+        const spendable = token.spendable ?? (codeUp === "XLM" && !token.issuer ? Math.max(0, token.amount - 1) : token.amount);
+        const px = token.price ?? marketByCode.get(codeUp)?.price ?? null;
+        const idleUsd = px != null ? spendable * px : 0;
+        return { token, codeUp, idleAmount: spendable, px, idleUsd };
+      })
+      .filter((row) => row.idleAmount > 0 && (row.px == null || row.idleUsd >= 0.05))
+      .sort((a, b) => b.idleUsd - a.idleUsd || b.idleAmount - a.idleAmount);
 
     const matched: InsightItem[] = [];
-    for (const { token, idleAmount, idleUsd } of idleAssets) {
-      const codeUp = token.code.toUpperCase();
+    for (const { token, codeUp, idleAmount, px, idleUsd } of idleAssets) {
       const single = yieldOpps
         .filter((o) => o.kind === "single" && o.code === codeUp)
         .sort((a, b) => b.apy - a.apy || b.tvlUsd - a.tvlUsd)[0];
@@ -382,38 +398,43 @@ export default function InsightsTab() {
         : null;
       const best = single ?? lpFallback;
       if (!best) continue;
-      const amountLabel = idleUsd >= 1 ? `${compactUsd(idleUsd)} ` : `${formatAmount(idleAmount, 2)} `;
+      const amountLabel = px != null && idleUsd >= 1 ? `${compactUsd(idleUsd)} ` : `${formatAmount(idleAmount, 2)} `;
       matched.push({
-        id: `earn-idle:${token.code}:${token.issuer ?? ""}:${best.href}`,
+        id: `earn-idle:${codeUp}:${token.issuer ?? ""}:${best.href}`,
         lead: "",
         accent: `${best.apy.toFixed(2)}% APY`,
         accentTone: "green",
-        tail: ` on ${amountLabel}idle ${token.code}`,
+        tail: ` on ${amountLabel}idle ${codeUp}`,
         note: `${best.protocol} · ${compactUsd(best.tvlUsd)} TVL`,
         href: best.href,
-        icon: <TokenLogo code={token.code} issuer={token.issuer} size="1.75rem" />,
+        icon: <TokenLogo code={codeUp} issuer={token.issuer} size="1.75rem" />,
       });
     }
 
     if (matched.length > 0) return matched;
 
+    // Wait until wallet assets and primary market loaders finish before falling back to generic picks,
+    // so held tokens like XLM don't temporarily flicker into random USDT/USDC recommendations.
+    if ((hasAccount && busy) || lendLoading || vaultsLoading || (poolsLoading && !yieldOpps.length)) return [];
+
     // Holding no eligible idle tokens (or disconnected): recommend 2 top live places across Stellar earn markets.
-    const credible = yieldOpps
-      .filter((o) => o.kind === "single" && o.tvlUsd >= 25_000)
-      .sort((a, b) => b.score - a.score);
-    const pool = credible.length >= 2 ? credible : yieldOpps.filter((o) => o.kind === "single").sort((a, b) => b.score - a.score);
-    const distinctByToken: YieldOpp[] = [];
+    const credibleSingle = yieldOpps.filter((o) => o.kind === "single" && o.tvlUsd >= 25_000).sort((a, b) => b.score - a.score);
+    const anySingle = yieldOpps.filter((o) => o.kind === "single").sort((a, b) => b.score - a.score);
+    const anyLp = yieldOpps.filter((o) => o.kind === "lp").sort((a, b) => b.score - a.score);
+    const ordered = [...credibleSingle, ...anySingle, ...anyLp];
+
+    const distinctByCode: YieldOpp[] = [];
     const seenCodes = new Set<string>();
-    for (const o of pool) {
+    for (const o of ordered) {
       if (seenCodes.has(o.code)) continue;
       seenCodes.add(o.code);
-      distinctByToken.push(o);
-      if (distinctByToken.length >= 6) break;
+      distinctByCode.push(o);
+      if (distinctByCode.length >= 6) break;
     }
 
-    if (!distinctByToken.length) return [];
+    if (!distinctByCode.length) return [];
     const picks: YieldOpp[] = [];
-    const poolCopy = [...distinctByToken];
+    const poolCopy = [...distinctByCode];
     for (let i = 0; i < 2 && poolCopy.length > 0; i++) {
       const idx = Math.floor(fallbackSeeds[i] * poolCopy.length) % poolCopy.length;
       picks.push(poolCopy.splice(idx, 1)[0]);
@@ -429,11 +450,11 @@ export default function InsightsTab() {
       href: o.href,
       icon: <TokenLogo code={o.code} issuer={o.issuer} size="1.75rem" />,
     }));
-  }, [portfolio.assets, portfolio.exposures, portfolio.supplied, yieldOpps, fallbackSeeds]);
+  }, [hasAccount, busy, lendLoading, vaultsLoading, poolsLoading, portfolio.assets, marketByCode, yieldOpps, fallbackSeeds]);
 
   // 3. Your Positions (shows if user has DeFi/perps positions or priced holdings).
   const positionItems = useMemo<InsightItem[]>(() => {
-    if (!address) return [];
+    if (!hasAccount) return [];
     const out: InsightItem[] = [];
 
     // Open Zenex perps positions first.
@@ -526,11 +547,11 @@ export default function InsightsTab() {
     }
 
     return out;
-  }, [address, perpsAcct, portfolio.exposures, portfolio.supplied, portfolio.vaults, changes, marketByCode]);
+  }, [hasAccount, perpsAcct, portfolio.exposures, portfolio.supplied, portfolio.vaults, changes, marketByCode]);
 
   // 4. Portfolio Risk summary (live leverage, liquidation proximity, concentration, stablecoin share).
   const risk = useMemo(() => {
-    if (!address) return null;
+    if (!hasAccount) return null;
     const perps = perpsAcct?.ok ? perpsAcct.positions : [];
     const totalUsd = portfolio.totals.totalUsd;
     if (totalUsd < 1 && portfolio.totals.borrowedUsd < 1 && perps.length === 0) return null;
@@ -615,7 +636,7 @@ export default function InsightsTab() {
     }
 
     return { score, level, levelLabel, rows };
-  }, [address, perpsAcct, portfolio.totals, portfolio.exposures, portfolio.assets, portfolio.healthFactor]);
+  }, [hasAccount, perpsAcct, portfolio.totals, portfolio.exposures, portfolio.assets, portfolio.healthFactor]);
 
   // 5. You May Be Interested In (real Seidar features only).
   const interestedItems = useMemo<InsightItem[]>(
@@ -679,7 +700,7 @@ export default function InsightsTab() {
   );
 
   return (
-    <Box sx={{ height: "33.5rem", display: "flex", flexDirection: "column" }}>
+    <Box sx={{ height: "34.25rem", display: "flex", flexDirection: "column" }}>
       <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", px: "1.125rem", pt: "1rem", pb: "0.625rem", flexShrink: 0 }}>
         <AutoAwesomeRoundedIcon sx={{ color: "common.black", fontSize: "1.125rem" }} />
         <Typography sx={{ fontSize: "1.0625rem", lineHeight: 1.4, fontWeight: 700, color: "common.black", flex: 1 }}>
@@ -747,7 +768,7 @@ export default function InsightsTab() {
           />
         )}
 
-        {(lendLoading || vaultsLoading) && !earnItems.length && (
+        {(lendLoading || vaultsLoading || (poolsLoading && !yieldOpps.length)) && !earnItems.length && (
           <Typography sx={{ px: "0.625rem", pb: "0.5rem", fontSize: "0.75rem", color: "grey.200" }}>
             Checking live Stellar yield markets…
           </Typography>

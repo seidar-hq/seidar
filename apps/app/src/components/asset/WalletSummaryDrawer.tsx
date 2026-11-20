@@ -34,7 +34,7 @@ import { apiJson } from "@/lib/api";
 import { useFollow } from "@/lib/follows";
 import { shortAddress } from "@/lib/format";
 import { tokenWatchId, useTokenWatchlist } from "@/lib/tokenWatchlist";
-import { useShared } from "@/lib/useShared";
+import { useShared, useSharedMany } from "@/lib/useShared";
 import { tradeUsdPrice, type Trade, type TraderSummary } from "./useTrades";
 
 const HORIZON = "https://horizon.stellar.org";
@@ -618,19 +618,44 @@ function SummaryPriceChart({
   xlmUsd: number | null;
 }) {
   const theme = useTheme();
-  const key = chartKey ? `chart:${range}:${chartKey}` : null;
-  const { value, loading } = useShared<ChartResp | null>(
-    key,
-    async () => {
-      const r = await apiJson<ChartResp>(`/api/prices/chart?asset=${encodeURIComponent(chartKey ?? "")}&range=${range}`);
+  const keys = useMemo(() => (chartKey ? RANGE_BUTTONS.map((r) => `chart:${r.id}:${chartKey}`) : []), [chartKey]);
+  const { values, loading } = useSharedMany<ChartResp | null>(
+    keys,
+    (k) => async () => {
+      const rest = k.slice(6);
+      const rRange = rest.slice(0, rest.indexOf(":"));
+      const r = await apiJson<ChartResp>(
+        `/api/prices/chart?asset=${encodeURIComponent(chartKey ?? "")}&range=${encodeURIComponent(rRange)}`,
+      );
       if (!r || (!r.ok && r.error !== "no-trades")) return null;
       return r;
     },
     60_000,
   );
 
-  const pts = value?.ok ? (value.points ?? []) : [];
+  const activeKey = chartKey ? `chart:${range}:${chartKey}` : null;
+  const activeResp = activeKey ? (values[activeKey] ?? null) : null;
+  const livePts = useMemo(() => (activeResp?.ok ? (activeResp.points ?? []) : []), [activeResp]);
+  const [stable, setStable] = useState<{ key: string | null; pts: ChartPoint[] }>({ key: null, pts: [] });
+  useEffect(() => {
+    if (!chartKey) {
+      setStable({ key: null, pts: [] });
+      return;
+    }
+    setStable((prev) => {
+      if (livePts.length >= 2) return { key: chartKey, pts: livePts };
+      return prev.key === chartKey ? prev : { key: chartKey, pts: [] };
+    });
+  }, [chartKey, livePts]);
+
+  const transitioning = !!activeKey && activeResp == null && loading;
+  const usingStable = livePts.length < 2 && stable.key === chartKey && stable.pts.length >= 2 && (activeResp == null || loading);
+  const pts = livePts.length >= 2 ? livePts : usingStable ? stable.pts : livePts;
+
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  useEffect(() => {
+    setHoverIdx(null);
+  }, [chartKey, range]);
   const svgRef = useRef<SVGSVGElement | null>(null);
 
   const W = 400;
@@ -694,19 +719,19 @@ function SummaryPriceChart({
 
   if (!chartKey) {
     return (
-      <Box sx={{ height: "11rem", display: "grid", placeItems: "center", borderRadius: "0.75rem", backgroundColor: "overlay.white02", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
+      <Box sx={{ height: "11.5rem", display: "grid", placeItems: "center", borderRadius: "0.75rem", backgroundColor: "overlay.white02", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
         <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }}>Chart unavailable for Soroban-only token.</Typography>
       </Box>
     );
   }
 
   if (loading && !pts.length) {
-    return <Shimmer on width="100%" height="11rem" />;
+    return <Shimmer on width="100%" height="11.5rem" />;
   }
 
   if (pts.length < 2) {
     return (
-      <Box sx={{ height: "11rem", display: "grid", placeItems: "center", borderRadius: "0.75rem", backgroundColor: "overlay.white02", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
+      <Box sx={{ height: "11.5rem", display: "grid", placeItems: "center", borderRadius: "0.75rem", backgroundColor: "overlay.white02", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
         <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }}>No historical points in this range.</Typography>
       </Box>
     );
@@ -721,7 +746,7 @@ function SummaryPriceChart({
       : new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
   return (
-    <Box sx={{ position: "relative" }}>
+    <Box sx={{ position: "relative", opacity: usingStable || transitioning ? 0.55 : 1, transition: "opacity 160ms ease" }}>
       {hoverPt && (
         <Box sx={{ position: "absolute", top: 4, left: 8, px: "0.5rem", py: "0.2rem", borderRadius: "0.375rem", backgroundColor: "rgba(0,0,0,0.72)", fontSize: "0.75rem", color: "common.black", pointerEvents: "none", zIndex: 2 }}>
           {fmtPrice(hoverPt.px)} · {dateFmt(hoverPt.t)}

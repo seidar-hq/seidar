@@ -15,7 +15,8 @@
 
 import { withCache } from "@seidar/cache";
 import { withRpc, buildInvoke, sorobanView } from "./rpc.js";
-import { networkPassphrase } from "./net.js";
+import { horizonUrl, networkPassphrase } from "./net.js";
+import { buildSwap } from "./swap.js";
 
 const IRIS = "https://iris-api.circle.com";
 const STELLAR_DOMAIN = 27;
@@ -96,7 +97,35 @@ function toStellarUnits(amount: string): bigint {
   return (BigInt(m[1]) * 1_000_000n + BigInt(frac)) * 10n;
 }
 
-type BuildBody = { from?: string; domain?: number; recipient?: string; amount?: string; step?: "burn" };
+/** Truncate Stellar 7-decimal USDC balance delta to a 6-decimal CCTP-compatible unit multiple. */
+export function computeSwappedBurnUnits(deltaUnits: bigint): bigint {
+  if (deltaUnits <= 0n) return 0n;
+  return (deltaUnits / 10n) * 10n;
+}
+
+function formatUnits7(units: bigint): string {
+  const whole = units / 10_000_000n;
+  const frac = (units % 10_000_000n).toString().padStart(7, "0").replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : `${whole}`;
+}
+
+async function readUsdcTrustline(account: string): Promise<boolean> {
+  const r = await fetch(`${horizonUrl()}/accounts/${account}`, { signal: AbortSignal.timeout(10_000) });
+  if (r.status === 404) throw new Error("Fund this Stellar wallet with XLM first.");
+  if (!r.ok) throw new Error(`Horizon answered ${r.status}`);
+  const j = (await r.json()) as { balances?: { asset_type?: string; asset_code?: string; asset_issuer?: string }[] };
+  return (j.balances ?? []).some((x) => x.asset_type !== "native" && x.asset_code === "USDC" && x.asset_issuer === USDC_ISSUER);
+}
+
+type BuildBody = {
+  from?: string;
+  domain?: number;
+  recipient?: string;
+  amount?: string;
+  swapQuote?: unknown;
+  step?: "trustline" | "swap" | "approve" | "burn";
+  usdcBefore?: string;
+};
 
 export async function cctpBuild(b: BuildBody) {
   try {
@@ -105,34 +134,108 @@ export async function cctpBuild(b: BuildBody) {
     const d = DESTINATIONS.find((x) => x.domain === Number(b?.domain));
     if (!d) return { ok: false, error: "This network isn't supported." };
     const recipient = String(b?.recipient ?? "").trim();
-    const amount = toStellarUnits(String(b?.amount ?? ""));
-    if (amount <= 0n) return { ok: false, error: "Enter an amount." };
-
-    const f = await fees(d.domain);
-    // Max fee in Stellar units: Circle's "high" forwarding quote (it recommends med or higher),
-    // plus any bps fee (0 for Standard today). It comes out of the amount, so it must leave something.
-    const bpsFee6 = (BigInt(Math.ceil(Number(amount / 10n) * f.minimumBps / 10_000)));
-    const maxFee = (BigInt(f.forward.high) + bpsFee6) * 10n;
-    if (maxFee >= amount) return { ok: false, error: `Send more than ${(Number(maxFee) / 1e7).toFixed(2)} USDC: Circle's fee for ${d.name} is about that much.` };
     const recipient32 = await mintRecipient(d, recipient);
+    const f = await fees(d.domain);
 
     const sdk = await import("@stellar/stellar-sdk");
     const usdc = new sdk.Asset("USDC", USDC_ISSUER).contractId(networkPassphrase());
     const addr = (v: string) => sdk.Address.fromString(v).toScVal();
     const i128 = (v: bigint) => sdk.nativeToScVal(v, { type: "i128" });
 
-    // Step 1 (only if needed): let the TokenMessengerMinter take the USDC for the burn.
+    const maxFeeFor = (units: bigint) => {
+      const bpsFee6 = BigInt(Math.ceil((Number(units / 10n) * f.minimumBps) / 10_000));
+      return (BigInt(f.forward.high) + bpsFee6) * 10n;
+    };
+    const sacUsdcBalance = async (): Promise<bigint> => {
+      try {
+        return BigInt(String((await sorobanView(usdc, "balance", [addr(from)])) ?? 0));
+      } catch {
+        return 0n;
+      }
+    };
+
+    // Chained step 0 / 1: ensure USDC trustline and execute swap -> USDC before CCTP approve & burn.
+    if (b.swapQuote && (!b.step || b.step === "swap")) {
+      const estUnits = toStellarUnits(String(b?.amount ?? "0"));
+      if (estUnits <= 0n) return { ok: false, error: "Enter an amount." };
+      const estFee = maxFeeFor(estUnits);
+      if (estFee >= estUnits) {
+        return { ok: false, error: `Send more than ${(Number(estFee) / 1e7).toFixed(2)} USDC: Circle's fee for ${d.name} is about that much.` };
+      }
+
+      if (!b.step) {
+        const hasTrust = await readUsdcTrustline(from);
+        if (!hasTrust) {
+          const server = new sdk.Horizon.Server(horizonUrl());
+          const source = await server.loadAccount(from);
+          const baseFee = await server.fetchBaseFee().catch(() => 100);
+          const xdr = new sdk.TransactionBuilder(source, { fee: String(Math.max(baseFee, 100)), networkPassphrase: networkPassphrase() })
+            .addOperation(sdk.Operation.changeTrust({ asset: new sdk.Asset("USDC", USDC_ISSUER) }))
+            .setTimeout(180)
+            .build()
+            .toXDR();
+          return {
+            ok: true,
+            xdr,
+            label: "Add USDC trustline for swap & send",
+            next: { from, domain: d.domain, recipient, amount: b.amount, swapQuote: b.swapQuote, step: "swap", usdcBefore: "0" },
+          };
+        }
+      }
+
+      const usdcBefore = b.usdcBefore ?? (await sacUsdcBalance()).toString();
+      const swapRes = await buildSwap({ quote: b.swapQuote, from, signer: from });
+      if (!swapRes.body?.ok || !("xdr" in swapRes.body) || !swapRes.body.xdr) {
+        return { ok: false, error: ("error" in swapRes.body && swapRes.body.error) || "Could not build the swap transaction." };
+      }
+      return {
+        ok: true,
+        xdr: swapRes.body.xdr,
+        label: "Swap token to USDC",
+        next: { from, domain: d.domain, recipient, amount: b.amount, step: "approve", usdcBefore },
+      };
+    }
+
+    // Resolve final burn units: measure actual delta received from the swap when chained.
+    let amount: bigint;
+    if (b.step === "approve" && b.usdcBefore != null) {
+      const afterUnits = await sacUsdcBalance();
+      let burnUnits = computeSwappedBurnUnits(afterUnits - BigInt(b.usdcBefore));
+      if (burnUnits <= 0n) {
+        const fallback = toStellarUnits(String(b?.amount ?? "0"));
+        if (afterUnits >= fallback && fallback > 0n) burnUnits = fallback;
+        else return { ok: false, error: "Swap did not deliver USDC yet. Wait a moment and retry." };
+      }
+      const maxWallet = computeSwappedBurnUnits(afterUnits);
+      if (burnUnits > maxWallet) burnUnits = maxWallet;
+      amount = burnUnits;
+    } else {
+      amount = toStellarUnits(String(b?.amount ?? ""));
+    }
+    if (amount <= 0n) return { ok: false, error: "Enter an amount." };
+
+    const maxFee = maxFeeFor(amount);
+    if (maxFee >= amount) {
+      return { ok: false, error: `Send more than ${(Number(maxFee) / 1e7).toFixed(2)} USDC: Circle's fee for ${d.name} is about that much.` };
+    }
+
+    // Approval step (only if TokenMessengerMinter allowance is below burn amount).
     if (b.step !== "burn") {
       const allowance = BigInt(String((await sorobanView(usdc, "allowance", [addr(from), addr(TOKEN_MESSENGER_MINTER)])) ?? 0));
       if (allowance < amount) {
         const latest = await withRpc((server) => server.getLatestLedger());
         const op = new sdk.Contract(usdc).call("approve", addr(from), addr(TOKEN_MESSENGER_MINTER), i128(amount), sdk.nativeToScVal(latest.sequence + APPROVE_LEDGERS, { type: "u32" }));
         const { xdr } = await buildInvoke({ from, op });
-        return { ok: true, xdr, label: "Allow Circle CCTP to move your USDC", next: { ...b, step: "burn" } };
+        return {
+          ok: true,
+          xdr,
+          label: "Allow Circle CCTP to move your USDC",
+          next: { from, domain: d.domain, recipient, amount: formatUnits7(amount), step: "burn" },
+        };
       }
     }
 
-    // Step 2: burn on Stellar; Circle attests and (forwarding hook) mints on the destination.
+    // Final step: burn USDC on Stellar with Circle Forwarding Service hook.
     const op = new sdk.Contract(TOKEN_MESSENGER_MINTER).call(
       "deposit_for_burn_with_hook",
       addr(from),

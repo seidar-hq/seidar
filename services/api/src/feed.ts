@@ -11,6 +11,7 @@
 // Workers-safe: every cache and rolling baseline lives in @seidar/cache (never unexpiring globals).
 
 import { cacheGetEntry, cacheSet, withCache } from "@seidar/cache";
+import { getActivity, type ActivityItem } from "./activity.js";
 import { ensureSchema, getPool, inList } from "./db.js";
 import { getLendMarkets, type LendGroup } from "./lend-markets.js";
 import { getMarketAssets, type MarketAsset } from "./market.js";
@@ -188,6 +189,21 @@ export type SpikeFeedEvent = {
   marketCap: number | null;
 };
 
+export type FollowedMoveFeedEvent = {
+  kind: "followed_move";
+  id: string;
+  time: number;
+  wallet: string;
+  walletLabel?: string | null;
+  action: string;
+  summary: string;
+  protocol: string | null;
+  tokenCode?: string | null;
+  amountUsd?: number | null;
+  txHash?: string | null;
+  href?: string | null;
+};
+
 export type ServerFeedEvent =
   | LiquidationFeedEvent
   | LendFeedEvent
@@ -197,7 +213,8 @@ export type ServerFeedEvent =
   | ConfigFeedEvent
   | AtRiskFeedEvent
   | PerpsFeedEvent
-  | SpikeFeedEvent;
+  | SpikeFeedEvent
+  | FollowedMoveFeedEvent;
 
 export type BlendReserveMeta = {
   code: string;
@@ -1001,14 +1018,16 @@ async function fetchBlendRpcFeedEvents(
     }
   };
   const sym = (s: string) => sdk.xdr.ScVal.scvSymbol(s).toXDR("base64");
+  // Append Soroban RPC "**" tail wildcard: Blend events always emit 2+ topics (event name + args/user),
+  // whereas a 1-element topic tuple matches only 1-topic events.
   const rareTopics = [
-    [sym("new_auction")],
-    [sym("fill_auction")],
-    [sym("new_liquidation_auction")],
-    [sym("set_status")],
-    [sym("update_pool")],
-    [sym("queue_set_reserve")],
-    [sym("set_reserve")],
+    [sym("new_auction"), "**"],
+    [sym("fill_auction"), "**"],
+    [sym("new_liquidation_auction"), "**"],
+    [sym("set_status"), "**"],
+    [sym("update_pool"), "**"],
+    [sym("queue_set_reserve"), "**"],
+    [sym("set_reserve"), "**"],
   ];
 
   type RpcEv = Awaited<ReturnType<import("@stellar/stellar-sdk").rpc.Server["getEvents"]>>["events"][number];
@@ -1058,9 +1077,17 @@ async function fetchBlendRpcFeedEvents(
     return [...dedup.values()];
   });
 
+  const contractIdOf = (c: unknown): string => {
+    if (typeof c === "string") return c;
+    if (c && typeof (c as { contractId?: () => string }).contractId === "function") {
+      return (c as { contractId: () => string }).contractId();
+    }
+    return String(c ?? "");
+  };
+
   const out: ServerFeedEvent[] = [];
   for (const ev of rawEvents) {
-    const pool = String(ev.contractId ?? "");
+    const pool = contractIdOf(ev.contractId);
     const meta = metaByPool.get(pool);
     if (!meta) continue;
     const time = ev.ledgerClosedAt ? Date.parse(ev.ledgerClosedAt) : NaN;
@@ -1160,7 +1187,7 @@ async function detectPriceSpikes(assets: MarketAsset[], now: number): Promise<Sp
   return spikes.sort((a, b) => Math.abs(b.changePct) - Math.abs(a.changePct)).slice(0, 6);
 }
 
-async function buildLiveFeed(): Promise<{ updatedAt: number; events: ServerFeedEvent[] }> {
+async function buildLiveFeed(): Promise<{ updatedAt: number; events: ServerFeedEvent[]; prices: Record<string, number> }> {
   const now = Date.now();
   const [blendRes, lendRes, marketRes, vaultsRes, zenexTradesRes, zenexCfgRes, zenexMktRes] = await Promise.allSettled([
     getPoolData("blend"),
@@ -1351,15 +1378,160 @@ async function buildLiveFeed(): Promise<{ updatedAt: number; events: ServerFeedE
     }
   }
 
-  return { updatedAt: now, events: finalEvents };
+  const prices: Record<string, number> = {};
+  for (const a of marketAssets) {
+    const code = a.code.toUpperCase();
+    if (a.price != null && Number.isFinite(a.price) && a.price > 0 && !(code in prices)) {
+      prices[code] = a.price;
+    }
+  }
+
+  return { updatedAt: now, events: finalEvents, prices };
 }
 
-/** Public endpoint: GET /feed -> live DeFi events aggregated across Blend, XOXNO, Vaults, Zenex, Markets. */
-export async function getLiveFeed() {
+function fmtFollowedAmt(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return "0";
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(2)}K`;
+  if (n >= 1) return n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  return n.toPrecision(3);
+}
+
+function followedHref(wallet: string, protocol: string | null): string {
+  if (protocol) {
+    if (/blend|xoxno/i.test(protocol)) return "/earn/lending&borrow";
+    if (/vault|defindex|upshift|sentora/i.test(protocol)) return "/earn/vaults";
+    if (/aquarius|soroswap|phoenix/i.test(protocol)) return "/earn/liquidity";
+    if (/zenex/i.test(protocol)) return "/trade-swap/perps";
+  }
+  return `/portfolio/${wallet}`;
+}
+
+/**
+ * Convert raw Horizon/Soroban account activity for a followed wallet into clean, high-signal
+ * `followed_move` feed events, stripping ordinary DEX swap noise and micro-dust transactions.
+ */
+export function normalizeFollowedActivity(
+  wallet: string,
+  rows: ActivityItem[],
+  prices: Record<string, number> = {},
+): FollowedMoveFeedEvent[] {
+  const out: FollowedMoveFeedEvent[] = [];
+  for (const row of rows) {
+    if (!row || !row.ok) continue;
+    // Skip ordinary DEX swap spam completely; keep positions, transfers, and protocol claims/moves.
+    if (row.kind === "swap") continue;
+    const time = Date.parse(row.at);
+    if (!Number.isFinite(time)) continue;
+
+    const actLower = (row.action || "").toLowerCase();
+    if (actLower.includes("trust") && row.legs.length === 0) continue;
+    if (row.kind === "other" && !row.protocol && row.legs.length === 0) continue;
+
+    const valued = row.legs.map((leg) => {
+      const code = leg.code.toUpperCase();
+      const px = prices[code] ?? (USD_STABLE_CODES.has(code) ? 1 : null);
+      const usd = px != null && Number.isFinite(px) ? leg.amount * px : null;
+      return { leg, code, usd };
+    });
+
+    const knownUsd = valued.filter((v) => v.usd != null).map((v) => v.usd as number);
+    const maxUsd = knownUsd.length ? Math.max(...knownUsd) : null;
+
+    // Suppress sub-$1 dust spam and empty fallback ops.
+    if (maxUsd != null && maxUsd < 1) continue;
+    if (maxUsd == null && valued.length > 0 && valued.every((v) => v.leg.amount < 0.001)) continue;
+
+    const sorted = [...valued].sort((a, b) => (b.usd ?? 0) - (a.usd ?? 0) || b.leg.amount - a.leg.amount);
+    const primary = sorted[0] ?? null;
+    const legLabel = primary
+      ? `${fmtFollowedAmt(primary.leg.amount)} ${primary.code}${primary.usd != null && primary.usd >= 1 ? ` ($${fmtFollowedAmt(primary.usd)})` : ""}`
+      : row.action;
+
+    const summary =
+      row.kind === "transfer" && primary
+        ? `${row.action} ${legLabel}${row.counterparty ? ` · ${row.counterparty.slice(0, 4)}…${row.counterparty.slice(-4)}` : ""}`
+        : `${row.action} ${legLabel}${row.protocol ? ` · ${row.protocol}` : ""}`;
+
+    out.push({
+      kind: "followed_move",
+      id: `followed:${wallet}:${row.id}`,
+      time,
+      wallet,
+      action: row.action || "Activity",
+      summary,
+      protocol: row.protocol,
+      tokenCode: primary ? primary.code : null,
+      amountUsd: maxUsd != null ? Math.round(maxUsd * 100) / 100 : null,
+      txHash: row.hash || null,
+      href: followedHref(wallet, row.protocol),
+    });
+  }
+
+  return out.sort((a, b) => b.time - a.time).slice(0, 20);
+}
+
+/** Public endpoint: GET /feed -> live DeFi events aggregated across Blend, XOXNO, Vaults, Zenex, Markets & followed wallets. */
+export async function getLiveFeed(following?: string[]) {
   try {
-    const out = await withCache("feed:live:v1", FEED_CACHE_MS, buildLiveFeed, { swr: true });
-    const data = out.value ?? { updatedAt: Date.now(), events: [] };
-    return { status: 200, body: { ok: true, updatedAt: data.updatedAt, events: data.events } };
+    type LiveSnap = { updatedAt: number; events: ServerFeedEvent[]; prices: Record<string, number> };
+    const cached = await cacheGetEntry<LiveSnap>("feed:live:v2").catch(() => null);
+    let baseData: LiveSnap;
+    if (cached?.value && Date.now() - cached.at < FEED_CACHE_MS && cached.value.events.length > 0) {
+      baseData = cached.value;
+    } else {
+      const fresh = await buildLiveFeed();
+      if (fresh.events.length > 0) {
+        await cacheSet("feed:live:v2", fresh, FEED_CACHE_MS, FEED_CACHE_MS * 4).catch(() => {});
+        baseData = fresh;
+      } else if (cached?.value && cached.value.events.length > 0) {
+        baseData = cached.value;
+      } else {
+        baseData = fresh;
+      }
+    }
+
+    const want = [
+      ...new Set(
+        (following ?? [])
+          .map((s) => s.trim())
+          .filter((s) => G_ADDR.test(s)),
+      ),
+    ].slice(0, 8);
+
+    let followedEvents: FollowedMoveFeedEvent[] = [];
+    if (want.length > 0) {
+      const perWallet = await Promise.all(
+        want.map(async (addr) => {
+          try {
+            const act = await withCache(`feed:followed:v1:${addr}`, 45_000, async () => {
+              const r = await getActivity(addr, "all");
+              return r.body.ok ? (r.body.items ?? []) : [];
+            });
+            return normalizeFollowedActivity(addr, act.value ?? [], baseData.prices);
+          } catch {
+            return [] as FollowedMoveFeedEvent[];
+          }
+        }),
+      );
+      followedEvents = perWallet.flat();
+      if (followedEvents.length > 0) {
+        const walletLabels = await loadProfileLabels(want).catch(() => new Map<string, string | null>());
+        for (const ev of followedEvents) {
+          if (walletLabels.has(ev.wallet)) ev.walletLabel = walletLabels.get(ev.wallet) ?? null;
+        }
+      }
+    }
+
+    const topFollowed = followedEvents.sort((a, b) => b.time - a.time).slice(0, 40);
+    const baseCap = Math.max(80, 160 - topFollowed.length);
+    const dedup = new Map<string, ServerFeedEvent>();
+    for (const ev of [...topFollowed, ...baseData.events.slice(0, baseCap)]) {
+      if (!dedup.has(ev.id)) dedup.set(ev.id, ev);
+    }
+    const events = [...dedup.values()].sort((a, b) => b.time - a.time);
+
+    return { status: 200, body: { ok: true, updatedAt: baseData.updatedAt, events } };
   } catch (e) {
     return { status: 200, body: { ok: false, error: (e instanceof Error ? e.message : String(e)).slice(0, 200), events: [] } };
   }

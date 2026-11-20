@@ -8,6 +8,7 @@ import {
   detectDepegs,
   detectRateAndConfigShifts,
   detectVaultShifts,
+  normalizeFollowedActivity,
   normalizeZenexTrades,
   parseVaultEvents,
   type BlendPoolMeta,
@@ -15,6 +16,7 @@ import {
   type LendSnapshotItem,
   type VaultBaseline,
 } from "../src/feed.js";
+import type { ActivityItem } from "../src/activity.js";
 import type { MarketAsset } from "../src/market.js";
 import type { PoolAsset, PoolRow } from "../src/pools.js";
 
@@ -372,11 +374,124 @@ describe("live feed", () => {
   });
 
   it("GET /feed returns cached live payload cleanly", async () => {
-    await cacheSet("feed:live:v1", { updatedAt: 1_700_000_000_000, events: [] }, 25_000);
+    await cacheSet(
+      "feed:live:v2",
+      {
+        updatedAt: 1_700_000_000_000,
+        events: [
+          {
+            kind: "spike",
+            id: "spike:xlm:test",
+            time: 1_700_000_000_000,
+            code: "XLM",
+            issuer: null,
+            contract: null,
+            icon: null,
+            price: 0.25,
+            changePct: 6.5,
+            windowMin: 15,
+            marketCap: 7_000_000_000,
+          },
+        ],
+        prices: { XLM: 0.25, USDC: 1 },
+      },
+      25_000,
+    );
     const res = await app.request("/feed");
     assert.equal(res.status, 200);
     const body = (await res.json()) as { ok: boolean; events: unknown[] };
     assert.equal(body.ok, true);
     assert.ok(Array.isArray(body.events));
+    assert.equal(body.events.length, 1);
+  });
+
+  it("normalizes followed-wallet activity while dropping noisy swaps and micro-dust", () => {
+    const rows: ActivityItem[] = [
+      {
+        id: "op-swap",
+        at: "2026-11-19T22:20:00Z",
+        hash: "tx-swap",
+        ok: true,
+        kind: "swap",
+        action: "Swap",
+        protocol: "Soroswap",
+        counterparty: null,
+        legs: [
+          { code: "XLM", issuer: null, amount: 1000, dir: "out" },
+          { code: "USDC", issuer: "GUSDC", amount: 250, dir: "in" },
+        ],
+        feeXlm: 0.01,
+      },
+      {
+        id: "op-dust",
+        at: "2026-11-19T22:19:00Z",
+        hash: "tx-dust",
+        ok: true,
+        kind: "transfer",
+        action: "Receive",
+        protocol: null,
+        counterparty: G2,
+        legs: [{ code: "USDC", issuer: "GUSDC", amount: 0.25, dir: "in" }],
+        feeXlm: null,
+      },
+      {
+        id: "op-fail",
+        at: "2026-11-19T22:18:00Z",
+        hash: "tx-fail",
+        ok: false,
+        kind: "position",
+        action: "Supply",
+        protocol: "Blend Pool",
+        counterparty: POOL,
+        legs: [{ code: "XLM", issuer: null, amount: 5000, dir: "out" }],
+        feeXlm: 0.02,
+      },
+      {
+        id: "op-trust",
+        at: "2026-11-19T22:17:00Z",
+        hash: "tx-trust",
+        ok: true,
+        kind: "other",
+        action: "Trustline",
+        protocol: null,
+        counterparty: null,
+        legs: [],
+        feeXlm: 0.01,
+      },
+      {
+        id: "op-lend",
+        at: "2026-11-19T22:16:00Z",
+        hash: "tx-lend",
+        ok: true,
+        kind: "position",
+        action: "Supply",
+        protocol: "Blend Fixed Pool",
+        counterparty: POOL,
+        legs: [{ code: "XLM", issuer: null, amount: 20_000, dir: "out" }],
+        feeXlm: 0.02,
+      },
+      {
+        id: "op-send",
+        at: "2026-11-19T22:15:00Z",
+        hash: "tx-send",
+        ok: true,
+        kind: "transfer",
+        action: "Send",
+        protocol: null,
+        counterparty: G2,
+        legs: [{ code: "USDC", issuer: "GUSDC", amount: 150, dir: "out" }],
+        feeXlm: 0.01,
+      },
+    ];
+
+    const out = normalizeFollowedActivity(G1, rows, { XLM: 0.25, USDC: 1 });
+    assert.equal(out.length, 2);
+    assert.equal(out[0].kind, "followed_move");
+    assert.equal(out[0].action, "Supply");
+    assert.equal(out[0].tokenCode, "XLM");
+    assert.equal(out[0].amountUsd, 5000);
+    assert.equal(out[0].href, "/earn/lending&borrow");
+    assert.equal(out[1].action, "Send");
+    assert.equal(out[1].amountUsd, 150);
   });
 });

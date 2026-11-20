@@ -14,6 +14,124 @@ import { chainLogo, type SourceChain, type SourceToken } from "./BridgeForm";
 // Source-token picker for the bridge: every token on every supported chain, with chain filters.
 
 const TW = "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains";
+const SMOLDAPP_CHAIN: Record<string, number> = {
+  eth: 1,
+  ETH: 1,
+  op: 10,
+  OPT: 10,
+  bsc: 56,
+  BSC: 56,
+  gnosis: 100,
+  GNO: 100,
+  pol: 137,
+  POL: 137,
+  base: 8453,
+  BAS: 8453,
+  arb: 42161,
+  ARB: 42161,
+  avax: 43114,
+  AVA: 43114,
+  linea: 59144,
+  LIN: 59144,
+};
+
+// Pure-TS 32-bit Keccak-256 + EIP-55 checksum so lowercase EVM contract addresses resolve
+// against case-sensitive TrustWallet asset paths across every JS/TS target without extra deps.
+const KECCAK_RC_HI = [
+  0x00000000, 0x00000000, 0x80000000, 0x80000000, 0x00000000, 0x00000000, 0x80000000, 0x80000000,
+  0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x80000000, 0x80000000, 0x80000000,
+  0x80000000, 0x80000000, 0x00000000, 0x80000000, 0x80000000, 0x80000000, 0x00000000, 0x80000000,
+];
+const KECCAK_RC_LO = [
+  0x00000001, 0x00008082, 0x0000808a, 0x80008000, 0x0000808b, 0x80000001, 0x80008081, 0x00008009,
+  0x0000008a, 0x00000088, 0x80008009, 0x8000000a, 0x8000808b, 0x0000008b, 0x00008089, 0x00008003,
+  0x00008002, 0x00000080, 0x0000800a, 0x8000000a, 0x80008081, 0x00008080, 0x80000001, 0x80008008,
+];
+const KECCAK_ROTC = [1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 2, 14, 27, 41, 56, 8, 25, 43, 62, 18, 39, 61, 20, 44];
+const KECCAK_PILN = [10, 7, 11, 17, 18, 3, 5, 16, 8, 21, 24, 4, 15, 23, 19, 13, 12, 2, 20, 14, 22, 9, 6, 1];
+
+function rotlPair(h: number, l: number, s: number): [number, number] {
+  if (s === 32) return [l, h];
+  if (s < 32) return [(h << s) | (l >>> (32 - s)), (l << s) | (h >>> (32 - s))];
+  const r = s - 32;
+  return [(l << r) | (h >>> (32 - r)), (h << r) | (l >>> (32 - r))];
+}
+
+function keccak256Hex40(ascii: string): string {
+  const hi = new Array<number>(25).fill(0);
+  const lo = new Array<number>(25).fill(0);
+  for (let i = 0; i < ascii.length; i++) {
+    const lane = i >> 3;
+    const shift = (i & 3) * 8;
+    if ((i & 7) < 4) lo[lane] |= ascii.charCodeAt(i) << shift;
+    else hi[lane] |= ascii.charCodeAt(i) << shift;
+  }
+  lo[ascii.length >> 3] ^= ascii.length & 7 ? 0x01 << ((ascii.length & 3) * 8) : 0x01;
+  hi[16] ^= 0x80000000;
+
+  const bcH = new Array<number>(5).fill(0);
+  const bcL = new Array<number>(5).fill(0);
+  for (let r = 0; r < 24; r++) {
+    for (let i = 0; i < 5; i++) {
+      bcH[i] = hi[i] ^ hi[i + 5] ^ hi[i + 10] ^ hi[i + 15] ^ hi[i + 20];
+      bcL[i] = lo[i] ^ lo[i + 5] ^ lo[i + 10] ^ lo[i + 15] ^ lo[i + 20];
+    }
+    for (let i = 0; i < 5; i++) {
+      const [tH, tL] = rotlPair(bcH[(i + 1) % 5], bcL[(i + 1) % 5], 1);
+      const xH = bcH[(i + 4) % 5] ^ tH;
+      const xL = bcL[(i + 4) % 5] ^ tL;
+      for (let j = 0; j < 25; j += 5) {
+        hi[j + i] ^= xH;
+        lo[j + i] ^= xL;
+      }
+    }
+    let tH = hi[1];
+    let tL = lo[1];
+    for (let i = 0; i < 24; i++) {
+      const j = KECCAK_PILN[i];
+      const nH = hi[j];
+      const nL = lo[j];
+      const [rH, rL] = rotlPair(tH, tL, KECCAK_ROTC[i]);
+      hi[j] = rH;
+      lo[j] = rL;
+      tH = nH;
+      tL = nL;
+    }
+    for (let j = 0; j < 25; j += 5) {
+      for (let i = 0; i < 5; i++) {
+        bcH[i] = hi[j + i];
+        bcL[i] = lo[j + i];
+      }
+      for (let i = 0; i < 5; i++) {
+        hi[j + i] ^= ~bcH[(i + 1) % 5] & bcH[(i + 2) % 5];
+        lo[j + i] ^= ~bcL[(i + 1) % 5] & bcL[(i + 2) % 5];
+      }
+    }
+    hi[0] ^= KECCAK_RC_HI[r];
+    lo[0] ^= KECCAK_RC_LO[r];
+  }
+
+  let hex = "";
+  const words = [lo[0], hi[0], lo[1], hi[1], lo[2]];
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    for (let b = 0; b < 4; b++) {
+      hex += ((w >>> (b * 8)) & 0xff).toString(16).padStart(2, "0");
+    }
+  }
+  return hex;
+}
+
+export function toChecksumAddress(addr: string): string {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(addr)) return addr;
+  const lower = addr.slice(2).toLowerCase();
+  const hash = keccak256Hex40(lower);
+  let out = "0x";
+  for (let i = 0; i < 40; i++) {
+    out += parseInt(hash[i], 16) >= 8 ? lower[i].toUpperCase() : lower[i];
+  }
+  return out;
+}
 
 const EXACT_TOKEN_ICON: Record<string, string> = {
   USDC: "/tokens/usdc.png",
@@ -31,6 +149,16 @@ const EXACT_TOKEN_ICON: Record<string, string> = {
   XLM: "/tokens/xlm.png",
   WETH: "/assets/weth.png",
   ETH: `${TW}/ethereum/info/logo.png`,
+  CBETH: `${TW}/base/assets/0x2Ae3F1Ec7F1F5012CFEab0185bfc7aa3cf0DEc22/logo.png`,
+  CBBTC: `${TW}/base/assets/0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf/logo.png`,
+  AERO: `${TW}/base/assets/0x940181a94A35A4569E4529A3CDfB74e38FD98631/logo.png`,
+  BRETT: `${TW}/base/assets/0x532f27101965dd16442E59d40670FaF5eBB142E4/logo.png`,
+  DEGEN: `${TW}/base/assets/0x4ed4E862860beD51a9570b96d89aF5E1B0Efefed/logo.png`,
+  VIRTUAL: `${TW}/base/assets/0x0b3e328455c4059EEb9e3f84b5543F74E24e7E1b/logo.png`,
+  TOSHI: `${TW}/base/assets/0xAC1Bd2486aAf3B5C0fc3Fd868558b082a531B2B4/logo.png`,
+  WELL: `${TW}/base/assets/0xA88594D404727625A9437C3f886C7643872296AE/logo.png`,
+  EURC: `${TW}/base/assets/0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42/logo.png`,
+  USDBC: "/tokens/usdc.png",
   POL: `${TW}/polygon/info/logo.png`,
   MATIC: `${TW}/polygon/info/logo.png`,
   AVAX: `${TW}/avalanchec/info/logo.png`,
@@ -43,7 +171,6 @@ const EXACT_TOKEN_ICON: Record<string, string> = {
   BTC: `${TW}/bitcoin/info/logo.png`,
   "BTC(OMNI)": `${TW}/bitcoin/info/logo.png`,
   WBTC: `${TW}/ethereum/assets/0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599/logo.png`,
-  CBBTC: `${TW}/ethereum/assets/0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf/logo.png`,
   DAI: `${TW}/ethereum/assets/0x6B175474E89094C44Da98b954EedeAC495271d0F/logo.png`,
   AAVE: `${TW}/ethereum/assets/0x7Fc66500c84A76Ad7e9c93437bFc5Ac33E2DDaE9/logo.png`,
   UNI: `${TW}/ethereum/assets/0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984/logo.png`,
@@ -51,6 +178,9 @@ const EXACT_TOKEN_ICON: Record<string, string> = {
   PEPE: `${TW}/ethereum/assets/0x6982508145454Ce325dDbE47a25d4ec3d2311933/logo.png`,
   SHIB: `${TW}/ethereum/assets/0x95aD61b0a150d79219dCF64E1E6Cc01f0B64C4cE/logo.png`,
   WSTETH: `${TW}/ethereum/assets/0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0/logo.png`,
+  JUP: `${TW}/solana/assets/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN/logo.png`,
+  BONK: `${TW}/solana/assets/DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263/logo.png`,
+  WIF: `${TW}/solana/assets/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm/logo.png`,
   XRP: `${TW}/ripple/info/logo.png`,
   TON: `${TW}/ton/info/logo.png`,
   DOGE: `${TW}/doge/info/logo.png`,
@@ -59,6 +189,9 @@ const EXACT_TOKEN_ICON: Record<string, string> = {
   NEAR: `${TW}/near/info/logo.png`,
   WNEAR: `${TW}/near/info/logo.png`,
   XDAI: `${TW}/xdai/info/logo.png`,
+  GMX: `${TW}/arbitrum/assets/0xfc5A1A6EB076a2C7aD06eD22C90d7E710E35ad0a/logo.png`,
+  PENDLE: `${TW}/arbitrum/assets/0x0c880f6761F1af8d9Aa9C466984b80DAb9a8c9e8/logo.png`,
+  LDO: `${TW}/ethereum/assets/0x5A98FcBEA516Cf06857215779Fd812CA3beF1B32/logo.png`,
 };
 
 const TW_CHAIN: Record<string, string> = {
@@ -85,26 +218,46 @@ const TW_CHAIN: Record<string, string> = {
   gnosis: "xdai",
 };
 
-/** Logo for a non-Stellar network token (local/TrustWallet assets by symbol or contract, then cryptocurrency-icons). */
-export const sourceTokenLogo = (symbol: string, chain?: string, contract?: string | null) => {
+/** Ordered candidate logo URLs for a cross-chain token (curated -> Smoldapp EVM -> EIP-55 TrustWallet -> icons). */
+export const sourceTokenLogos = (symbol: string, chain?: string, contract?: string | null): string[] => {
+  const out: string[] = [];
+  const push = (u?: string | null) => {
+    if (u && !out.includes(u)) out.push(u);
+  };
   const sym = symbol.trim();
   const upper = sym.toUpperCase();
-  if (EXACT_TOKEN_ICON[sym]) return EXACT_TOKEN_ICON[sym];
-  if (EXACT_TOKEN_ICON[upper]) return EXACT_TOKEN_ICON[upper];
   const bare = upper.replace(/^\$/, "");
-  if (EXACT_TOKEN_ICON[bare]) return EXACT_TOKEN_ICON[bare];
-  const twChain = chain ? TW_CHAIN[chain] : undefined;
-  if (twChain && contract && !/^0x[eE]{40}$/.test(contract) && !/^0x2$/i.test(contract)) {
-    return `${TW}/${twChain}/assets/${contract}/logo.png`;
+  push(EXACT_TOKEN_ICON[sym] ?? EXACT_TOKEN_ICON[upper] ?? EXACT_TOKEN_ICON[bare]);
+
+  const rawContract = contract?.trim() ?? null;
+  const isNativeSentinel = !rawContract || /^0x[eE]{40}$/.test(rawContract) || /^0x2$/i.test(rawContract);
+  if (!isNativeSentinel && rawContract) {
+    const isEvm = /^0x[0-9a-fA-F]{40}$/.test(rawContract);
+    const evmLower = isEvm ? rawContract.toLowerCase() : null;
+    const evmCheck = isEvm ? toChecksumAddress(rawContract) : rawContract;
+    const chainId = chain ? (SMOLDAPP_CHAIN[chain] ?? SMOLDAPP_CHAIN[chain.toUpperCase()]) : undefined;
+    if (chainId && evmLower) {
+      push(`https://assets.smold.app/api/token/${chainId}/${evmLower}/logo-128.png`);
+    }
+    const twChain = chain ? (TW_CHAIN[chain] ?? TW_CHAIN[chain.toLowerCase()]) : undefined;
+    if (twChain) {
+      push(`${TW}/${twChain}/assets/${evmCheck}/logo.png`);
+    }
   }
-  return `https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color/${bare.toLowerCase()}.png`;
+
+  push(`https://assets.coincap.io/assets/icons/${bare.toLowerCase()}@2x.png`);
+  push(`https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color/${bare.toLowerCase()}.png`);
+  return out;
 };
+
+/** Primary logo URL for a non-Stellar network token. */
+export const sourceTokenLogo = (symbol: string, chain?: string, contract?: string | null) => sourceTokenLogos(symbol, chain, contract)[0];
 
 /** Token logo with the chain's logo as a small badge. */
 export function ChainTokenLogo({ symbol, chain, contract, size = "2.25rem" }: { symbol: string; chain: string; contract?: string | null; size?: string }) {
   return (
     <Box sx={{ position: "relative", width: size, height: size, flexShrink: 0 }}>
-      <TokenLogo code={symbol} src={sourceTokenLogo(symbol, chain, contract)} size={size} />
+      <TokenLogo code={symbol} src={sourceTokenLogos(symbol, chain, contract)} size={size} />
       <Box
         component="img"
         src={chainLogo(chain)}

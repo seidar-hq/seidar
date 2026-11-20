@@ -4,16 +4,24 @@ import { useEffect, useState } from "react";
 import Box from "@mui/material/Box";
 import { ICONS_EVENT, fallbackHue, instantIcon, resolveIcon, type TokenRef } from "@/lib/tokens";
 
+const normalizeOverrides = (override?: string | string[] | null): string[] => {
+  if (!override) return [];
+  if (Array.isArray(override)) return override.filter(Boolean);
+  return [override];
+};
+
 /**
- * Icon for a token via the shared resolver (lib/tokens.ts). Returns the current candidate URL
- * (null while resolving or when nothing is published) and an onError that moves to the next one.
+ * Icon for a token via the shared resolver (lib/tokens.ts). Accepts either a single URL or an ordered
+ * candidate array; `onError` advances to the next candidate before falling back to a letter badge.
  */
-export function useTokenIcon(t: TokenRef | null, override?: string | null) {
+export function useTokenIcon(t: TokenRef | null, override?: string | string[] | null) {
   const code = t?.code ?? "";
   const issuer = t?.issuer ?? null;
   const contract = t?.contract ?? null;
+  const overrideKey = Array.isArray(override) ? override.join("|") : (override ?? "");
   const [srcs, setSrcs] = useState<string[]>(() => {
-    if (override) return [override];
+    const list = normalizeOverrides(override);
+    if (list.length) return list;
     const i = t ? instantIcon(t) : null;
     return i ? [i] : [];
   });
@@ -22,8 +30,9 @@ export function useTokenIcon(t: TokenRef | null, override?: string | null) {
   useEffect(() => {
     let cancelled = false;
     setIdx(0);
-    if (override) {
-      setSrcs([override]);
+    const list = overrideKey ? overrideKey.split("|").filter(Boolean) : [];
+    if (list.length) {
+      setSrcs(list);
       return;
     }
     if (!code) {
@@ -35,8 +44,8 @@ export function useTokenIcon(t: TokenRef | null, override?: string | null) {
     setSrcs(instant ? [instant] : []);
     if (instant) return;
     const run = () =>
-      resolveIcon(ref).then((list) => {
-        if (!cancelled && list.length) setSrcs((prev) => (prev.length && prev.join() === list.join() ? prev : list));
+      resolveIcon(ref).then((resolved) => {
+        if (!cancelled && resolved.length) setSrcs((prev) => (prev.length && prev.join() === resolved.join() ? prev : resolved));
       });
     void run();
     // The API fills the registry in the background: pick icons up as they land.
@@ -45,7 +54,7 @@ export function useTokenIcon(t: TokenRef | null, override?: string | null) {
       cancelled = true;
       window.removeEventListener(ICONS_EVENT, run);
     };
-  }, [code, issuer, contract, override]);
+  }, [code, issuer, contract, overrideKey]);
 
   return { src: srcs[idx] ?? null, onError: () => setIdx((i) => i + 1) };
 }
@@ -87,7 +96,7 @@ export default function TokenLogo({
   code: string;
   issuer?: string | null;
   contract?: string | null;
-  src?: string | null;
+  src?: string | string[] | null;
   size?: string;
 }) {
   const icon = useTokenIcon({ code, issuer, contract }, src);

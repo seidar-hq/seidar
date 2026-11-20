@@ -48,22 +48,55 @@ export type BridgeState = {
 
 const USDC_ISSUER = "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
 
-// Chain logos (DefiLlama icon CDN).
+// Chain logos (crisp local SVGs where curated + DefiLlama fallback for others; accepts uppercase & lowercase codes).
+const CHAIN_LOGO_OVERRIDES: Record<string, string> = {
+  BASE: "/chains/base.svg",
+  BAS: "/chains/base.svg",
+};
+
 const CHAIN_LOGO: Record<string, string> = {
   ETH: "ethereum",
   POL: "polygon",
+  MATIC: "polygon",
   ARB: "arbitrum",
   AVA: "avalanche",
+  AVAX: "avalanche",
   OPT: "optimism",
+  OP: "optimism",
   BAS: "base",
+  BASE: "base",
   BSC: "bsc",
   TRX: "tron",
+  TRON: "tron",
   SOL: "solana",
   UNI: "unichain",
   LIN: "linea",
   SUI: "sui",
+  GNO: "xdai",
+  GNOSIS: "xdai",
+  NEAR: "near",
+  TON: "ton",
+  BTC: "bitcoin",
+  DOGE: "doge",
+  XRP: "ripple",
+  LTC: "litecoin",
+  APT: "aptos",
+  BCH: "bitcoin-cash",
+  ZEC: "zcash",
+  BERA: "berachain",
+  MONAD: "monad",
+  STARKNET: "starknet",
 };
-export const chainLogo = (c: string) => (CHAIN_LOGO[c] ? `https://icons.llamao.fi/icons/chains/rsz_${CHAIN_LOGO[c]}.jpg` : STELLAR_LOGO);
+
+export const chainLogo = (c: string) => {
+  const raw = c.trim();
+  const up = raw.toUpperCase();
+  if (up === "SRB" || up === "STELLAR" || up === "XLM") return STELLAR_LOGO;
+  if (CHAIN_LOGO_OVERRIDES[raw]) return CHAIN_LOGO_OVERRIDES[raw];
+  if (CHAIN_LOGO_OVERRIDES[up]) return CHAIN_LOGO_OVERRIDES[up];
+  const slug = CHAIN_LOGO[raw] ?? CHAIN_LOGO[up];
+  return slug ? `https://icons.llamao.fi/icons/chains/rsz_${slug}.jpg` : STELLAR_LOGO;
+};
 
 const isNumber = (v: string) => v === "" || /^\d*\.?\d*$/.test(v);
 const ethereum = () => (typeof window === "undefined" ? undefined : (window as unknown as { ethereum?: { request: (a: { method: string; params?: unknown[] }) => Promise<unknown> } }).ethereum);

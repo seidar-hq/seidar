@@ -316,7 +316,7 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
     let idleId: number | null = null;
     let fallbackIdleTimer: ReturnType<typeof setTimeout> | null = null;
     let revealSafetyTimer: ReturnType<typeof setTimeout> | null = null;
-    let boundWin: Window | null = null;
+    let boundDoc: Document | null = null;
     let boundIframe: HTMLIFrameElement | null = null;
     let mo: MutationObserver | null = null;
 
@@ -328,11 +328,14 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
       const doc = boundIframe?.contentDocument;
       if (doc && isIframeScrollable(e.target, doc, e.deltaX, e.deltaY)) return;
       e.preventDefault();
+      const rect = boundIframe?.getBoundingClientRect();
       holderRef.current?.dispatchEvent(
         new WheelEvent("wheel", {
           deltaX: e.deltaX,
           deltaY: e.deltaY,
           deltaMode: e.deltaMode,
+          clientX: rect ? rect.left + e.clientX : e.clientX,
+          clientY: rect ? rect.top + e.clientY : e.clientY,
           ctrlKey: e.ctrlKey,
           shiftKey: e.shiftKey,
           altKey: e.altKey,
@@ -344,11 +347,11 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
     };
 
     const detachIframeWheel = () => {
-      if (boundWin) {
+      if (boundDoc) {
         try {
-          boundWin.removeEventListener("wheel", onIframeWheel, { capture: true });
+          boundDoc.removeEventListener("wheel", onIframeWheel, { capture: true });
         } catch {}
-        boundWin = null;
+        boundDoc = null;
       }
       if (boundIframe) {
         boundIframe.removeEventListener("load", attachIframeWheel);
@@ -361,13 +364,23 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
       const iframe = holderRef.current?.querySelector("iframe");
       if (!iframe) return;
       try {
-        const cw = iframe.contentWindow;
-        if (!cw || (boundIframe === iframe && boundWin === cw)) return;
+        const doc = iframe.contentDocument;
+        if (!doc) {
+          if (boundIframe !== iframe) {
+            detachIframeWheel();
+            boundIframe = iframe;
+            iframe.addEventListener("load", attachIframeWheel);
+          }
+          return;
+        }
+        // Check contentDocument (not contentWindow): WindowProxy keeps the same identity from about:blank
+        // through TradingView HTML navigation, whereas contentDocument changes when the chart document loads.
+        if (boundIframe === iframe && boundDoc === doc) return;
         detachIframeWheel();
         boundIframe = iframe;
-        boundWin = cw;
+        boundDoc = doc;
         iframe.addEventListener("load", attachIframeWheel);
-        cw.addEventListener("wheel", onIframeWheel, { passive: false, capture: true });
+        doc.addEventListener("wheel", onIframeWheel, { passive: false, capture: true });
       } catch {}
     }
 

@@ -30,8 +30,10 @@ import { assetHref, compactUsd, priceText, useMarketAssets, type MarketAsset } f
 import Avatar from "@/components/portfolio/Avatar";
 import { fmtPx } from "@/components/trade/perps/usePerps";
 import { shortAddress } from "@/lib/format";
+import { useFollowing } from "@/lib/follows";
 import { useTokenWatchlist } from "@/lib/tokenWatchlist";
-import { FEED_KINDS, useFeed, type FeedItem, type FeedKind, type Scope, type Swap } from "./useFeed";
+import { useWallet } from "@/wallet/WalletContext";
+import { FEED_KINDS, useFeed, type FeedItem, type FeedKind, type Scope } from "./useFeed";
 
 const UP = "#01BA64";
 const DOWN = "#FF2D55";
@@ -45,7 +47,7 @@ const SCOPES: { id: Scope; label: string; hint: string }[] = [
   { id: "watching", label: "Watching", hint: "Only your starred tokens and watched wallets" },
 ];
 
-const FILTER_KEY = "seidar:feed:kinds:v2";
+const FILTER_KEY = "seidar:feed:kinds:v3";
 const SCOPE_KEY = "seidar:feed:scope";
 
 function ago(t: number, now: number): string {
@@ -239,11 +241,13 @@ const rowShellSx = (fresh: boolean) =>
 const RowHeader = ({
   left,
   badge,
+  followed,
   meta,
   time,
 }: {
   left: React.ReactNode;
   badge: React.ReactNode;
+  followed?: boolean;
   meta?: string;
   time: number;
 }) => (
@@ -251,6 +255,11 @@ const RowHeader = ({
     <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.4375rem", minWidth: 0, flexShrink: 1 }}>
       {left}
       {badge}
+      {followed && (
+        <Pill color={UP} bg="rgba(1, 186, 100, 0.16)">
+          Following
+        </Pill>
+      )}
     </Box>
     <Typography sx={{ ml: "auto", pl: "0.375rem", fontSize: "0.75rem", color: "grey.200", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
       <Ago t={time} />
@@ -258,12 +267,6 @@ const RowHeader = ({
     </Typography>
   </Box>
 );
-
-function pickSwapFocusAsset(s: Swap, assetByCode: Map<string, MarketAsset>): MarketAsset | null {
-  const nonStable = s.legs.find((l) => !["USDC", "PYUSD", "USDX", "USDGLO"].includes(l.code.toUpperCase()) && l.code.toUpperCase() !== "XLM");
-  const leg = nonStable ?? s.legs.find((l) => l.code.toUpperCase() !== "USDC") ?? s.legs[0];
-  return leg ? assetByCode.get(leg.code.toUpperCase()) ?? null : null;
-}
 
 const FeedRow = memo(function FeedRow({
   it,
@@ -301,6 +304,7 @@ const FeedRow = memo(function FeedRow({
             )
           }
           badge={<Pill color={actionFg} bg={actionBg}>{actionLabel}</Pill>}
+          followed={!!it.followed}
           time={it.time}
         />
         <Box sx={{ display: "flex", alignItems: "center", gap: "0.4375rem", mt: "0.4375rem", pl: "2.625rem", flexWrap: "wrap" }}>
@@ -339,6 +343,7 @@ const FeedRow = memo(function FeedRow({
         <RowHeader
           left={<WalletTrigger address={it.borrower} label={label} hover={hover} />}
           badge={<Pill color={filled ? AMBER : DOWN} bg={filled ? "rgba(245, 184, 61, 0.16)" : "rgba(255, 45, 85, 0.16)"}>{filled ? "Auction Filled" : "Liquidation"}</Pill>}
+          followed={!!it.followed}
           time={it.time}
         />
         <Box sx={{ pl: "2.625rem" }}>
@@ -385,7 +390,7 @@ const FeedRow = memo(function FeedRow({
     if (it.large) {
       return (
         <Box component="a" href={it.tx ? `https://stellar.expert/explorer/public/tx/${it.tx}` : `/earn/lending&borrow/view?protocol=blend&pool=${it.pool}`} target={it.tx ? "_blank" : undefined} rel={it.tx ? "noreferrer" : undefined} sx={rowShellSx(fresh)}>
-          <RowHeader left={<WalletTrigger address={it.account} label={label} hover={hover} />} badge={<Pill color={pill.color} bg={pill.bg}>{pill.text}</Pill>} time={it.time} />
+          <RowHeader left={<WalletTrigger address={it.account} label={label} hover={hover} />} badge={<Pill color={pill.color} bg={pill.bg}>{pill.text}</Pill>} followed={!!it.followed} time={it.time} />
           <Box sx={{ pl: "2.625rem" }}>
             <Typography sx={{ mt: "0.3125rem", fontSize: "0.875rem", color: "common.black", lineHeight: 1.4 }}>
               {it.action === "supply" ? "Supplied" : it.action === "borrow" ? "Borrowed" : it.action === "repay" ? "Repaid" : "Withdrew"} {fmtAmt(it.amount)} {it.code} in {it.poolName}
@@ -412,7 +417,7 @@ const FeedRow = memo(function FeedRow({
 
     return (
       <Box component="a" href={it.tx ? `https://stellar.expert/explorer/public/tx/${it.tx}` : `/earn/lending&borrow/view?protocol=blend&pool=${it.pool}`} target={it.tx ? "_blank" : undefined} rel={it.tx ? "noreferrer" : undefined} sx={rowShellSx(fresh)}>
-        <RowHeader left={<WalletTrigger address={it.account} label={label} hover={hover} />} badge={<Pill color={pill.color} bg={pill.bg}>{pill.text}</Pill>} time={it.time} />
+        <RowHeader left={<WalletTrigger address={it.account} label={label} hover={hover} />} badge={<Pill color={pill.color} bg={pill.bg}>{pill.text}</Pill>} followed={!!it.followed} time={it.time} />
         <Box sx={{ display: "flex", alignItems: "center", gap: "0.4375rem", mt: "0.4375rem", pl: "2.625rem", flexWrap: "wrap" }}>
           <TokenLogo code={it.code} size="1.25rem" />
           <Typography component="span" sx={{ fontSize: "0.875rem", fontWeight: 700, color: "common.black" }}>
@@ -541,6 +546,7 @@ const FeedRow = memo(function FeedRow({
               )
             }
             badge={<Pill color={badgeColor} bg={badgeBg}>{badgeLabel}</Pill>}
+            followed={!!it.followed}
             time={it.time}
           />
           <Box sx={{ pl: "2.625rem" }}>
@@ -577,6 +583,7 @@ const FeedRow = memo(function FeedRow({
         <RowHeader
           left={it.account ? <WalletTrigger address={it.account} label={label} hover={hover} /> : <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700 }}>{it.vaultName}</Typography>}
           badge={<Pill color={badgeColor} bg={badgeBg}>{badgeLabel}</Pill>}
+          followed={!!it.followed}
           time={it.time}
         />
         <Box sx={{ display: "flex", alignItems: "center", gap: "0.4375rem", mt: "0.4375rem", pl: "2.625rem", flexWrap: "wrap" }}>
@@ -644,61 +651,25 @@ const FeedRow = memo(function FeedRow({
     );
   }
 
-  if (it.kind === "swap" || it.kind === "whale") {
-    const s = it.swap;
-    const whale = it.kind === "whale";
-    const focus = pickSwapFocusAsset(s, assetByCode);
-    const label = s.account ? walletName(s.account) : null;
-    const [a, b] = s.legs;
+  if (it.kind === "followed_move") {
+    const label = walletName(it.wallet, it.walletLabel);
+    const focus = it.tokenCode ? (assetByCode.get(it.tokenCode.toUpperCase()) ?? null) : null;
+    const href = it.txHash ? `https://stellar.expert/explorer/public/tx/${it.txHash}` : (it.href ?? `/portfolio/${it.wallet}`);
+    const external = !!it.txHash;
 
     return (
-      <Box component="a" href={`https://stellar.expert/explorer/public/tx/${s.tx}`} target="_blank" rel="noreferrer" sx={rowShellSx(fresh)}>
+      <Box component="a" href={href} target={external ? "_blank" : undefined} rel={external ? "noreferrer" : undefined} sx={rowShellSx(fresh)}>
         <RowHeader
-          left={
-            s.account ? (
-              <WalletTrigger address={s.account} label={label} hover={hover} />
-            ) : (
-              <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
-                <Box component="img" src="/protocols/aqua.png" alt="" sx={{ width: "2.125rem", height: "2.125rem", borderRadius: "50%" }} />
-                <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "common.black" }}>Aquarius Trader</Typography>
-              </Box>
-            )
-          }
-          badge={
-            whale ? (
-              <Pill color={AMBER} bg="rgba(245, 184, 61, 0.18)">
-                Whale Swap
-              </Pill>
-            ) : (
-              <Pill color={BLUE} bg="rgba(52, 108, 255, 0.18)">
-                Swap
-              </Pill>
-            )
-          }
-          time={s.time}
+          left={<WalletTrigger address={it.wallet} label={label} hover={hover} />}
+          badge={<Pill color={BLUE} bg="rgba(52, 108, 255, 0.18)">{it.action}</Pill>}
+          followed
+          time={it.time}
         />
-        <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem", mt: "0.4375rem", pl: "2.625rem", flexWrap: "wrap" }}>
-          <TokenLogo code={focus?.code ?? a?.code ?? s.pair.split("/")[0]} issuer={focus?.issuer} contract={focus?.contract} src={focus?.icon} size="1.25rem" />
-          <Typography component="span" sx={{ fontSize: "0.875rem", fontWeight: 700, color: "common.black" }}>
-            {focus?.code ?? s.pair}
+        <Box sx={{ display: "flex", alignItems: "center", gap: "0.4375rem", mt: "0.4375rem", pl: "2.625rem", flexWrap: "wrap" }}>
+          {it.tokenCode && <TokenLogo code={focus?.code ?? it.tokenCode} issuer={focus?.issuer} contract={focus?.contract} src={focus?.icon} size="1.25rem" />}
+          <Typography component="span" sx={{ fontSize: "0.875rem", fontWeight: 600, color: "common.black" }}>
+            {it.summary}
           </Typography>
-          {s.usd != null && (
-            <Typography component="span" sx={{ fontSize: "0.875rem", fontWeight: 700, color: whale ? AMBER : "common.black", fontVariantNumeric: "tabular-nums" }}>
-              {compactUsd(s.usd)}
-            </Typography>
-          )}
-          {focus?.marketCap != null ? (
-            <Typography component="span" sx={{ fontSize: "0.8125rem", color: "grey.200" }}>
-              at <Box component="span" sx={{ color: "common.black", fontWeight: 600 }}>{compactUsd(focus.marketCap)}</Box> MC
-            </Typography>
-          ) : (
-            a &&
-            b && (
-              <Typography component="span" sx={{ fontSize: "0.8125rem", color: "grey.200" }}>
-                ({fmtAmt(a.amount)} {a.code} ⇄ {fmtAmt(b.amount)} {b.code})
-              </Typography>
-            )
-          )}
         </Box>
       </Box>
     );
@@ -717,6 +688,7 @@ const FeedRow = memo(function FeedRow({
             </Box>
           }
           badge={<Pill color="#F56524" bg="rgba(245, 101, 36, 0.16)">Busy Pool</Pill>}
+          followed={!!it.followed}
           time={it.time}
         />
         <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", mt: "0.4375rem", pl: "2.625rem" }}>
@@ -877,14 +849,30 @@ export default function Feed() {
     } catch {}
   };
 
+  const { activeWallet } = useWallet();
+  const following = useFollowing(activeWallet?.address ?? null);
+  const loadFollowing = following.load;
+  useEffect(() => {
+    if (activeWallet?.address) void loadFollowing();
+  }, [activeWallet?.address, loadFollowing]);
+
   const watch = useTokenWatchlist();
   const saved = useSavedWallets();
   const watchTokens = useMemo(
     () => new Set([...watch.ids, ...watch.groups.flatMap((g) => g.tokens)].map((id) => (id.includes(":") ? id.split(":")[0] : id).toUpperCase())),
     [watch.ids, watch.groups],
   );
-  const watchWallets = useMemo(() => new Set(saved.watch.map((w) => w.address)), [saved.watch]);
-  const names = useMemo(() => new Map(saved.watch.filter((w) => w.name).map((w) => [w.address, w.name!])), [saved.watch]);
+  const followingAddresses = useMemo(
+    () => [...new Set([...(following.people ?? []).map((p) => p.address), ...saved.watch.map((w) => w.address)])],
+    [following.people, saved.watch],
+  );
+  const watchWallets = useMemo(() => new Set(followingAddresses), [followingAddresses]);
+  const names = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const w of saved.watch) if (w.name) m.set(w.address, w.name);
+    for (const p of following.people ?? []) if (p.username && !m.has(p.address)) m.set(p.address, p.username);
+    return m;
+  }, [saved.watch, following.people]);
   const assetByCode = useMemo(() => {
     const m = new Map<string, MarketAsset>();
     for (const a of assets) {
@@ -894,7 +882,7 @@ export default function Feed() {
     return m;
   }, [assets]);
 
-  const { items, recap, loading, failed } = useFeed({ kinds, scope, watchTokens, watchWallets });
+  const { items, recap, loading, failed } = useFeed({ kinds, scope, watchTokens, watchWallets, followingAddresses });
 
   // WalletHoverCard shared state (one Popper card, triggered strictly on wallet name or avatar).
   const [hover, setHover] = useState<{ el: HTMLElement; address: string; label: string | null } | null>(null);

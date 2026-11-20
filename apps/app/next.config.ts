@@ -19,7 +19,7 @@ const nextConfig: NextConfig = {
         // Preview against live data when the local API can't reach its sources: run `next dev` with
         // NEXT_PUBLIC_API_URL=http://localhost:3001/live-api (same origin, so no CORS).
         // …except what isn't live yet (sign-in, profiles, watchlist): the local API and its Postgres.
-        ...["auth/:path*", "profile/:path*", "profile", "profiles", "watchlist"].map((p) => ({ source: `/live-api/${p}`, destination: `http://localhost:3002/${p}` })),
+        ...["auth/:path*", "profile/:path*", "profile", "profiles", "watchlist", "feed"].map((p) => ({ source: `/live-api/${p}`, destination: `http://localhost:3002/${p}` })),
         { source: "/live-api/:path*", destination: "https://api.seidar.xyz/:path*" },
       ];
     },

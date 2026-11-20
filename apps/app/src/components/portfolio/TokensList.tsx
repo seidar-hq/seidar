@@ -164,7 +164,7 @@ function DetailCard({ a, watched, onStar }: { a: MarketAsset; watched: boolean; 
 const OPEN_MS = 450;
 const CLOSE_MS = 200;
 
-export default function TokensList({ height = "33.5rem" }: { height?: string }) {
+export default function TokensList({ height = "34.25rem" }: { height?: string }) {
   const { assets, loading } = useMarketAssets();
   const watch = useTokenWatchlist();
   const [cat, setCat] = useState<Filter>("all");

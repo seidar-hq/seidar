@@ -18,7 +18,7 @@ const IDLE_MS = 900;
 /** Tolerance (px) for subpixel DPI rounding on nested scroll boundaries. */
 const SCROLL_EPS = 2;
 /** Window (ms) where a continuous wheel gesture keeps its owner ("page" vs "inner") across card junctions. */
-const GESTURE_LOCK_MS = 140;
+const GESTURE_LOCK_MS = 420;
 
 function isScrollOverflow(v: string) {
   return v === "auto" || v === "scroll" || v === "overlay";
@@ -30,22 +30,28 @@ function canPageScroll(dy: number): boolean {
     : window.scrollY > SCROLL_EPS;
 }
 
+function canElementScroll(el: HTMLElement, dx: number, dy: number): boolean {
+  if (dx === 0 && dy === 0) return false;
+  const horiz = Math.abs(dx) > Math.abs(dy);
+  if (horiz) {
+    if (el.scrollWidth > el.clientWidth + SCROLL_EPS && isScrollOverflow(getComputedStyle(el).overflowX)) {
+      return dx > 0 ? el.scrollLeft + el.clientWidth < el.scrollWidth - SCROLL_EPS : el.scrollLeft > SCROLL_EPS;
+    }
+    return false;
+  }
+  if (el.scrollHeight > el.clientHeight + SCROLL_EPS && isScrollOverflow(getComputedStyle(el).overflowY)) {
+    return dy > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - SCROLL_EPS : el.scrollTop > SCROLL_EPS;
+  }
+  return false;
+}
+
 /** Walk up from `target` to find the nearest inner container that can still scroll along the gesture axis. */
 function findScrollable(target: EventTarget | null, dx: number, dy: number): HTMLElement | null {
   if (dx === 0 && dy === 0) return null;
   let el: HTMLElement | null =
     target instanceof Element ? (target as HTMLElement) : target instanceof Node ? target.parentElement : null;
-  const horiz = Math.abs(dx) > Math.abs(dy);
   while (el && el !== document.body && el !== document.documentElement) {
-    if (horiz) {
-      if (el.scrollWidth > el.clientWidth + SCROLL_EPS && isScrollOverflow(getComputedStyle(el).overflowX)) {
-        const can = dx > 0 ? el.scrollLeft + el.clientWidth < el.scrollWidth - SCROLL_EPS : el.scrollLeft > SCROLL_EPS;
-        if (can) return el;
-      }
-    } else if (el.scrollHeight > el.clientHeight + SCROLL_EPS && isScrollOverflow(getComputedStyle(el).overflowY)) {
-      const can = dy > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - SCROLL_EPS : el.scrollTop > SCROLL_EPS;
-      if (can) return el;
-    }
+    if (canElementScroll(el, dx, dy)) return el;
     el = el.parentElement;
   }
   return null;
@@ -63,13 +69,22 @@ export default function SmoothScroll() {
     let lastWheelAt = 0;
     let lastDir = 0;
     let gestureOwner: "page" | "inner" | null = null;
+    let innerTarget: HTMLElement | null = null;
     let pointerX = 0;
     let pointerY = 0;
     let hasPointer = false;
     const coarse = window.matchMedia(TOUCH);
     const onPointerMove = (e: PointerEvent) => {
-      if (hasPointer && Math.hypot(e.clientX - pointerX, e.clientY - pointerY) > 16) {
+      const cur = lenis.current;
+      const gliding = !!cur && (cur.isSmooth || Math.abs(cur.targetScroll - window.scrollY) > 1.5);
+      if (
+        hasPointer &&
+        performance.now() - lastWheelAt > GESTURE_LOCK_MS &&
+        !gliding &&
+        Math.hypot(e.clientX - pointerX, e.clientY - pointerY) > 16
+      ) {
         gestureOwner = null;
+        innerTarget = null;
       }
       pointerX = e.clientX;
       pointerY = e.clientY;
@@ -80,7 +95,7 @@ export default function SmoothScroll() {
       const cur = lenis.current;
       if (!cur) return;
       if (cur.isSmooth || Math.abs(cur.targetScroll - window.scrollY) > 0.5) {
-        cur.scrollTo(window.scrollY, { immediate: true, force: true });
+        (cur as unknown as { reset: () => void }).reset();
       }
     };
     const handOff = ({ deltaX, deltaY, event }: { deltaX: number; deltaY: number; event: Event }) => {
@@ -104,23 +119,52 @@ export default function SmoothScroll() {
       }
       if (event.target instanceof Element && event.target.closest(OVERLAY)) {
         gestureOwner = null;
+        innerTarget = null;
         stopSmooth();
         return false;
       }
       const now = performance.now();
+      const withinWindow = now - lastWheelAt < GESTURE_LOCK_MS;
       const dir = Math.sign(deltaY);
-      const continuing = dir !== 0 && dir === lastDir && now - lastWheelAt < GESTURE_LOCK_MS;
+      const sameDir = dir !== 0 && dir === lastDir;
+      const vertical = Math.abs(deltaY) >= Math.abs(deltaX);
+      const cur = lenis.current;
+      const pageGliding = !!cur && (cur.isSmooth || Math.abs(cur.targetScroll - window.scrollY) > 1.5);
+
       lastWheelAt = now;
       if (dir !== 0) lastDir = dir;
-      if (continuing && gestureOwner === "page" && Math.abs(deltaY) >= Math.abs(deltaX) && canPageScroll(deltaY)) {
+
+      // Preserve page scrolling smoothly across card junctions (e.g. chart -> activity table)
+      // throughout a continuous gesture OR while Lenis inertia is still gliding in the same direction.
+      if (
+        gestureOwner === "page" &&
+        vertical &&
+        canPageScroll(deltaY) &&
+        ((withinWindow && (sameDir || dir === 0)) || (pageGliding && sameDir))
+      ) {
         return true;
       }
-      if (findScrollable(event.target, deltaX, deltaY)) {
+
+      if (
+        gestureOwner === "inner" &&
+        withinWindow &&
+        (sameDir || dir === 0) &&
+        innerTarget &&
+        innerTarget.isConnected &&
+        canElementScroll(innerTarget, deltaX, deltaY)
+      ) {
+        return false;
+      }
+
+      const scrollable = findScrollable(event.target, deltaX, deltaY);
+      if (scrollable) {
         gestureOwner = "inner";
+        innerTarget = scrollable;
         stopSmooth();
         return false;
       }
       gestureOwner = "page";
+      innerTarget = null;
       return true;
     };
     const l = new Lenis({
