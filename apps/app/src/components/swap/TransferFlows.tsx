@@ -139,12 +139,19 @@ const fieldSx = {
   border: (t: import("@mui/material/styles").Theme) => `0.0625rem solid ${t.palette.overlay.white08}`,
 } as const;
 
-const Note = ({ children, tone = "info" }: { children: React.ReactNode; tone?: "info" | "warn" }) => (
-  <Box sx={{ display: "flex", gap: "0.5rem", p: "0.75rem", borderRadius: "0.75rem", backgroundColor: tone === "warn" ? "rgba(255, 159, 10, 0.1)" : "overlay.white04" }}>
-    <InfoOutlinedIcon sx={{ fontSize: "1rem", mt: "0.125rem", color: tone === "warn" ? "#FF9F0A" : "grey.200", flexShrink: 0 }} />
-    <Typography sx={{ fontSize: "0.8125rem", lineHeight: 1.5, color: tone === "warn" ? "#FFC46B" : "grey.200" }}>{children}</Typography>
-  </Box>
-);
+const Note = ({ children, tone = "info" }: { children: React.ReactNode; tone?: "info" | "warn" | "error" }) => {
+  const bg = tone === "error" ? "rgba(255, 69, 58, 0.12)" : tone === "warn" ? "rgba(255, 159, 10, 0.1)" : "overlay.white04";
+  const iconColor = tone === "error" ? "#FF6B6B" : tone === "warn" ? "#FF9F0A" : "grey.200";
+  const textColor = tone === "error" ? "#FF9494" : tone === "warn" ? "#FFC46B" : "grey.200";
+  return (
+    <Box sx={{ display: "flex", gap: "0.5rem", p: "0.75rem", borderRadius: "0.75rem", backgroundColor: bg, minWidth: 0, maxWidth: "100%" }}>
+      <InfoOutlinedIcon sx={{ fontSize: "1rem", mt: "0.125rem", color: iconColor, flexShrink: 0 }} />
+      <Typography sx={{ fontSize: "0.8125rem", lineHeight: 1.5, color: textColor, minWidth: 0, overflowWrap: "anywhere", wordBreak: "break-word" }}>
+        {children}
+      </Typography>
+    </Box>
+  );
+};
 
 type InToken = { symbol: string; assetId: string; decimals: number; price: number | null; contract: string | null };
 type InNetwork = { id: string; name: string; logo: string; evmChainId: string | null; tokens: InToken[] };
@@ -266,13 +273,13 @@ const Header = ({ title, sub }: { title: string; sub: React.ReactNode }) => (
 function ReceiveOnStellar({ address }: { address: string }) {
   const qr = useQr(address);
   return (
-    <Box sx={{ p: "0.875rem", borderRadius: "1rem", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`, display: "grid", gap: "0.875rem" }}>
+    <Box sx={{ p: "0.875rem", borderRadius: "1rem", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "0.875rem", minWidth: 0 }}>
       <Note>Only send from the Stellar network. Tokens sent from other networks to this address may be lost.</Note>
-      <Box sx={{ display: "flex", gap: "0.875rem", alignItems: "center" }}>
+      <Box sx={{ display: "flex", gap: "0.875rem", alignItems: "center", minWidth: 0 }}>
         <Box sx={{ p: "0.5rem", borderRadius: "0.75rem", backgroundColor: "#FFFFFF", flexShrink: 0 }}>
           {qr ? <Box component="img" src={qr} alt="Wallet address QR code" sx={{ width: "6.5rem", height: "6.5rem", display: "block" }} /> : <Box sx={{ width: "6.5rem", height: "6.5rem" }} />}
         </Box>
-        <Box sx={{ minWidth: 0, display: "grid", gap: "0.5rem" }}>
+        <Box sx={{ minWidth: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "0.5rem" }}>
           <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>Your Stellar wallet</Typography>
           <Typography sx={{ fontSize: "0.8125rem", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", color: "common.black", wordBreak: "break-all", lineHeight: 1.45 }}>{address}</Typography>
           <Box>
@@ -298,11 +305,12 @@ function ReceiveBridge({ net, address }: { net: Network & { source: InNetwork };
   const [err, setErr] = useState<string | null>(null);
   const [deposit, setDeposit] = useState<InQuote | null>(null);
   const [creating, setCreating] = useState(false);
-  const [trust, setTrust] = useState<boolean | null>(true);
+  const [trust, setTrust] = useState<boolean | null>(null);
 
   // USDC needs a trustline in this wallet before it can arrive.
   useEffect(() => {
     if (dest !== "USDC") return setTrust(true);
+    setTrust(null);
     let live = true;
     void hasTrustline(address, "USDC", USDC_ISSUER).then((v) => live && setTrust(v));
     return () => {
@@ -315,7 +323,7 @@ function ReceiveBridge({ net, address }: { net: Network & { source: InNetwork };
     setQuote(null);
     setErr(null);
     setDeposit(null);
-    if (!(Number(amount) > 0)) return;
+    if (!(Number(amount) > 0) || (dest === "USDC" && trust !== true)) return;
     let live = true;
     const timer = setTimeout(async () => {
       setQuoting(true);
@@ -330,7 +338,7 @@ function ReceiveBridge({ net, address }: { net: Network & { source: InNetwork };
       live = false;
       clearTimeout(timer);
     };
-  }, [token.assetId, dest, amount, address]);
+  }, [token.assetId, dest, amount, address, trust]);
 
   // The deposit address comes by itself: once an estimate is in and the amount has stayed put for a
   // moment, a real quote with a one-time address is created. No button to press.
@@ -360,7 +368,7 @@ function ReceiveBridge({ net, address }: { net: Network & { source: InNetwork };
   return (
     <>
       <Step n={2} title="Select Token" state={s2}>
-        <Box sx={{ display: "grid", gap: "0.625rem" }}>
+        <Box sx={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "0.625rem", minWidth: 0 }}>
           <Box sx={fieldSx}>
             <InputBase
               value={amount}
@@ -403,7 +411,7 @@ function ReceiveBridge({ net, address }: { net: Network & { source: InNetwork };
             </Typography>
           )}
           {quoting && <CircularProgress size={16} />}
-          {err && <Typography sx={{ fontSize: "0.8125rem", color: "error.main" }}>{err}</Typography>}
+          {err && <Note tone="error">{err}</Note>}
           {trust === false && (
             <Note tone="warn">
               Your wallet has no USDC trustline yet, so USDC can&apos;t arrive.{" "}
@@ -594,7 +602,7 @@ function InDepositPanel({ deposit, token, net, onReset }: { deposit: InQuote; to
   const done = status === "SUCCESS";
   const ended = ["SUCCESS", "REFUNDED", "FAILED"].includes(status);
   return (
-    <Box sx={{ p: "0.875rem", borderRadius: "1rem", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`, display: "grid", gap: "0.875rem" }}>
+    <Box sx={{ p: "0.875rem", borderRadius: "1rem", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "0.875rem", minWidth: 0 }}>
       <Note tone="warn">
         Send exactly{" "}
         <strong>
@@ -602,11 +610,11 @@ function InDepositPanel({ deposit, token, net, onReset }: { deposit: InQuote; to
         </strong>{" "}
         on {net.name} to this address{deposit.depositMemo ? ", with the memo below" : ""}. Other tokens or networks may be lost.
       </Note>
-      <Box sx={{ display: "flex", gap: "0.875rem", alignItems: "center" }}>
+      <Box sx={{ display: "flex", gap: "0.875rem", alignItems: "center", minWidth: 0 }}>
         <Box sx={{ p: "0.5rem", borderRadius: "0.75rem", backgroundColor: "#FFFFFF", flexShrink: 0 }}>
           {qr ? <Box component="img" src={qr} alt="Deposit address QR code" sx={{ width: "6.5rem", height: "6.5rem", display: "block" }} /> : <Box sx={{ width: "6.5rem", height: "6.5rem" }} />}
         </Box>
-        <Box sx={{ minWidth: 0, display: "grid", gap: "0.5rem" }}>
+        <Box sx={{ minWidth: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "0.5rem" }}>
           <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>Deposit address on {net.name}</Typography>
           <Typography sx={{ fontSize: "0.8125rem", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", color: "common.black", wordBreak: "break-all", lineHeight: 1.45 }}>{deposit.depositAddress}</Typography>
           <Box>
@@ -615,9 +623,9 @@ function InDepositPanel({ deposit, token, net, onReset }: { deposit: InQuote; to
         </Box>
       </Box>
       {deposit.depositMemo && (
-        <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-          <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>Memo (required)</Typography>
-          <Typography sx={{ flex: 1, fontSize: "0.8125rem", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", color: "common.black" }}>{deposit.depositMemo}</Typography>
+        <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", minWidth: 0 }}>
+          <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", flexShrink: 0 }}>Memo (required)</Typography>
+          <Typography sx={{ flex: 1, minWidth: 0, wordBreak: "break-all", fontSize: "0.8125rem", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", color: "common.black" }}>{deposit.depositMemo}</Typography>
           <CopyPill text={deposit.depositMemo} label="Copy memo" />
         </Box>
       )}
@@ -634,7 +642,7 @@ function InDepositPanel({ deposit, token, net, onReset }: { deposit: InQuote; to
           Send with browser wallet
         </Button>
       )}
-      {sendErr && <Typography sx={{ fontSize: "0.8125rem", color: "error.main" }}>{sendErr}</Typography>}
+      {sendErr && <Typography sx={{ fontSize: "0.8125rem", color: "error.main", overflowWrap: "anywhere", wordBreak: "break-word" }}>{sendErr}</Typography>}
       <Button variant="outlined" color="cancel" fullWidth onClick={onReset}>
         {ended ? "New deposit" : "Start over"}
       </Button>
@@ -711,15 +719,15 @@ function OutTracker({ hash, net, amount }: { hash: string; net: string; amount: 
   const attested = st?.status === "complete";
   const line = done ? `Arrived on ${net}.` : attested ? `Circle attested the burn. Minting on ${net}…` : "Burned on Stellar. Waiting for Circle to attest (usually under a minute)…";
   return (
-    <Box sx={{ mt: "1rem", p: "0.875rem", borderRadius: "0.875rem", backgroundColor: "overlay.white04", display: "grid", gap: "0.375rem" }}>
+    <Box sx={{ mt: "1rem", p: "0.875rem", borderRadius: "0.875rem", backgroundColor: "overlay.white04", display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "0.375rem", minWidth: 0 }}>
       <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
         {done ? <CheckRoundedIcon sx={{ fontSize: "1.125rem", color: "green.main" }} /> : <CircularProgress size={14} />}
         <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: "common.black" }}>
           {amount} USDC to {net}
         </Typography>
       </Box>
-      <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>{line}</Typography>
-      {st?.delayReason && <Typography sx={{ fontSize: "0.8125rem", color: "#FFC46B" }}>Circle reports a delay: {st.delayReason.replace(/_/g, " ")}.</Typography>}
+      <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", overflowWrap: "anywhere", wordBreak: "break-word" }}>{line}</Typography>
+      {st?.delayReason && <Typography sx={{ fontSize: "0.8125rem", color: "#FFC46B", overflowWrap: "anywhere", wordBreak: "break-word" }}>Circle reports a delay: {st.delayReason.replace(/_/g, " ")}.</Typography>}
       {(st?.mintTxHash || st?.forwardTxHash) && (
         <Typography sx={{ fontSize: "0.75rem", color: "grey.200", wordBreak: "break-all" }}>
           {net} transaction: {st.mintTxHash ?? st.forwardTxHash}
@@ -1118,7 +1126,7 @@ export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
         <NetworkSelect value={net} list={list} onChange={(n) => pickNet(n as SendNet)} />
       </Step>
       <Step n={2} title="Select Token" state={s2}>
-        <Box sx={{ display: "grid", gap: "0.5rem" }}>
+        <Box sx={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "0.5rem", minWidth: 0 }}>
           <Box sx={fieldSx}>
             <InputBase
               value={amount}
@@ -1156,6 +1164,8 @@ export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
                 fontSize: "0.8125rem",
                 color: needsSwap && swapQ.quoteError && clean ? "error.main" : "grey.200",
                 lineHeight: 1.5,
+                overflowWrap: "anywhere",
+                wordBreak: "break-word",
               }}
             >
               {needsSwap && swapQ.quoteError && clean
@@ -1166,7 +1176,7 @@ export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
         </Box>
       </Step>
       <Step n={3} title="Recipient" state={s3} last>
-        <Box sx={{ display: "grid", gap: "0.625rem" }}>
+        <Box sx={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "0.625rem", minWidth: 0 }}>
           <Box sx={fieldSx}>
             <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: "grey.200", flexShrink: 0 }}>To:</Typography>
             <InputBase value={to} placeholder={recipientHint} onChange={(e) => setTo(e.target.value)} sx={{ flex: 1, fontSize: "0.875rem", color: "common.black" }} inputProps={{ "aria-label": "Recipient" }} />
@@ -1193,7 +1203,7 @@ export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
             destName={route?.name ?? "Stellar"}
             onSelect={(addr) => setTo(addr)}
           />
-          {to && !validTo && <Typography sx={{ fontSize: "0.75rem", color: "error.main" }}>Enter a valid {route ? route.name : "Stellar"} address.</Typography>}
+          {to && !validTo && <Typography sx={{ fontSize: "0.75rem", color: "error.main", overflowWrap: "anywhere", wordBreak: "break-word" }}>Enter a valid {route ? route.name : "Stellar"} address.</Typography>}
           {route ? (
             <Note>
               Circle burns the USDC on Stellar and mints native USDC on {route.name}, usually within a couple of minutes. Nothing is needed on {route.name}: the gas there is inside Circle&apos;s fee. Check the address: transfers can&apos;t be reversed.

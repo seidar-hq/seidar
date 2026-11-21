@@ -91,6 +91,33 @@ async function intentsAccountOf(stellar: string): Promise<string> {
 
 type QuoteBody = { originAsset?: string; amount?: string; dest?: string; recipient?: string; commit?: boolean };
 
+/** Map raw 1Click / solver errors (long asset URIs, trustline traces) to concise user-facing guidance. */
+export function friendlyInQuoteError(raw: string, destSymbol = "USDC"): string {
+  const s = String(raw ?? "").trim();
+  if (/trustline/i.test(s)) {
+    return `Your wallet needs a ${destSymbol} trustline before ${destSymbol} can arrive.`;
+  }
+  if (/no liquidity|insufficient liquidity|failed to get quote/i.test(s)) {
+    return "No liquidity available for this pair or amount right now. Try USDC or a different amount.";
+  }
+  if (/too low|minimum|below min/i.test(s)) {
+    return "Amount is below the minimum for this route.";
+  }
+  if (/too high|maximum|exceeds/i.test(s)) {
+    return "Amount is above the maximum available for this route right now.";
+  }
+  if (/not available|unsupported|not found/i.test(s)) {
+    return "This route isn't available right now.";
+  }
+  const cleaned = s
+    .replace(/\bBlockchain:\s*\S+/gi, "")
+    .replace(/\bAsset\s*ID:\s*\S+/gi, "")
+    .replace(/\bnep\d+:\S+/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return cleaned ? cleaned.slice(0, 140) : "Couldn't get a quote for this amount.";
+}
+
 export async function inQuote(b: QuoteBody) {
   try {
     const recipient = String(b?.recipient ?? "");
@@ -119,7 +146,7 @@ export async function inQuote(b: QuoteBody) {
     const j = (await res.json().catch(() => null)) as { quote?: Record<string, unknown>; message?: string } | null;
     if (!res.ok || !j?.quote) {
       const msg = String(j?.message ?? `NEAR Intents answered ${res.status}`);
-      return { ok: false, error: /too low|minimum/i.test(msg) ? "Amount is below the minimum for this route." : /not available/i.test(msg) ? "No route for this token right now." : msg.slice(0, 160) };
+      return { ok: false, error: friendlyInQuoteError(msg, dest.symbol) };
     }
     const q = j.quote;
     return {
@@ -139,7 +166,7 @@ export async function inQuote(b: QuoteBody) {
       },
     };
   } catch (e) {
-    return { ok: false, error: (e instanceof Error ? e.message : String(e)).slice(0, 160) };
+    return { ok: false, error: friendlyInQuoteError(e instanceof Error ? e.message : String(e)) };
   }
 }
 

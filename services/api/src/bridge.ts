@@ -57,10 +57,17 @@ async function resolve(fromChain: string, fromToken: string, toToken: string) {
 const friendly = (e: unknown) => {
   const name = (e as { errorCode?: string; name?: string })?.errorCode ?? (e as { name?: string })?.name ?? "";
   const msg = e instanceof Error ? e.message : String(e);
-  if (/AmountTooLow/i.test(name + msg)) return "Amount is below the bridge minimum.";
-  if (/NoLiquidity/i.test(name + msg)) return "No solver liquidity for this amount right now. Try a different amount.";
+  if (/trustline/i.test(name + msg)) return "Your Stellar wallet needs a trustline for this asset before it can arrive.";
+  if (/AmountTooLow|too low|minimum/i.test(name + msg)) return "Amount is below the bridge minimum.";
+  if (/NoLiquidity|no liquidity|insufficient liquidity/i.test(name + msg)) return "No solver liquidity for this amount right now. Try a different amount.";
   if (/DoesNotSupported|not supported/i.test(name + msg)) return "This route is not supported.";
-  return msg.slice(0, 200);
+  const cleaned = msg
+    .replace(/\bBlockchain:\s*\S+/gi, "")
+    .replace(/\bAsset\s*ID:\s*\S+/gi, "")
+    .replace(/\bnep\d+:\S+/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return (cleaned || msg).slice(0, 140);
 };
 
 export async function bridgeRoutes() {
