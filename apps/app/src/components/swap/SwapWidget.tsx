@@ -244,8 +244,11 @@ function SwapPanel({ tokens, onPairChange }: { tokens: SwapToken[]; onPairChange
   const rate = quote && from && to && Number(amount) > 0 ? outAmount / Number(amount) : 0;
   const impact = quote?.priceImpactPct != null ? Number(quote.priceImpactPct) : null;
   const venues = [...new Set((quote?.routePlan ?? []).map((r) => r.swapInfo?.protocol).filter(Boolean) as string[])];
-  const pxIn = from ? (prices[from.code] ?? from.price) : null;
-  const pxOut = to ? (prices[to.code] ?? to.price) : null;
+  const pxIn = from ? (prices[from.code] ?? prices[from.code.toUpperCase()] ?? from.price) : null;
+  const pxOut = to ? (prices[to.code] ?? prices[to.code.toUpperCase()] ?? to.price) : null;
+  const fromAmtNum = Number(amount || 0);
+  const fromUsdText = fromAmtNum > 0 && pxIn == null ? "—" : `≈${formatUsd(pxIn ? fromAmtNum * pxIn : 0)}`;
+  const toUsdText = outAmount > 0 && pxOut == null ? "—" : `≈${formatUsd(pxOut ? outAmount * pxOut : 0)}`;
 
   const flip = () => {
     setFromC(toC);
@@ -357,7 +360,7 @@ function SwapPanel({ tokens, onPairChange }: { tokens: SwapToken[]; onPairChange
               </Shimmer>
             </Typography>
             <Typography variant="subtitle3" color="grey.200">
-              ≈{formatUsd(pxIn ? Number(amount || 0) * pxIn : 0)}
+              {fromUsdText}
             </Typography>
           </SpaceRow>
         </Panel>
@@ -385,7 +388,7 @@ function SwapPanel({ tokens, onPairChange }: { tokens: SwapToken[]; onPairChange
               </Shimmer>
             </Typography>
             <Typography variant="subtitle3" color="grey.200">
-              ≈{formatUsd(pxOut ? outAmount * pxOut : 0)}
+              {toUsdText}
             </Typography>
           </SpaceRow>
         </Panel>
@@ -424,9 +427,32 @@ function SwapPanel({ tokens, onPairChange }: { tokens: SwapToken[]; onPairChange
         </Typography>
       )}
       {quoteError && base && (
-        <Typography variant="subtitle3" color="error.main" sx={{ textAlign: "center" }}>
-          {quoteError}
-        </Typography>
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: "0.5rem",
+            p: "0.75rem",
+            borderRadius: "0.75rem",
+            backgroundColor: "rgba(255, 69, 58, 0.12)",
+            minWidth: 0,
+            maxWidth: "100%",
+          }}
+        >
+          <InfoOutlinedIcon sx={{ fontSize: "1rem", mt: "0.125rem", color: "#FF6B6B", flexShrink: 0 }} />
+          <Typography
+            sx={{
+              fontSize: "0.8125rem",
+              lineHeight: 1.5,
+              color: "#FF9494",
+              minWidth: 0,
+              overflowWrap: "anywhere",
+              wordBreak: "break-word",
+            }}
+          >
+            {quoteError}
+          </Typography>
+        </Box>
       )}
       {impact != null && impact >= 3 && (
         <Typography variant="subtitle3" color={impact >= 10 ? "error.main" : "warning.main"} sx={{ textAlign: "center" }}>

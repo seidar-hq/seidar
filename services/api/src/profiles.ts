@@ -337,6 +337,13 @@ export async function setFollowNotify(address: string, authHeader: string | unde
 
 const tokenIdOk = (t: string) => /^(XLM|[A-Za-z0-9]{1,12}(:G[A-Z2-7]{55})?|C[A-Z2-7]{55})$/.test(t);
 
+/** Three default watchlisted tokens seeded for every newly connected wallet. */
+export const DEFAULT_WATCHLIST_TOKENS = [
+  "XLM",
+  "USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+  "AQUA:GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA",
+] as const;
+
 // Watchlist groups: named lists of related tokens beside Starred (like Jupiter's lists).
 export const GROUP_MAX = 9; // + Starred = 10 lists
 export const GROUP_NAME_MAX = 15;
@@ -361,14 +368,18 @@ function cleanGroups(raw: unknown): WatchGroup[] | null {
   return out;
 }
 
-async function readGroups(address: string): Promise<WatchGroup[]> {
-  const { rows } = await getPool().query<{ groups: string }>("SELECT groups FROM watchlist_groups WHERE address = $1", [address]);
-  if (!rows.length) return [];
+function parseGroupsJson(raw: string | undefined): WatchGroup[] {
+  if (!raw) return [];
   try {
-    return cleanGroups(JSON.parse(rows[0].groups)) ?? [];
+    return cleanGroups(JSON.parse(raw)) ?? [];
   } catch {
     return [];
   }
+}
+
+async function readGroups(address: string): Promise<WatchGroup[]> {
+  const { rows } = await getPool().query<{ groups: string }>("SELECT groups FROM watchlist_groups WHERE address = $1", [address]);
+  return parseGroupsJson(rows[0]?.groups);
 }
 
 /** The caller's starred tokens and groups (private: needs the wallet session). */
@@ -377,8 +388,17 @@ export async function getWatchlist(address: string, authHeader: string | undefin
   if (!(await checkSession(address, bearer(authHeader)))) return { status: 401, body: { ok: false, error: "sign-in required" } };
   try {
     await ensureSchema();
-    const { rows } = await getPool().query<{ token: string }>("SELECT token FROM token_watchlist WHERE address = $1 ORDER BY created_at DESC", [address]);
-    return { status: 200, body: { ok: true, tokens: rows.map((r) => r.token), groups: await readGroups(address) } };
+    const pool = getPool();
+    const [{ rows }, { rows: groupRows }] = await Promise.all([
+      pool.query<{ token: string }>("SELECT token FROM token_watchlist WHERE address = $1 ORDER BY created_at DESC", [address]),
+      pool.query<{ groups: string }>("SELECT groups FROM watchlist_groups WHERE address = $1", [address]),
+    ]);
+    const initialized = rows.length > 0 || groupRows.length > 0;
+    const groups = parseGroupsJson(groupRows[0]?.groups);
+    if (!initialized) {
+      return { status: 200, body: { ok: true, tokens: [...DEFAULT_WATCHLIST_TOKENS], groups: [], initialized: false } };
+    }
+    return { status: 200, body: { ok: true, tokens: rows.map((r) => r.token), groups, initialized: true } };
   } catch {
     return { status: 200, body: { ok: false, error: "db-unavailable" } };
   }
@@ -398,10 +418,16 @@ export async function saveWatchlist(address: string, authHeader: string | undefi
   try {
     await ensureSchema();
     const pool = getPool();
+    const now = new Date().toISOString();
     if (groups) {
-      const now = new Date().toISOString();
       await pool.query("DELETE FROM watchlist_groups WHERE address = $1", [address]);
       await pool.query("INSERT INTO watchlist_groups (address, groups, updated_at) VALUES ($1, $2, $3)", [address, JSON.stringify(groups), now]);
+    } else {
+      // Ensure a sentinel row exists so saving an empty watchlist still records initialization.
+      const existing = await pool.query("SELECT 1 FROM watchlist_groups WHERE address = $1 LIMIT 1", [address]);
+      if (!existing.rows.length) {
+        await pool.query("INSERT INTO watchlist_groups (address, groups, updated_at) VALUES ($1, $2, $3)", [address, "[]", now]);
+      }
     }
     await pool.query("DELETE FROM token_watchlist WHERE address = $1", [address]);
     // Oldest first, so ORDER BY created_at DESC returns the app's order (newest star first).

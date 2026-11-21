@@ -23,6 +23,13 @@ const LIST_MAX = 200;
 /** The always-present first list. */
 export const STARRED = "starred";
 
+/** Three default watchlisted tokens seeded for every newly connected wallet. */
+export const DEFAULT_WATCHLIST_TOKENS = [
+  "XLM",
+  "USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+  "AQUA:GBNZILSTVQZ4R7IKQDGHYGY2QXL5QOFJYQMXPKWRRM5PAV7Y4M67AQUA",
+] as const;
+
 export type WatchGroup = { id: string; name: string; tokens: string[] };
 
 /** A token's watchlist id: its contract for Soroban-only tokens, else CODE:ISSUER (XLM for native). */
@@ -33,6 +40,7 @@ type Store = { stars: string[]; groups: WatchGroup[] };
 
 const storageKeys = (scope: string) =>
   scope === "guest" ? [KEY, GROUPS_KEY] : [`${KEY}:${scope}`, `${GROUPS_KEY}:${scope}`];
+const markerKeys = (scope: string) => [`${KEY}:seeded:${scope}`, `${KEY}:edited:${scope}`];
 
 const cache = new Map<string, Store>();
 function readJson<T>(key: string, ok: (v: unknown) => v is T, fallback: T): T {
@@ -52,16 +60,38 @@ function read(scope: string): Store {
   if (hit) return hit;
   if (typeof window === "undefined") return EMPTY;
   const [starsKey, groupsKey] = storageKeys(scope);
-  const value = { stars: readJson(starsKey, isStrings, []), groups: readJson(groupsKey, isGroups, []) };
+  let stars = readJson(starsKey, isStrings, []);
+  const groups = readJson(groupsKey, isGroups, []);
+  if (scope !== "guest") {
+    const [seededKey] = markerKeys(scope);
+    try {
+      const seeded = localStorage.getItem(seededKey) === "1";
+      if (!seeded && stars.length === 0) {
+        stars = [...DEFAULT_WATCHLIST_TOKENS];
+        localStorage.setItem(starsKey, JSON.stringify(stars));
+        localStorage.setItem(seededKey, "1");
+      } else if (!seeded && stars.length > 0) {
+        localStorage.setItem(seededKey, "1");
+      }
+    } catch {
+      if (stars.length === 0) stars = [...DEFAULT_WATCHLIST_TOKENS];
+    }
+  }
+  const value = { stars, groups };
   cache.set(scope, value);
   return value;
 }
-function write(scope: string, next: Store) {
+function write(scope: string, next: Store, markEdited = false) {
   cache.set(scope, next);
   const [starsKey, groupsKey] = storageKeys(scope);
   try {
     localStorage.setItem(starsKey, JSON.stringify(next.stars));
     localStorage.setItem(groupsKey, JSON.stringify(next.groups));
+    if (markEdited && scope !== "guest") {
+      const [seededKey, editedKey] = markerKeys(scope);
+      localStorage.setItem(seededKey, "1");
+      localStorage.setItem(editedKey, "1");
+    }
   } catch {
     /* kept for this visit only */
   }
@@ -101,15 +131,36 @@ async function pull(address: string) {
   const token = sessionToken(address);
   if (!token || pulled.has(address)) return;
   pulled.add(address);
-  const r = await publicJson<{ ok?: boolean; tokens?: string[]; groups?: WatchGroup[] }>(`/api/watchlist?address=${address}`, {
+  const r = await publicJson<{ ok?: boolean; tokens?: string[]; groups?: WatchGroup[]; initialized?: boolean }>(`/api/watchlist?address=${address}`, {
     headers: { authorization: `Bearer ${token}` },
   });
   if (!r?.ok || !Array.isArray(r.tokens)) return pulled.delete(address);
   const local = read(address);
+  const remote = isGroups(r.groups) ? r.groups : [];
+  const serverInit = r.initialized ?? (r.tokens.length > 0 || remote.length > 0);
+  const [seededKey, editedKey] = markerKeys(address);
+  let locallyEdited = false;
+  try {
+    locallyEdited = localStorage.getItem(editedKey) === "1";
+  } catch {
+    locallyEdited = false;
+  }
+  if (serverInit && !locallyEdited) {
+    try {
+      localStorage.setItem(seededKey, "1");
+    } catch {
+      /* ignore storage failure */
+    }
+    write(address, { stars: r.tokens.slice(0, LIST_MAX), groups: remote.slice(0, GROUP_MAX) });
+    return;
+  }
+  if (!serverInit && !locallyEdited) {
+    write(address, local);
+    return;
+  }
   // Merge only this wallet's local edits with its server copy. Guest or other-wallet lists stay
   // in their own storage namespace and are never copied into the connected wallet.
   const stars = [...r.tokens, ...local.stars.filter((x) => !r.tokens!.includes(x))].slice(0, LIST_MAX);
-  const remote = isGroups(r.groups) ? r.groups : [];
   const groups = [
     ...remote.map((g) => {
       const mine = local.groups.find((x) => x.id === g.id);
@@ -152,7 +203,7 @@ export function useTokenWatchlist() {
 
   const commit = useCallback(
     (next: Store) => {
-      write(scope, next);
+      write(scope, next, true);
       scheduleSave(address, walletId, next);
     },
     [address, walletId, scope],

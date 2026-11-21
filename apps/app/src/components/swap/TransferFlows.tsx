@@ -1053,7 +1053,9 @@ export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
         : estUsdc != null
           ? `≈${formatUsd(Math.max(0, estUsdc - route.feeUsdc))}`
           : "Quoting…"
-      : `≈${formatUsd(token?.price ? Number(clean) * token.price : 0)}`;
+      : token?.price
+        ? `≈${formatUsd(Number(clean) * token.price)}`
+        : "—";
   const destKind: RecipientKind = !route ? "stellar" : route.kind;
   const validTo = addrMatchesKind(to.trim(), destKind);
   const amountOk = !!clean && !tooMuch && !tooSmall && (!needsSwap || (!!swapQ.quote && estUsdc != null));
@@ -1158,21 +1160,22 @@ export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
             </Typography>
             <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>{recipientUsdText}</Typography>
           </Box>
-          {route && (
-            <Typography
-              sx={{
-                fontSize: "0.8125rem",
-                color: needsSwap && swapQ.quoteError && clean ? "error.main" : "grey.200",
-                lineHeight: 1.5,
-                overflowWrap: "anywhere",
-                wordBreak: "break-word",
-              }}
-            >
-              {needsSwap && swapQ.quoteError && clean
-                ? swapQ.quoteError
-                : `Arrives as USDC on ${route.name} · Fee ≈ ${formatUsd(route.feeUsdc)}`}
-            </Typography>
-          )}
+          {route &&
+            (needsSwap && swapQ.quoteError && clean ? (
+              <Note tone="error">{swapQ.quoteError}</Note>
+            ) : (
+              <Typography
+                sx={{
+                  fontSize: "0.8125rem",
+                  color: "grey.200",
+                  lineHeight: 1.5,
+                  overflowWrap: "anywhere",
+                  wordBreak: "break-word",
+                }}
+              >
+                Arrives as USDC on {route.name} · Fee ≈ {formatUsd(route.feeUsdc)}
+              </Typography>
+            ))}
         </Box>
       </Step>
       <Step n={3} title="Recipient" state={s3} last>

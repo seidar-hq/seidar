@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import app from "../src/index.js";
+import { DEFAULT_WATCHLIST_TOKENS } from "../src/profiles.js";
 
 describe("api", () => {
   it("health responds", async () => {
@@ -111,5 +112,12 @@ describe("api", () => {
     assert.equal(res.status, 200);
     const body = (await res.json()) as { ok: boolean };
     assert.equal(body.ok, false);
+  });
+
+  it("seeds 3 valid default watchlisted tokens for new wallets", () => {
+    assert.equal(DEFAULT_WATCHLIST_TOKENS.length, 3);
+    for (const id of DEFAULT_WATCHLIST_TOKENS) {
+      assert.match(id, /^(XLM|[A-Za-z0-9]{1,12}:G[A-Z2-7]{55}|C[A-Z2-7]{55})$/);
+    }
   });
 });

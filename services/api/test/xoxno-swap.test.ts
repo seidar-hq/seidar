@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { encodeStrategyPayloadToRouteXdr } from "@xoxno/sdk-js/stellar-lending";
-import { DEFAULT_XOXNO_REFERRAL_ID, quoteSwap, xoxnoQuote } from "../src/swap.js";
+import { DEFAULT_XOXNO_REFERRAL_ID, friendlySwapQuoteError, quoteSwap, xoxnoQuote } from "../src/swap.js";
 import { withNetwork } from "../src/net.js";
 
 const XLM = "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA";
@@ -188,6 +188,116 @@ describe("XOXNO quote normalization", () => {
         }),
       );
     } finally {
+      if (prevKey === undefined) delete process.env.SOROSWAP_API_KEY;
+      else process.env.SOROSWAP_API_KEY = prevKey;
+    }
+  });
+
+  it("turns raw aggregator errors into user-friendly copy without contract IDs", () => {
+    const raw =
+      "no forward path found from 'CA67EQNWGPGXHVT6E4HQ65WEV54KFDB6HJDHVCJM33VKZ7XKR5MN3KPJ' to 'CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75' for amount 200000000";
+    assert.equal(friendlySwapQuoteError(raw, 404), "No swap route found for this pair and amount.");
+    assert.equal(friendlySwapQuoteError("no-api-key", 409), "No swap route found for this pair and amount.");
+    assert.equal(
+      friendlySwapQuoteError("Insufficient liquidity in pool"),
+      "Not enough liquidity for this amount. Try a smaller amount.",
+    );
+    assert.equal(
+      friendlySwapQuoteError("The operation was aborted due to timeout"),
+      "Quote service timed out. Try again in a moment.",
+    );
+    const custom = friendlySwapQuoteError(
+      "pool error on CA67EQNWGPGXHVT6E4HQ65WEV54KFDB6HJDHVCJM33VKZ7XKR5MN3KPJ for amount 200000000",
+    );
+    assert.ok(!/CA67EQ/.test(custom));
+    assert.ok(!/200000000/.test(custom));
+  });
+
+  it("falls back to classic SDEX pathPaymentStrictSend when XOXNO has no route", async () => {
+    const prevKey = process.env.SOROSWAP_API_KEY;
+    delete process.env.SOROSWAP_API_KEY;
+    const GYEN = "CA67EQNWGPGXHVT6E4HQ65WEV54KFDB6HJDHVCJM33VKZ7XKR5MN3KPJ";
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      if (url.hostname === "stellar-swap.xoxno.com") {
+        return new Response(
+          JSON.stringify({
+            code: "no_route",
+            error: `no forward path found from '${GYEN}' to '${USDC}' for amount 200000007`,
+          }),
+          { status: 404, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.hostname === "horizon.stellar.org" && url.pathname === "/paths/strict-send") {
+        return new Response(
+          JSON.stringify({
+            _embedded: {
+              records: [
+                {
+                  source_asset_type: "credit_alphanum4",
+                  source_asset_code: "GYEN",
+                  source_asset_issuer: "GDF6VOEGRWLOZ64PQQGKD2IYWA22RLT37GJKS2EJXZHT2VLAGWLC5TOB",
+                  source_amount: "20.0000007",
+                  destination_asset_type: "credit_alphanum4",
+                  destination_asset_code: "USDC",
+                  destination_asset_issuer: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+                  destination_amount: "0.0923022",
+                  path: [],
+                },
+              ],
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch;
+    try {
+      await withNetwork("mainnet", async () => {
+        const r = await quoteSwap({ assetIn: GYEN, assetOut: USDC, amount: "200000007", slippageBps: "50" });
+        const q = r.body.quote as { provider?: string; amountOut?: string; sdex?: { sendAmount?: string } } | undefined;
+        assert.equal(r.body.ok, true);
+        assert.equal(q?.provider, "sdex");
+        assert.equal(q?.amountOut, "923022");
+        assert.equal(q?.sdex?.sendAmount, "20.0000007");
+      });
+    } finally {
+      globalThis.fetch = real;
+      if (prevKey === undefined) delete process.env.SOROSWAP_API_KEY;
+      else process.env.SOROSWAP_API_KEY = prevKey;
+    }
+  });
+
+  it("returns friendly error without contract IDs when both XOXNO and SDEX have no route", async () => {
+    const prevKey = process.env.SOROSWAP_API_KEY;
+    delete process.env.SOROSWAP_API_KEY;
+    const GYEN = "CA67EQNWGPGXHVT6E4HQ65WEV54KFDB6HJDHVCJM33VKZ7XKR5MN3KPJ";
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      if (url.hostname === "stellar-swap.xoxno.com") {
+        return new Response(
+          JSON.stringify({
+            code: "no_route",
+            error: `no forward path found from '${GYEN}' to '${USDC}' for amount 200000008`,
+          }),
+          { status: 404, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ _embedded: { records: [] } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+    try {
+      await withNetwork("mainnet", async () => {
+        const r = await quoteSwap({ assetIn: GYEN, assetOut: USDC, amount: "200000008", slippageBps: "50" });
+        assert.equal(r.body.ok, false);
+        assert.equal(r.body.error, "No swap route found for this pair and amount.");
+      });
+    } finally {
+      globalThis.fetch = real;
       if (prevKey === undefined) delete process.env.SOROSWAP_API_KEY;
       else process.env.SOROSWAP_API_KEY = prevKey;
     }

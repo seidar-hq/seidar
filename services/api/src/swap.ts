@@ -5,7 +5,7 @@
 
 import { recordSubmitted, type TxMeta } from "./analytics.js";
 import { cacheGetEntry, cacheSet, singleFlight } from "@seidar/cache";
-import { isTestnet, networkPassphrase, TESTNET } from "./net.js";
+import { horizonUrl, isTestnet, networkPassphrase, TESTNET } from "./net.js";
 import { sorobanView } from "./rpc.js";
 import { tokenMetas } from "./token-meta.js";
 import { submitAndWait } from "./rpc.js";
@@ -184,6 +184,187 @@ export async function xoxnoQuote(input: {
       snapshot: raw.snapshot ?? null,
     },
   };
+}
+
+const STROOPS = 10_000_000n;
+
+type ClassicAssetMeta =
+  | { type: "native" }
+  | { type: "credit_alphanum4" | "credit_alphanum12"; code: string; issuer: string };
+
+type HorizonPathAsset = { asset_type: string; asset_code?: string; asset_issuer?: string };
+
+function formatStroops(n: bigint): string {
+  const whole = n / STROOPS;
+  const frac = (n % STROOPS).toString().padStart(7, "0").replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : `${whole}`;
+}
+
+function parseStroops(v: unknown): bigint | null {
+  const s = String(v ?? "").trim();
+  const m = /^(\d+)(?:\.(\d+))?$/.exec(s);
+  if (!m) return null;
+  const frac = (m[2] ?? "").padEnd(7, "0").slice(0, 7);
+  return BigInt(m[1]) * STROOPS + BigInt(frac);
+}
+
+/** Resolve a contract ID to a classic Stellar asset descriptor, or null for Soroban-only / non-7-decimal tokens. */
+async function classicAssetMeta(contract: string): Promise<ClassicAssetMeta | null> {
+  const toMeta = (t: SwapToken): ClassicAssetMeta | null => {
+    if (t.decimals !== 7) return null;
+    if (t.code === "XLM" && !t.issuer) return { type: "native" };
+    if (!t.issuer || !isAccount(t.issuer)) return null;
+    return {
+      type: t.code.length <= 4 ? "credit_alphanum4" : "credit_alphanum12",
+      code: t.code,
+      issuer: t.issuer,
+    };
+  };
+  const pinned = !isTestnet() ? PINNED.find((t) => t.contract === contract) : undefined;
+  if (pinned) return toMeta(pinned);
+  const reg = await getSwapTokens().catch(() => null);
+  const tokens = (reg?.body.ok ? reg.body.tokens : []) as SwapToken[];
+  const found = tokens.find((t) => t.contract === contract);
+  return found ? toMeta(found) : null;
+}
+
+/** Turn raw aggregator errors (often exposing 56-char contract IDs or base units) into clear copy. */
+export function friendlySwapQuoteError(raw: string, status?: number): string {
+  const s = String(raw ?? "").trim();
+  if (
+    status === 400 ||
+    status === 404 ||
+    status === 409 ||
+    /^no-api-key$/i.test(s) ||
+    /no forward path|no_route|no route|path not found|no path/i.test(s)
+  ) {
+    return "No swap route found for this pair and amount.";
+  }
+  if (/insufficient liquidity|no liquidity|not enough liquidity/i.test(s)) {
+    return "Not enough liquidity for this amount. Try a smaller amount.";
+  }
+  if (/amount.*too (small|low)|below minimum|dust/i.test(s)) {
+    return "Amount is too small to swap.";
+  }
+  if (/abort|timeout|timed out|ECONNREFUSED|ENOTFOUND|fetch failed/i.test(s)) {
+    return "Quote service timed out. Try again in a moment.";
+  }
+  if (/curve/i.test(s)) {
+    return "No supported route found for this pair right now.";
+  }
+  const stripped = s
+    .replace(/'?[CG][A-Z2-7]{55}'?/g, "")
+    .replace(/\bfor amount \d+\b/gi, "")
+    .replace(/\b(?:from|to)\s+(?:to\s+)?(?=\s|$)/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  if (!stripped || /^http \d{3}$/i.test(stripped)) {
+    return "No swap route found for this pair and amount.";
+  }
+  return stripped.slice(0, 120);
+}
+
+/**
+ * Quote classic Stellar SDEX + native liquidity pools via Horizon `/paths/strict-send`.
+ * Returns null for Soroban-only tokens or when Horizon has no path.
+ */
+export async function sdexQuote(input: {
+  assetIn: string;
+  assetOut: string;
+  amount: string;
+  slippageBps?: string;
+}): Promise<Record<string, unknown> | null> {
+  const amountBig = /^\d+$/.test(input.amount) ? BigInt(input.amount) : 0n;
+  if (amountBig <= 0n || input.assetIn === input.assetOut) return null;
+  const [srcMeta, dstMeta] = await Promise.all([
+    classicAssetMeta(input.assetIn),
+    classicAssetMeta(input.assetOut),
+  ]);
+  if (!srcMeta || !dstMeta) return null;
+
+  const sendAmount = formatStroops(amountBig);
+  const u = new URL(`${horizonUrl()}/paths/strict-send`);
+  u.searchParams.set("source_asset_type", srcMeta.type);
+  if (srcMeta.type !== "native") {
+    u.searchParams.set("source_asset_code", srcMeta.code);
+    u.searchParams.set("source_asset_issuer", srcMeta.issuer);
+  }
+  u.searchParams.set("source_amount", sendAmount);
+  u.searchParams.set(
+    "destination_assets",
+    dstMeta.type === "native" ? "native" : `${dstMeta.code}:${dstMeta.issuer}`,
+  );
+
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 18_000);
+  try {
+    const r = await fetch(u, { signal: ctrl.signal, cache: "no-store" });
+    if (!r.ok) return null;
+    const body = (await r.json().catch(() => null)) as {
+      _embedded?: {
+        records?: { destination_amount?: string; path?: HorizonPathAsset[] }[];
+      };
+    } | null;
+    const records = body?._embedded?.records;
+    if (!Array.isArray(records) || records.length === 0) return null;
+
+    let bestRec: { amountOut: bigint; path: HorizonPathAsset[] } | null = null;
+    for (const rec of records) {
+      const out = parseStroops(rec?.destination_amount);
+      if (out == null || out <= 0n) continue;
+      if (!bestRec || out > bestRec.amountOut) {
+        bestRec = { amountOut: out, path: Array.isArray(rec.path) ? rec.path : [] };
+      }
+    }
+    if (!bestRec) return null;
+
+    const slip = /^\d+$/.test(String(input.slippageBps ?? ""))
+      ? Math.min(Math.max(Number(input.slippageBps), 1), 9_999)
+      : 50;
+    const minOut = bestRec.amountOut - (bestRec.amountOut * BigInt(slip)) / 10_000n;
+    const safeMinOut = minOut > 0n ? minOut : 1n;
+    const sourceAsset: HorizonPathAsset =
+      srcMeta.type === "native"
+        ? { asset_type: "native" }
+        : { asset_type: srcMeta.type, asset_code: srcMeta.code, asset_issuer: srcMeta.issuer };
+    const destAsset: HorizonPathAsset =
+      dstMeta.type === "native"
+        ? { asset_type: "native" }
+        : { asset_type: dstMeta.type, asset_code: dstMeta.code, asset_issuer: dstMeta.issuer };
+    const cleanPath: HorizonPathAsset[] = bestRec.path.slice(0, 5).map((h) =>
+      h.asset_type === "native"
+        ? { asset_type: "native" }
+        : {
+            asset_type: h.asset_type,
+            ...(h.asset_code ? { asset_code: h.asset_code } : {}),
+            ...(h.asset_issuer ? { asset_issuer: h.asset_issuer } : {}),
+          },
+    );
+
+    return {
+      provider: "sdex",
+      platform: "sdex",
+      tradeType: "EXACT_IN",
+      assetIn: input.assetIn,
+      assetOut: input.assetOut,
+      amountIn: input.amount,
+      amountOut: bestRec.amountOut.toString(),
+      otherAmountThreshold: safeMinOut.toString(),
+      priceImpactPct: null,
+      routePlan: [{ swapInfo: { protocol: "sdex", path: [input.assetIn, input.assetOut] }, percent: "100.00" }],
+      sdex: {
+        sourceAsset,
+        destAsset,
+        sendAmount,
+        destMin: formatStroops(safeMinOut),
+        path: cleanPath,
+      },
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
 }
 
 const RPC_URL = process.env.RPC_URL?.trim() || "https://mainnet.sorobanrpc.com";
@@ -438,8 +619,12 @@ export async function quoteSwap(body: {
     !body?.smart &&
     tradeType === "EXACT_IN" &&
     (rawProto == null || rawProto.length === 0);
-  if (!key && !xoxnoEligible) return { status: 409, body: { ok: false, reason: "no-api-key" } };
-  const quoteKey = `swap:quote:v2:${JSON.stringify([
+  const sdexEligible =
+    !body?.smart &&
+    tradeType === "EXACT_IN" &&
+    protocols.includes("sdex");
+  if (!key && !xoxnoEligible && !sdexEligible) return { status: 409, body: { ok: false, reason: "no-api-key" } };
+  const quoteKey = `swap:quote:v3:${JSON.stringify([
     soroNetwork(),
     assetIn,
     assetOut,
@@ -450,13 +635,14 @@ export async function quoteSwap(body: {
     feeBps ?? null,
     !!body?.smart,
     xoxnoEligible ? referralId : null,
+    sdexEligible,
   ])}`;
   const cached = await cacheGetEntry<unknown>(quoteKey).catch(() => null);
   if (cached && Date.now() - cached.at < QUOTE_TTL_MS) {
     return { status: 200, body: { ok: true, quote: cached.value } };
   }
   const cooldown = soroCooldownUntil - Date.now();
-  if (cooldown > 0 && !xoxnoEligible) {
+  if (cooldown > 0 && !xoxnoEligible && !sdexEligible) {
     return {
       status: 200,
       body: {
@@ -472,7 +658,15 @@ export async function quoteSwap(body: {
       // The market's small-trade rate, fetched alongside the quotes (EXACT_IN:
       // the trade size is known up front; EXACT_OUT waits for the quote's input).
       const refFor = (size: bigint) =>
-        marketRate({ assetIn, assetOut, size, protocols, soro: !!key, xoxno: xoxnoEligible, referralId }).catch(() => null);
+        marketRate({
+          assetIn,
+          assetOut,
+          size,
+          protocols,
+          soro: !!key,
+          xoxno: xoxnoEligible,
+          referralId,
+        }).catch(() => null);
       const earlyRef = tradeType === "EXACT_IN" ? refFor(BigInt(amount)) : null;
       const soroLoad = (async () => {
         if (!key) throw Object.assign(new Error("no-api-key"), { status: 409 });
@@ -516,6 +710,14 @@ export async function quoteSwap(body: {
             referralId,
           })
         : Promise.reject(Object.assign(new Error("XOXNO not available for this quote"), { status: 409 }));
+      const sdexLoad = sdexEligible
+        ? sdexQuote({
+            assetIn,
+            assetOut,
+            amount,
+            slippageBps: body?.slippageBps,
+          }).catch(() => null)
+        : Promise.resolve(null);
       const [soroRes, xoxnoRes] = await Promise.allSettled([soroLoad, xoxnoLoad]);
       const soroQuote = soroRes.status === "fulfilled" ? soroRes.value : null;
       const xoxno = xoxnoRes.status === "fulfilled" ? xoxnoRes.value : null;
@@ -524,12 +726,20 @@ export async function quoteSwap(body: {
       const soroStatus = (soroErr as { status?: number; cooldown?: boolean } | null)?.status;
       if (soroStatus === 429 && !(soroErr as { cooldown?: boolean } | null)?.cooldown)
         soroCooldownUntil = Date.now() + SORO_COOLDOWN_MS;
-      let chosen = soroQuote;
-      if (xoxno && (!soroQuote || (quoteOut(xoxno) ?? 0n) > (quoteOut(soroQuote) ?? 0n))) chosen = xoxno;
+      const ammBest =
+        xoxno && (!soroQuote || (quoteOut(xoxno) ?? 0n) > (quoteOut(soroQuote) ?? 0n)) ? xoxno : soroQuote;
+      // When a fast Soroban AMM quote exists, give SDEX up to 2.5s so Horizon latency doesn't stall liquid pairs;
+      // when AMM quotes have no route, await SDEX in full so classic SDEX-only tokens resolve reliably.
+      const sdex = ammBest
+        ? await Promise.race([sdexLoad, new Promise<null>((r) => setTimeout(() => r(null), 2_500))])
+        : await sdexLoad;
+      let chosen = ammBest;
+      if (sdex && (!chosen || (quoteOut(sdex) ?? 0n) > (quoteOut(chosen) ?? 0n))) chosen = sdex;
       if (!chosen) {
         if (soroStatus === 400 || soroStatus === 429) throw soroErr;
         if (xoxnoEligible && xoxnoErr) throw xoxnoErr;
-        throw soroErr ?? xoxnoErr ?? new Error("No route found for this pair/amount.");
+        const realSoroErr = soroStatus === 409 ? null : soroErr;
+        throw realSoroErr ?? new Error("No swap route found for this pair and amount.");
       }
       const size = big(chosen.amountIn);
       await setImpact(chosen, earlyRef ?? (size ? refFor(size) : null));
@@ -563,7 +773,7 @@ export async function quoteSwap(body: {
       status: 200,
       body: {
         ok: false,
-        error: status === 400 ? "No route found for this pair/amount." : clean.slice(0, 200),
+        error: friendlySwapQuoteError(clean, status),
       },
     };
   }
@@ -680,9 +890,73 @@ async function buildXoxnoSwap(quote: unknown, from: string, signer?: string) {
   return (await invokeFor({ from, signer, op, authMode: "record_allow_nonroot" })).xdr;
 }
 
+type SdexData = {
+  sourceAsset?: HorizonPathAsset;
+  destAsset?: HorizonPathAsset;
+  sendAmount?: string;
+  destMin?: string;
+  path?: HorizonPathAsset[];
+};
+
+function toSdkAsset(sdk: typeof import("@stellar/stellar-sdk"), a: HorizonPathAsset | undefined) {
+  if (!a || typeof a.asset_type !== "string") throw new Error("malformed SDEX asset");
+  if (a.asset_type === "native") return sdk.Asset.native();
+  if ((a.asset_type === "credit_alphanum4" || a.asset_type === "credit_alphanum12") && a.asset_code && a.asset_issuer && isAccount(a.asset_issuer)) {
+    return new sdk.Asset(a.asset_code, a.asset_issuer);
+  }
+  throw new Error("unsupported SDEX asset");
+}
+
+async function buildSdexSwap(quote: unknown, from: string, to: string) {
+  const q = quote as { tradeType?: string; sdex?: SdexData };
+  if (q?.tradeType !== "EXACT_IN") throw new Error("Classic SDEX swaps sell an exact amount — switch to exact input.");
+  const s = q?.sdex;
+  const sendAmount = String(s?.sendAmount ?? "");
+  const destMin = String(s?.destMin ?? "");
+  const parsedSend = parseStroops(sendAmount);
+  const parsedMin = parseStroops(destMin);
+  if (!/^\d+(\.\d{1,7})?$/.test(sendAmount) || !parsedSend || parsedSend <= 0n) throw new Error("malformed SDEX amount");
+  if (!/^\d+(\.\d{1,7})?$/.test(destMin) || !parsedMin || parsedMin <= 0n) throw new Error("malformed SDEX min output");
+  const sdk = await import("@stellar/stellar-sdk");
+  const sendAsset = toSdkAsset(sdk, s?.sourceAsset);
+  const destAsset = toSdkAsset(sdk, s?.destAsset);
+  const hops = Array.isArray(s?.path) ? s.path.slice(0, 5).map((h) => toSdkAsset(sdk, h)) : [];
+  const server = new sdk.Horizon.Server(horizonUrl());
+  const source = await server.loadAccount(from);
+  const baseFee = await server.fetchBaseFee().catch(() => 100);
+  return new sdk.TransactionBuilder(source, { fee: String(Math.max(baseFee, 100)), networkPassphrase: networkPassphrase() })
+    .addOperation(
+      sdk.Operation.pathPaymentStrictSend({
+        sendAsset,
+        sendAmount,
+        destination: to,
+        destAsset,
+        destMin,
+        path: hops,
+      }),
+    )
+    .setTimeout(180)
+    .build()
+    .toXDR();
+}
+
 export async function buildSwap(body: { quote?: unknown; from?: string; to?: string; signer?: string }) {
-  const quote = body?.quote as { provider?: string; xoxno?: { routeXdr?: string } } | null;
+  const quote = body?.quote as { provider?: string; xoxno?: { routeXdr?: string }; sdex?: SdexData } | null;
   const from = body?.from ?? "";
+  if (quote?.provider === "sdex" || quote?.sdex) {
+    const to = body?.to && isAccount(body.to) ? body.to : from;
+    if (!isAccount(from) || !isAccount(to)) {
+      return { status: 200, body: { ok: false, error: "Classic SDEX swaps require a standard Stellar wallet." } };
+    }
+    try {
+      return { status: 200, body: { ok: true, xdr: await buildSdexSwap(quote, from, to) } };
+    } catch (e) {
+      return {
+        status: 200,
+        body: { ok: false, error: e instanceof Error ? e.message.slice(0, 200) : String(e).slice(0, 200) },
+      };
+    }
+  }
   if (quote?.provider === "xoxno" || quote?.xoxno?.routeXdr) {
     // A smart account (C...) swaps as itself; its owner wallet (signer) is the source and signs.
     const signer = body?.signer ? String(body.signer) : undefined;
@@ -760,6 +1034,13 @@ const PINNED: SwapToken[] = [
     decimals: 7,
     name: "Stellar Lumens",
     issuer: null,
+  },
+  {
+    code: "USDC",
+    contract: "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+    decimals: 7,
+    name: "USD Coin",
+    issuer: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
   },
   {
     code: "yXLM",

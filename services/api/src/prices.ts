@@ -470,22 +470,54 @@ export async function livePrices(
     }
   }
 
-  // 5b. SDEX mid against USDC for classic assets nobody else quotes
-  // (e.g. Etherfuse USTRY/CETES); issuer from the swap registry.
+  // 5b. SDEX mid against USDC (or XLM) for classic assets nobody else quotes
+  // (e.g. Etherfuse USTRY/CETES, Ultra yXLM); issuer from the swap registry.
   const sdexNeed = uncached.filter((c) => prices[c] == null);
   if (sdexNeed.length > 0) {
     const { getSwapTokens } = await import("./swap.js");
     const reg = await getSwapTokens().catch(() => null);
     const toks = (reg?.body.ok ? reg.body.tokens : []) as { code: string; issuer?: string | null }[];
+    let xlmPx: number | null = prices["XLM"] ?? null;
     for (const c of sdexNeed) {
-      const issuer = toks.find((t) => t.code === c)?.issuer;
-      if (!issuer) continue;
-      const px = await sdexUsdcMid(c, issuer);
+      const tok = toks.find((t) => t.code.toUpperCase() === c);
+      if (!tok?.issuer) continue;
+      let px = await sdexUsdcMid(tok.code, tok.issuer);
+      let src = "sdex-usdc";
+      if (px == null) {
+        xlmPx ??= (await reflectorSpot("XLM")) ?? (await coinbaseSpot("XLM"));
+        px = await sdexXlmUsd(tok.code, tok.issuer, xlmPx);
+        src = "sdex-xlm";
+      }
       if (px != null && px > 0) {
         prices[c] = px;
-        sources[c] = "sdex-usdc";
+        sources[c] = src;
         await cacheSet(KEYS.priceSpot(c), px, TTL_MS.pricesSpot, SPOT_RETAIN_MS).catch(() => {});
       }
+    }
+  }
+
+  // 5c. Market catalog fallback (Stellar Expert / NAV / XOXNO oracle) for assets with wide/illiquid SDEX books (e.g. GYEN).
+  const mktNeed = uncached.filter((c) => prices[c] == null);
+  if (mktNeed.length > 0) {
+    try {
+      const { getMarketAssets } = await import("./market.js");
+      const mkt = await Promise.race([
+        getMarketAssets(),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
+      ]).catch(() => null);
+      const assets = mkt && mkt.body.ok && Array.isArray((mkt.body as { assets?: unknown[] }).assets)
+        ? ((mkt.body as { assets: { code?: string; price?: number | null }[] }).assets)
+        : [];
+      for (const c of mktNeed) {
+        const match = assets.find((a) => a.code?.toUpperCase() === c && typeof a.price === "number" && a.price > 0);
+        if (match?.price) {
+          prices[c] = match.price;
+          sources[c] = "market";
+          await cacheSet(KEYS.priceSpot(c), match.price, TTL_MS.pricesSpot, SPOT_RETAIN_MS).catch(() => {});
+        }
+      }
+    } catch {
+      /* market fallback is best-effort */
     }
   }
 

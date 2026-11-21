@@ -12,6 +12,7 @@ import InputBase from "@mui/material/InputBase";
 import Slider from "@mui/material/Slider";
 import Typography from "@mui/material/Typography";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import KeyboardArrowDown from "@mui/icons-material/KeyboardArrowDown";
 import SwapHorizRoundedIcon from "@mui/icons-material/SwapHorizRounded";
 import { SectionCard } from "@/components/common/SectionCard";
@@ -141,8 +142,8 @@ export default function AssetTrade({ code, issuer, contract, icon = null }: { co
   const slipNum = Number(slippage);
   const slipBad = !(slipNum > 0 && slipNum < 100);
   const prices = usePrices([from?.code, to?.code].filter(Boolean) as string[]);
-  const pxIn = from ? (prices[from.code] ?? from.price) : null;
-  const pxOut = to ? (prices[to.code] ?? to.price) : null;
+  const pxIn = from ? (prices[from.code] ?? prices[from.code.toUpperCase()] ?? from.price) : null;
+  const pxOut = to ? (prices[to.code] ?? prices[to.code.toUpperCase()] ?? to.price) : null;
 
   const market = useSwapQuote(from, to, base, slipNum);
   const quote = market.quote;
@@ -178,7 +179,7 @@ export default function AssetTrade({ code, issuer, contract, icon = null }: { co
     if (slipBad) return "Set slippage";
     if (market.quoting && !quote) return "Finding best route…";
     if (market.quotePaused) return "Quote paused";
-    if (!quote) return market.quoteError ?? "No route";
+    if (!quote) return "No route";
     return null;
   })();
   const cta = (!isConnected ? "Connect wallet" : needsTrust ? (watchOnly ? "Watch-only wallet" : `Add ${to?.code} trustline`) : (blocker ?? `${side === "buy" ? "Buy" : "Sell"} ${code}`));
@@ -291,6 +292,34 @@ export default function AssetTrade({ code, issuer, contract, icon = null }: { co
       </Box>
       {pxOut != null && out > 0 && (
         <Typography sx={{ fontSize: "0.75rem", color: "grey.200", textAlign: "right", mt: "-0.75rem", px: "0.25rem" }}>≈ {formatUsd(out * pxOut)}</Typography>
+      )}
+      {market.quoteError && base && !insufficient && !slipBad && !needsTrust && (
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: "0.5rem",
+            p: "0.75rem",
+            borderRadius: "0.75rem",
+            backgroundColor: "rgba(255, 69, 58, 0.12)",
+            minWidth: 0,
+            maxWidth: "100%",
+          }}
+        >
+          <InfoOutlinedIcon sx={{ fontSize: "1rem", mt: "0.125rem", color: "#FF6B6B", flexShrink: 0 }} />
+          <Typography
+            sx={{
+              fontSize: "0.8125rem",
+              lineHeight: 1.5,
+              color: "#FF9494",
+              minWidth: 0,
+              overflowWrap: "anywhere",
+              wordBreak: "break-word",
+            }}
+          >
+            {market.quoteError}
+          </Typography>
+        </Box>
       )}
 
       <Button
