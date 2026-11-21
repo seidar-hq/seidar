@@ -1037,6 +1037,15 @@ export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
   const estUsdc = needsSwap ? (swapQ.quote ? fromBase(swapQ.quote.amountOut, usdc?.decimals ?? 7) : null) : clean ? Number(clean) : null;
 
   const tooSmall = !!route && estUsdc != null && estUsdc <= route.feeUsdc;
+  const recipientUsdText = !clean
+    ? `≈${formatUsd(0)}`
+    : route
+      ? needsSwap && swapQ.quoteError
+        ? "—"
+        : estUsdc != null
+          ? `≈${formatUsd(Math.max(0, estUsdc - route.feeUsdc))}`
+          : "Quoting…"
+      : `≈${formatUsd(token?.price ? Number(clean) * token.price : 0)}`;
   const destKind: RecipientKind = !route ? "stellar" : route.kind;
   const validTo = addrMatchesKind(to.trim(), destKind);
   const amountOk = !!clean && !tooMuch && !tooSmall && (!needsSwap || (!!swapQ.quote && estUsdc != null));
@@ -1139,46 +1148,19 @@ export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
                 </ButtonBase>
               )}
             </Typography>
-            <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>≈{formatUsd(token?.price ? Number(amount || 0) * token.price : 0)}</Typography>
+            <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>{recipientUsdText}</Typography>
           </Box>
           {route && (
-            <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", lineHeight: 1.5 }}>
-              {needsSwap ? (
-                swapQ.quoting && clean ? (
-                  `Finding best swap route ${token?.code} → USDC…`
-                ) : swapQ.quoteError && clean ? (
-                  swapQ.quoteError
-                ) : estUsdc != null ? (
-                  <>
-                    Swaps {clean} {token?.code} → ≈ {formatAmount(estUsdc, 4)} USDC, then Circle bridges to {route.name} (fee ≈ {formatUsd(route.feeUsdc)}
-                    {!tooSmall ? (
-                      <>
-                        {" "}
-                        · they get ≈{" "}
-                        <Box component="span" sx={{ color: "common.black", fontWeight: 600 }}>
-                          {formatAmount(Math.max(0, estUsdc - route.feeUsdc), 4)} USDC
-                        </Box>
-                      </>
-                    ) : null}
-                    )
-                  </>
-                ) : (
-                  `Swaps automatically to USDC before bridging to ${route.name} (Circle fee ≈ ${formatUsd(route.feeUsdc)}).`
-                )
-              ) : (
-                <>
-                  Only USDC arrives on {route.name} (Circle CCTP). Circle&apos;s fee ≈ {formatUsd(route.feeUsdc)}
-                  {clean && !tooSmall ? (
-                    <>
-                      {" "}
-                      · they get ≈{" "}
-                      <Box component="span" sx={{ color: "common.black", fontWeight: 600 }}>
-                        {formatAmount(Math.max(0, Number(clean) - route.feeUsdc), 4)} USDC
-                      </Box>
-                    </>
-                  ) : null}
-                </>
-              )}
+            <Typography
+              sx={{
+                fontSize: "0.8125rem",
+                color: needsSwap && swapQ.quoteError && clean ? "error.main" : "grey.200",
+                lineHeight: 1.5,
+              }}
+            >
+              {needsSwap && swapQ.quoteError && clean
+                ? swapQ.quoteError
+                : `Arrives as USDC on ${route.name} · Fee ≈ ${formatUsd(route.feeUsdc)}`}
             </Typography>
           )}
         </Box>

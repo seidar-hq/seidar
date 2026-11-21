@@ -96,24 +96,23 @@ const valueOf = (p: { assets: number; positions: number }, view: View) =>
   view === "assets" ? p.assets : view === "positions" ? p.positions : p.assets + p.positions;
 
 function Timeline({
-  portfolio,
   view,
   range,
   onRangeChange,
   series,
   loading,
+  dataLoading,
 }: {
-  portfolio: Portfolio;
   view: View;
   range: Range;
   onRangeChange: (r: Range) => void;
   series: SeriesPoint[];
   loading: boolean;
+  dataLoading: boolean;
 }) {
   const theme = useTheme();
-  // Draw as soon as there is a line to draw: holdings that arrive later (slow position scans,
-  // late prices) just reshape it. The placeholder shows only while there is nothing yet.
-  const busy = series.length === 0 && (portfolio.assetsLoading || loading);
+  // Wait for both the active view's balances/positions and chart history so the chart never goes live before the headline total.
+  const busy = dataLoading || (series.length === 0 && loading);
   // One line for the chosen view (assets + positions together, assets only, or positions only),
   // green when it ends the period above where it started and red when below.
   const points = series.map((p) => ({ t: p.time, v: valueOf(p, view) }));
@@ -144,7 +143,7 @@ function Timeline({
         <MeasuredBlock loading={busy} height="18rem">
           {body}
         </MeasuredBlock>
-        {loading && series.length > 0 && (
+        {!dataLoading && loading && series.length > 0 && (
           <Box sx={{ position: "absolute", top: "0.5rem", right: "0.5rem" }}>
             <CircularProgress size={16} />
           </Box>
@@ -160,7 +159,7 @@ type Slice = { key: string; name: string; code: string; issuer: string | null; u
 /** Stand-in slices drawn while the allocation first loads, so its skeleton has the real layout. */
 const SAMPLE_SLICES: Slice[] = [40, 25, 15, 12, 8].map((pct, i) => ({ key: `sample-${i}`, name: "Sample", code: "SAMPLE", issuer: null, usd: pct * 100, pct }));
 
-function Allocation({ portfolio, view }: { portfolio: Portfolio; view: View }) {
+function Allocation({ portfolio, view, dataLoading }: { portfolio: Portfolio; view: View; dataLoading: boolean }) {
   const theme = useTheme();
   const colors = view === "positions" ? theme.palette.chart.yieldPie : theme.palette.chart.pie;
 
@@ -205,9 +204,8 @@ function Allocation({ portfolio, view }: { portfolio: Portfolio; view: View }) {
     return big;
   }, [portfolio.assets, portfolio.supplied, portfolio.vaults, view]);
 
-  const loading = view === "assets" ? portfolio.assetsLoading : portfolio.assetsLoading || portfolio.positionsLoading;
-  // First load: the real donut and legend, drawn from stand-in slices for skullet to measure.
-  const first = loading && slices.length === 0;
+  // Keep the placeholder active until the view's assets/positions have finished loading.
+  const first = dataLoading;
   if (!first && slices.length === 0)
     return <Empty text={view === "positions" ? "No open positions in this portfolio." : "No assets available in your wallet."} minHeight="19.85rem" />;
   const shown = first ? SAMPLE_SLICES : slices;
@@ -390,7 +388,7 @@ function MoverChart({ rows, good }: { rows: Mover[]; good: boolean }) {
   );
 }
 
-function Performer({ portfolio, range, onRangeChange }: { portfolio: Portfolio; range: Range; onRangeChange: (r: Range) => void }) {
+function Performer({ portfolio, range, onRangeChange, dataLoading }: { portfolio: Portfolio; range: Range; onRangeChange: (r: Range) => void; dataLoading: boolean }) {
   const { changes, loading } = usePriceChanges(portfolio.exposures, range);
 
   const { best, worst } = useMemo(() => {
@@ -417,7 +415,7 @@ function Performer({ portfolio, range, onRangeChange }: { portfolio: Portfolio; 
   }, [portfolio.exposures, changes]);
 
   // First load: both columns drawn from stand-in movers for skullet to measure.
-  const first = portfolio.assetsLoading || (loading && !best.length && !worst.length);
+  const first = dataLoading || (loading && !best.length && !worst.length);
 
   const column = (title: string, rows: Mover[], good: boolean) => (
     <Box sx={{ pb: "1.25rem" }}>
@@ -470,7 +468,19 @@ export default function PortfolioBalance({ portfolio }: { portfolio: Portfolio }
     }
     return fallbackPerf;
   }, [tab, timelineSeries, view, fallbackPerf]);
-  const busy = portfolio.assetsLoading || portfolio.positionsLoading;
+  const activeView: View = tab === "performer" ? "all" : view;
+  const dataLoading =
+    activeView === "assets"
+      ? portfolio.assetsLoading
+      : activeView === "positions"
+        ? portfolio.positionsLoading
+        : portfolio.assetsLoading || portfolio.positionsLoading;
+  const headlineUsd =
+    activeView === "assets"
+      ? portfolio.totals.assetsUsd
+      : activeView === "positions"
+        ? portfolio.totals.positionsUsd
+        : portfolio.totals.totalUsd;
 
   return (
     <Panel>
@@ -479,11 +489,11 @@ export default function PortfolioBalance({ portfolio }: { portfolio: Portfolio }
           {/* Net worth and its move over the active period, in place of a title. */}
           <Box>
             <Typography component="div" sx={{ fontSize: { xs: "1.5rem", sm: "1.75rem" }, fontWeight: 700, color: "common.black", lineHeight: 1.15, letterSpacing: "-0.02em" }}>
-              <Shimmer on={busy} width="10rem" height="2rem">
-                {formatUsd(portfolio.totals.totalUsd)}
+              <Shimmer on={dataLoading} width="10rem" height="2rem">
+                {formatUsd(headlineUsd)}
               </Shimmer>
             </Typography>
-            {!busy && !perf.loading && perf.base > 0 && (
+            {!dataLoading && !perf.loading && perf.base > 0 && (
               <Typography sx={{ mt: "0.125rem", fontSize: "0.875rem", whiteSpace: "nowrap" }}>
                 <Box component="span" sx={{ color: perf.delta >= 0 ? "green.main" : "error.main" }}>
                   {perf.delta >= 0 ? "+" : "−"}
@@ -571,16 +581,16 @@ export default function PortfolioBalance({ portfolio }: { portfolio: Portfolio }
       </SectionHeaderRow>
       {tab === "timeline" && (
         <Timeline
-          portfolio={portfolio}
           view={view}
           range={timelineRange}
           onRangeChange={setTimelineRange}
           series={timelineSeries}
           loading={seriesLoading}
+          dataLoading={dataLoading}
         />
       )}
-      {tab === "allocation" && <Allocation portfolio={portfolio} view={view} />}
-      {tab === "performer" && <Performer portfolio={portfolio} range={performerRange} onRangeChange={setPerformerRange} />}
+      {tab === "allocation" && <Allocation portfolio={portfolio} view={view} dataLoading={dataLoading} />}
+      {tab === "performer" && <Performer portfolio={portfolio} range={performerRange} onRangeChange={setPerformerRange} dataLoading={dataLoading} />}
     </Panel>
   );
 }
