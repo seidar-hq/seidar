@@ -247,8 +247,20 @@ function SwapPanel({ tokens, onPairChange }: { tokens: SwapToken[]; onPairChange
   const pxIn = from ? (prices[from.code] ?? prices[from.code.toUpperCase()] ?? from.price) : null;
   const pxOut = to ? (prices[to.code] ?? prices[to.code.toUpperCase()] ?? to.price) : null;
   const fromAmtNum = Number(amount || 0);
-  const fromUsdText = fromAmtNum > 0 && pxIn == null ? "—" : `≈${formatUsd(pxIn ? fromAmtNum * pxIn : 0)}`;
-  const toUsdText = outAmount > 0 && pxOut == null ? "—" : `≈${formatUsd(pxOut ? outAmount * pxOut : 0)}`;
+  const fromUsdVal =
+    pxIn != null
+      ? fromAmtNum * pxIn
+      : fromAmtNum > 0 && typeof quote?.amountInUsd === "number" && quote.amountInUsd > 0
+        ? quote.amountInUsd
+        : null;
+  const toUsdVal =
+    pxOut != null
+      ? outAmount * pxOut
+      : outAmount > 0 && typeof quote?.amountOutUsd === "number" && quote.amountOutUsd > 0
+        ? quote.amountOutUsd
+        : null;
+  const fromUsdText = fromAmtNum > 0 ? (fromUsdVal != null ? `≈${formatUsd(fromUsdVal)}` : "—") : `≈${formatUsd(0)}`;
+  const toUsdText = outAmount > 0 ? (toUsdVal != null ? `≈${formatUsd(toUsdVal)}` : "—") : `≈${formatUsd(0)}`;
 
   const flip = () => {
     setFromC(toC);

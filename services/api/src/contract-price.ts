@@ -15,7 +15,7 @@ const USDC = "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75";
 const TTL = 10 * 60_000;
 const key = (c: string) => `prices:contract:${c}`;
 
-async function dexQuoteUsd(contract: string, decimals: number): Promise<number | null> {
+export async function dexQuoteUsd(contract: string, decimals: number): Promise<number | null> {
   if (contract === USDC) return 1;
   const hit = await cacheGet<number>(key(contract)).catch(() => null);
   if (hit != null && hit > 0) return hit;

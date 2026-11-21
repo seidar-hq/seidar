@@ -213,9 +213,9 @@ describe("XOXNO quote normalization", () => {
     assert.ok(!/200000000/.test(custom));
   });
 
-  it("falls back to classic SDEX pathPaymentStrictSend when XOXNO has no route", async () => {
+  it("routes GYEN -> USDC via Soroswap SDEX when XOXNO returns 404 no_route", async () => {
     const prevKey = process.env.SOROSWAP_API_KEY;
-    delete process.env.SOROSWAP_API_KEY;
+    process.env.SOROSWAP_API_KEY = "test-key";
     const GYEN = "CA67EQNWGPGXHVT6E4HQ65WEV54KFDB6HJDHVCJM33VKZ7XKR5MN3KPJ";
     const real = globalThis.fetch;
     globalThis.fetch = (async (input: string | URL | Request) => {
@@ -229,24 +229,18 @@ describe("XOXNO quote normalization", () => {
           { status: 404, headers: { "Content-Type": "application/json" } },
         );
       }
-      if (url.hostname === "horizon.stellar.org" && url.pathname === "/paths/strict-send") {
+      if (url.hostname === "api.soroswap.finance") {
         return new Response(
           JSON.stringify({
-            _embedded: {
-              records: [
-                {
-                  source_asset_type: "credit_alphanum4",
-                  source_asset_code: "GYEN",
-                  source_asset_issuer: "GDF6VOEGRWLOZ64PQQGKD2IYWA22RLT37GJKS2EJXZHT2VLAGWLC5TOB",
-                  source_amount: "20.0000007",
-                  destination_asset_type: "credit_alphanum4",
-                  destination_asset_code: "USDC",
-                  destination_asset_issuer: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
-                  destination_amount: "0.0923022",
-                  path: [],
-                },
-              ],
-            },
+            assetIn: GYEN,
+            assetOut: USDC,
+            tradeType: "EXACT_IN",
+            amountIn: "200000007",
+            amountOut: "920554",
+            otherAmountThreshold: "915951",
+            priceImpactPct: "0.11",
+            platform: "sdex",
+            routePlan: [{ swapInfo: { protocol: "sdex", path: [GYEN, USDC] }, percent: "100" }],
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
@@ -256,11 +250,11 @@ describe("XOXNO quote normalization", () => {
     try {
       await withNetwork("mainnet", async () => {
         const r = await quoteSwap({ assetIn: GYEN, assetOut: USDC, amount: "200000007", slippageBps: "50" });
-        const q = r.body.quote as { provider?: string; amountOut?: string; sdex?: { sendAmount?: string } } | undefined;
+        const q = r.body.quote as { provider?: string; platform?: string; amountOut?: string } | undefined;
         assert.equal(r.body.ok, true);
-        assert.equal(q?.provider, "sdex");
-        assert.equal(q?.amountOut, "923022");
-        assert.equal(q?.sdex?.sendAmount, "20.0000007");
+        assert.equal(q?.provider, "soroswap");
+        assert.equal(q?.platform, "sdex");
+        assert.equal(q?.amountOut, "920554");
       });
     } finally {
       globalThis.fetch = real;
@@ -269,9 +263,9 @@ describe("XOXNO quote normalization", () => {
     }
   });
 
-  it("returns friendly error without contract IDs when both XOXNO and SDEX have no route", async () => {
+  it("returns friendly error without contract IDs when both Soroswap and XOXNO have no route", async () => {
     const prevKey = process.env.SOROSWAP_API_KEY;
-    delete process.env.SOROSWAP_API_KEY;
+    process.env.SOROSWAP_API_KEY = "test-key";
     const GYEN = "CA67EQNWGPGXHVT6E4HQ65WEV54KFDB6HJDHVCJM33VKZ7XKR5MN3KPJ";
     const real = globalThis.fetch;
     globalThis.fetch = (async (input: string | URL | Request) => {
@@ -285,8 +279,8 @@ describe("XOXNO quote normalization", () => {
           { status: 404, headers: { "Content-Type": "application/json" } },
         );
       }
-      return new Response(JSON.stringify({ _embedded: { records: [] } }), {
-        status: 200,
+      return new Response(JSON.stringify({ title: "No path found", detail: "No path found" }), {
+        status: 400,
         headers: { "Content-Type": "application/json" },
       });
     }) as typeof fetch;

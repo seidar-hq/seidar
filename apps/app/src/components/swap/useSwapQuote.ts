@@ -14,7 +14,9 @@ export type Quote = {
   otherAmountThreshold: string;
   priceImpactPct: string | null;
   platform: string;
-  provider?: "soroswap" | "xoxno" | "sdex";
+  provider?: "soroswap" | "xoxno";
+  amountInUsd?: number | null;
+  amountOutUsd?: number | null;
   routePlan?: { swapInfo?: { protocol?: string; path?: string[] }; percent?: string }[];
 };
 

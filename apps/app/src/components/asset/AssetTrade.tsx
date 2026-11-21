@@ -228,8 +228,10 @@ export default function AssetTrade({ code, issuer, contract, icon = null }: { co
     return inverted ? `1 ${to.code} = ${formatAmount(1 / r, 6)} ${from.code}` : `1 ${from.code} = ${formatAmount(r, 6)} ${to.code}`;
   })();
 
+  const orderUsd = pxIn != null && n > 0 ? n * pxIn : n > 0 && typeof quote?.amountInUsd === "number" && quote.amountInUsd > 0 ? quote.amountInUsd : null;
+  const receiveUsd = pxOut != null && out > 0 ? out * pxOut : out > 0 && typeof quote?.amountOutUsd === "number" && quote.amountOutUsd > 0 ? quote.amountOutUsd : null;
   const details: DetailRow[] = [
-    { label: "Order value", value: pxIn != null && n > 0 ? formatUsd(n * pxIn) : "—" },
+    { label: "Order value", value: orderUsd != null ? formatUsd(orderUsd) : "—" },
     { label: "Minimum received", value: quote && to ? `${formatAmount(fromBase(quote.otherAmountThreshold, to.decimals), 6)} ${to.code}` : "—" },
     { label: "Est. price impact", value: impact != null ? `${impact.toFixed(2)}%` : "—", color: impact != null && impact > 3 ? "error.main" : undefined },
   ];
@@ -290,8 +292,8 @@ export default function AssetTrade({ code, issuer, contract, icon = null }: { co
           <TokenChip token={to} onClick={isBuy ? undefined : () => setPicker(true)} />
         </Box>
       </Box>
-      {pxOut != null && out > 0 && (
-        <Typography sx={{ fontSize: "0.75rem", color: "grey.200", textAlign: "right", mt: "-0.75rem", px: "0.25rem" }}>≈ {formatUsd(out * pxOut)}</Typography>
+      {receiveUsd != null && (
+        <Typography sx={{ fontSize: "0.75rem", color: "grey.200", textAlign: "right", mt: "-0.75rem", px: "0.25rem" }}>≈ {formatUsd(receiveUsd)}</Typography>
       )}
       {market.quoteError && base && !insufficient && !slipBad && !needsTrust && (
         <Box

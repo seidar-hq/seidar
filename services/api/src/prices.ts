@@ -326,6 +326,8 @@ const CG_ID: Record<string, string> = {
   EURC: "euro-coin",
   AQUA: "aquarius",
   BLND: "blend",
+  SUSDE: "ethena-staked-usde",
+  USDE: "ethena-usde",
   BTC: "bitcoin",
   WBTC: "bitcoin",
   CBBTC: "bitcoin",
@@ -518,6 +520,31 @@ export async function livePrices(
       }
     } catch {
       /* market fallback is best-effort */
+    }
+  }
+
+  // 5d. Live DEX / XOXNO quote against USDC for listed swap tokens with no oracle/market/SDEX price (e.g. sUSDe).
+  const dexNeed = uncached.filter((c) => prices[c] == null);
+  if (dexNeed.length > 0) {
+    try {
+      const { getSwapTokens, xoxnoSpotUsd } = await import("./swap.js");
+      const { dexQuoteUsd } = await import("./contract-price.js");
+      const reg = await getSwapTokens().catch(() => null);
+      const toks = (reg?.body.ok ? reg.body.tokens : []) as { code: string; contract: string; decimals: number }[];
+      for (const c of dexNeed) {
+        const tok = toks.find((t) => t.code.toUpperCase() === c);
+        if (!tok?.contract) continue;
+        const px =
+          (await xoxnoSpotUsd(tok.contract, tok.decimals).catch(() => null)) ??
+          (await dexQuoteUsd(tok.contract, tok.decimals).catch(() => null));
+        if (px != null && px > 0) {
+          prices[c] = px;
+          sources[c] = "dex-quote";
+          await cacheSet(KEYS.priceSpot(c), px, TTL_MS.pricesSpot, SPOT_RETAIN_MS).catch(() => {});
+        }
+      }
+    } catch {
+      /* dex fallback is best-effort */
     }
   }
 
