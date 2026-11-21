@@ -9,18 +9,12 @@ import { styled } from "@mui/material/styles";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import PowerSettingsNewRoundedIcon from "@mui/icons-material/PowerSettingsNewRounded";
 import { DialogCloseButton, GlassPaper, MODAL } from "@/components/common/GlassDialog";
+import ProfileAvatar from "@/components/common/ProfileAvatar";
 import { shortAddress } from "@/lib/format";
+import { useProfile } from "@/lib/profile";
 import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
 import { StellarLogo, WalletAvatar } from "./WalletParts";
-
-/** Deterministic pastel orb for an address (same address, same colours). */
-function orbGradient(address: string) {
-  let h = 0;
-  for (let i = 0; i < address.length; i++) h = (h * 31 + address.charCodeAt(i)) >>> 0;
-  const hue = h % 360;
-  return `radial-gradient(circle at 66% 30%, #FFFFFF 0%, hsl(${hue}, 62%, 82%) 22%, hsl(${hue}, 52%, 64%) 62%, hsl(${hue}, 48%, 56%) 100%)`;
-}
 
 const DisconnectRow = styled(ButtonBase)({
   display: "flex",
@@ -43,6 +37,7 @@ export default function AccountModal({
 }) {
   const { activeWallet, disconnect } = useWallet();
   const { byAddress } = useBalances(open && activeWallet ? [activeWallet.address] : []);
+  const { profile } = useProfile(activeWallet?.address ?? null);
   if (!activeWallet) return null;
 
   const bal = byAddress[activeWallet.address];
@@ -67,7 +62,7 @@ export default function AccountModal({
         </DialogCloseButton>
       </Box>
 
-      <Box sx={{ width: "6rem", height: "6rem", borderRadius: "50%", background: orbGradient(activeWallet.address) }} />
+      <ProfileAvatar address={activeWallet.address} src={profile.avatar} size="6rem" />
 
       <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", px: "0.5rem", py: "0.25rem" }}>
         <WalletAvatar walletId={activeWallet.walletId} peer={activeWallet.peer} size="1.75rem" status="active" />

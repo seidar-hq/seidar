@@ -40,6 +40,8 @@ const Row = styled(ButtonBase, { shouldForwardProp: (p) => p !== "selected" })<{
   justifyContent: "space-between",
   gap: "0.75rem",
   width: "100%",
+  minHeight: "3.75rem",
+  flexShrink: 0,
   padding: "0.625rem 0.75rem",
   borderRadius: "0.75rem",
   textAlign: "left",
@@ -129,7 +131,7 @@ export default function TokenSelectDialog({
             })}
           </Box>
         )}
-        <Box sx={{ display: "flex", flexDirection: "column", gap: "0.25rem", maxHeight: "24rem", overflowY: "auto", mx: "-0.5rem" }}>
+        <Box sx={{ display: "flex", flexDirection: "column", gap: "0.25rem", height: "15.75rem", overflowY: "auto", mx: "-0.5rem" }}>
           {list.map((t) => (
             <Row key={t.contract} selected={t.contract === selected} onClick={() => pick(t)}>
               <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem", minWidth: 0 }}>

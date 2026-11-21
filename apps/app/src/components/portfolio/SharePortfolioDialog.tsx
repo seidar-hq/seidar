@@ -17,8 +17,7 @@ import ImageRoundedIcon from "@mui/icons-material/ImageRounded";
 import LinkRoundedIcon from "@mui/icons-material/LinkRounded";
 import TelegramIcon from "@mui/icons-material/Telegram";
 import { useAlerts } from "@/components/common/Alerts";
-import { addressHues } from "@/components/discover/discoverData";
-import { dicebearAvatar } from "@/lib/avatar";
+import { profileAvatarUrl } from "@/lib/avatar";
 import { shortAddress } from "@/lib/format";
 import { instantIcon, resolveIcon } from "@/lib/tokens";
 import type { Portfolio } from "@/portfolio/usePortfolio";
@@ -104,7 +103,7 @@ const fitText = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number) 
   return `${s}…`;
 };
 
-const drawAvatar = (ctx: CanvasRenderingContext2D, img: HTMLImageElement | null, address: string, cx: number, cy: number, r: number) => {
+const drawAvatar = (ctx: CanvasRenderingContext2D, img: HTMLImageElement | null, cx: number, cy: number, r: number) => {
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -112,11 +111,7 @@ const drawAvatar = (ctx: CanvasRenderingContext2D, img: HTMLImageElement | null,
   if (img) {
     ctx.drawImage(img, cx - r, cy - r, r * 2, r * 2);
   } else {
-    const [a, b] = addressHues(address);
-    const base = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
-    base.addColorStop(0, `hsl(${a} 45% 42%)`);
-    base.addColorStop(1, `hsl(${b} 45% 24%)`);
-    ctx.fillStyle = base;
+    ctx.fillStyle = "rgba(255,255,255,0.08)";
     ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
   }
   ctx.restore();
@@ -212,7 +207,7 @@ const drawHeaderWave = (ctx: CanvasRenderingContext2D) => {
 
 const drawHeader = (ctx: CanvasRenderingContext2D, d: CardData, avatar: HTMLImageElement | null) => {
   ctx.save();
-  drawAvatar(ctx, avatar, d.address, PAD + 56, 124, 56);
+  drawAvatar(ctx, avatar, PAD + 56, 124, 56);
 
   ctx.fillStyle = C.text;
   ctx.font = font(700, 46);
@@ -697,7 +692,7 @@ export default function SharePortfolioDialog({
       setAssetTick((n) => n + 1);
     };
     img.onerror = () => live && setAssetTick((n) => n + 1);
-    img.src = avatar || dicebearAvatar(address);
+    img.src = avatar || profileAvatarUrl(address);
     return () => {
       live = false;
     };

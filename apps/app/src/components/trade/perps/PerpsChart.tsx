@@ -328,6 +328,7 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
       const doc = boundIframe?.contentDocument;
       if (doc && isIframeScrollable(e.target, doc, e.deltaX, e.deltaY)) return;
       e.preventDefault();
+      e.stopPropagation();
       const rect = boundIframe?.getBoundingClientRect();
       holderRef.current?.dispatchEvent(
         new WheelEvent("wheel", {
@@ -735,7 +736,12 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
         backfaceVisibility: "hidden",
       }}
     >
-      <Box id={containerId} ref={holderRef} sx={{ width: "100%", height: "100%", pointerEvents: "none" }} />
+      <Box
+        id={containerId}
+        ref={holderRef}
+        className={ready ? "tv-wheel-ready" : undefined}
+        sx={{ width: "100%", height: "100%", pointerEvents: ready ? "auto" : "none" }}
+      />
       {!ready && (
         <Box
           sx={{

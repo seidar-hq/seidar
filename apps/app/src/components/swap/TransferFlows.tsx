@@ -10,14 +10,13 @@
 // native USDC on the destination and pays the gas there (forwarding). Allbridge and NEAR Intents
 // only bring funds into Stellar, so they aren't used for sending (checked 2026-11-14).
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
 import CircularProgress from "@mui/material/CircularProgress";
 import InputBase from "@mui/material/InputBase";
 import Menu from "@mui/material/Menu";
-import Popover from "@mui/material/Popover";
 import Typography from "@mui/material/Typography";
 import { styled } from "@mui/material/styles";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
@@ -32,7 +31,7 @@ import { useSavedWallets } from "@/components/discover/discoverData";
 import GlassDialog from "@/components/common/GlassDialog";
 import TokenLogo from "@/components/common/TokenLogo";
 import { SearchIcon } from "@/components/icons/HeaderIcons";
-import Avatar from "@/components/portfolio/Avatar";
+import ProfileAvatar from "@/components/common/ProfileAvatar";
 import TxDialog from "@/components/tx/TxDialog";
 import { useTxRunner } from "@/components/tx/useTxRunner";
 import { apiJson } from "@/lib/api";
@@ -372,7 +371,7 @@ function ReceiveBridge({ net, address }: { net: Network & { source: InNetwork };
             />
             <ButtonBase
               onClick={() => setPicker(true)}
-              sx={{ gap: "0.375rem", pl: "0.375rem", pr: "0.5rem", height: "2.25rem", borderRadius: "0.5rem", backgroundColor: "overlay.white08", flexShrink: 0 }}
+              sx={{ gap: "0.375rem", pl: "0.375rem", pr: "0.5rem", height: "2.25rem", borderRadius: "999rem", backgroundColor: "overlay.white08", flexShrink: 0 }}
             >
               <TokenLogo code={token.symbol} issuer={null} src={sourceTokenLogos(token.symbol, net.id, token.contract)} size="1.375rem" />
               <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: "common.black" }}>{token.symbol}</Typography>
@@ -444,7 +443,7 @@ function ReceiveBridge({ net, address }: { net: Network & { source: InNetwork };
   );
 }
 
-const ReceiveSearchRow = styled(Box)(({ theme }) => ({
+const ModalSearchRow = styled(Box)(({ theme }) => ({
   display: "flex",
   alignItems: "center",
   gap: "0.5rem",
@@ -462,6 +461,8 @@ const ReceiveTokenRow = styled(ButtonBase, { shouldForwardProp: (p) => p !== "se
   justifyContent: "space-between",
   gap: "0.75rem",
   width: "100%",
+  minHeight: "3.75rem",
+  flexShrink: 0,
   padding: "0.625rem 0.75rem",
   borderRadius: "0.75rem",
   textAlign: "left",
@@ -481,9 +482,9 @@ function ReceiveTokenDialog({ open, tokens, current, chain, network, onClose, on
     onClose();
   };
   return (
-    <GlassDialog open={open} onClose={close} title={`Select token · ${network}`} maxWidth="xs">
+    <GlassDialog open={open} onClose={close} title={`Select token · ${network}`} actions={null} maxWidth="27rem">
       <Box sx={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-        <ReceiveSearchRow>
+        <ModalSearchRow>
           <Box sx={{ display: "inline-flex", color: "grey.200" }}>
             <SearchIcon size="1.125rem" />
           </Box>
@@ -494,8 +495,8 @@ function ReceiveTokenDialog({ open, tokens, current, chain, network, onClose, on
             placeholder={`Search ${tokens.length} tokens on ${network}`}
             sx={{ flex: 1, fontSize: "0.875rem", color: "common.black" }}
           />
-        </ReceiveSearchRow>
-        <Box sx={{ display: "flex", flexDirection: "column", gap: "0.25rem", maxHeight: "24rem", overflowY: "auto", mx: "-0.5rem" }}>
+        </ModalSearchRow>
+        <Box sx={{ display: "flex", flexDirection: "column", gap: "0.25rem", height: "15.75rem", overflowY: "auto", mx: "-0.5rem" }}>
           {shown.map((t) => (
             <ReceiveTokenRow
               key={t.assetId}
@@ -506,7 +507,7 @@ function ReceiveTokenDialog({ open, tokens, current, chain, network, onClose, on
               }}
             >
               <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem", minWidth: 0 }}>
-                <ChainTokenLogo symbol={t.symbol} chain={chain} contract={t.contract} size="2.25rem" />
+                <ChainTokenLogo symbol={t.symbol} chain={chain} contract={t.contract} size="2.5rem" />
                 <Box sx={{ minWidth: 0 }}>
                   <Typography variant="subtitle1" color="common.black">
                     {t.symbol}
@@ -763,15 +764,15 @@ function recordRecentRecipient(entry: Omit<RecentRecipient, "at">) {
   }
 }
 
-/** Recipient address book popover (My wallets / Followed / Recent + search/paste + inline copy). */
-function RecipientBookPopover({
-  anchorEl,
+/** Centered recipient address book modal (My wallets / Followed / Recent + search/paste + inline copy). */
+function RecipientBookDialog({
+  open,
   onClose,
   destKind,
   destName,
   onSelect,
 }: {
-  anchorEl: HTMLElement | null;
+  open: boolean;
   onClose: () => void;
   destKind: RecipientKind;
   destName: string;
@@ -781,7 +782,6 @@ function RecipientBookPopover({
   const following = useFollowing(activeWallet?.address ?? null);
   const loadFollowing = following.load;
   const saved = useSavedWallets();
-  const open = !!anchorEl;
 
   const [tab, setTab] = useState<BookTab>("followed");
   const [query, setQuery] = useState("");
@@ -838,41 +838,12 @@ function RecipientBookPopover({
   };
 
   return (
-    <Popover
-      open={open}
-      anchorEl={anchorEl}
-      onClose={handleClose}
-      anchorOrigin={{ vertical: "top", horizontal: "right" }}
-      transformOrigin={{ vertical: "bottom", horizontal: "right" }}
-      slotProps={{
-        paper: {
-          sx: (t) => ({
-            mb: "0.5rem",
-            width: "22rem",
-            maxWidth: "calc(100vw - 2rem)",
-            borderRadius: "1rem",
-            backgroundColor: t.palette.surfaceBg.section,
-            backgroundImage: "none",
-            border: `0.0625rem solid ${t.palette.overlay.white16}`,
-            boxShadow: "0 1.25rem 3rem rgba(0, 0, 0, 0.65)",
-            overflow: "hidden",
-          }),
-        },
-      }}
-    >
-      <Box sx={{ p: "0.875rem", pb: "0.625rem" }}>
-        <Box
-          sx={(t) => ({
-            display: "flex",
-            alignItems: "center",
-            height: "2.5rem",
-            px: "0.75rem",
-            borderRadius: "0.75rem",
-            backgroundColor: t.palette.surfaceBg.softInset,
-            border: `0.0625rem solid ${t.palette.overlay.white20}`,
-            "&:focus-within": { borderColor: t.palette.common.black },
-          })}
-        >
+    <GlassDialog open={open} onClose={handleClose} title="Select recipient" actions={null} maxWidth="27rem">
+      <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem" }}>
+        <ModalSearchRow>
+          <Box sx={{ display: "inline-flex", color: "grey.200" }}>
+            <SearchIcon size="1.125rem" />
+          </Box>
           <InputBase
             autoFocus
             value={query}
@@ -880,140 +851,158 @@ function RecipientBookPopover({
             placeholder="Search or paste an address"
             sx={{ flex: 1, fontSize: "0.875rem", color: "common.black" }}
           />
+        </ModalSearchRow>
+
+        <Box sx={(t) => ({ display: "flex", gap: "1.25rem", borderBottom: `0.0625rem solid ${t.palette.overlay.white08}` })}>
+          {(
+            [
+              { id: "my", label: "My wallets" },
+              { id: "followed", label: "Followed" },
+              { id: "recent", label: "Recent" },
+            ] as { id: BookTab; label: string }[]
+          ).map((item) => {
+            const active = tab === item.id;
+            return (
+              <ButtonBase
+                key={item.id}
+                onClick={() => setTab(item.id)}
+                sx={(t) => ({
+                  pb: "0.625rem",
+                  fontSize: "0.875rem",
+                  fontWeight: active ? 700 : 500,
+                  color: active ? "common.black" : "grey.200",
+                  borderBottom: active ? `0.125rem solid ${t.palette.common.black}` : "0.125rem solid transparent",
+                  transition: "color 140ms ease",
+                })}
+              >
+                {item.label}
+              </ButtonBase>
+            );
+          })}
         </Box>
-      </Box>
 
-      <Box sx={(t) => ({ display: "flex", gap: "1.25rem", px: "0.875rem", borderBottom: `0.0625rem solid ${t.palette.overlay.white08}` })}>
-        {(
-          [
-            { id: "my", label: "My wallets" },
-            { id: "followed", label: "Followed" },
-            { id: "recent", label: "Recent" },
-          ] as { id: BookTab; label: string }[]
-        ).map((item) => {
-          const active = tab === item.id;
-          return (
-            <ButtonBase
-              key={item.id}
-              onClick={() => setTab(item.id)}
-              sx={(t) => ({
-                pb: "0.625rem",
-                fontSize: "0.875rem",
-                fontWeight: active ? 700 : 500,
-                color: active ? "common.black" : "grey.200",
-                borderBottom: active ? `0.125rem solid ${t.palette.common.black}` : "0.125rem solid transparent",
-                transition: "color 140ms ease",
-              })}
-            >
-              {item.label}
-            </ButtonBase>
-          );
-        })}
-      </Box>
-
-      <Box sx={{ display: "flex", gap: "0.5rem", px: "0.875rem", pt: "0.75rem", pb: "0.375rem" }}>
-        <Box
-          sx={{
-            display: "inline-flex",
-            alignItems: "center",
-            height: "2rem",
-            px: "0.875rem",
-            borderRadius: "999rem",
-            fontSize: "0.8125rem",
-            fontWeight: 600,
-            color: "common.black",
-            backgroundColor: "overlay.white10",
-          }}
-        >
-          All
-        </Box>
-      </Box>
-
-      <Box sx={{ px: "0.5rem", pb: "0.75rem", maxHeight: "14rem", overflowY: "auto" }}>
-        {pastedValid && (
-          <ButtonBase
-            onClick={() => {
-              onSelect(trimmedQuery);
-              handleClose();
-            }}
-            sx={{ display: "flex", width: "100%", alignItems: "center", gap: "0.75rem", px: "0.5rem", py: "0.5rem", borderRadius: "0.625rem", textAlign: "left", "&:hover": { backgroundColor: "overlay.white08" } }}
-          >
-            <Avatar address={trimmedQuery} size="2.25rem" animated={false} />
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "primary.main" }}>Use pasted address</Typography>
-              <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>{shortAddress(trimmedQuery)}</Typography>
-            </Box>
-          </ButtonBase>
-        )}
-
-        {rows.map((row) => (
+        <Box sx={{ display: "flex", gap: "0.5rem" }}>
           <Box
-            key={row.address}
-            onClick={() => {
-              onSelect(row.address);
-              handleClose();
+            sx={{
+              display: "inline-flex",
+              alignItems: "center",
+              height: "2rem",
+              px: "0.875rem",
+              borderRadius: "999rem",
+              fontSize: "0.8125rem",
+              fontWeight: 600,
+              color: "common.black",
+              backgroundColor: "overlay.white10",
             }}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
+          >
+            All
+          </Box>
+        </Box>
+
+        <Box sx={{ display: "flex", flexDirection: "column", gap: "0.25rem", height: "15.75rem", overflowY: "auto", mx: "-0.5rem" }}>
+          {pastedValid && (
+            <ButtonBase
+              onClick={() => {
+                onSelect(trimmedQuery);
+                handleClose();
+              }}
+              sx={{
+                display: "flex",
+                width: "100%",
+                minHeight: "3.75rem",
+                flexShrink: 0,
+                alignItems: "center",
+                gap: "0.75rem",
+                px: "0.75rem",
+                py: "0.625rem",
+                borderRadius: "0.75rem",
+                textAlign: "left",
+                "&:hover": { backgroundColor: "surfaceBg.pill" },
+              }}
+            >
+              <ProfileAvatar address={trimmedQuery} size="2.5rem" animated={false} />
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography variant="subtitle1" sx={{ color: "primary.main" }}>
+                  Use pasted address
+                </Typography>
+                <Typography variant="caption" sx={{ display: "block", color: "grey.200", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+                  {shortAddress(trimmedQuery)}
+                </Typography>
+              </Box>
+            </ButtonBase>
+          )}
+
+          {rows.map((row) => (
+            <Box
+              key={row.address}
+              onClick={() => {
                 onSelect(row.address);
                 handleClose();
-              }
-            }}
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.75rem",
-              px: "0.5rem",
-              py: "0.5rem",
-              borderRadius: "0.625rem",
-              cursor: "pointer",
-              "&:hover": { backgroundColor: "overlay.white08" },
-            }}
-          >
-            <Avatar address={row.address} size="2.25rem" animated={false} />
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "common.black" }} noWrap>
-                {row.label}
-              </Typography>
-              <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.3125rem" }}>
-                <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
-                  {shortAddress(row.address)}
+              }}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSelect(row.address);
+                  handleClose();
+                }
+              }}
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                gap: "0.75rem",
+                minHeight: "3.75rem",
+                flexShrink: 0,
+                px: "0.75rem",
+                py: "0.625rem",
+                borderRadius: "0.75rem",
+                cursor: "pointer",
+                "&:hover": { backgroundColor: "surfaceBg.pill" },
+              }}
+            >
+              <ProfileAvatar address={row.address} size="2.5rem" animated={false} />
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography variant="subtitle1" color="common.black" noWrap>
+                  {row.label}
                 </Typography>
-                <ButtonBase
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void navigator.clipboard?.writeText(row.address);
-                    setCopiedAddr(row.address);
-                    setTimeout(() => setCopiedAddr((cur) => (cur === row.address ? null : cur)), 1400);
-                  }}
-                  sx={{ p: "0.1875rem", borderRadius: "0.375rem", color: copiedAddr === row.address ? "green.main" : "grey.200", "&:hover": { color: "common.black", backgroundColor: "overlay.white08" } }}
-                  aria-label="Copy recipient address"
-                >
-                  {copiedAddr === row.address ? <CheckRoundedIcon sx={{ fontSize: "0.875rem" }} /> : <ContentCopyRoundedIcon sx={{ fontSize: "0.8125rem" }} />}
-                </ButtonBase>
+                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.3125rem" }}>
+                  <Typography variant="caption" sx={{ color: "grey.200", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }}>
+                    {shortAddress(row.address)}
+                  </Typography>
+                  <ButtonBase
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void navigator.clipboard?.writeText(row.address);
+                      setCopiedAddr(row.address);
+                      setTimeout(() => setCopiedAddr((cur) => (cur === row.address ? null : cur)), 1400);
+                    }}
+                    sx={{ p: "0.1875rem", borderRadius: "0.375rem", color: copiedAddr === row.address ? "green.main" : "grey.200", "&:hover": { color: "common.black", backgroundColor: "overlay.white08" } }}
+                    aria-label="Copy recipient address"
+                  >
+                    {copiedAddr === row.address ? <CheckRoundedIcon sx={{ fontSize: "0.875rem" }} /> : <ContentCopyRoundedIcon sx={{ fontSize: "0.8125rem" }} />}
+                  </ButtonBase>
+                </Box>
               </Box>
             </Box>
-          </Box>
-        ))}
+          ))}
 
-        {!rows.length && !pastedValid && (
-          <Typography sx={{ py: "1.5rem", px: "0.75rem", textAlign: "center", fontSize: "0.8125rem", color: "grey.200" }}>
-            {tab === "followed" && following.loading
-              ? "Loading followed wallets…"
-              : destKind === "stellar"
-                ? tab === "followed"
-                  ? "No followed wallets yet."
-                  : tab === "recent"
-                    ? "No recent recipients yet."
-                    : "No matching connected wallets."
-                : `No saved ${destName} recipients yet — paste a ${destKind === "evm" ? "0x…" : "Solana"} address above.`}
-          </Typography>
-        )}
+          {!rows.length && !pastedValid && (
+            <Typography variant="subtitle3" color="grey.200" sx={{ py: "2rem", px: "0.75rem", textAlign: "center" }}>
+              {tab === "followed" && following.loading
+                ? "Loading followed wallets…"
+                : destKind === "stellar"
+                  ? tab === "followed"
+                    ? "No followed wallets yet."
+                    : tab === "recent"
+                      ? "No recent recipients yet."
+                      : "No matching connected wallets."
+                  : `No saved ${destName} recipients yet — paste a ${destKind === "evm" ? "0x…" : "Solana"} address above.`}
+            </Typography>
+          )}
+        </Box>
       </Box>
-    </Popover>
+    </GlassDialog>
   );
 }
 
@@ -1027,17 +1016,16 @@ export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
   const usdc = useMemo(() => tokens.find((t) => t.code === "USDC" && t.issuer === USDC_ISSUER) ?? null, [tokens]);
   const [tokenC, setTokenC] = useState<string | null>(null);
   const [picker, setPicker] = useState(false);
-  const [bookAnchor, setBookAnchor] = useState<HTMLElement | null>(null);
-  const bookTriggerRef = useRef<HTMLDivElement | null>(null);
+  const [bookOpen, setBookOpen] = useState(false);
   const [amount, setAmount] = useState("");
   const [to, setTo] = useState("");
   const [memo, setMemo] = useState("");
   const [out, setOut] = useState<{ open: boolean; steps: TxStep[]; error: string | null }>({ open: false, steps: [], error: null });
   const [tracking, setTracking] = useState<{ hash: string; net: string; amount: string } | null>(null);
 
-  // External networks default to USDC, while any held token can be selected and swapped to USDC automatically.
+  // External networks default to USDC, while any Stellar token can be selected and swapped to USDC automatically before CCTP burn.
   const token = useMemo(
-    () => tokens.find((t) => t.contract === tokenC) ?? (route ? (usdc ?? held[0] ?? null) : (held[0] ?? null)),
+    () => tokens.find((t) => t.contract === tokenC) ?? (route ? (usdc ?? held[0] ?? tokens[0] ?? null) : (held[0] ?? tokens[0] ?? null)),
     [tokens, tokenC, route, usdc, held],
   );
   const watchOnly = activeWallet?.walletId === "watch";
@@ -1132,7 +1120,7 @@ export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
             />
             <ButtonBase
               onClick={() => setPicker(true)}
-              sx={{ gap: "0.375rem", pl: "0.375rem", pr: "0.5rem", height: "2.25rem", borderRadius: "0.5rem", backgroundColor: "overlay.white08", flexShrink: 0 }}
+              sx={{ gap: "0.375rem", pl: "0.375rem", pr: "0.5rem", height: "2.25rem", borderRadius: "999rem", backgroundColor: "overlay.white08", flexShrink: 0 }}
             >
               {token && <TokenLogo code={token.code} issuer={token.issuer} size="1.375rem" />}
               <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: "common.black" }}>{token?.code ?? "Token"}</Typography>
@@ -1197,11 +1185,11 @@ export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
       </Step>
       <Step n={3} title="Recipient" state={s3} last>
         <Box sx={{ display: "grid", gap: "0.625rem" }}>
-          <Box ref={bookTriggerRef} sx={fieldSx}>
+          <Box sx={fieldSx}>
             <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: "grey.200", flexShrink: 0 }}>To:</Typography>
             <InputBase value={to} placeholder={recipientHint} onChange={(e) => setTo(e.target.value)} sx={{ flex: 1, fontSize: "0.875rem", color: "common.black" }} inputProps={{ "aria-label": "Recipient" }} />
             <ButtonBase
-              onClick={() => setBookAnchor((cur) => (cur ? null : bookTriggerRef.current))}
+              onClick={() => setBookOpen(true)}
               aria-label="Open saved & followed wallets"
               sx={{
                 width: "2.125rem",
@@ -1216,9 +1204,9 @@ export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
               <ContactPageOutlinedIcon sx={{ fontSize: "1.125rem" }} />
             </ButtonBase>
           </Box>
-          <RecipientBookPopover
-            anchorEl={bookAnchor}
-            onClose={() => setBookAnchor(null)}
+          <RecipientBookDialog
+            open={bookOpen}
+            onClose={() => setBookOpen(false)}
             destKind={destKind}
             destName={route?.name ?? "Stellar"}
             onSelect={(addr) => setTo(addr)}
@@ -1240,7 +1228,7 @@ export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
         {cta}
       </Button>
       {tracking && <OutTracker hash={tracking.hash} net={tracking.net} amount={tracking.amount} />}
-      <TokenSelectDialog open={picker} onClose={() => setPicker(false)} tokens={held} selected={token?.contract} onSelect={(t) => setTokenC(t.contract)} onlyHeld />
+      <TokenSelectDialog open={picker} onClose={() => setPicker(false)} tokens={tokens} selected={token?.contract} onSelect={(t) => setTokenC(t.contract)} />
       <TxDialog {...tx.dialog} />
       <TxDialog
         open={out.open}

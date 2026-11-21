@@ -1,6 +1,13 @@
-// Default profile pictures: DiceBear's Gaze style, animated preset (10.x, CC0). The same wallet
-// always gets the same face, and the seed is the address so no profile row is needed to draw one.
+// The one place that decides which default identicon the app uses for wallets without a saved
+// profile picture. Every avatar goes through this URL (profile header, search, feed, following,
+// discover, account modal and the share card), so changing the provider or style here changes it
+// everywhere. Rendering (saved picture, fallbacks) lives in components/common/ProfileAvatar.tsx.
 
-export function dicebearAvatar(address: string, animated = true): string {
-  return `https://api.dicebear.com/10.x/gaze/svg?seed=${encodeURIComponent(address)}${animated ? "&tags=animation" : ""}`;
+const AVATAR_API = "https://api.dicebear.com/10.x";
+const AVATAR_STYLE = "gaze";
+const AVATAR_TAGS = "animation";
+
+export function profileAvatarUrl(address: string, animated = true): string {
+  const tags = animated && AVATAR_TAGS ? `&tags=${AVATAR_TAGS}` : "";
+  return `${AVATAR_API}/${AVATAR_STYLE}/svg?seed=${encodeURIComponent(address)}${tags}`;
 }

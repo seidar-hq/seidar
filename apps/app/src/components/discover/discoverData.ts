@@ -320,15 +320,6 @@ export function useCopyItems(p: Portfolio) {
   }, [p.assets, p.supplied, p.vaults, p.borrowed, p.exposures, tokens, markets, vaultRows, pools]);
 }
 
-// ---------------------------------------------------------------- avatar
-
-/** Two colours derived from an address, for its gradient avatar. */
-export function addressHues(address: string): [number, number] {
-  let h = 0;
-  for (let i = 0; i < address.length; i++) h = (h * 31 + address.charCodeAt(i)) >>> 0;
-  return [h % 360, (h >>> 9) % 360];
-}
-
 export const timeAgo = (ms: number) => {
   const s = Math.max(0, (Date.now() - ms) / 1000);
   if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m ago`;

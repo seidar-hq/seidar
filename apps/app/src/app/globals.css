@@ -102,3 +102,9 @@ body::-webkit-scrollbar {
   width: 0;
   height: 0;
 }
+
+/* TradingView charts are same-origin iframes with dedicated wheel forwarding (PerpsChart.tsx);
+   keep pointer-events steady while Lenis glides so scrolling never flips iframe hit-testing mid-scroll. */
+.lenis.lenis-smooth .tv-wheel-ready iframe {
+  pointer-events: auto !important;
+}

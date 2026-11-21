@@ -379,8 +379,8 @@ const PerpsTables = memo(function PerpsTables({ account, market, loading }: { ac
   const busy = loading && !a;
 
   return (
-    <Box sx={{ ...cardSx, height: "100%", minHeight: 0, boxSizing: "border-box" }}>
-      <Box sx={{ alignSelf: "flex-start", maxWidth: "100%", overflowX: "auto", flexShrink: 0 }}>
+    <Box sx={{ ...cardSx, height: "100%", minHeight: 0, boxSizing: "border-box", overflowAnchor: "none" }}>
+      <Box sx={{ alignSelf: "flex-start", maxWidth: "100%", overflowX: "auto", overflowY: "hidden", flexShrink: 0 }}>
         <Tabs tabs={tabs} activeTab={tab} setActiveTab={setTab} isPathProvided={false} />
       </Box>
       {tab === "positions" && <DataTable skeletonId="perps-positions" columns={posCols} rows={a?.positions ?? []} isLoading={busy} emptyDataText={empty ?? "No open positions"} emptyMinHeight="12rem" fill getRowId={(p) => p.side} />}

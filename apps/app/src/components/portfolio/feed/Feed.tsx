@@ -11,7 +11,6 @@ import ButtonBase from "@mui/material/ButtonBase";
 import Collapse from "@mui/material/Collapse";
 import Menu from "@mui/material/Menu";
 import Typography from "@mui/material/Typography";
-import ArticleOutlinedIcon from "@mui/icons-material/ArticleOutlined";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import FilterAltOutlinedIcon from "@mui/icons-material/FilterAltOutlined";
 import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
@@ -27,7 +26,7 @@ import Shimmer from "@/components/common/Shimmer";
 import TokenLogo from "@/components/common/TokenLogo";
 import { useSavedWallets } from "@/components/discover/discoverData";
 import { assetHref, compactUsd, priceText, useMarketAssets, type MarketAsset } from "@/components/market/marketData";
-import Avatar from "@/components/portfolio/Avatar";
+import ProfileAvatar from "@/components/common/ProfileAvatar";
 import { fmtPx } from "@/components/trade/perps/usePerps";
 import { shortAddress } from "@/lib/format";
 import { useFollowing } from "@/lib/follows";
@@ -47,7 +46,7 @@ const SCOPES: { id: Scope; label: string; hint: string }[] = [
   { id: "watching", label: "Watching", hint: "Only your starred tokens and watched wallets" },
 ];
 
-const FILTER_KEY = "seidar:feed:kinds:v3";
+const FILTER_KEY = "seidar:feed:kinds:v4";
 const SCOPE_KEY = "seidar:feed:scope";
 
 function ago(t: number, now: number): string {
@@ -161,7 +160,7 @@ function WalletTrigger({
         }),
       }}
     >
-      {showAvatar && <Avatar address={address} size={size} animated={false} />}
+      {showAvatar && <ProfileAvatar address={address} size={size} animated={false} />}
       <span className="seidar-feed-wallet">{text}</span>
     </Box>
   );
@@ -695,7 +694,7 @@ const FeedRow = memo(function FeedRow({
           <Box sx={{ display: "flex" }}>
             {it.accounts.slice(0, 4).map((a, i) => (
               <Box key={a} sx={{ ml: i ? "-0.375rem" : 0, borderRadius: "50%", border: (t) => `0.125rem solid ${t.palette.surfaceBg.section}`, lineHeight: 0 }}>
-                <Avatar address={a} size="1.25rem" animated={false} />
+                <ProfileAvatar address={a} size="1.25rem" animated={false} />
               </Box>
             ))}
           </Box>
@@ -749,26 +748,7 @@ const FeedRow = memo(function FeedRow({
     );
   }
 
-  if (it.kind !== "news") return null;
-  return (
-    <Box component="a" href={it.link} target="_blank" rel="noreferrer" sx={rowShellSx(fresh)}>
-      <RowHeader
-        left={
-          <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
-            <Box sx={{ width: "2.125rem", height: "2.125rem", borderRadius: "50%", display: "grid", placeItems: "center", backgroundColor: "overlay.white08" }}>
-              <ArticleOutlinedIcon sx={{ color: "grey.200", fontSize: "1.125rem" }} />
-            </Box>
-            <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "common.black" }}>Lumen Loop</Typography>
-          </Box>
-        }
-        badge={<Pill color="#BDBDBD" bg="rgba(255, 255, 255, 0.08)">News</Pill>}
-        time={it.time}
-      />
-      <Typography sx={{ mt: "0.375rem", pl: "2.625rem", fontSize: "0.8125rem", color: "common.black", lineHeight: 1.45, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
-        {it.title}
-      </Typography>
-    </Box>
-  );
+  return null;
 });
 
 function Recap({ recap }: { recap: { date: Date; lines: string[] } }) {

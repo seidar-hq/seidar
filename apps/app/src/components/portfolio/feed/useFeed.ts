@@ -3,14 +3,14 @@
 // Portfolio Feed data layer: combines live backend /api/feed signals (Blend auctions/liquidations,
 // lending supplies/borrows/config, rate & utilization shifts, depegs, vault flows & share-price moves,
 // at-risk pool aggregates, Zenex perps trades, short-term price spikes, and followed-wallet activity)
-// with Aquarius busy-pool surge alerts, 24h market movers, and Lumen Loop news (no noisy swap spam).
+// with Aquarius busy-pool surge alerts and 24h market movers (no noisy swap spam).
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiJson } from "@/lib/api";
 import { useLendMarkets } from "@/components/earn/lendData";
 import { useMarketAssets, type MarketAsset } from "@/components/market/marketData";
 
-export type FeedKind = "following" | "perps" | "lending" | "rates" | "vaults" | "busy" | "move" | "news";
+export type FeedKind = "following" | "perps" | "lending" | "rates" | "vaults" | "busy" | "move";
 
 export const FEED_KINDS: { id: FeedKind; label: string; hint: string }[] = [
   { id: "following", label: "Following", hint: "Positions, transfers & claims from wallets you follow" },
@@ -20,7 +20,6 @@ export const FEED_KINDS: { id: FeedKind; label: string; hint: string }[] = [
   { id: "vaults", label: "Vaults", hint: "Vault deposits, withdrawals & share-price shifts" },
   { id: "busy", label: "Busy Pools", hint: "Aquarius pools seeing sudden trader surges" },
   { id: "move", label: "Price moves", hint: "Short-term spikes & big 24h moves" },
-  { id: "news", label: "News", hint: "Stellar ecosystem news (Lumen Loop)" },
 ];
 
 export type Leg = { code: string; amount: number };
@@ -197,8 +196,7 @@ export type ServerFeedEvent =
 export type FeedItem =
   | (ServerFeedEvent & { score: number; followed?: boolean })
   | { kind: "busy"; id: string; time: number; score: number; followed?: boolean; pair: string; pool: string; traders: number; swaps: number; usd: number; accounts: string[] }
-  | { kind: "move"; id: string; time: number; score: number; followed?: boolean; asset: MarketAsset; change: number }
-  | { kind: "news"; id: string; time: number; score: number; followed?: boolean; title: string; link: string };
+  | { kind: "move"; id: string; time: number; score: number; followed?: boolean; asset: MarketAsset; change: number };
 
 type RawTrade = { type: string; time: number | null; account: string | null; tx: string | null; legs: Leg[] };
 type Pool = { address: string; pair: string };
@@ -396,22 +394,6 @@ function useFollowedFallbackActivity(addresses: string[], enabled: boolean, pric
   return events;
 }
 
-type News = { title: string; link: string; pubDate: string };
-function useNews() {
-  const [news, setNews] = useState<News[]>([]);
-  useEffect(() => {
-    let live = true;
-    fetch("/api/news", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j: { items?: News[] } | null) => live && setNews((j?.items ?? []).slice(0, 15)))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, []);
-  return news;
-}
-
 const firstSeen = new Map<string, number>();
 
 export type Scope = "latest" | "top" | "watching";
@@ -497,7 +479,6 @@ export function useFeed(opts: {
   const allWatchWallets = useMemo(() => new Set([...opts.watchWallets, ...followingAddresses]), [opts.watchWallets, followingAddresses]);
   const { events: serverEvents, loading: serverLoading, failed: serverFailed } = useServerFeed(followingAddresses);
   const { assets } = useMarketAssets();
-  const news = useNews();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
@@ -631,16 +612,10 @@ export function useFeed(opts: {
       items.push({ kind: "move", id, time: t, score: sig * decay(now - t, 6 * HOUR), asset: a, change: c });
     }
 
-    for (const n of news) {
-      const t = Date.parse(n.pubDate);
-      if (!Number.isFinite(t)) continue;
-      items.push({ kind: "news", id: `news:${n.link}`, time: t, score: 0.9 * decay(now - t, 12 * HOUR), title: n.title, link: n.link });
-    }
-
     const unique = new Map<string, FeedItem>();
     for (const it of items) if (!unique.has(it.id)) unique.set(it.id, it);
     return [...unique.values()];
-  }, [mergedServerEvents, swaps, assets, news, now, opts.watchTokens, allWatchWallets, followingSet]);
+  }, [mergedServerEvents, swaps, assets, now, opts.watchTokens, allWatchWallets, followingSet]);
 
   const items = useMemo(() => {
     const touches = (it: FeedItem) => {
@@ -648,7 +623,6 @@ export function useFeed(opts: {
         return it.pair.split("/").some((c) => opts.watchTokens.has(c.toUpperCase())) || it.accounts.some((a) => allWatchWallets.has(a));
       }
       if (it.kind === "move") return opts.watchTokens.has(it.asset.code.toUpperCase());
-      if (it.kind === "news") return false;
       return serverTouches(it, opts.watchTokens, allWatchWallets);
     };
 
@@ -673,8 +647,6 @@ export function useFeed(opts: {
         case "spike":
         case "move":
           return opts.kinds.has("move");
-        case "news":
-          return opts.kinds.has("news");
       }
     };
 
@@ -707,9 +679,8 @@ export function useFeed(opts: {
     if (busyCount > 0) {
       lines.push(`Aquarius busy pools: ${busyCount} pool${busyCount === 1 ? "" : "s"} seeing trader surges.`);
     }
-    if (news[0]) lines.push(`In the news: ${news[0].title}`);
     return lines.length ? { date: new Date(now), lines } : null;
-  }, [assets, mergedServerEvents, all, news, now]);
+  }, [assets, mergedServerEvents, all, now]);
 
   return {
     items,

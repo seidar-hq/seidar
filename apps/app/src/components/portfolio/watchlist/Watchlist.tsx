@@ -305,7 +305,7 @@ export default function Watchlist({ height }: { /** Fixed section height; the ta
           </Box>
         ) : (
           <>
-            {rows.map(({ id, a }) => {
+            {rows.map(({ id, a }, i) => {
               const active = newsOn && a && newsToken && tokenWatchId(newsToken) === id;
               return (
                 <Box
@@ -328,6 +328,7 @@ export default function Watchlist({ height }: { /** Fixed section height; the ta
                     alignItems: "center",
                     px: "1rem",
                     py: "0.75rem",
+                    ...(i === 0 && { mt: "0.75rem" }),
                     cursor: a ? "pointer" : "default",
                     borderRadius: "1rem",
                     backgroundColor: active ? "overlay.white08" : "transparent",

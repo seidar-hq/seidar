@@ -24,7 +24,7 @@ import PublicRoundedIcon from "@mui/icons-material/PublicRounded";
 import StarBorderRoundedIcon from "@mui/icons-material/StarBorderRounded";
 import StarRoundedIcon from "@mui/icons-material/StarRounded";
 import ConnectWalletButton from "@/components/common/ConnectWalletButton";
-import Avatar from "@/components/portfolio/Avatar";
+import ProfileAvatar from "@/components/common/ProfileAvatar";
 import Shimmer from "@/components/common/Shimmer";
 import TokenLogo, { PairLogos } from "@/components/common/TokenLogo";
 import type { TokenRef } from "@/lib/tokens";
@@ -685,7 +685,7 @@ const ChartCard = memo(function ChartCard({ code, chartKey, price, spark, trades
               <Box sx={{ display: "flex" }}>
                 {buyers.slice(0, 3).map((b, i) => (
                   <Box key={b} sx={{ ml: i ? "-0.5rem" : 0, borderRadius: "50%", border: (t) => `0.125rem solid ${t.palette.surfaceBg.section}`, lineHeight: 0 }}>
-                    <Avatar address={b} size="1.625rem" />
+                    <ProfileAvatar address={b} size="1.625rem" />
                   </Box>
                 ))}
               </Box>
@@ -818,6 +818,7 @@ function AssetTabs({
           flex: 1,
           minWidth: 0,
           overflowX: "auto",
+          overflowY: "hidden",
           scrollbarWidth: "none",
           "&::-webkit-scrollbar": { display: "none" },
         }}
@@ -938,6 +939,7 @@ const AssetLowerSection = memo(function AssetLowerSection({
           border: (t) => `0.0625rem solid ${t.palette.border.main1000}`,
           minHeight: "28rem",
           overflow: "hidden",
+          overflowAnchor: "none",
         }}
       >
         {visited.has("overview") && (

@@ -29,7 +29,7 @@ import Shimmer from "@/components/common/Shimmer";
 import Skeleton from "@/components/common/Skeleton";
 import TokenLogo from "@/components/common/TokenLogo";
 import { compactNum, compactUsd, type MarketAsset } from "@/components/market/marketData";
-import Avatar from "@/components/portfolio/Avatar";
+import ProfileAvatar from "@/components/common/ProfileAvatar";
 import { apiJson } from "@/lib/api";
 import { useFollow } from "@/lib/follows";
 import { shortAddress } from "@/lib/format";
@@ -500,7 +500,7 @@ export function WalletHoverCard({
               >
                 <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
                   <Box sx={{ display: "flex", alignItems: "center", gap: "0.5625rem", minWidth: 0 }}>
-                    <Avatar address={address} size="2rem" />
+                    <ProfileAvatar address={address} size="2rem" />
                     <Box sx={{ minWidth: 0 }}>
                       <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "common.black", lineHeight: 1.25 }} noWrap>
                         {label ?? shortAddress(address, 4, 4)}
@@ -984,7 +984,7 @@ export function WalletSummaryDrawer({
           {/* Wallet badge, label editor, Follow, Share/Explorer */}
           <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", px: "1.25rem", py: "1rem", borderBottom: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
             <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem", minWidth: 0, flex: 1 }}>
-              <Avatar address={address} size="2.375rem" />
+              <ProfileAvatar address={address} size="2.375rem" />
               <Box sx={{ minWidth: 0, flex: 1 }}>
                 {editingLabel ? (
                   <InputBase

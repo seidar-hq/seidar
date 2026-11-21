@@ -26,7 +26,7 @@ import { GlassPaper } from "@/components/common/GlassDialog";
 import TokenComponent from "@/components/common/TokenComponent";
 import TokenLogo from "@/components/common/TokenLogo";
 import { assetHref, priceText, useMarketAssets } from "@/components/market/marketData";
-import { ProfileAvatar } from "@/components/portfolio/EditProfileDialog";
+import ProfileAvatar from "@/components/common/ProfileAvatar";
 import { SearchIcon } from "@/components/icons/HeaderIcons";
 import { shortAddress } from "@/lib/format";
 import { publicJson } from "@/lib/session";
@@ -393,7 +393,7 @@ export default function SearchDialog({ open, handleClose }: { open: boolean; han
                 <ResultRow key={p.address} onClick={() => go(`/profile?address=${p.address}`)}>
                   <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem", minWidth: 0 }}>
                     <Box sx={{ lineHeight: 0, flexShrink: 0 }}>
-                      <ProfileAvatar address={p.address} size="2.25rem" />
+                      <ProfileAvatar address={p.address} src={p.avatar} size="2.25rem" />
                     </Box>
                     <Box sx={{ minWidth: 0 }}>
                       <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black" }} noWrap>

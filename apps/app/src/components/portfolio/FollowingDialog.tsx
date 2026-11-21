@@ -17,7 +17,7 @@ import { DialogCloseButton, MODAL } from "@/components/common/GlassDialog";
 import { shortAddress } from "@/lib/format";
 import { defaultWalletName } from "@/lib/walletName";
 import type { FollowPerson } from "@/lib/follows";
-import Avatar from "./Avatar";
+import ProfileAvatar from "@/components/common/ProfileAvatar";
 
 const FollowingPaper = styled(Dialog)(({ theme }) => ({
   "& .MuiBackdrop-root": { backgroundColor: "rgba(0, 0, 0, 0.72)" },
@@ -81,7 +81,7 @@ function PersonRow({
           textAlign: "left",
         }}
       >
-        <Avatar address={person.address} src={person.avatar} size="2.75rem" />
+        <ProfileAvatar address={person.address} src={person.avatar} size="2.75rem" />
         <Box sx={{ minWidth: 0 }}>
           <Typography noWrap sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black" }}>
             {name}

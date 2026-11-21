@@ -12,7 +12,8 @@ import Typography from "@mui/material/Typography";
 import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import { useProfile } from "@/lib/profile";
-import EditProfileDialog, { ProfileAvatar } from "./EditProfileDialog";
+import ProfileAvatar from "@/components/common/ProfileAvatar";
+import EditProfileDialog from "./EditProfileDialog";
 import IosShareRoundedIcon from "@mui/icons-material/IosShareRounded";
 import SharePortfolioDialog from "./SharePortfolioDialog";
 import Shimmer from "@/components/common/Shimmer";
@@ -210,7 +211,7 @@ export default function ProfileHeader({
       {/* Identity + stats */}
       <Box sx={{ position: "relative", zIndex: 1, display: "flex", alignItems: "center", gap: "1rem", px: { xs: "0.5rem", sm: "1rem" }, flexWrap: "wrap" }}>
         <Box sx={{ borderRadius: "50%", lineHeight: 0 }}>
-          {address ? <ProfileAvatar address={address} size="5.5rem" /> : <Box sx={{ width: "5.5rem", height: "5.5rem", borderRadius: "50%", backgroundColor: "overlay.white08" }} />}
+          {address ? <ProfileAvatar address={address} src={profile.avatar} size="5.5rem" /> : <Box sx={{ width: "5.5rem", height: "5.5rem", borderRadius: "50%", backgroundColor: "overlay.white08" }} />}
         </Box>
         <Box sx={{ minWidth: 0, flex: "1 1 10rem", pb: "0.25rem" }}>
           <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem", minWidth: 0 }}>

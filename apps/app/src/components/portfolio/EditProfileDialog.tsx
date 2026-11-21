@@ -14,13 +14,7 @@ import PhotoCameraOutlinedIcon from "@mui/icons-material/PhotoCameraOutlined";
 import GlassDialog, { MODAL } from "@/components/common/GlassDialog";
 import { NAME_MAX, checkUsername, imageToAvatar, nameProblem, useProfile } from "@/lib/profile";
 import { useWallet } from "@/wallet/WalletContext";
-import Avatar from "./Avatar";
-
-/** The profile picture: the saved image, or the wallet's DiceBear default. */
-export function ProfileAvatar({ address, size }: { address: string; size: string }) {
-  const { profile } = useProfile(address);
-  return <Avatar address={address} src={profile.avatar} size={size} />;
-}
+import ProfileAvatar from "@/components/common/ProfileAvatar";
 
 type Check = { state: "idle" | "checking" | "ok" | "taken" | "invalid" | "offline"; text?: string };
 
@@ -107,7 +101,7 @@ export default function EditProfileDialog({ address, open, onClose, fallbackName
     >
       <Box sx={{ display: "flex", alignItems: "center", gap: "1rem" }}>
         <ButtonBase onClick={() => file.current?.click()} sx={{ position: "relative", borderRadius: "50%", flexShrink: 0, "&:hover .cam": { opacity: 1 } }} aria-label="Change picture">
-          <Avatar address={address} src={avatar} size="5rem" />
+          <ProfileAvatar address={address} src={avatar} size="5rem" />
           <Box className="cam" sx={{ position: "absolute", inset: 0, borderRadius: "50%", display: "grid", placeItems: "center", backgroundColor: "rgba(0,0,0,0.45)", opacity: 0, transition: "opacity 160ms ease" }}>
             <PhotoCameraOutlinedIcon sx={{ color: "#fff", fontSize: "1.5rem" }} />
           </Box>

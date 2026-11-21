@@ -12,26 +12,8 @@ import { alpha } from "@mui/material/styles";
 import ContentPasteRoundedIcon from "@mui/icons-material/ContentPasteRounded";
 import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
 import { SearchIcon } from "@/components/icons/HeaderIcons";
-import { addressHues, resolveQuery, type RiskLevel } from "./discoverData";
+import { resolveQuery, type RiskLevel } from "./discoverData";
 import { riskColor } from "./risk";
-
-/** Gradient disc derived from the address: the same wallet always looks the same. */
-export function WalletAvatar({ address, size = "2.5rem" }: { address: string; size?: string }) {
-  const [a, b] = addressHues(address);
-  return (
-    <Box
-      aria-hidden
-      sx={{
-        width: size,
-        height: size,
-        flexShrink: 0,
-        borderRadius: "50%",
-        background: `radial-gradient(circle at 30% 25%, hsl(${a} 85% 70%), transparent 60%), linear-gradient(135deg, hsl(${a} 70% 52%), hsl(${b} 75% 38%))`,
-        boxShadow: `inset 0 0 0 0.0625rem ${alpha("#fff", 0.14)}`,
-      }}
-    />
-  );
-}
 
 export function RiskPill({ level, reasons, label, small }: { level: RiskLevel | "very high"; reasons?: string[]; label?: string; small?: boolean }) {
   const c = riskColor(level);

@@ -26,7 +26,8 @@ import { useWallet } from "@/wallet/WalletContext";
 import CopyPanel from "./CopyPanel";
 import { useAccountInfo, useCopyItems, useSavedWallets } from "./discoverData";
 import { HoldingsCard, TradesCard } from "./HoldingsCard";
-import { AddressSearch, RiskPill, Stat, WalletAvatar } from "./parts";
+import ProfileAvatar from "@/components/common/ProfileAvatar";
+import { AddressSearch, RiskPill, Stat } from "./parts";
 import { useWalletPnl } from "./pnl";
 import { AllocationCard, PerformanceCard, RiskCard } from "./ProfileCards";
 import { riskReport } from "./risk";
@@ -115,7 +116,7 @@ export default function WalletProfile({ address }: { address: string }) {
             })}
           >
             <Box sx={{ display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
-              <WalletAvatar address={address} size="3.5rem" />
+              <ProfileAvatar address={address} size="3.5rem" />
               <Box sx={{ minWidth: 0, flex: 1 }}>
                 <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
                   <Typography sx={{ fontSize: "1.375rem", fontWeight: 600, color: "common.black" }}>{name ?? shortAddress(address, 6, 6)}</Typography>

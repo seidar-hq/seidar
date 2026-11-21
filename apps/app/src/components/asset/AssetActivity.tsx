@@ -20,7 +20,7 @@ import TuneRoundedIcon from "@mui/icons-material/TuneRounded";
 import ConnectWalletButton from "@/components/common/ConnectWalletButton";
 import Shimmer from "@/components/common/Shimmer";
 import { compactNum, compactUsd, type MarketAsset } from "@/components/market/marketData";
-import Avatar from "@/components/portfolio/Avatar";
+import ProfileAvatar from "@/components/common/ProfileAvatar";
 import { apiJson } from "@/lib/api";
 import { useFollowing } from "@/lib/follows";
 import { shortAddress } from "@/lib/format";
@@ -113,6 +113,7 @@ const TABLE_WRAP_SX = {
   maxHeight: "35.5rem",
   overflowY: "auto",
   overscrollBehaviorY: "contain",
+  overflowAnchor: "none",
   "& table": {
     width: "100%",
     borderCollapse: "collapse",
@@ -576,7 +577,7 @@ export const HoldersTab = memo(function HoldersTab({
                           onMouseLeave={leave}
                         >
                           <span style={{ position: "relative", display: "inline-flex" }}>
-                            <Avatar address={h.address} size="2rem" animated={false} />
+                            <ProfileAvatar address={h.address} size="2rem" animated={false} />
                             <span className="seidar-rank-badge">{h.rank}</span>
                           </span>
                           <span className="seidar-wallet-name" data-labeled={h.label ? "1" : undefined}>
@@ -804,7 +805,7 @@ export const TradersTab = memo(function TradersTab({
                           onMouseLeave={leave}
                         >
                           <span style={{ position: "relative", display: "inline-flex" }}>
-                            <Avatar address={t.address} size="2rem" animated={false} />
+                            <ProfileAvatar address={t.address} size="2rem" animated={false} />
                             <span className="seidar-rank-badge">{i + 1}</span>
                           </span>
                           <span className="seidar-wallet-name" data-labeled={dLabel ? "1" : undefined}>

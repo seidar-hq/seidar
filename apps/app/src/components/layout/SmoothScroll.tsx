@@ -16,9 +16,11 @@ const TOUCH = "(pointer: coarse)";
 const IDLE_MS = 900;
 
 /** Tolerance (px) for subpixel DPI rounding on nested scroll boundaries. */
-const SCROLL_EPS = 2;
+const SCROLL_EPS = 4;
 /** Window (ms) where a continuous wheel gesture keeps its owner ("page" vs "inner") across card junctions. */
-const GESTURE_LOCK_MS = 420;
+const GESTURE_LOCK_MS = 240;
+/** Cursor movement threshold (px) that immediately breaks an active page/inner gesture lock. */
+const MOVE_BREAK_PX = 8;
 
 function isScrollOverflow(v: string) {
   return v === "auto" || v === "scroll" || v === "overlay";
@@ -70,25 +72,15 @@ export default function SmoothScroll() {
     let lastDir = 0;
     let gestureOwner: "page" | "inner" | null = null;
     let innerTarget: HTMLElement | null = null;
-    let pointerX = 0;
-    let pointerY = 0;
-    let hasPointer = false;
+    let lastWheelX = 0;
+    let lastWheelY = 0;
+    let hasWheelPos = false;
+    let movedSinceWheel = false;
     const coarse = window.matchMedia(TOUCH);
     const onPointerMove = (e: PointerEvent) => {
-      const cur = lenis.current;
-      const gliding = !!cur && (cur.isSmooth || Math.abs(cur.targetScroll - window.scrollY) > 1.5);
-      if (
-        hasPointer &&
-        performance.now() - lastWheelAt > GESTURE_LOCK_MS &&
-        !gliding &&
-        Math.hypot(e.clientX - pointerX, e.clientY - pointerY) > 16
-      ) {
-        gestureOwner = null;
-        innerTarget = null;
+      if (hasWheelPos && Math.hypot(e.clientX - lastWheelX, e.clientY - lastWheelY) > MOVE_BREAK_PX) {
+        movedSinceWheel = true;
       }
-      pointerX = e.clientX;
-      pointerY = e.clientY;
-      hasPointer = true;
     };
     window.addEventListener("pointermove", onPointerMove, { passive: true });
     const stopSmooth = () => {
@@ -120,40 +112,54 @@ export default function SmoothScroll() {
       if (event.target instanceof Element && event.target.closest(OVERLAY)) {
         gestureOwner = null;
         innerTarget = null;
+        hasWheelPos = false;
+        movedSinceWheel = false;
         stopSmooth();
         return false;
       }
+      const we = event as WheelEvent;
+      const hasCoords =
+        Number.isFinite(we.clientX) &&
+        Number.isFinite(we.clientY) &&
+        (we.clientX !== 0 || we.clientY !== 0);
+      const wheelMoved =
+        hasCoords &&
+        hasWheelPos &&
+        Math.hypot(we.clientX - lastWheelX, we.clientY - lastWheelY) > MOVE_BREAK_PX;
+      const pointerMoved = movedSinceWheel || wheelMoved;
+      if (hasCoords) {
+        lastWheelX = we.clientX;
+        lastWheelY = we.clientY;
+        hasWheelPos = true;
+      }
+      movedSinceWheel = false;
+
       const now = performance.now();
-      const withinWindow = now - lastWheelAt < GESTURE_LOCK_MS;
       const dir = Math.sign(deltaY);
-      const sameDir = dir !== 0 && dir === lastDir;
       const vertical = Math.abs(deltaY) >= Math.abs(deltaX);
-      const cur = lenis.current;
-      const pageGliding = !!cur && (cur.isSmooth || Math.abs(cur.targetScroll - window.scrollY) > 1.5);
+      const withinGesture =
+        !pointerMoved &&
+        now - lastWheelAt < GESTURE_LOCK_MS &&
+        (dir === 0 || dir === lastDir);
 
       lastWheelAt = now;
       if (dir !== 0) lastDir = dir;
 
-      // Preserve page scrolling smoothly across card junctions (e.g. chart -> activity table)
-      // throughout a continuous gesture OR while Lenis inertia is still gliding in the same direction.
-      if (
-        gestureOwner === "page" &&
-        vertical &&
-        canPageScroll(deltaY) &&
-        ((withinWindow && (sameDir || dir === 0)) || (pageGliding && sameDir))
-      ) {
+      // Preserve page scrolling across card junctions only during a stationary-cursor continuous gesture.
+      if (gestureOwner === "page" && vertical && withinGesture && canPageScroll(deltaY)) {
         return true;
       }
 
-      if (
-        gestureOwner === "inner" &&
-        withinWindow &&
-        (sameDir || dir === 0) &&
-        innerTarget &&
-        innerTarget.isConnected &&
-        canElementScroll(innerTarget, deltaX, deltaY)
-      ) {
-        return false;
+      if (gestureOwner === "inner" && withinGesture && innerTarget && innerTarget.isConnected) {
+        if (canElementScroll(innerTarget, deltaX, deltaY)) {
+          return false;
+        }
+        if (vertical) {
+          const ob = getComputedStyle(innerTarget).overscrollBehaviorY;
+          if (ob === "contain" || ob === "none") {
+            return false;
+          }
+        }
       }
 
       const scrollable = findScrollable(event.target, deltaX, deltaY);

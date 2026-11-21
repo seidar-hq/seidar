@@ -20,7 +20,8 @@ import TokenLogo from "@/components/common/TokenLogo";
 import { formatUsdCompact, shortAddress } from "@/lib/format";
 import { useTokenCatalogue } from "@/portfolio/usePortfolio";
 import { timeAgo, useFeatured, useSavedWallets, type FeaturedWallet, type SavedWallet } from "./discoverData";
-import { AddressSearch, CardTitle, Segmented, WalletAvatar } from "./parts";
+import ProfileAvatar from "@/components/common/ProfileAvatar";
+import { AddressSearch, CardTitle, Segmented } from "./parts";
 
 type Sort = "active" | "value" | "recent";
 
@@ -77,7 +78,7 @@ function SavedChip({ w, onOpen, onRemove, icon }: { w: SavedWallet; onOpen: () =
   return (
     <Box sx={{ display: "inline-flex", alignItems: "center", borderRadius: "999rem", backgroundColor: "surfaceBg.softInset", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`, pr: onRemove ? "0.25rem" : "0.75rem", "&:hover": { borderColor: "primary.main" } }}>
       <ButtonBase onClick={onOpen} sx={{ display: "flex", alignItems: "center", gap: "0.5rem", py: "0.375rem", pl: "0.375rem", borderRadius: "999rem" }}>
-        <WalletAvatar address={w.address} size="1.5rem" />
+        <ProfileAvatar address={w.address} size="1.5rem" />
         <Typography sx={{ fontSize: "0.8125rem", color: "common.black", fontWeight: 500 }}>{w.name ?? shortAddress(w.address)}</Typography>
         {icon}
       </ButtonBase>
@@ -144,7 +145,7 @@ function WalletCard({ w, watched, onOpen, onStar }: { w: FeaturedWallet; watched
       }}
     >
       <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-        <WalletAvatar address={w.address} />
+        <ProfileAvatar address={w.address} size="2.5rem" />
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black" }} noWrap>
             {w.label ?? shortAddress(w.address, 5, 5)}
