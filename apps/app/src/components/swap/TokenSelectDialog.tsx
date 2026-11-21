@@ -50,16 +50,19 @@ const Row = styled(ButtonBase, { shouldForwardProp: (p) => p !== "selected" })<{
 }));
 
 const QuickChip = styled(ButtonBase)(({ theme }) => ({
-  display: "inline-flex",
+  display: "flex",
+  flex: 1,
+  minWidth: 0,
   alignItems: "center",
+  justifyContent: "center",
   gap: "0.375rem",
-  padding: "0.375rem 0.625rem 0.375rem 0.375rem",
+  padding: "0.375rem 0.625rem",
   borderRadius: "999rem",
   border: `0.0625rem solid ${theme.palette.border.main700}`,
   "&:hover": { backgroundColor: theme.palette.surfaceBg.pill },
 }));
 
-const QUICK = ["XLM", "USDC", "EURC", "AQUA", "BLND"];
+const QUICK = ["XLM", "USDC", "EURC", "AQUA"];
 
 /** "Select a token" modal: search by code, name, issuer or contract; wallet balances first. */
 export default function TokenSelectDialog({
@@ -117,7 +120,7 @@ export default function TokenSelectDialog({
           />
         </SearchRow>
         {!onlyHeld && (
-          <Box sx={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+          <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", width: "100%" }}>
             {QUICK.map((code) => {
               const t = tokens.find((x) => x.code === code);
               return t ? (
