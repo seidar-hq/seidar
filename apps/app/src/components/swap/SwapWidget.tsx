@@ -471,11 +471,6 @@ function SwapPanel({ tokens, onPairChange }: { tokens: SwapToken[]; onPairChange
           {impact >= 10 ? "Very high" : "High"} price impact ({impact.toFixed(2)}%).
         </Typography>
       )}
-      {needsTrust && !watchOnly && !addingTrust && (
-        <Typography variant="subtitle3" color="grey.200" sx={{ textAlign: "center", mt: "-0.5rem" }}>
-          One-time trustline; locks 0.5 XLM as reserve.
-        </Typography>
-      )}
 
       <MainButton variant="solid" color="primary" fullWidth disabled={disabled} onClick={primaryAction}>
         {cta}
