@@ -189,7 +189,7 @@ describe("live feed", () => {
     assert.ok(configDiffs.some((c) => c.change === "collateral_factor" && c.code === "USDC"));
   });
 
-  it("detects stablecoin depegs and Blend oracle vs market spot gaps", () => {
+  it("detects Blend oracle vs market spot gaps without emitting stablecoin peg deviations", () => {
     const now = Date.now();
     const marketAssets: MarketAsset[] = [
       {
@@ -250,10 +250,9 @@ describe("live feed", () => {
     ];
 
     const depegs = detectDepegs(marketAssets, blendAssets, now);
-    assert.equal(depegs.length, 2);
-    assert.equal(depegs[0].mode, "stable_peg");
-    assert.equal(depegs[1].mode, "oracle_gap");
-    assert.equal(depegs[1].code, "XLM");
+    assert.equal(depegs.length, 1);
+    assert.equal(depegs[0].mode, "oracle_gap");
+    assert.equal(depegs[0].code, "XLM");
   });
 
   it("parses vault deposits/withdrawals and detects share price jumps", () => {

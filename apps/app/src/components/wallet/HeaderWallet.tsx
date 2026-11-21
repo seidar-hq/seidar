@@ -27,9 +27,9 @@ const WalletPill = styled(ButtonBase)(({ theme }) => {
   return {
     display: "inline-flex",
     alignItems: "center",
-    gap: "0.375rem",
+    gap: "0.25rem",
     height: "2.75rem",
-    padding: "0 0.625rem 0 0.375rem",
+    padding: "0 0.5rem 0 0.375rem",
     maxWidth: "100%",
     borderRadius: "999rem",
     backgroundColor: theme.palette.mode === "dark" ? theme.palette.overlay.white08 : theme.palette.grey[800],
@@ -57,10 +57,6 @@ export default function HeaderWallet() {
     <>
       <WalletPill onClick={(e) => setAnchor(e.currentTarget)} aria-label="Wallet menu">
         <WalletAvatar walletId={activeWallet.walletId} peer={activeWallet.peer} size="2rem" status="active" />
-        {/* A peek at the address (first and last four), so it's clear which wallet is active. */}
-        <Typography variant="body2" noWrap sx={{ color: "sidebar.heading", fontSize: "0.875rem", fontVariantNumeric: "tabular-nums", letterSpacing: "0.01em", ml: "0.125rem" }}>
-          {shortAddress(activeWallet.address, 4, 4).replace("...", "…")}
-        </Typography>
         <KeyboardArrowDownRoundedIcon
           sx={{
             fontSize: "1.125rem",

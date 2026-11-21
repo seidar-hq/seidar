@@ -16,7 +16,7 @@ export const FEED_KINDS: { id: FeedKind; label: string; hint: string }[] = [
   { id: "following", label: "Following", hint: "Positions, transfers & claims from wallets you follow" },
   { id: "perps", label: "Zenex Perps", hint: "Long & short opens, closes, and liquidations" },
   { id: "lending", label: "Lending & Auctions", hint: "Blend supplies, borrows, liquidations & config changes" },
-  { id: "rates", label: "Rates & Risk", hint: "APR/utilization shifts, depegs & at-risk pools" },
+  { id: "rates", label: "Rates & Risk", hint: "APR/utilization shifts, oracle gaps & at-risk pools" },
   { id: "vaults", label: "Vaults", hint: "Vault deposits, withdrawals & share-price shifts" },
   { id: "busy", label: "Busy Pools", hint: "Aquarius pools seeing sudden trader surges" },
   { id: "move", label: "Price moves", hint: "Short-term spikes & big 24h moves" },
@@ -556,6 +556,7 @@ export function useFeed(opts: {
     const items: FeedItem[] = [];
 
     for (const ev of mergedServerEvents) {
+      if (ev.kind === "depeg" && ev.mode === "stable_peg") continue;
       const watched = serverTouches(ev, opts.watchTokens, allWatchWallets);
       const followed = serverHasFollowed(ev, followingSet);
       items.push({ ...ev, followed, score: scoreServerEvent(ev, now, watched, followed) });

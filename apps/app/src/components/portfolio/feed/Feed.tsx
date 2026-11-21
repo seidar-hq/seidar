@@ -480,6 +480,7 @@ const FeedRow = memo(function FeedRow({
   }
 
   if (it.kind === "depeg") {
+    if (it.mode === "stable_peg") return null;
     return (
       <Box component="a" href={it.pool ? `/earn/lending&borrow/view?protocol=blend&pool=${it.pool}` : `/asset?code=${it.code}`} sx={rowShellSx(fresh)}>
         <RowHeader
@@ -489,16 +490,16 @@ const FeedRow = memo(function FeedRow({
                 <WarningAmberRoundedIcon sx={{ color: DOWN, fontSize: "1.125rem" }} />
               </Box>
               <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "common.black" }}>
-                {it.mode === "stable_peg" ? "Peg Deviation" : "Oracle Divergence"}
+                Oracle Divergence
               </Typography>
             </Box>
           }
-          badge={<Pill color={DOWN} bg="rgba(255, 45, 85, 0.16)">Depeg Alert</Pill>}
+          badge={<Pill color={DOWN} bg="rgba(255, 45, 85, 0.16)">Oracle Alert</Pill>}
           time={it.time}
         />
         <Box sx={{ pl: "2.625rem" }}>
           <Typography sx={{ mt: "0.3125rem", fontSize: "0.875rem", color: "common.black", lineHeight: 1.4 }}>
-            {it.code} pricing {Math.abs(it.devPct).toFixed(2)}% {it.devPct >= 0 ? "above" : "below"} {it.mode === "stable_peg" ? "$1.00 peg" : `spot ($${fmtPx(it.refPrice)})`}
+            {it.code} oracle {Math.abs(it.devPct).toFixed(2)}% {it.devPct >= 0 ? "above" : "below"} spot (${fmtPx(it.refPrice)})
           </Typography>
           <InsetCard
             icon={<TokenLogo code={it.code} size="1.75rem" />}

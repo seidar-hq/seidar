@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import AppBar from "@mui/material/AppBar";
 import Box from "@mui/material/Box";
+import ButtonBase from "@mui/material/ButtonBase";
 import Drawer from "@mui/material/Drawer";
 import IconButton from "@mui/material/IconButton";
 import ListItemButton from "@mui/material/ListItemButton";
@@ -151,6 +152,38 @@ const CircleIconButton = styled(IconButton, { shouldForwardProp: (p) => p !== "b
   },
 );
 
+const SearchTrigger = styled(ButtonBase)(({ theme }) => {
+  const dark = theme.palette.mode === "dark";
+  const bg = dark ? theme.palette.overlay.white08 : theme.palette.grey[800];
+  const hover = dark ? theme.palette.overlay.white20 : theme.palette.grey[300];
+  const line = dark ? theme.palette.overlay.white08 : theme.palette.border.main600;
+  return {
+    display: "inline-flex",
+    alignItems: "center",
+    height: "2.75rem",
+    flexShrink: 0,
+    borderRadius: "999rem",
+    backgroundColor: bg,
+    borderTop: `0.0625rem solid ${line}`,
+    borderBottom: `0.0625rem solid ${line}`,
+    transition: "background-color 150ms ease",
+    overflow: "hidden",
+    "&:hover": { backgroundColor: hover },
+  };
+});
+
+const SEARCH_TOPICS = [
+  "tokens",
+  "perps",
+  "traders",
+  "predictions",
+  "lending markets",
+  "vaults",
+  "anything",
+  "everything",
+] as const;
+const SEARCH_SLIDES = [...SEARCH_TOPICS, SEARCH_TOPICS[0]] as const;
+
 const MobileMenuButton = styled(IconButton)(({ theme }) => ({
   display: "none",
   color: theme.palette.sidebar.heading,
@@ -211,13 +244,6 @@ const ALL_NAV: NavEntry[] = [
     lightIcon: "/assets/nav/dashboardIcon.svg",
     darkIcon: "/assets/nav/dashboardDarkIcon.svg",
     IconComponent: AutoModeOutlinedIcon,
-  },
-  {
-    title: "Settings",
-    value: "/settings",
-    lightIcon: "/assets/nav/dashboardIcon.svg",
-    darkIcon: "/assets/nav/dashboardDarkIcon.svg",
-    IconComponent: SettingsOutlinedIcon,
   },
 ];
 
@@ -467,21 +493,113 @@ export default function Header() {
         </MobileMenuButton>
 
         <RightCluster>
-          <Tooltip title="Search" arrow placement="bottom">
-            <CircleIconButton
-              aria-label="Search"
-              onClick={() => setSearchOpen(true)}
-              sx={{ color: theme.palette.sidebar.heading }}
+          <SearchTrigger
+            aria-label="Search"
+            onClick={() => setSearchOpen(true)}
+            sx={{
+              width: { xs: "2.75rem", sm: "14.5rem", xl: "15.5rem" },
+              px: { xs: 0, sm: "0.875rem" },
+              justifyContent: { xs: "center", sm: "flex-start" },
+              gap: "0.5rem",
+            }}
+          >
+            <Box
+              sx={{
+                display: "inline-flex",
+                color: { xs: theme.palette.sidebar.heading, sm: theme.palette.grey[200] },
+                flexShrink: 0,
+              }}
             >
-              <SearchIcon size="1.25rem" />
-            </CircleIconButton>
-          </Tooltip>
+              <SearchIcon size="1.125rem" />
+            </Box>
+            <Box
+              sx={{
+                display: { xs: "none", sm: "flex" },
+                alignItems: "center",
+                gap: "0.3125rem",
+                minWidth: 0,
+                flex: 1,
+                overflow: "hidden",
+              }}
+            >
+              <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200", flexShrink: 0, lineHeight: "1.5rem" }}>
+                Search
+              </Typography>
+              <Box
+                aria-hidden
+                sx={{
+                  position: "relative",
+                  height: "1.5rem",
+                  flex: 1,
+                  minWidth: 0,
+                  overflow: "hidden",
+                  maskImage: "linear-gradient(to bottom, transparent 0%, #000 18%, #000 82%, transparent 100%)",
+                  WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, #000 18%, #000 82%, transparent 100%)",
+                }}
+              >
+                <Box
+                  sx={{
+                    display: "flex",
+                    flexDirection: "column",
+                    "@keyframes seidarSearchRoll": {
+                      "0%, 9.5%": { transform: "translate3d(0, 0, 0)" },
+                      "12.5%, 22%": { transform: "translate3d(0, -1.5rem, 0)" },
+                      "25%, 34.5%": { transform: "translate3d(0, -3rem, 0)" },
+                      "37.5%, 47%": { transform: "translate3d(0, -4.5rem, 0)" },
+                      "50%, 59.5%": { transform: "translate3d(0, -6rem, 0)" },
+                      "62.5%, 72%": { transform: "translate3d(0, -7.5rem, 0)" },
+                      "75%, 84.5%": { transform: "translate3d(0, -9rem, 0)" },
+                      "87.5%, 97%": { transform: "translate3d(0, -10.5rem, 0)" },
+                      "100%": { transform: "translate3d(0, -12rem, 0)" },
+                    },
+                    animation: "seidarSearchRoll 22.4s cubic-bezier(0.22, 1, 0.36, 1) infinite",
+                    willChange: "transform",
+                    "@media (prefers-reduced-motion: reduce)": { animation: "none" },
+                  }}
+                >
+                  {SEARCH_SLIDES.map((topic, idx) => (
+                    <Typography
+                      key={`${topic}-${idx}`}
+                      noWrap
+                      sx={{
+                        height: "1.5rem",
+                        lineHeight: "1.5rem",
+                        fontSize: "0.875rem",
+                        fontWeight: 500,
+                        color: "sidebar.heading",
+                        textAlign: "left",
+                      }}
+                    >
+                      {topic}
+                    </Typography>
+                  ))}
+                </Box>
+              </Box>
+            </Box>
+          </SearchTrigger>
           <Tooltip title="Feedback" arrow placement="bottom">
             <CircleIconButton onClick={() => setFeedbackOpen(true)} aria-label="Send feedback" sx={{ color: theme.palette.sidebar.heading }}>
               <FeedbackOutlinedIcon sx={{ fontSize: "1.25rem" }} />
             </CircleIconButton>
           </Tooltip>
           <NotificationButton />
+          <Tooltip title="Settings" arrow placement="bottom">
+            <CircleIconButton
+              aria-label="Settings"
+              onClick={() => navigate("/settings")}
+              sx={
+                isActive("/settings")
+                  ? {
+                      backgroundColor: theme.palette.sidebar.primary,
+                      color: theme.palette.sidebar.white,
+                      "&:hover": { backgroundColor: theme.palette.sidebar.primary },
+                    }
+                  : { color: theme.palette.sidebar.heading }
+              }
+            >
+              <SettingsOutlinedIcon sx={{ fontSize: "1.25rem" }} />
+            </CircleIconButton>
+          </Tooltip>
           <HeaderWallet />
         </RightCluster>
 

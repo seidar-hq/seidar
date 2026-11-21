@@ -2,7 +2,7 @@
 // Combines real mainnet on-chain & market signals from:
 //   - Blend V2 Soroban RPC events (liquidations/auctions, large & ongoing supplies/borrows, config)
 //   - Blend V2 + XOXNO rate & utilization shifts and pool at-risk collateral exposure
-//   - Stablecoin peg & Blend oracle vs market spot deviations
+//   - Blend oracle vs market spot deviations
 //   - DeFindex / Upshift / Sentora vault deposits, withdrawals & share-price shifts (Stellar Index)
 //   - Zenex perpetual futures trades & open interest skew
 //   - Short-term price spikes across established Stellar market assets
@@ -652,7 +652,7 @@ export function detectRateAndConfigShifts(
   };
 }
 
-/** Detect USD stablecoin peg drifts (>=0.5%) and Blend oracle vs market spot deviations (>=2.5%). */
+/** Detect Blend oracle vs market spot deviations (>=2.5%). */
 export function detectDepegs(
   assets: MarketAsset[],
   blendAssets: PoolAsset[],
@@ -665,22 +665,6 @@ export function detectDepegs(
     if (a.price == null || a.price <= 0) continue;
     const code = a.code.toUpperCase();
     if (!spotByCode.has(code)) spotByCode.set(code, a.price);
-    if (!USD_STABLE_CODES.has(code)) continue;
-    if ((a.marketCap ?? 0) < 50_000) continue;
-    const devPct = (a.price - 1) * 100;
-    if (Math.abs(devPct) >= 0.5) {
-      out.push({
-        kind: "depeg",
-        id: `depeg:peg:${a.id}`,
-        time: now,
-        mode: "stable_peg",
-        code,
-        price: a.price,
-        refPrice: 1,
-        devPct,
-        venue: "Stellar DEX",
-      });
-    }
   }
 
   const seenOracle = new Set<string>();
