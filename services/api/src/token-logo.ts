@@ -53,8 +53,11 @@ export async function tokenLogo(code: string, issuer: string): Promise<string | 
       ? market.body.assets?.find((a) => a.code.toUpperCase() === upper && a.issuer === issuer)?.icon ?? null
       : null;
 
-  // Stellar Expert serves images from its CDN; Soroswap list entries are often slow IPFS links.
-  const url = listed ?? (await indexImage(code, issuer)) ?? (await soroswapList()).get(key) ?? null;
-  cache.set(key, { at: Date.now(), url: url && /^https:\/\//.test(url) ? url : null });
+  // Stellar Expert serves images from its CDN; prefer cached/direct HTTPS Soroswap list entries
+  // before hitting Stellar Index remotely, and fall back to slow IPFS entries last.
+  const listUrl = (await soroswapList()).get(key) ?? null;
+  const directList = listUrl && /^https:\/\//.test(listUrl) && !/\/ipfs\//.test(listUrl) ? listUrl : null;
+  const url = listed ?? directList ?? (await indexImage(code, issuer)) ?? listUrl;
+  cache.set(key, { at: Date.now(), url: url && (/^https:\/\//.test(url) || /^ipfs:\/\//.test(url)) ? url : null });
   return cache.get(key)!.url;
 }

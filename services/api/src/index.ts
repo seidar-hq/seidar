@@ -903,14 +903,15 @@ app.get("/token/logo", async (c) => {
   const url = await tokenLogo(code, issuer);
   if (!url) return c.json({ ok: false, error: "no-logo" }, 404);
   c.header("Cache-Control", "public, max-age=86400");
-  return c.redirect(url, 302);
+  const ipfs = url.match(/\/ipfs\/([^/?#]+)/) ?? url.match(/^ipfs:\/\/([^/?#]+)/);
+  return c.redirect(ipfs ? `/icon?cid=${ipfs[1]}` : url, 302);
 });
 
 app.get("/icon", async (c) => {
   const r = await getIcon(c.req.query("cid") ?? "");
   if ("bytes" in r) {
     return new Response(r.bytes, {
-      headers: { "Content-Type": r.type, "Cache-Control": "public, max-age=86400" },
+      headers: { "Content-Type": r.type, "Cache-Control": "public, max-age=604800, immutable" },
     });
   }
   return c.json(r.body, r.status as 200);

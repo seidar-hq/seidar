@@ -9,7 +9,7 @@
 // in the background, a few at a time, so a request never waits on hundreds
 // of lookups.
 
-import { runInBackground } from "@seidar/cache";
+import { runInBackground, withCache } from "@seidar/cache";
 import { ensureSchema, getPool, inList } from "./db.js";
 import { getDexPools, DEX_PROTOCOLS } from "./dex.js";
 
@@ -107,40 +107,48 @@ async function fill(contracts: string[]) {
  */
 export async function dexTokenIcons() {
   try {
-    await schema();
-    const tokens = new Map<string, string>(); // contract -> code
-    for (const p of DEX_PROTOCOLS) {
-      const d = await getDexPools(p).catch(() => null);
-      for (const r of d?.rows ?? []) for (const a of r.assets) if (a.contract) tokens.set(a.contract, a.code.toUpperCase());
-    }
-    const contracts = [...tokens.keys()];
-    const rows: { contract: string; icon: string | null; checked_at: Date | string | null }[] = [];
-    for (let i = 0; i < contracts.length; i += 90) {
-      const part = contracts.slice(i, i + 90);
-      const r = await getPool().query<{ contract: string; icon: string | null; checked_at: Date | string | null }>(
-        `SELECT contract, icon, checked_at FROM token_icons WHERE contract IN (${inList(part.length, 1)})`,
-        part,
-      );
-      rows.push(...r.rows);
-    }
-    const known = new Map(rows.map((r) => [r.contract, r]));
-    const list = await soroswapIcons();
-    const byContract: Record<string, string> = {};
-    for (const c of contracts) {
-      const icon = list[c] ?? known.get(c)?.icon ?? null;
-      if (icon) byContract[c] = icon;
-    }
-    const stale = contracts.filter((c) => {
-      if (list[c]) return false;
-      const k = known.get(c);
-      return !k?.checked_at || (!k.icon && Date.now() - new Date(k.checked_at).getTime() > RECHECK_MS);
-    });
-    runInBackground(fill(stale));
-    const codeCount = new Map<string, number>();
-    for (const code of tokens.values()) codeCount.set(code, (codeCount.get(code) ?? 0) + 1);
-    const byCode: Record<string, string> = {};
-    for (const [c, code] of tokens) if (codeCount.get(code) === 1 && byContract[c]) byCode[code] = byContract[c];
-    return { status: 200, body: { ok: true, byContract, byCode, pending: stale.length } };
+    const body = await withCache(
+      "tokens:icons:v1",
+      5 * 60_000,
+      async () => {
+        await schema();
+        const tokens = new Map<string, string>(); // contract -> code
+        const list = await soroswapIcons();
+        const dexResults = await Promise.all(DEX_PROTOCOLS.map((p) => getDexPools(p).catch(() => null)));
+        for (const d of dexResults) {
+          for (const r of d?.rows ?? []) for (const a of r.assets) if (a.contract) tokens.set(a.contract, a.code.toUpperCase());
+        }
+        const contracts = [...tokens.keys()];
+        const rows: { contract: string; icon: string | null; checked_at: Date | string | null }[] = [];
+        for (let i = 0; i < contracts.length; i += 90) {
+          const part = contracts.slice(i, i + 90);
+          const r = await getPool().query<{ contract: string; icon: string | null; checked_at: Date | string | null }>(
+            `SELECT contract, icon, checked_at FROM token_icons WHERE contract IN (${inList(part.length, 1)})`,
+            part,
+          );
+          rows.push(...r.rows);
+        }
+        const known = new Map(rows.map((r) => [r.contract, r]));
+        const byContract: Record<string, string> = { ...list };
+        for (const c of contracts) {
+          const icon = list[c] ?? known.get(c)?.icon ?? null;
+          if (icon) byContract[c] = icon;
+        }
+        const stale = contracts.filter((c) => {
+          if (list[c]) return false;
+          const k = known.get(c);
+          return !k?.checked_at || (!k.icon && Date.now() - new Date(k.checked_at).getTime() > RECHECK_MS);
+        });
+        runInBackground(fill(stale));
+        const codeCount = new Map<string, number>();
+        for (const code of tokens.values()) codeCount.set(code, (codeCount.get(code) ?? 0) + 1);
+        const byCode: Record<string, string> = {};
+        for (const [c, code] of tokens) if (codeCount.get(code) === 1 && byContract[c]) byCode[code] = byContract[c];
+        return { ok: true as const, byContract, byCode, pending: stale.length };
+      },
+      { swr: true },
+    );
+    return { status: 200, body: body.value ?? { ok: false, error: "unavailable" } };
   } catch (e) {
     return { status: 200, body: { ok: false, error: (e instanceof Error ? e.message : String(e)).slice(0, 160) } };
   }

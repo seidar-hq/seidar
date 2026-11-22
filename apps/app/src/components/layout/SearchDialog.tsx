@@ -219,7 +219,7 @@ export default function SearchDialog({ open, handleClose }: { open: boolean; han
         name: t.name && t.name !== t.code ? t.name : null,
         issuer: t.issuer,
         contract: t.contract,
-        icon: null,
+        icon: t.icon ?? null,
         price: null,
         change24h: null,
       });

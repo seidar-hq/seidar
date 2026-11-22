@@ -13,8 +13,9 @@ import { apiBase, apiFetch } from "./api";
 export type TokenMeta = { code: string; icon: string | null; name: string | null };
 
 const LIST_URL = "https://raw.githubusercontent.com/soroswap/token-list/main/tokenList.json";
-const LIST_KEY = "seidar.tokenlist";
+const LIST_KEY = "seidar.tokenlist.v2";
 const DEX_KEY = "seidar.dexicons";
+const EXTRA_KEY = "seidar.extraicons";
 const TTL_MS = 12 * 60 * 60 * 1000;
 
 /** Pinned local icons (always available, same-origin). */
@@ -47,6 +48,14 @@ export function pinnedTokenMeta(code: string): TokenMeta | null {
   return PINNED[code.toUpperCase()] ?? null;
 }
 
+const failedUrls = new Set<string>();
+export function markIconFailed(url: string): void {
+  if (url) failedUrls.add(url);
+}
+export function isIconFailed(url: string): boolean {
+  return failedUrls.has(url);
+}
+
 function readLocal<T>(key: string): { at: number; value: T } | null {
   try {
     const raw = window.localStorage.getItem(key);
@@ -64,44 +73,72 @@ function writeLocal(key: string, value: unknown) {
   } catch {}
 }
 
-// ---- Soroswap curated list, by code ----
+// ---- Soroswap curated list (by contract, CODE:ISSUER and code) ----
 
-let list: { at: number; value: Record<string, TokenMeta> } | null = null;
-let listInflight: Promise<Record<string, TokenMeta>> | null = null;
+type ListData = {
+  byCode: Record<string, TokenMeta>;
+  byContract: Record<string, string>;
+  byIssuer: Record<string, string>;
+};
 
-async function fetchList(): Promise<Record<string, TokenMeta>> {
+let list: { at: number; value: ListData } | null = null;
+let listInflight: Promise<ListData> | null = null;
+
+async function fetchList(): Promise<ListData> {
   const res = await fetch(LIST_URL, { cache: "no-store" });
   if (!res.ok) throw new Error(`token list http ${res.status}`);
-  const body = (await res.json()) as { assets?: { code?: string; icon?: string; name?: string }[] } | unknown[];
+  const body = (await res.json()) as {
+    assets?: { code?: string; contract?: string; issuer?: string; icon?: string; name?: string }[];
+  } | unknown[];
   const assets = (Array.isArray(body) ? body : (body as { assets?: unknown[] }).assets ?? []) as {
     code?: string;
+    contract?: string;
+    issuer?: string;
     icon?: string;
     name?: string;
   }[];
   const byCode: Record<string, TokenMeta> = {};
+  const byContract: Record<string, string> = {};
+  const byIssuer: Record<string, string> = {};
   for (const a of assets) {
     if (!a || typeof a.code !== "string") continue;
     const code = a.code.toUpperCase();
-    // First entry wins (curated order).
-    if (!byCode[code]) byCode[code] = { code, icon: a.icon || null, name: a.name ?? null };
+    const icon = a.icon || null;
+    if (!byCode[code]) byCode[code] = { code, icon, name: a.name ?? null };
+    if (icon) {
+      if (a.contract && !byContract[a.contract]) byContract[a.contract] = icon;
+      if (a.issuer && !byIssuer[`${code}:${a.issuer}`]) byIssuer[`${code}:${a.issuer}`] = icon;
+    }
   }
-  return byCode;
+  return { byCode, byContract, byIssuer };
 }
 
-async function listMeta(code: string): Promise<TokenMeta | null> {
-  list ??= typeof window === "undefined" ? null : readLocal<Record<string, TokenMeta>>(LIST_KEY);
-  if (list && Date.now() - list.at < TTL_MS) return list.value[code] ?? null;
+function hydrateList(): boolean {
+  if (list || typeof window === "undefined") return false;
+  const cached = readLocal<ListData>(LIST_KEY);
+  if (cached?.value?.byCode) {
+    list = cached;
+    return true;
+  }
+  return false;
+}
+
+async function ensureList(): Promise<ListData | null> {
+  hydrateList();
+  if (list && Date.now() - list.at < TTL_MS) return list.value;
   try {
     listInflight ??= fetchList().finally(() => {
       listInflight = null;
     });
     const fresh = await listInflight;
+    const grew = !list || Object.keys(fresh.byContract).length !== Object.keys(list.value.byContract).length;
     list = { at: Date.now(), value: fresh };
     writeLocal(LIST_KEY, fresh);
+    if (grew && typeof window !== "undefined") window.dispatchEvent(new Event(ICONS_EVENT));
   } catch {
     /* offline list: fall through to whatever is cached */
   }
-  return list?.value[code] ?? null;
+  return list?.value ?? null;
 }
 
 // ---- DEX registry (API /tokens/icons), by contract ----
@@ -112,15 +149,20 @@ let dexAt = 0;
 let dexInflight: Promise<DexIcons> | null = null;
 export const ICONS_EVENT = "seidar:dex-icons";
 
-export function loadDexIcons(): Promise<DexIcons> {
-  if (!dex && typeof window !== "undefined") {
-    const cached = readLocal<DexIcons>(DEX_KEY);
-    if (cached) {
-      dex = cached.value;
-      // A stale copy still serves immediately; it refreshes below.
-      dexAt = Date.now() - TTL_MS + 30_000;
-    }
+function hydrateDex(): boolean {
+  if (dex || typeof window === "undefined") return false;
+  const cached = readLocal<DexIcons>(DEX_KEY);
+  if (cached?.value) {
+    dex = cached.value;
+    // A stale copy still serves immediately; it refreshes when older than 90s.
+    dexAt = cached.at;
+    return true;
   }
+  return false;
+}
+
+export function loadDexIcons(): Promise<DexIcons> {
+  hydrateDex();
   if (dex && Date.now() - dexAt < 90_000) return Promise.resolve(dex);
   dexInflight ??= apiFetch("/api/tokens/icons", { cache: "no-store" })
     .then((r) => r.json())
@@ -131,7 +173,7 @@ export function loadDexIcons(): Promise<DexIcons> {
       // Still filling server-side: look again in a minute.
       dexAt = (d?.pending ?? 0) > 0 ? Date.now() - 60_000 : Date.now();
       writeLocal(DEX_KEY, next);
-      if (grew) window.dispatchEvent(new Event(ICONS_EVENT));
+      if (grew && typeof window !== "undefined") window.dispatchEvent(new Event(ICONS_EVENT));
       return next;
     })
     .catch(() => dex ?? { byContract: {}, byCode: {} })
@@ -147,18 +189,34 @@ function dexIcon(code: string, contract?: string | null): string | null {
   return dex.byCode[code.toUpperCase()] ?? null;
 }
 
-// ---- icons published by protocols (e.g. XOXNO's own logos for its LP / hub tokens), by contract ----
+// ---- icons published by protocols (market & swap catalogues), by contract / CODE:ISSUER / code ----
 
 const extraIcons: Record<string, string> = {};
+let extraHydrated = false;
+let extraSaveTimer: ReturnType<typeof setTimeout> | null = null;
 
-function extraIcon(t: TokenRef): string | null {
-  const code = t.code.toUpperCase();
-  return (
-    (t.contract && extraIcons[t.contract]) ||
-    (t.issuer && extraIcons[`${code}:${t.issuer}`]) ||
-    (!t.issuer && extraIcons[code]) ||
-    null
-  );
+function hydrateExtra(): boolean {
+  if (extraHydrated || typeof window === "undefined") return false;
+  extraHydrated = true;
+  const cached = readLocal<Record<string, string>>(EXTRA_KEY);
+  if (!cached || Date.now() - cached.at >= TTL_MS || !cached.value) return false;
+  let grew = false;
+  for (const [k, u] of Object.entries(cached.value)) {
+    if (typeof u === "string" && u && !extraIcons[k]) {
+      extraIcons[k] = u;
+      grew = true;
+    }
+  }
+  return grew;
+}
+
+function scheduleSaveExtra() {
+  if (typeof window === "undefined") return;
+  if (extraSaveTimer) clearTimeout(extraSaveTimer);
+  extraSaveTimer = setTimeout(() => {
+    extraSaveTimer = null;
+    writeLocal(EXTRA_KEY, extraIcons);
+  }, 400);
 }
 
 /** Register icons a protocol or market catalogue publishes; open logos re-resolve when new ones land. */
@@ -170,7 +228,21 @@ export function registerIcons(entries: Record<string, string | null | undefined>
       grew = true;
     }
   }
-  if (grew && typeof window !== "undefined") window.dispatchEvent(new Event(ICONS_EVENT));
+  if (grew) {
+    scheduleSaveExtra();
+    if (typeof window !== "undefined") window.dispatchEvent(new Event(ICONS_EVENT));
+  }
+}
+
+/** Hydrate cached icon registries post-hydration and warm network caches in the background. */
+export function warmTokenIcons(): void {
+  if (typeof window === "undefined") return;
+  const h1 = hydrateExtra();
+  const h2 = hydrateList();
+  const h3 = hydrateDex();
+  if (h1 || h2 || h3) window.dispatchEvent(new Event(ICONS_EVENT));
+  void ensureList();
+  void loadDexIcons();
 }
 
 // ---- resolution ----
@@ -186,10 +258,33 @@ export type TokenRef = { code: string; issuer?: string | null; contract?: string
 
 const isNative = (t: TokenRef) => t.code.toUpperCase() === "XLM" && !t.issuer;
 
-/** Icon known without any network round trip (bundled PNGs or registered icons), or null. */
+/** All icon URLs already known in RAM for `t`, ordered from fastest/most-exact to fallback. */
+export function instantIcons(t: TokenRef): string[] {
+  const code = t.code.toUpperCase();
+  const out: string[] = [];
+  const push = (u: string | null | undefined) => {
+    const v = iconUrl(u);
+    if (v && !failedUrls.has(v) && !out.includes(v)) out.push(v);
+  };
+  if (isNative(t)) {
+    push(PINNED.XLM.icon);
+    return out;
+  }
+  push(pinnedTokenMeta(code)?.icon);
+  if (t.contract) push(extraIcons[t.contract]);
+  if (t.issuer) push(extraIcons[`${code}:${t.issuer}`]);
+  push(dexIcon(code, t.contract));
+  if (t.contract) push(list?.value.byContract[t.contract]);
+  if (t.issuer) push(list?.value.byIssuer[`${code}:${t.issuer}`]);
+  if (!t.issuer) push(extraIcons[code]);
+  push(list?.value.byCode[code]?.icon);
+  if (t.issuer) push(extraIcons[code]);
+  return out;
+}
+
+/** Best icon URL known without any network round trip, or null. */
 export function instantIcon(t: TokenRef): string | null {
-  if (isNative(t)) return PINNED.XLM.icon;
-  return pinnedTokenMeta(t.code)?.icon ?? iconUrl(extraIcon(t));
+  return instantIcons(t)[0] ?? null;
 }
 
 /** Ordered candidate URLs for a token; the UI walks them on error, then shows a letter badge. */
@@ -198,22 +293,26 @@ export async function resolveIcon(t: TokenRef): Promise<string[]> {
   const out: string[] = [];
   const push = (u: string | null | undefined) => {
     const v = iconUrl(u);
-    if (v && !out.includes(v)) out.push(v);
+    if (v && !failedUrls.has(v) && !out.includes(v)) out.push(v);
   };
-  push(instantIcon(t));
-  if (out.length) return out;
-  if (t.contract) {
-    if (!dexIcon(code, t.contract)) await loadDexIcons();
-    push(dexIcon(code, t.contract));
-    push(extraIcons[t.contract]);
+  for (const u of instantIcons(t)) push(u);
+  if (!list || Date.now() - list.at >= TTL_MS) {
+    const l = await ensureList();
+    if (l) {
+      if (t.contract) push(l.byContract[t.contract]);
+      if (t.issuer) push(l.byIssuer[`${code}:${t.issuer}`]);
+      push(l.byCode[code]?.icon);
+    }
   }
-  if (t.issuer) push(extraIcons[`${code}:${t.issuer}`]);
-  push((await listMeta(code))?.icon);
   if (t.issuer) push(`${apiBase()}/token/logo?asset=${encodeURIComponent(`${t.code}:${t.issuer}`)}`);
-  if (!out.length) {
-    await loadDexIcons();
-    push(dexIcon(code, null));
-    push(extraIcons[code]);
+  // Warm DEX icons in the background when candidates already exist; only block if nothing matched yet.
+  if (!dex) {
+    if (out.length) void loadDexIcons();
+    else {
+      await loadDexIcons();
+      push(dexIcon(code, t.contract));
+      if (!t.contract) push(dexIcon(code, null));
+    }
   }
   return out;
 }

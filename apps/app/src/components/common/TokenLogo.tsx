@@ -2,13 +2,47 @@
 
 import { useEffect, useState } from "react";
 import Box from "@mui/material/Box";
-import { ICONS_EVENT, fallbackHue, instantIcon, resolveIcon, type TokenRef } from "@/lib/tokens";
+import {
+  ICONS_EVENT,
+  fallbackHue,
+  iconUrl,
+  instantIcons,
+  isIconFailed,
+  markIconFailed,
+  pinnedTokenMeta,
+  resolveIcon,
+  type TokenRef,
+} from "@/lib/tokens";
 
 const normalizeOverrides = (override?: string | string[] | null): string[] => {
   if (!override) return [];
-  if (Array.isArray(override)) return override.filter(Boolean);
-  return [override];
+  const raw = Array.isArray(override) ? override : [override];
+  const out: string[] = [];
+  for (const u of raw) {
+    const v = iconUrl(u);
+    if (v && !isIconFailed(v) && !out.includes(v)) out.push(v);
+  }
+  return out;
 };
+
+function buildCandidates(t: TokenRef | null, override?: string | string[] | null): string[] {
+  const norm = normalizeOverrides(override);
+  if (Array.isArray(override)) return norm;
+  const instant = t ? instantIcons(t) : [];
+  if (!norm.length) return instant;
+  const out: string[] = [];
+  const push = (u: string) => {
+    if (u && !isIconFailed(u) && !out.includes(u)) out.push(u);
+  };
+  const first = norm[0];
+  const pinnedIcon = t && (t.code.toUpperCase() === "XLM" && !t.issuer ? pinnedTokenMeta("XLM")?.icon : pinnedTokenMeta(t.code)?.icon);
+  if (pinnedIcon && !first.startsWith("/") && !isIconFailed(pinnedIcon)) {
+    push(pinnedIcon);
+  }
+  push(first);
+  for (const u of instant) push(u);
+  return out;
+}
 
 /**
  * Icon for a token via the shared resolver (lib/tokens.ts). Accepts either a single URL or an ordered
@@ -18,21 +52,17 @@ export function useTokenIcon(t: TokenRef | null, override?: string | string[] | 
   const code = t?.code ?? "";
   const issuer = t?.issuer ?? null;
   const contract = t?.contract ?? null;
-  const overrideKey = Array.isArray(override) ? override.join("|") : (override ?? "");
-  const [srcs, setSrcs] = useState<string[]>(() => {
-    const list = normalizeOverrides(override);
-    if (list.length) return list;
-    const i = t ? instantIcon(t) : null;
-    return i ? [i] : [];
-  });
+  const isArrayOverride = Array.isArray(override);
+  const overrideKey = isArrayOverride ? override.join("|") : (override ?? "");
+  const [srcs, setSrcs] = useState<string[]>(() => buildCandidates(t, override));
   const [idx, setIdx] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setIdx(0);
-    const list = overrideKey ? overrideKey.split("|").filter(Boolean) : [];
-    if (list.length) {
-      setSrcs(list);
+    const listOverride = overrideKey ? overrideKey.split("|").filter(Boolean) : [];
+    if (isArrayOverride && listOverride.length) {
+      setSrcs(normalizeOverrides(listOverride));
       return;
     }
     if (!code) {
@@ -40,23 +70,38 @@ export function useTokenIcon(t: TokenRef | null, override?: string | string[] | 
       return;
     }
     const ref = { code, issuer, contract };
-    const instant = instantIcon(ref);
-    setSrcs(instant ? [instant] : []);
-    if (instant) return;
-    const run = () =>
-      resolveIcon(ref).then((resolved) => {
-        if (!cancelled && resolved.length) setSrcs((prev) => (prev.length && prev.join() === resolved.join() ? prev : resolved));
+    const singleOverride = !isArrayOverride && listOverride.length ? listOverride[0] : null;
+    const sync = buildCandidates(ref, singleOverride);
+    setSrcs(sync);
+    const run = () => {
+      const liveSync = buildCandidates(ref, singleOverride);
+      if (liveSync.length && !cancelled) {
+        setSrcs((prev) => (prev.length && prev.join() === liveSync.join() ? prev : liveSync));
+      }
+      void resolveIcon(ref).then((resolved) => {
+        if (cancelled) return;
+        const merged = [...liveSync];
+        for (const u of resolved) if (!isIconFailed(u) && !merged.includes(u)) merged.push(u);
+        if (merged.length) setSrcs((prev) => (prev.length && prev.join() === merged.join() ? prev : merged));
       });
+    };
     void run();
-    // The API fills the registry in the background: pick icons up as they land.
+    // The API and local caches fill registries in the background: pick icons up as they land.
     window.addEventListener(ICONS_EVENT, run);
     return () => {
       cancelled = true;
       window.removeEventListener(ICONS_EVENT, run);
     };
-  }, [code, issuer, contract, overrideKey]);
+  }, [code, issuer, contract, overrideKey, isArrayOverride]);
 
-  return { src: srcs[idx] ?? null, onError: () => setIdx((i) => i + 1) };
+  const src = srcs[idx] ?? null;
+  return {
+    src,
+    onError: () => {
+      if (src) markIconFailed(src);
+      setIdx((i) => i + 1);
+    },
+  };
 }
 
 /** Letter badge used when a token has no published icon. */
@@ -106,7 +151,7 @@ export default function TokenLogo({
       component="img"
       src={icon.src}
       alt={code}
-      loading="lazy"
+      decoding="async"
       onError={icon.onError}
       sx={{ width: size, height: size, aspectRatio: "1", flexShrink: 0, borderRadius: "50%", objectFit: "cover", display: "block" }}
     />

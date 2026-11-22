@@ -840,6 +840,7 @@ export type SwapToken = {
   decimals: number;
   name: string | null;
   issuer: string | null;
+  icon?: string | null;
 };
 
 const LIST_URL = "https://raw.githubusercontent.com/soroswap/token-list/main/tokenList.json";
@@ -909,7 +910,7 @@ const PINNED: SwapToken[] = [
   },
 ];
 const TOKENS_TTL = 60 * 60 * 1000;
-const TOKENS_CACHE_KEY = "tokens:registry:v2";
+const TOKENS_CACHE_KEY = "tokens:registry:v3";
 
 /** Testnet tokens: the Blend testnet pool's reserves, read from their contracts. */
 async function testnetTokens(): Promise<SwapToken[]> {
@@ -936,7 +937,7 @@ export async function getSwapTokens() {
     const r = await fetch(LIST_URL, { cache: "no-store" });
     if (!r.ok) throw new Error(`list http ${r.status}`);
     const data = await r.json();
-    const assets: { code?: string; contract?: string; decimals?: number; name?: string; issuer?: string }[] =
+    const assets: { code?: string; contract?: string; decimals?: number; name?: string; issuer?: string; icon?: string }[] =
       Array.isArray(data) ? data : (data.assets ?? []);
     const seen = new Set<string>(PINNED.map((t) => t.code.toUpperCase()));
     const tokens: SwapToken[] = [...PINNED];
@@ -953,6 +954,7 @@ export async function getSwapTokens() {
         decimals: typeof a.decimals === "number" && a.decimals >= 0 && a.decimals <= 18 ? Math.floor(a.decimals) : 7,
         name: typeof a.name === "string" ? a.name : null,
         issuer: typeof a.issuer === "string" && a.issuer.startsWith("G") ? a.issuer : null,
+        icon: typeof a.icon === "string" && a.icon.trim() ? a.icon.trim() : null,
       });
     }
     await cacheSet(TOKENS_CACHE_KEY, { at: Date.now(), tokens }, TOKENS_TTL).catch(() => {});
@@ -1002,6 +1004,29 @@ const GATEWAYS = [
 ];
 const ICON_TTL = 24 * 60 * 60 * 1000;
 const ICON_MISS_TTL = 10 * 60 * 1000;
+const ICON_MEM_MAX = 250;
+const iconMem = new Map<string, { at: number; bytes: ArrayBuffer; type: string }>();
+
+function iconMemGet(cid: string) {
+  const hit = iconMem.get(cid);
+  if (!hit) return null;
+  if (Date.now() - hit.at >= ICON_TTL) {
+    iconMem.delete(cid);
+    return null;
+  }
+  iconMem.delete(cid);
+  iconMem.set(cid, hit);
+  return hit;
+}
+
+function iconMemSet(cid: string, bytes: ArrayBuffer, type: string) {
+  iconMem.delete(cid);
+  if (iconMem.size >= ICON_MEM_MAX) {
+    const oldest = iconMem.keys().next().value;
+    if (oldest) iconMem.delete(oldest);
+  }
+  iconMem.set(cid, { at: Date.now(), bytes, type });
+}
 
 async function fetchWithTimeout(url: string, ms: number): Promise<Response> {
   const ctrl = new AbortController();
@@ -1021,10 +1046,14 @@ export async function getIcon(cid: string): Promise<
   if (!/^[A-Za-z0-9]{10,100}$/.test(cid)) {
     return { status: 400, body: { error: "invalid cid" } };
   }
+  const mem = iconMemGet(cid);
+  if (mem) return { status: 200, bytes: mem.bytes, type: mem.type };
   const key = `icon:${cid}`;
   const hit = await cacheGetEntry<{ bytes: number[]; type: string }>(key).catch(() => null);
   if (hit && Date.now() - hit.at < ICON_TTL) {
-    return { status: 200, bytes: new Uint8Array(hit.value.bytes).buffer as ArrayBuffer, type: hit.value.type };
+    const bytes = new Uint8Array(hit.value.bytes).buffer as ArrayBuffer;
+    iconMemSet(cid, bytes, hit.value.type);
+    return { status: 200, bytes, type: hit.value.type };
   }
   // A recent miss answers at once instead of waiting on every gateway again.
   const missKey = `icon-miss:${cid}`;
@@ -1042,6 +1071,7 @@ export async function getIcon(cid: string): Promise<
   };
   try {
     const { bytes, type } = await Promise.any(GATEWAYS.map(one));
+    iconMemSet(cid, bytes, type);
     await cacheSet(key, { bytes: [...new Uint8Array(bytes)], type }, ICON_TTL).catch(() => {});
     return { status: 200, bytes, type };
   } catch {

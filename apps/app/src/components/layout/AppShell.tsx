@@ -10,6 +10,7 @@ import Header from "./Header";
 import SmoothScroll from "./SmoothScroll";
 import VersionBanner from "./VersionBanner";
 import { useWallet } from "@/wallet/WalletContext";
+import { warmTokenIcons } from "@/lib/tokens";
 import AgentPanel from "@/components/agent/AgentPanel";
 import { AGENT_DOCK_MIN, AGENT_PANEL_WIDTH, useAgent } from "@/components/agent/AgentContext";
 
@@ -46,8 +47,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // Portfolio gives the agent its right-hand column; other pages make room beside their content.
   const onPortfolio = pathname.startsWith("/portfolio") || pathname === "/";
   const dock = open && !onPortfolio;
-  // Page cache for networks that intermittently can't reach the site (public/sw.js).
+  // Page cache for networks that intermittently can't reach the site (public/sw.js),
+  // plus pre-warmed token icon registries in RAM/localStorage for instant rendering.
   useEffect(() => {
+    warmTokenIcons();
     if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => {});
   }, []);
   return (

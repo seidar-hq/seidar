@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { apiJson, apiJsonWarm } from "@/lib/api";
+import { registerIcons } from "@/lib/tokens";
 import { useShared, useSharedMany } from "@/lib/useShared";
 import { useBalances, type TokenBalance } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
@@ -102,7 +103,7 @@ type LpResp = {
   }[];
 };
 
-type TokenList = { tokens?: { code: string; contract: string; issuer: string | null; decimals?: number; name?: string | null }[] };
+type TokenList = { tokens?: { code: string; contract: string; issuer: string | null; decimals?: number; name?: string | null; icon?: string | null }[] };
 
 const POSITIONS_TTL = 120_000;
 
@@ -112,6 +113,17 @@ export const assetKey = (code: string, issuer: string | null): AssetKey =>
 /** Soroban contract -> classic code/issuer, from the swap token catalogue (loaded once). */
 export function useTokenCatalogue() {
   const { value } = useShared<TokenList | null>("tokens", () => apiJson<TokenList>("/api/swap/tokens"), 3_600_000);
+  useEffect(() => {
+    if (!value?.tokens?.length) return;
+    const map: Record<string, string> = {};
+    for (const t of value.tokens) {
+      if (!t.icon) continue;
+      if (t.contract) map[t.contract] = t.icon;
+      if (t.issuer) map[`${t.code.toUpperCase()}:${t.issuer}`] = t.icon;
+      if (!map[t.code.toUpperCase()]) map[t.code.toUpperCase()] = t.icon;
+    }
+    registerIcons(map);
+  }, [value?.tokens]);
   return useMemo(() => {
     const byContract = new Map<string, { code: string; issuer: string | null; decimals: number }>();
     for (const t of value?.tokens ?? []) byContract.set(t.contract, { code: t.code, issuer: t.issuer, decimals: t.decimals ?? 7 });
