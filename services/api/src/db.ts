@@ -361,6 +361,47 @@ async function runSchema(): Promise<void> {
       state TEXT NOT NULL DEFAULT '{}',
       updated_at TEXT NOT NULL DEFAULT ''
     );
+    CREATE TABLE IF NOT EXISTS predict_accounts (
+      stellar_address TEXT PRIMARY KEY,
+      privy_wallet_id TEXT NOT NULL,
+      privy_policy_id TEXT NOT NULL DEFAULT '',
+      eoa_address TEXT NOT NULL,
+      safe_address TEXT NOT NULL,
+      safe_deployed BOOLEAN NOT NULL DEFAULT FALSE,
+      approved BOOLEAN NOT NULL DEFAULT FALSE,
+      clob_api_key TEXT NOT NULL DEFAULT '',
+      clob_secret TEXT NOT NULL DEFAULT '',
+      clob_passphrase TEXT NOT NULL DEFAULT '',
+      keep_credit BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE IF NOT EXISTS predict_intents (
+      id TEXT PRIMARY KEY,
+      stellar_address TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      status TEXT NOT NULL,
+      event_slug TEXT NOT NULL DEFAULT '',
+      market_id TEXT NOT NULL DEFAULT '',
+      question TEXT NOT NULL DEFAULT '',
+      token_id TEXT NOT NULL DEFAULT '',
+      outcome TEXT NOT NULL DEFAULT '',
+      side TEXT NOT NULL DEFAULT 'BUY',
+      neg_risk INTEGER NOT NULL DEFAULT 0,
+      amount_usd DOUBLE PRECISION NOT NULL DEFAULT 0,
+      max_price DOUBLE PRECISION NOT NULL DEFAULT 0,
+      filled_shares DOUBLE PRECISION NOT NULL DEFAULT 0,
+      avg_price DOUBLE PRECISION NOT NULL DEFAULT 0,
+      stellar_tx_hash TEXT NOT NULL DEFAULT '',
+      polygon_tx_hash TEXT NOT NULL DEFAULT '',
+      order_id TEXT NOT NULL DEFAULT '',
+      cctp_message TEXT NOT NULL DEFAULT '',
+      cctp_attestation TEXT NOT NULL DEFAULT '',
+      error TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS predict_intents_addr_idx ON predict_intents (stellar_address, created_at DESC);
   `);
 }
 
@@ -404,6 +445,9 @@ CREATE TABLE IF NOT EXISTS follows (follower TEXT NOT NULL, followee TEXT NOT NU
 CREATE INDEX IF NOT EXISTS follows_followee_idx ON follows (followee);
 CREATE TABLE IF NOT EXISTS follow_trade_cursors (address TEXT PRIMARY KEY, last_op_id TEXT NOT NULL DEFAULT '', checked_at TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS user_portfolios (address TEXT PRIMARY KEY, state TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS predict_accounts (stellar_address TEXT PRIMARY KEY, privy_wallet_id TEXT NOT NULL, privy_policy_id TEXT NOT NULL DEFAULT '', eoa_address TEXT NOT NULL, safe_address TEXT NOT NULL, safe_deployed INTEGER NOT NULL DEFAULT 0, approved INTEGER NOT NULL DEFAULT 0, clob_api_key TEXT NOT NULL DEFAULT '', clob_secret TEXT NOT NULL DEFAULT '', clob_passphrase TEXT NOT NULL DEFAULT '', keep_credit INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS predict_intents (id TEXT PRIMARY KEY, stellar_address TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, event_slug TEXT NOT NULL DEFAULT '', market_id TEXT NOT NULL DEFAULT '', question TEXT NOT NULL DEFAULT '', token_id TEXT NOT NULL DEFAULT '', outcome TEXT NOT NULL DEFAULT '', side TEXT NOT NULL DEFAULT 'BUY', neg_risk INTEGER NOT NULL DEFAULT 0, amount_usd REAL NOT NULL DEFAULT 0, max_price REAL NOT NULL DEFAULT 0, filled_shares REAL NOT NULL DEFAULT 0, avg_price REAL NOT NULL DEFAULT 0, stellar_tx_hash TEXT NOT NULL DEFAULT '', polygon_tx_hash TEXT NOT NULL DEFAULT '', order_id TEXT NOT NULL DEFAULT '', cctp_message TEXT NOT NULL DEFAULT '', cctp_attestation TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS predict_intents_addr_idx ON predict_intents (stellar_address, created_at DESC);
 `;
 
 export type DbSessionGrant = {
@@ -457,6 +501,48 @@ export type DbNote = {
   text: string;
   created_at: string;
   read: boolean;
+};
+
+export type DbPredictAccount = {
+  stellar_address: string;
+  privy_wallet_id: string;
+  privy_policy_id: string;
+  eoa_address: string;
+  safe_address: string;
+  safe_deployed: boolean | number;
+  approved: boolean | number;
+  clob_api_key: string;
+  clob_secret: string;
+  clob_passphrase: string;
+  keep_credit: boolean | number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DbPredictIntent = {
+  id: string;
+  stellar_address: string;
+  kind: string;
+  status: string;
+  event_slug: string;
+  market_id: string;
+  question: string;
+  token_id: string;
+  outcome: string;
+  side: string;
+  neg_risk: number;
+  amount_usd: number;
+  max_price: number;
+  filled_shares: number;
+  avg_price: number;
+  stellar_tx_hash: string;
+  polygon_tx_hash: string;
+  order_id: string;
+  cctp_message: string;
+  cctp_attestation: string;
+  error: string;
+  created_at: string;
+  updated_at: string;
 };
 
 export function isDbMissing(e: unknown): boolean {

@@ -79,3 +79,12 @@ export const DerivativesDropdownIcon = (props: SvgIconProps) => (
     />
   </SvgIcon>
 );
+
+export const PredictDropdownIcon = (props: SvgIconProps) => (
+  <SvgIcon {...props} viewBox="0 0 20 20">
+    <path
+      d="M3.3335 15L7.91683 10.4167L11.2502 13.75L16.6668 6.66667M16.6668 6.66667H12.5002M16.6668 6.66667V10.8333M4.16683 3.33333H5.8335"
+      {...dropdownStroke}
+    />
+  </SvgIcon>
+);

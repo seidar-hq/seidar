@@ -27,7 +27,7 @@ import TravelExploreOutlinedIcon from "@mui/icons-material/TravelExploreOutlined
 import AutoModeOutlinedIcon from "@mui/icons-material/AutoModeOutlined";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import HeaderWallet from "@/components/wallet/HeaderWallet";
-import { DerivativesDropdownIcon, SearchIcon, SwapDropdownIcon } from "@/components/icons/HeaderIcons";
+import { DerivativesDropdownIcon, PredictDropdownIcon, SearchIcon, SwapDropdownIcon } from "@/components/icons/HeaderIcons";
 import { useThemeMode } from "@/theme/ThemeModeContext";
 import NotificationButton from "./NotificationButton";
 import FeedbackDialog from "./FeedbackDialog";
@@ -256,6 +256,7 @@ const TRADE_ITEMS: SubEntry[] = [
   { title: "Swap", subtitle: "Best route across Stellar DEXs", path: "/trade-swap/dex", Icon: SwapDropdownIcon },
   { title: "Bridge", subtitle: "Bring funds from other chains", path: "/trade-swap/bridge", Icon: BridgeDropdownIcon },
   { title: "Perps", subtitle: "Perpetual futures on Zenex", path: "/trade-swap/perps", Icon: DerivativesDropdownIcon },
+  { title: "Predict", subtitle: "Bet on real-world outcomes", path: "/trade-swap/predict", Icon: PredictDropdownIcon },
 ];
 
 const EARN_ITEMS: SubEntry[] = [

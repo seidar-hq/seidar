@@ -880,6 +880,114 @@ app.post("/zenex/build", async (c) => {
   return c.json(r.body, r.status as 200);
 });
 
+// Predict (Polymarket on Stellar via Privy + Gnosis Safe + Circle CCTP V2).
+app.get("/predict/geoblock", async (c) => {
+  const { checkGeoblock } = await import("./predict/polymarket.js");
+  return c.json(await checkGeoblock());
+});
+app.get("/predict/markets", async (c) => {
+  const { listPredictMarkets } = await import("./predict/polymarket.js");
+  try {
+    const r = await listPredictMarkets({
+      category: c.req.query("category"),
+      q: c.req.query("q"),
+      sort: c.req.query("sort") as "volume24hr" | "volume" | "liquidity" | "endDate" | undefined,
+      limit: Number(c.req.query("limit")) || 24,
+      offset: Number(c.req.query("offset")) || 0,
+    });
+    return c.json(r);
+  } catch (e) {
+    return c.json({ ok: false, events: [], error: e instanceof Error ? e.message : String(e) });
+  }
+});
+app.get("/predict/fast", async (c) => {
+  const { listFastCryptoMarkets } = await import("./predict/polymarket.js");
+  try {
+    return c.json(await listFastCryptoMarkets());
+  } catch (e) {
+    return c.json({ ok: false, rounds: [], error: e instanceof Error ? e.message : String(e) });
+  }
+});
+app.get("/predict/event", async (c) => {
+  const slug = c.req.query("slug")?.trim() ?? "";
+  if (!slug) return c.json({ ok: false, error: "slug required" }, 400);
+  const { getPredictEvent } = await import("./predict/polymarket.js");
+  try {
+    const r = await getPredictEvent(slug, c.req.query("tokenId"));
+    return c.json(r, r.ok ? 200 : 404);
+  } catch (e) {
+    return c.json({ ok: false, error: e instanceof Error ? e.message : String(e) });
+  }
+});
+app.get("/predict/book", async (c) => {
+  const tokenId = c.req.query("tokenId")?.trim() ?? "";
+  if (!tokenId) return c.json({ ok: false, error: "tokenId required" }, 400);
+  const { getPredictBook } = await import("./predict/polymarket.js");
+  try {
+    const book = await getPredictBook(tokenId);
+    return c.json({ ok: true, book });
+  } catch (e) {
+    return c.json({ ok: false, error: e instanceof Error ? e.message : String(e) });
+  }
+});
+app.get("/predict/history", async (c) => {
+  const tokenId = c.req.query("tokenId")?.trim() ?? "";
+  if (!tokenId) return c.json({ ok: false, error: "tokenId required" }, 400);
+  const interval = (c.req.query("interval") ?? "1d") as "1h" | "6h" | "1d" | "1w" | "1m" | "max";
+  const { getPredictHistory } = await import("./predict/polymarket.js");
+  try {
+    return c.json(await getPredictHistory(tokenId, interval));
+  } catch (e) {
+    return c.json({ ok: false, history: [], error: e instanceof Error ? e.message : String(e) });
+  }
+});
+app.get("/predict/portfolio", async (c) => {
+  const { getPredictPortfolio } = await import("./predict/positions.js");
+  const r = await getPredictPortfolio(c.req.query("address") ?? "");
+  return c.json(r.body, r.status as 200);
+});
+app.post("/predict/activate", async (c) => {
+  const { activatePredictAccount } = await import("./predict/bridge.js");
+  const body = (await c.req.json().catch(() => ({}))) as { address?: string };
+  const r = await activatePredictAccount(body.address ?? "", c.req.header("Authorization"));
+  return c.json(r.body, r.status as 200);
+});
+app.post("/predict/settings", async (c) => {
+  const { updatePredictSettings } = await import("./predict/bridge.js");
+  const r = await updatePredictSettings(await c.req.json().catch(() => null), c.req.header("Authorization"));
+  return c.json(r.body, r.status as 200);
+});
+app.post("/predict/buy/build", async (c) => {
+  const { startBuyIntent } = await import("./predict/bridge.js");
+  const r = await startBuyIntent(await c.req.json().catch(() => null), c.req.header("Authorization"));
+  return c.json(r.body, r.status as 200);
+});
+app.post("/predict/intent/advance", async (c) => {
+  const { advanceIntent } = await import("./predict/bridge.js");
+  const r = await advanceIntent(await c.req.json().catch(() => null), c.req.header("Authorization"));
+  return c.json(r.body, r.status as 200);
+});
+app.post("/predict/sell", async (c) => {
+  const { sellPosition } = await import("./predict/bridge.js");
+  const r = await sellPosition(await c.req.json().catch(() => null), c.req.header("Authorization"));
+  return c.json(r.body, r.status as 200);
+});
+app.post("/predict/claim", async (c) => {
+  const { claimPosition } = await import("./predict/bridge.js");
+  const r = await claimPosition(await c.req.json().catch(() => null), c.req.header("Authorization"));
+  return c.json(r.body, r.status as 200);
+});
+app.post("/predict/withdraw", async (c) => {
+  const { withdrawToStellar } = await import("./predict/bridge.js");
+  const r = await withdrawToStellar(await c.req.json().catch(() => null), c.req.header("Authorization"));
+  return c.json(r.body, r.status as 200);
+});
+app.post("/predict/withdraw/claim-xdr", async (c) => {
+  const { buildStellarClaimXdr } = await import("./predict/bridge.js");
+  const r = await buildStellarClaimXdr(await c.req.json().catch(() => null), c.req.header("Authorization"));
+  return c.json(r.body, r.status as 200);
+});
+
 // Header bell: per-wallet notifications (Postgres).
 app.get("/notifications", async (c) => {
   const r = await listNotes(c.req.query("wallet") ?? "");

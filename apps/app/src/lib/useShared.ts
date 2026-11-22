@@ -92,6 +92,8 @@ const PERSIST = [
   // Home's market overview.
   "market:assets",
   "market:overview",
+  "predict:mkts:",
+  "predict:fast",
 ];
 const LS_PREFIX = "seidar.cache.";
 const MAX_CHARS = 1_500_000;

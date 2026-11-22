@@ -13,6 +13,7 @@ import { useWallet } from "@/wallet/WalletContext";
 import PairChart from "./PairChart";
 import Perps from "./Perps";
 import Bridge from "@/components/bridge/Bridge";
+import Predict from "@/components/predict/Predict";
 import { MarketLocked } from "./TradeLocked";
 
 function SwapHistory() {
@@ -67,13 +68,20 @@ function SwapTab() {
   );
 }
 
-const tabOf = (path: string) => (path.startsWith("/trade-swap/perps") ? "perps" : path.startsWith("/trade-swap/bridge") ? "bridge" : "dex");
+const tabOf = (path: string) =>
+  path.startsWith("/trade-swap/predict")
+    ? "predict"
+    : path.startsWith("/trade-swap/perps")
+      ? "perps"
+      : path.startsWith("/trade-swap/bridge")
+        ? "bridge"
+        : "dex";
 
 export default function TradeSwap() {
   const pathname = usePathname();
   const [active, setActive] = useState(() => tabOf(pathname));
   useEffect(() => setActive(tabOf(pathname)), [pathname]);
   return (
-    <Box>{active === "perps" ? <Perps /> : active === "bridge" ? <Bridge /> : <SwapTab />}</Box>
+    <Box>{active === "predict" ? <Predict /> : active === "perps" ? <Perps /> : active === "bridge" ? <Bridge /> : <SwapTab />}</Box>
   );
 }

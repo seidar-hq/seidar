@@ -1,0 +1,306 @@
+"use client";
+
+import { useState } from "react";
+import Box from "@mui/material/Box";
+import ButtonBase from "@mui/material/ButtonBase";
+import Typography from "@mui/material/Typography";
+import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
+import ShowChartRoundedIcon from "@mui/icons-material/ShowChartRounded";
+import { fmtCents, fmtCompactUsd, fmtPct, type PredictEvent } from "./usePredict";
+
+/** Animated semi-circular SVG probability arc for binary YES/NO markets. */
+function ProbabilityGauge({ prob }: { prob: number }) {
+  const clamped = Math.max(0.01, Math.min(0.99, prob));
+  const radius = 26;
+  const arcLen = Math.PI * radius;
+  const dashOffset = arcLen * (1 - clamped);
+  const color = clamped >= 0.5 ? "#10B981" : "#F43F5E";
+
+  return (
+    <Box sx={{ position: "relative", width: "4.25rem", height: "2.5rem", flexShrink: 0, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
+      <svg width="68" height="40" viewBox="0 0 68 40" fill="none" style={{ overflow: "visible" }}>
+        <path
+          d="M 8 34 A 26 26 0 0 1 60 34"
+          stroke="rgba(255,255,255,0.1)"
+          strokeWidth="5"
+          strokeLinecap="round"
+        />
+        <path
+          d="M 8 34 A 26 26 0 0 1 60 34"
+          stroke={color}
+          strokeWidth="5"
+          strokeLinecap="round"
+          strokeDasharray={arcLen}
+          strokeDashoffset={dashOffset}
+          style={{ transition: "stroke-dashoffset 600ms cubic-bezier(0.22, 1, 0.36, 1), stroke 250ms ease" }}
+        />
+      </svg>
+      <Typography
+        sx={{
+          position: "absolute",
+          bottom: 0,
+          fontSize: "0.875rem",
+          fontWeight: 800,
+          color: "#F8FAFC",
+          lineHeight: 1,
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        {fmtPct(clamped)}
+      </Typography>
+    </Box>
+  );
+}
+
+function formatEndLabel(endDate: string | null): string | null {
+  if (!endDate) return null;
+  const ms = Date.parse(endDate) - Date.now();
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  const hrs = ms / 3_600_000;
+  if (hrs < 24) return `${Math.max(1, Math.round(hrs))}h left`;
+  const days = Math.round(hrs / 24);
+  if (days <= 60) return `${days}d left`;
+  return new Date(endDate).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+export function MarketCard({
+  event,
+  onSelect,
+  onQuickOutcome,
+}: {
+  event: PredictEvent;
+  onSelect: (slug: string, marketId?: string) => void;
+  onQuickOutcome: (event: PredictEvent, outcomeIdx: 0 | 1) => void;
+}) {
+  const [imgErr, setImgErr] = useState(false);
+  const pm = event.primaryMarket;
+  if (!pm) return null;
+
+  const isMulti = event.markets.length > 1;
+  const yesProb = pm.outcomePrices[0] ?? 0.5;
+  const noProb = pm.outcomePrices[1] ?? 1 - yesProb;
+  const yesLabel = pm.outcomes[0] ?? "Yes";
+  const noLabel = pm.outcomes[1] ?? "No";
+  const endLabel = formatEndLabel(event.endDate ?? pm.endDate);
+
+  return (
+    <Box
+      onClick={() => onSelect(event.slug)}
+      sx={{
+        position: "relative",
+        borderRadius: "1.125rem",
+        p: "1rem",
+        backgroundColor: "#1A1C22",
+        border: "0.0625rem solid rgba(255,255,255,0.075)",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+        gap: "0.875rem",
+        minHeight: "13.5rem",
+        cursor: "pointer",
+        overflow: "hidden",
+        transition: "transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease, box-shadow 220ms ease",
+        "&:hover": {
+          transform: "translateY(-3px)",
+          borderColor: "rgba(52,108,255,0.42)",
+          boxShadow: "0 16px 36px rgba(0,0,0,0.4)",
+        },
+        "&:hover .predict-card-thumb": {
+          transform: "scale(1.07)",
+        },
+      }}
+    >
+      {/* Top row: artwork + title + binary gauge */}
+      <Box sx={{ display: "flex", alignItems: "flex-start", gap: "0.75rem" }}>
+        <Box
+          sx={{
+            width: "3rem",
+            height: "3rem",
+            borderRadius: "0.75rem",
+            overflow: "hidden",
+            flexShrink: 0,
+            background: "linear-gradient(135deg, #1E293B 0%, #312E81 100%)",
+            border: "0.0625rem solid rgba(255,255,255,0.1)",
+            display: "grid",
+            placeItems: "center",
+          }}
+        >
+          {event.image && !imgErr ? (
+            <Box
+              component="img"
+              src={event.image}
+              alt={event.title}
+              className="predict-card-thumb"
+              onError={() => setImgErr(true)}
+              sx={{
+                width: "100%",
+                height: "100%",
+                objectFit: "cover",
+                transition: "transform 340ms ease",
+              }}
+            />
+          ) : (
+            <ShowChartRoundedIcon sx={{ color: "#93C5FD", fontSize: "1.375rem" }} />
+          )}
+        </Box>
+
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography
+            sx={{
+              fontSize: "0.9375rem",
+              fontWeight: 700,
+              color: "#F3F4F6",
+              lineHeight: 1.32,
+              display: "-webkit-box",
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: "vertical",
+              overflow: "hidden",
+            }}
+          >
+            {event.title}
+          </Typography>
+        </Box>
+
+        {!isMulti && <ProbabilityGauge prob={yesProb} />}
+      </Box>
+
+      {/* Middle: Binary action pills OR Multi-outcome contender bars */}
+      {!isMulti ? (
+        <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
+          <ButtonBase
+            onClick={(e) => {
+              e.stopPropagation();
+              onQuickOutcome(event, 0);
+            }}
+            sx={{
+              height: "2.625rem",
+              px: "0.75rem",
+              borderRadius: "0.75rem",
+              backgroundColor: "rgba(16,185,129,0.13)",
+              border: "0.0625rem solid rgba(16,185,129,0.28)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              color: "#34D399",
+              transition: "background-color 160ms ease, transform 160ms ease",
+              "&:hover": { backgroundColor: "rgba(16,185,129,0.24)", transform: "translateY(-1px)" },
+            }}
+          >
+            <Typography noWrap sx={{ fontSize: "0.8125rem", fontWeight: 700 }}>
+              {yesLabel}
+            </Typography>
+            <Typography sx={{ fontSize: "0.875rem", fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>
+              {fmtCents(yesProb)}
+            </Typography>
+          </ButtonBase>
+
+          <ButtonBase
+            onClick={(e) => {
+              e.stopPropagation();
+              onQuickOutcome(event, 1);
+            }}
+            sx={{
+              height: "2.625rem",
+              px: "0.75rem",
+              borderRadius: "0.75rem",
+              backgroundColor: "rgba(244,63,94,0.12)",
+              border: "0.0625rem solid rgba(244,63,94,0.26)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              color: "#FB7185",
+              transition: "background-color 160ms ease, transform 160ms ease",
+              "&:hover": { backgroundColor: "rgba(244,63,94,0.23)", transform: "translateY(-1px)" },
+            }}
+          >
+            <Typography noWrap sx={{ fontSize: "0.8125rem", fontWeight: 700 }}>
+              {noLabel}
+            </Typography>
+            <Typography sx={{ fontSize: "0.875rem", fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>
+              {fmtCents(noProb)}
+            </Typography>
+          </ButtonBase>
+        </Box>
+      ) : (
+        <Box sx={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
+          {event.markets.slice(0, 3).map((m) => {
+            const p = m.outcomePrices[0] ?? 0.5;
+            return (
+              <Box
+                key={m.id}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelect(event.slug, m.id);
+                }}
+                sx={{
+                  position: "relative",
+                  px: "0.625rem",
+                  py: "0.375rem",
+                  borderRadius: "0.5rem",
+                  backgroundColor: "rgba(255,255,255,0.035)",
+                  overflow: "hidden",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "0.5rem",
+                  "&:hover": { backgroundColor: "rgba(255,255,255,0.07)" },
+                }}
+              >
+                <Box
+                  sx={{
+                    position: "absolute",
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: `${Math.max(2, Math.min(100, p * 100))}%`,
+                    backgroundColor: "rgba(52,108,255,0.14)",
+                    pointerEvents: "none",
+                  }}
+                />
+                <Typography noWrap sx={{ position: "relative", fontSize: "0.78125rem", fontWeight: 600, color: "#E5E7EB" }}>
+                  {m.groupItemTitle || m.question}
+                </Typography>
+                <Typography sx={{ position: "relative", fontSize: "0.8125rem", fontWeight: 800, color: "#93C5FD", fontVariantNumeric: "tabular-nums" }}>
+                  {fmtPct(p)}
+                </Typography>
+              </Box>
+            );
+          })}
+          {event.markets.length > 3 && (
+            <Typography sx={{ fontSize: "0.6875rem", color: "#6B7280", px: "0.25rem" }}>
+              +{event.markets.length - 3} more outcomes
+            </Typography>
+          )}
+        </Box>
+      )}
+
+      {/* Footer metadata */}
+      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", pt: "0.5rem", borderTop: "0.0625rem solid rgba(255,255,255,0.05)" }}>
+        <Typography sx={{ fontSize: "0.75rem", fontWeight: 600, color: "#9CA3AF" }}>
+          {fmtCompactUsd(event.volume24hr || event.volume)} Vol
+        </Typography>
+        <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+          {endLabel && (
+            <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", color: "#9CA3AF" }}>
+              <ScheduleRoundedIcon sx={{ fontSize: "0.85rem" }} />
+              <Typography sx={{ fontSize: "0.75rem", fontWeight: 500 }}>{endLabel}</Typography>
+            </Box>
+          )}
+          <Typography
+            sx={{
+              fontSize: "0.6875rem",
+              fontWeight: 700,
+              color: "#8AB4FF",
+              px: "0.45rem",
+              py: "0.125rem",
+              borderRadius: "0.375rem",
+              backgroundColor: "rgba(52,108,255,0.12)",
+            }}
+          >
+            {event.category}
+          </Typography>
+        </Box>
+      </Box>
+    </Box>
+  );
+}

@@ -22,7 +22,8 @@
     "@xoxno/sdk-js": "^1.0.236",
     "hono": "^4.0.0",
     "ioredis": "^5.0.0",
-    "pg": "^8.23.0"
+    "pg": "^8.23.0",
+    "viem": "^2.58.4"
   },
   "devDependencies": {
     "@hono/node-server": "^1.0.0",

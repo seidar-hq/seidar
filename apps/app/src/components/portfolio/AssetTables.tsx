@@ -25,6 +25,8 @@ import { displayMeta } from "@/lib/wallets";
 import { useWallet, walletLabel, type LinkedWallet } from "@/wallet/WalletContext";
 import { WalletAvatar } from "@/components/wallet/WalletParts";
 import PerpsPositions from "./PerpsPositions";
+import PredictPositions from "./PredictPositions";
+import { fmtCents, usePredictPortfolios } from "@/components/predict/usePredict";
 
 const Root = styled(PlainCard)({ position: "relative" });
 
@@ -35,6 +37,7 @@ const TABS: TabItem[] = [
   { id: "borrowed", label: "Borrowed" },
   { id: "vaults", label: "Vaults" },
   { id: "perps", label: "Perps" },
+  { id: "predict", label: "Predict" },
 ];
 
 /** `busy`: updating after a transaction, so the figure shows the loading shimmer instead. */
@@ -125,7 +128,7 @@ const token = (code: string, issuer: string | null, subtitle?: string) => (
 /** One line of the "All" tab: anything the portfolio holds, owes or has open. */
 type AllRow = {
   id: string;
-  kind: "Wallet" | "Supplied" | "Liquidity" | "Vault" | "Borrowed" | "Perps";
+  kind: "Wallet" | "Supplied" | "Liquidity" | "Vault" | "Borrowed" | "Perps" | "Predict";
   asset: React.ReactNode;
   protocol: string;
   /** Wallet rows: the wallet apps holding the token (shown instead of a protocol logo). */
@@ -148,6 +151,7 @@ const KIND_COLOR: Record<AllRow["kind"], string> = {
   Vault: "green.main",
   Borrowed: "error.main",
   Perps: "orange.main",
+  Predict: "primary.main",
 };
 
 export default function AssetTables({ portfolio, height, readOnly }: { portfolio: Portfolio; /** Fixed card height; tables scroll inside. */ height?: string; /** Someone else's portfolio: show the rows, no actions. */ readOnly?: boolean }) {
@@ -160,6 +164,7 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
     router.push(href);
   };
   const perps = usePerpsAccounts(portfolio.addresses);
+  const predict = usePredictPortfolios(portfolio.addresses);
   const { changes } = usePriceChanges(portfolio.exposures, "1d");
   const multi = portfolio.addresses.length > 1;
   const assetsTotal = portfolio.totals.assetsUsd;
@@ -171,7 +176,7 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
         ? portfolio.vaultsRefreshing
         : kind === "Liquidity"
           ? portfolio.lpRefreshing
-          : kind === "Perps"
+          : kind === "Perps" || kind === "Predict"
             ? false
             : portfolio.lendingRefreshing;
 
@@ -362,6 +367,58 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
         }),
       ),
     ),
+    ...portfolio.addresses.flatMap((a) => {
+      const pred = predict.byAddress[`predict:acct:${a}`];
+      if (!pred?.ok) return [];
+      const rows = [...pred.claimable, ...pred.open, ...pred.resolving].map(
+        (pos): AllRow => ({
+          id: `pr:${a}:${pos.tokenId}`,
+          kind: "Predict",
+          asset: (
+            <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>
+              {pos.image && (
+                <Box
+                  component="img"
+                  src={pos.image}
+                  alt=""
+                  sx={{ width: "2.25rem", height: "2.25rem", borderRadius: "0.5rem", objectFit: "cover", flexShrink: 0 }}
+                />
+              )}
+              <Typography variant="body3" color="common.black" noWrap sx={{ maxWidth: "15rem" }}>
+                {pos.title}{" "}
+                <Box component="span" sx={{ color: pos.outcome.toLowerCase().includes("no") ? "error.main" : "green.main", fontWeight: 700 }}>
+                  {pos.outcome}
+                </Box>
+              </Typography>
+            </Box>
+          ),
+          protocol: "Polymarket",
+          protocolId: "polymarket",
+          href: `/trade-swap/predict?event=${encodeURIComponent(pos.eventSlug)}`,
+          amount: `${formatAmount(pos.shares, 1)} @ ${fmtCents(pos.curPrice)}`,
+          usd: pos.valueUsd,
+          wallet: a,
+        }),
+      );
+      if (pred.cash.totalCashUsd >= 0.5) {
+        rows.push({
+          id: `pr-cash:${a}`,
+          kind: "Predict",
+          asset: (
+            <Typography variant="body3" color="common.black">
+              Predict Credit (Polygon Safe)
+            </Typography>
+          ),
+          protocol: "Polymarket",
+          protocolId: "polymarket",
+          href: "/trade-swap/predict",
+          amount: `${formatAmount(pred.cash.totalCashUsd, 2)} USDC`,
+          usd: pred.cash.totalCashUsd,
+          wallet: a,
+        });
+      }
+      return rows;
+    }),
   ];
 
   const allCols: Column<AllRow>[] = [
@@ -390,7 +447,8 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
     ...(multi ? [{ id: "wallet", header: "Wallet", cell: (r: AllRow) => (r.wallet ? <WalletCell address={r.wallet} /> : <Num>All wallets</Num>) }] : []),
   ];
   const allLoading =
-    allRows.length === 0 && (portfolio.assetsLoading || portfolio.positionsLoading || portfolio.lendingLoading || portfolio.vaultsLoading || perps.loading);
+    allRows.length === 0 &&
+    (portfolio.assetsLoading || portfolio.positionsLoading || portfolio.lendingLoading || portfolio.vaultsLoading || perps.loading || predict.loading);
 
   return (
     <Root overflow="hidden" padding={2} mt="1rem" width="100%" sx={{ borderRadius: "0.875rem", ...(height ? { height, display: "flex", flexDirection: "column", flexWrap: "nowrap" } : {}) }}>
@@ -473,6 +531,11 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
       {tab === "perps" && (
         <Box sx={height ? { flex: 1, minHeight: 0, overflowY: "auto", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } } : undefined}>
           <PerpsPositions addresses={portfolio.addresses} />
+        </Box>
+      )}
+      {tab === "predict" && (
+        <Box sx={height ? { flex: 1, minHeight: 0, overflowY: "auto", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } } : undefined}>
+          <PredictPositions addresses={portfolio.addresses} />
         </Box>
       )}
     </Root>

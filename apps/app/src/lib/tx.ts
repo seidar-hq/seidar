@@ -11,7 +11,7 @@ import { refreshBalances, settleBalances } from "@/wallet/useBalances";
 import { invalidateSharedMany, settleShared } from "./useShared";
 import { pushNote } from "@/components/layout/NotificationButton";
 
-const WALLET_CACHE_PREFIXES = ["lend:", "vaults:", "lp:", "xoxno:accounts:", "borrowcap:", "zenex:acct:"];
+const WALLET_CACHE_PREFIXES = ["lend:", "vaults:", "lp:", "xoxno:accounts:", "borrowcap:", "zenex:acct:", "predict:acct:"];
 const MARKET_CACHE_PREFIXES = ["lend:markets", "vaults:list", "pools:", "dexpools:", "vaultdetail:", "poolhist:", "pooltrades:", "clpool:"];
 /** Wallet data keyed without the address up front (only this browser's wallet is in the cache). */
 const WALLET_DATA_PREFIXES = ["clpos:"];
@@ -25,6 +25,7 @@ const CHANGES: Record<string, { wallet: string[]; data?: string[] }> = {
   vault: { wallet: ["vaults:"] },
   liquidity: { wallet: ["lp:"], data: ["clpos:"] },
   perps: { wallet: ["zenex:acct:"] },
+  predict: { wallet: ["predict:acct:"] },
 };
 
 /** How long the wallet's numbers may show "updating" after a transaction (covers the last refresh). */

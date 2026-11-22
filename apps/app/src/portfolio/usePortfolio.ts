@@ -6,6 +6,7 @@ import { registerIcons } from "@/lib/tokens";
 import { useShared, useSharedMany } from "@/lib/useShared";
 import { useBalances, type TokenBalance } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
+import { usePredictPortfolios } from "@/components/predict/usePredict";
 import { DEMO, demo } from "./demo";
 
 // Everything the dashboard shows for the selected portfolio (all wallets or one):
@@ -136,6 +137,7 @@ export function usePortfolio(addresses?: string[]) {
   const ctx = useWallet();
   const portfolioAddresses = addresses ?? ctx.portfolioAddresses;
   const balances = useBalances(portfolioAddresses);
+  const predict = usePredictPortfolios(portfolioAddresses);
   const { byContract } = useTokenCatalogue();
 
   const lending = useSharedMany<LendingResp | null>(
@@ -258,7 +260,10 @@ export function usePortfolio(addresses?: string[]) {
   const suppliedUsd = derived.supplied.reduce((s, r) => s + r.usd, 0);
   const vaultsUsd = derived.vaultRows.reduce((s, r) => s + r.usd, 0);
   const borrowedUsd = derived.borrowed.reduce((s, r) => s + r.usd, 0);
-  const positionsUsd = suppliedUsd + vaultsUsd - borrowedUsd;
+  const predictUsd = DEMO
+    ? 0
+    : portfolioAddresses.reduce((s, a) => s + (predict.byAddress[`predict:acct:${a}`]?.totals.totalEquityUsd ?? 0), 0);
+  const positionsUsd = suppliedUsd + vaultsUsd + predictUsd - borrowedUsd;
 
   // Net exposure per asset: what moves the portfolio when that asset's price moves.
   const rawExposures = useMemo(() => {
@@ -324,6 +329,7 @@ export function usePortfolio(addresses?: string[]) {
     positionsLoading,
     vaultsLoading: DEMO ? false : vaults.loading,
     lpLoading: DEMO ? false : lps.loading,
+    predictLoading: DEMO ? false : predict.loading,
     // Updating after a transaction: the numbers are about to change (shown with the loading shimmer).
     assetsRefreshing: balances.refreshing,
     lendingRefreshing: !DEMO && lending.refreshing,
