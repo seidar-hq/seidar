@@ -9,14 +9,15 @@
 // Index -> address and name/symbol are immutable, persisted in
 // defindex_vaults so a refresh only re-reads balances.
 
-import { cacheSet, withCache } from "@seidar/cache";
+import { cacheGet, cacheGetEntry, cacheSet, runInBackground, withCache } from "@seidar/cache";
 
 const CATALOG_KEY = "vaults:defindex:catalog:v1";
+const INDEX_KEY = "vaults:defindex:index:v1";
 import { ensureSchema, getPool } from "./db.js";
 import { mapLimit, sorobanView } from "./rpc.js";
 import { tokenMetas } from "./token-meta.js";
 import { pricesByContract } from "./contract-price.js";
-import { DEFINDEX_FACTORY, defindexGet, defindexKey } from "./vaults.js";
+import { DEFINDEX_FACTORY, defindexGet, defindexKey, type EarnPosition } from "./vaults.js";
 
 export interface DfStrategy {
   address: string;
@@ -62,6 +63,10 @@ function shortName(name: string): string {
 }
 
 async function loadIndex(): Promise<{ index: number; address: string; name: string; symbol: string }[]> {
+  if (memIndex.size === 0) {
+    const cached = await cacheGet<{ index: number; address: string; name: string; symbol: string }[]>(INDEX_KEY).catch(() => null);
+    for (const r of cached ?? []) memIndex.set(r.index, { address: r.address, name: r.name, symbol: r.symbol });
+  }
   const total = Number(await sorobanView(DEFINDEX_FACTORY, "total_vaults"));
   if (!Number.isInteger(total) || total < 0) throw new Error("factory total_vaults unreadable");
   let db = false;
@@ -102,10 +107,12 @@ async function loadIndex(): Promise<{ index: number; address: string; name: stri
       console.error(`[defindex] index ${i}: ${String(e instanceof Error ? e.message : e).slice(0, 120)}`);
     }
   });
-  return [...memIndex.entries()]
+  const out = [...memIndex.entries()]
     .filter(([i]) => i < total)
     .sort((a, b) => a[0] - b[0])
     .map(([index, r]) => ({ index, ...r }));
+  await cacheSet(INDEX_KEY, out, 60 * 60_000, 24 * 60 * 60_000).catch(() => {});
+  return out;
 }
 
 const big = (v: unknown): bigint => {
@@ -281,4 +288,91 @@ export async function defindexCatalog(fresh = false): Promise<{
   const v = out.value as { vaults: DfVault[]; total: number; failed: number } | null;
   if (!v) return { vaults: [], total: 0, failed: 0, stale: true };
   return { ...v, stale: out.stale || undefined };
+}
+
+/**
+ * Fast user positions across all DeFindex vaults: uses the cached catalogue when warm, otherwise
+ * checks share balances directly across the lightweight vault index in a single batched ledger read
+ * and reads vault reserves/prices only for vaults the user actually holds.
+ */
+export async function defindexUserPositions(address: string): Promise<EarnPosition[]> {
+  const { balancesOf } = await import("./lp-positions.js");
+  const entry = await cacheGetEntry<{ vaults: DfVault[] }>(CATALOG_KEY);
+  if (entry?.value?.vaults?.length) {
+    if (Date.now() - entry.at >= 10 * 60_000) runInBackground(defindexCatalog());
+    const funded = entry.value.vaults.filter((v) => v.totalSupply !== "0");
+    const held = await balancesOf(address, funded.map((v) => v.address));
+    const positions: EarnPosition[] = [];
+    for (const v of funded) {
+      const shares = held.get(v.address) ?? 0n;
+      if (shares <= 0n) continue;
+      const supply = BigInt(v.totalSupply);
+      positions.push({
+        protocol: "defindex",
+        vault: v.address,
+        name: v.name,
+        shares: shares.toString(),
+        underlying: v.legs.map((l) => ({
+          asset: l.asset,
+          code: l.code,
+          amount: supply > 0n ? ((BigInt(l.totalBase) * shares) / supply).toString() : "0",
+        })),
+        valueUsd: v.legs.some((l) => l.priceUsd == null && BigInt(l.totalBase) > 0n)
+          ? null
+          : v.legs.reduce((s, l) => {
+              const amt = supply > 0n ? (BigInt(l.totalBase) * shares) / supply : 0n;
+              return s + (Number(amt) / 10 ** l.decimals) * (l.priceUsd ?? 0);
+            }, 0),
+      });
+    }
+    return positions;
+  }
+
+  runInBackground(defindexCatalog());
+  const index = (await cacheGet<{ index: number; address: string; name: string; symbol: string }[]>(INDEX_KEY)) ?? (await loadIndex());
+  const held = await balancesOf(address, index.map((v) => v.address));
+  const hitVaults = index.filter((v) => (held.get(v.address) ?? 0n) > 0n);
+  if (hitVaults.length === 0) return [];
+
+  const rows = (
+    await mapLimit(hitVaults, 4, async (v) => {
+      try {
+        return { v, r: await readVault(v) };
+      } catch {
+        return null;
+      }
+    })
+  ).filter((x): x is NonNullable<typeof x> => x !== null);
+  if (rows.length === 0) return [];
+
+  const assetIds = [
+    ...new Set(rows.flatMap((x) => x.r.funds.map((f) => (typeof f?.asset === "string" ? f.asset : "")).filter(Boolean))),
+  ];
+  const [metas, { prices }] = await Promise.all([tokenMetas(assetIds), pricesByContract(assetIds)]);
+
+  return rows.map(({ v, r }) => {
+    const shares = held.get(v.address) ?? 0n;
+    const supply = r.supply;
+    const legs = r.funds
+      .map((f) => {
+        const asset = typeof f?.asset === "string" ? f.asset : "";
+        if (!asset) return null;
+        const m = metas[asset];
+        const dec = m?.decimals ?? 7;
+        const total = big(f.total_amount);
+        const amt = supply > 0n ? (total * shares) / supply : 0n;
+        return { asset, code: m?.code ?? asset.slice(0, 4), decimals: dec, totalBase: total, amt, px: prices[asset] ?? null };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+    return {
+      protocol: "defindex",
+      vault: v.address,
+      name: v.name,
+      shares: shares.toString(),
+      underlying: legs.map((l) => ({ asset: l.asset, code: l.code, amount: l.amt.toString() })),
+      valueUsd: legs.some((l) => l.px == null && l.totalBase > 0n)
+        ? null
+        : legs.reduce((s, l) => s + toTokens(l.amt, l.decimals) * (l.px ?? 0), 0),
+    };
+  });
 }

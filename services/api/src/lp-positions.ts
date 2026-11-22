@@ -10,7 +10,7 @@
 // amounts, plus Aqua's pending AQUA rewards. Sushi V3 positions are NFTs and
 // stay on Sushi's app.
 
-import { cacheGet, cacheSet } from "@seidar/cache";
+import { cacheGet, cacheSet, KEYS, runInBackground } from "@seidar/cache";
 import { getDexPools, type DexPoolRow } from "./dex.js";
 import { lpPosition } from "./dex-liquidity.js";
 import { livePrices } from "./prices.js";
@@ -123,139 +123,172 @@ export async function balancesOf(holder: string, tokens: string[]): Promise<Map<
   return out;
 }
 
+/** Pool rows without waiting on slow activity/APY scans; kicks off background warm on cold cache. */
+async function dexRowsFast(venue: Venue, notes: string[]): Promise<DexPoolRow[]> {
+  const cached = await cacheGet<{ rows?: DexPoolRow[] }>(KEYS.pool(`dex-${venue}-v5`));
+  if (cached?.rows?.length) return cached.rows;
+  const job = getDexPools(venue);
+  runInBackground(job);
+  const timeout = Symbol("timeout");
+  const res = await Promise.race([job, new Promise<typeof timeout>((r) => setTimeout(() => r(timeout), 10_000))]);
+  if (res === timeout) {
+    notes.push(`${venue} pools warming in background.`);
+    return [];
+  }
+  return res.rows;
+}
+
 export async function getLpPositions(address: string) {
   if (!isAddr(address)) return { status: 400, body: { ok: false, error: "address required" } };
   const { isTestnet } = await import("./net.js");
   if (isTestnet()) return { status: 200, body: { ok: true, positions: [], notes: ["DEX pools are mainnet only."] } };
   try {
     const notes: string[] = [];
-    const held: { venue: Venue; row: DexPoolRow; share: string }[] = [];
-    for (const venue of VENUES) {
-      const { rows } = await getDexPools(venue);
-      if (!rows.length) continue;
-      const shares = await shareTokens(venue, rows);
-      const bals = await balancesOf(address, [...shares.values()]);
-      for (const row of rows) {
-        const share = shares.get(row.address);
-        if (share && bals.has(share)) held.push({ venue, row, share });
-      }
-    }
-    const legs = await mapLimit(held, 4, async (h) => {
-      const p = await lpPosition({ protocol: h.venue, pool: h.row.address, address });
-      if (!p.body.ok) return null;
-      const b = p.body as { tokens: string[]; shares: string; totalShares: string; underlying: string[]; rewards?: string | null };
-      const reward = h.venue === "aqua" && b.rewards != null ? BigInt(b.rewards) : null;
-      return { ...h, ...b, reward };
-    });
-    const live = legs.filter((l): l is NonNullable<typeof l> => !!l && BigInt(l.shares) > 0n);
-    const contracts = [...new Set(live.flatMap((l) => l.tokens))];
-    const metas = contracts.length ? await tokenMetas(contracts) : {};
-    const codes = [...new Set([...contracts.map((c) => metas[c]?.code).filter(Boolean), "AQUA"])] as string[];
-    const { prices } = await livePrices(codes);
-    const positions: LpPosition[] = live.map((l) => {
-      const underlying = l.tokens.map((c, i) => {
-        const m = metas[c];
-        return { contract: c, code: m?.code ?? c.slice(0, 4), amount: Number(BigInt(l.underlying[i] ?? "0")) / 10 ** (m?.decimals ?? 7) };
+    const positions: LpPosition[] = [];
+
+    const runStandard = async () => {
+      const venueHeld = await Promise.all(
+        VENUES.map(async (venue) => {
+          const rows = await dexRowsFast(venue, notes);
+          if (!rows.length) return [] as { venue: Venue; row: DexPoolRow; share: string }[];
+          const shares = await shareTokens(venue, rows);
+          const bals = await balancesOf(address, [...shares.values()]);
+          const hits: { venue: Venue; row: DexPoolRow; share: string }[] = [];
+          for (const row of rows) {
+            const share = shares.get(row.address);
+            if (share && bals.has(share)) hits.push({ venue, row, share });
+          }
+          return hits;
+        }),
+      );
+      const held = venueHeld.flat();
+      if (held.length === 0) return;
+
+      const legs = await mapLimit(held, 4, async (h) => {
+        const p = await lpPosition({ protocol: h.venue, pool: h.row.address, address });
+        if (!p.body.ok) return null;
+        const b = p.body as { tokens: string[]; shares: string; totalShares: string; underlying: string[]; rewards?: string | null };
+        const reward = h.venue === "aqua" && b.rewards != null ? BigInt(b.rewards) : null;
+        return { ...h, ...b, reward };
       });
-      const priced = underlying.every((u) => prices[u.code.toUpperCase()] != null || u.amount === 0);
-      const total = BigInt(l.totalShares);
-      const aquaPx = prices.AQUA ?? null;
-      const rewardAmt = l.reward != null ? Number(l.reward) / 1e7 : null;
-      return {
-        protocol: l.venue,
-        pool: l.row.address,
-        pair: l.row.pair,
-        poolType: l.row.poolType,
-        feeBps: l.row.feeBps,
-        shareToken: l.share,
-        shares: l.shares,
-        totalShares: l.totalShares,
-        underlying,
-        valueUsd: priced ? underlying.reduce((s, u) => s + u.amount * (prices[u.code.toUpperCase()] ?? 0), 0) : null,
-        sharePct: total > 0n ? (Number(BigInt(l.shares)) / Number(total)) * 100 : null,
-        rewards:
-          l.venue === "aqua"
-            ? rewardAmt != null
-              ? { code: "AQUA" as const, amount: rewardAmt, usd: aquaPx != null ? rewardAmt * aquaPx : null }
-              : null
-            : undefined,
-      };
-    });
-    // Aqua concentrated pools hold ranges, not share tokens: one snapshot
-    // read per funded pool, full range details only where the account has some.
-    try {
-      const { rows: aquaRows } = await getDexPools("aqua");
-      const cl = aquaRows.filter((r) => r.poolType === "concentrated" && (r.tvlUsd ?? 0) >= 100);
-      const sdk = await import("@stellar/stellar-sdk");
-      const who = sdk.Address.fromString(address).toScVal();
-      const { clPositions } = await import("./aqua-cl.js");
-      const hits = await mapLimit(cl, 4, async (r) => {
-        try {
-          const snap = (await sorobanView(r.address, "get_user_position_snapshot", [who])) as { ranges?: unknown[] };
-          if (!snap?.ranges?.length) return null;
-          const res = await clPositions(r.address, address);
-          return res.body.ok ? { row: r, body: res.body as unknown as ClBody } : null;
-        } catch {
-          return null;
-        }
-      });
-      const clCodes = new Set<string>();
-      for (const h of hits) if (h) h.body.codes.forEach((c: string) => clCodes.add(c));
-      const { prices: clPx } = clCodes.size ? await livePrices([...clCodes, "AQUA"]) : { prices: prices };
-      for (const h of hits) {
-        if (!h || !h.body.positions.length) continue;
-        const b = h.body;
-        const sum = [0, 1].map((k) => b.positions.reduce((t: number, p: { amounts: string[] }) => t + Number(p.amounts[k] ?? 0), 0) / 10 ** b.decimals[k]);
-        const underlying = b.tokens.map((c: string, k: number) => ({ contract: c, code: b.codes[k], amount: sum[k] ?? 0 }));
-        const priced = underlying.every((u: { code: string; amount: number }) => clPx[u.code.toUpperCase()] != null || u.amount === 0);
-        const rewardAmt = b.rewards != null ? Number(b.rewards) / 1e7 : null;
-        const liq = b.positions.reduce((t: bigint, p: { liquidity: string }) => t + BigInt(p.liquidity), 0n);
+      const live = legs.filter((l): l is NonNullable<typeof l> => !!l && BigInt(l.shares) > 0n);
+      if (live.length === 0) return;
+
+      const contracts = [...new Set(live.flatMap((l) => l.tokens))];
+      const metas = contracts.length ? await tokenMetas(contracts) : {};
+      const codes = [...new Set([...contracts.map((c) => metas[c]?.code).filter(Boolean), "AQUA"])] as string[];
+      const { prices } = codes.length ? await livePrices(codes) : { prices: {} as Record<string, number | null> };
+      for (const l of live) {
+        const underlying = l.tokens.map((c, i) => {
+          const m = metas[c];
+          return { contract: c, code: m?.code ?? c.slice(0, 4), amount: Number(BigInt(l.underlying[i] ?? "0")) / 10 ** (m?.decimals ?? 7) };
+        });
+        const priced = underlying.every((u) => prices[u.code.toUpperCase()] != null || u.amount === 0);
+        const total = BigInt(l.totalShares);
+        const aquaPx = prices.AQUA ?? null;
+        const rewardAmt = l.reward != null ? Number(l.reward) / 1e7 : null;
         positions.push({
-          protocol: "aqua",
-          pool: h.row.address,
-          pair: h.row.pair,
-          poolType: "concentrated",
-          feeBps: h.row.feeBps,
-          shareToken: h.row.address,
-          shares: liq.toString(),
-          totalShares: "0",
+          protocol: l.venue,
+          pool: l.row.address,
+          pair: l.row.pair,
+          poolType: l.row.poolType,
+          feeBps: l.row.feeBps,
+          shareToken: l.share,
+          shares: l.shares,
+          totalShares: l.totalShares,
           underlying,
-          valueUsd: priced ? underlying.reduce((t: number, u: { code: string; amount: number }) => t + u.amount * (clPx[u.code.toUpperCase()] ?? 0), 0) : null,
-          sharePct: null,
-          rewards: rewardAmt != null ? { code: "AQUA", amount: rewardAmt, usd: clPx.AQUA != null ? rewardAmt * clPx.AQUA : null } : null,
-          ranges: b.positions.map((p: { priceLower: number; priceUpper: number; inRange: boolean }) => ({ priceLower: p.priceLower, priceUpper: p.priceUpper, inRange: p.inRange })),
+          valueUsd: priced ? underlying.reduce((s, u) => s + u.amount * (prices[u.code.toUpperCase()] ?? 0), 0) : null,
+          sharePct: total > 0n ? (Number(BigInt(l.shares)) / Number(total)) * 100 : null,
+          rewards:
+            l.venue === "aqua"
+              ? rewardAmt != null
+                ? { code: "AQUA" as const, amount: rewardAmt, usd: aquaPx != null ? rewardAmt * aquaPx : null }
+                : null
+              : undefined,
         });
       }
-    } catch {
-      notes.push("Aqua concentrated ranges couldn't be read right now.");
-    }
-    // Sushi V3: position NFTs from the position manager, grouped per pool.
-    try {
-      const { sushiAllPositions } = await import("./sushi-cl.js");
-      const sushi = await sushiAllPositions(address);
-      const byPool = new Map<string, typeof sushi>();
-      for (const p of sushi) byPool.set(p.pool, [...(byPool.get(p.pool) ?? []), p]);
-      for (const [pool, ps] of byPool) {
-        const legs = ps[0].underlying.map((u, i) => ({ ...u, amount: ps.reduce((s, p) => s + p.underlying[i].amount, 0) }));
-        const priced = ps.every((p) => p.valueUsd != null);
-        positions.push({
-          protocol: "sushi" as Venue,
-          pool,
-          pair: ps[0].codes.join("/"),
-          poolType: "concentrated",
-          feeBps: ps[0].feeBps,
-          shareToken: pool,
-          shares: ps.reduce((s, p) => s + BigInt(p.liquidity), 0n).toString(),
-          totalShares: "0",
-          underlying: legs,
-          valueUsd: priced ? ps.reduce((s, p) => s + (p.valueUsd ?? 0), 0) : null,
-          sharePct: null,
-          ranges: ps.map((p) => ({ priceLower: p.priceLower, priceUpper: p.priceUpper, inRange: p.inRange })),
+    };
+
+    const runAquaCl = async () => {
+      try {
+        const aquaRows = await dexRowsFast("aqua", notes);
+        const cl = aquaRows.filter((r) => r.poolType === "concentrated" && (r.tvlUsd ?? 0) >= 100);
+        if (cl.length === 0) return;
+        const sdk = await import("@stellar/stellar-sdk");
+        const who = sdk.Address.fromString(address).toScVal();
+        const { clPositions } = await import("./aqua-cl.js");
+        const hits = await mapLimit(cl, 4, async (r) => {
+          try {
+            const snap = (await sorobanView(r.address, "get_user_position_snapshot", [who])) as { ranges?: unknown[] };
+            if (!snap?.ranges?.length) return null;
+            const res = await clPositions(r.address, address);
+            return res.body.ok ? { row: r, body: res.body as unknown as ClBody } : null;
+          } catch {
+            return null;
+          }
         });
+        const clCodes = new Set<string>();
+        for (const h of hits) if (h) h.body.codes.forEach((c: string) => clCodes.add(c));
+        const { prices: clPx } = clCodes.size ? await livePrices([...clCodes, "AQUA"]) : { prices: {} as Record<string, number | null> };
+        for (const h of hits) {
+          if (!h || !h.body.positions.length) continue;
+          const b = h.body;
+          const sum = [0, 1].map((k) => b.positions.reduce((t: number, p: { amounts: string[] }) => t + Number(p.amounts[k] ?? 0), 0) / 10 ** b.decimals[k]);
+          const underlying = b.tokens.map((c: string, k: number) => ({ contract: c, code: b.codes[k], amount: sum[k] ?? 0 }));
+          const priced = underlying.every((u: { code: string; amount: number }) => clPx[u.code.toUpperCase()] != null || u.amount === 0);
+          const rewardAmt = b.rewards != null ? Number(b.rewards) / 1e7 : null;
+          const liq = b.positions.reduce((t: bigint, p: { liquidity: string }) => t + BigInt(p.liquidity), 0n);
+          positions.push({
+            protocol: "aqua",
+            pool: h.row.address,
+            pair: h.row.pair,
+            poolType: "concentrated",
+            feeBps: h.row.feeBps,
+            shareToken: h.row.address,
+            shares: liq.toString(),
+            totalShares: "0",
+            underlying,
+            valueUsd: priced ? underlying.reduce((t: number, u: { code: string; amount: number }) => t + u.amount * (clPx[u.code.toUpperCase()] ?? 0), 0) : null,
+            sharePct: null,
+            rewards: rewardAmt != null ? { code: "AQUA", amount: rewardAmt, usd: clPx.AQUA != null ? rewardAmt * clPx.AQUA : null } : null,
+            ranges: b.positions.map((p: { priceLower: number; priceUpper: number; inRange: boolean }) => ({ priceLower: p.priceLower, priceUpper: p.priceUpper, inRange: p.inRange })),
+          });
+        }
+      } catch {
+        notes.push("Aqua concentrated ranges couldn't be read right now.");
       }
-    } catch {
-      notes.push("Sushi positions couldn't be read right now.");
-    }
+    };
+
+    const runSushi = async () => {
+      try {
+        const { sushiAllPositions } = await import("./sushi-cl.js");
+        const sushi = await sushiAllPositions(address);
+        const byPool = new Map<string, typeof sushi>();
+        for (const p of sushi) byPool.set(p.pool, [...(byPool.get(p.pool) ?? []), p]);
+        for (const [pool, ps] of byPool) {
+          const legs = ps[0].underlying.map((u, i) => ({ ...u, amount: ps.reduce((s, p) => s + p.underlying[i].amount, 0) }));
+          const priced = ps.every((p) => p.valueUsd != null);
+          positions.push({
+            protocol: "sushi" as Venue,
+            pool,
+            pair: ps[0].codes.join("/"),
+            poolType: "concentrated",
+            feeBps: ps[0].feeBps,
+            shareToken: pool,
+            shares: ps.reduce((s, p) => s + BigInt(p.liquidity), 0n).toString(),
+            totalShares: "0",
+            underlying: legs,
+            valueUsd: priced ? ps.reduce((s, p) => s + (p.valueUsd ?? 0), 0) : null,
+            sharePct: null,
+            ranges: ps.map((p) => ({ priceLower: p.priceLower, priceUpper: p.priceUpper, inRange: p.inRange })),
+          });
+        }
+      } catch {
+        notes.push("Sushi positions couldn't be read right now.");
+      }
+    };
+
+    await Promise.all([runStandard(), runAquaCl(), runSushi()]);
     positions.sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0));
     return { status: 200, body: { ok: true, positions, notes, aquaToken: AQUA_TOKEN } };
   } catch (e) {

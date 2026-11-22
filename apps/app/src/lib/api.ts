@@ -122,9 +122,9 @@ export async function apiJson<T>(input: string, init?: RequestInit, timeoutMs = 
  * A scan that is still warming after every try resolves to null (not loaded yet), never to its
  * empty placeholder, which would read as "no positions".
  */
-export async function apiJsonWarm<T>(input: string, tries = 12, waitMs = 6_000): Promise<T | null> {
+export async function apiJsonWarm<T>(input: string, tries = 8, waitMs = 3_000): Promise<T | null> {
   for (let i = 0; i < tries; i++) {
-    const r = await apiJson<T>(input);
+    const r = await apiJson<T>(input, undefined, 20_000);
     if (!(r as { warming?: boolean } | null)?.warming) return r;
     await new Promise((res) => setTimeout(res, waitMs));
   }

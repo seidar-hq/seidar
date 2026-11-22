@@ -195,30 +195,68 @@ export async function sentoraDetail(address: string) {
 }
 
 /** Positions for an owner in the EarnPosition shape. */
-export async function sentoraPositions(owner: string, prices: Record<string, number | null | undefined>) {
-  const out = await Promise.all(
-    SENTORA_VAULTS.map(async (v) => {
-      const base = await sentoraPrincipal(v.address, owner);
-      if (base <= 0n) return null;
-      const amount = Number(base) / 10 ** DECIMALS;
-      const px = prices[v.code] ?? (v.code === "PYUSD" || v.code === "USDC" ? 1 : null);
-      return {
+export async function sentoraPositions(owner: string, prices?: Record<string, number | null | undefined>) {
+  const { sdk } = await server();
+  const { withRpc } = await import("./rpc.js");
+  const ownerVal = new sdk.Address(owner).toScVal();
+  const keyFor = (vault: string, sym: string) =>
+    sdk.xdr.LedgerKey.contractData(
+      new sdk.xdr.LedgerKeyContractData({
+        contract: sdk.Address.fromString(vault).toScAddress(),
+        key: sdk.xdr.ScVal.scvVec([sdk.xdr.ScVal.scvSymbol(sym), ownerVal]),
+        durability: sdk.xdr.ContractDataDurability.persistent(),
+      }),
+    );
+
+  const depositKeys = SENTORA_VAULTS.map((v) => keyFor(v.address, "Deposit"));
+  const shareKeys = SENTORA_SHARE_VAULTS.map((v) => keyFor(v.address, "Balance"));
+  const res = await withRpc((rpc) => rpc.getLedgerEntries(...depositKeys, ...shareKeys));
+
+  const deposits = new Map<string, bigint>();
+  const shareBals = new Map<string, bigint>();
+  const principalSet = new Set<string>(SENTORA_VAULTS.map((v) => v.address));
+
+  for (const e of res.entries ?? []) {
+    const d = e.val.contractData();
+    const contract = sdk.Address.fromScAddress(d.contract()).toString();
+    const raw = sdk.scValToNative(d.val()) as unknown;
+    if (principalSet.has(contract)) {
+      const rec = raw as { amount?: bigint | string } | null;
+      const amt = BigInt(String(rec?.amount ?? 0));
+      if (amt > 0n) deposits.set(contract, amt);
+    } else {
+      const amt = typeof raw === "bigint" ? raw : (raw as { amount?: unknown })?.amount;
+      if (typeof amt === "bigint" && amt > 0n) shareBals.set(contract, amt);
+    }
+  }
+
+  if (deposits.size === 0 && shareBals.size === 0) return [];
+
+  const pxMap = prices ?? (await (await import("./prices.js")).livePrices(["XLM", "USDC", "PYUSD"])).prices;
+  const out = SENTORA_VAULTS.flatMap((v) => {
+    const base = deposits.get(v.address) ?? 0n;
+    if (base <= 0n) return [];
+    const amount = Number(base) / 10 ** DECIMALS;
+    const px = pxMap[v.code] ?? (v.code === "PYUSD" || v.code === "USDC" ? 1 : null);
+    return [
+      {
         protocol: "sentora",
         vault: v.address,
         name: `Sentora ${v.code}`,
         shares: base.toString(),
         underlying: [{ asset: v.asset, code: v.code, amount: base.toString() }],
         valueUsd: px != null ? amount * px : null,
-      };
-    }),
-  );
+      },
+    ];
+  });
+
   const shares = await Promise.all(
     SENTORA_SHARE_VAULTS.map(async (v) => {
-      const n = await shareBalance(v.address, owner).catch(() => 0n);
+      const n = shareBals.get(v.address) ?? 0n;
       if (n <= 0n) return null;
       const s = await shareState(v);
       const base = s.supply > 0n ? (s.assets * n) / s.supply : 0n;
-      const px = prices[v.code] ?? (v.code === "USDC" ? 1 : null);
+      const px = pxMap[v.code] ?? (v.code === "USDC" ? 1 : null);
       return {
         protocol: "sentora",
         vault: v.address,

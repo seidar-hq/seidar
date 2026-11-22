@@ -469,12 +469,7 @@ export default function PortfolioBalance({ portfolio }: { portfolio: Portfolio }
     return fallbackPerf;
   }, [tab, timelineSeries, view, fallbackPerf]);
   const activeView: View = tab === "performer" ? "all" : view;
-  const dataLoading =
-    activeView === "assets"
-      ? portfolio.assetsLoading
-      : activeView === "positions"
-        ? portfolio.positionsLoading
-        : portfolio.assetsLoading || portfolio.positionsLoading;
+  const dataLoading = activeView === "positions" ? portfolio.positionsLoading : portfolio.assetsLoading;
   const headlineUsd =
     activeView === "assets"
       ? portfolio.totals.assetsUsd
@@ -585,7 +580,7 @@ export default function PortfolioBalance({ portfolio }: { portfolio: Portfolio }
           range={timelineRange}
           onRangeChange={setTimelineRange}
           series={timelineSeries}
-          loading={seriesLoading}
+          loading={seriesLoading || (view === "all" && portfolio.positionsLoading)}
           dataLoading={dataLoading}
         />
       )}

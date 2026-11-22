@@ -200,8 +200,6 @@ export default function ProfileHeader({
   const canFollow = !own && Boolean(address) && activeWallet?.address !== address;
   const follow = useFollow(canFollow ? address : null);
 
-  const loading = portfolio.assetsLoading || portfolio.positionsLoading;
-
   const joined = info?.created ? new Date(info.created).toLocaleDateString([], { month: "short", year: "numeric" }) : null;
   const name = profile.name ?? info?.label ?? (address ? defaultWalletName(address) : "Wallet");
 
@@ -263,7 +261,7 @@ export default function ProfileHeader({
         <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: { xs: "0.75rem", sm: "1.5rem" }, rowGap: "0.75rem", pb: "0.25rem", width: { xs: "100%", sm: "auto" }, justifyContent: { xs: "space-between", sm: "flex-end" } }}>
           <Stat
             value={
-              <Shimmer on={loading} width="4.25rem" height="1.5rem">
+              <Shimmer on={portfolio.assetsLoading} width="4.25rem" height="1.5rem">
                 {formatUsd(portfolio.totals.totalUsd)}
               </Shimmer>
             }
@@ -271,7 +269,7 @@ export default function ProfileHeader({
           />
           <Stat
             value={
-              <Shimmer on={loading} width="3.75rem" height="1.5rem">
+              <Shimmer on={portfolio.positionsLoading} width="3.75rem" height="1.5rem">
                 {formatUsd(portfolio.totals.positionsUsd)}
               </Shimmer>
             }

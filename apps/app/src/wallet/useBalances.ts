@@ -63,18 +63,20 @@ async function fetchWallet(address: string): Promise<WalletBalances> {
   const unpriced = codes.length > 0 && !p?.prices;
   // The price feed misses some listed assets (e.g. BLND): use the last Horizon market price instead.
   const fallback: Record<string, number> = {};
-  await Promise.all(
-    rows
-      .filter((r) => r.listed !== false && r.issuer && p?.prices?.[r.code] == null)
-      .slice(0, 10)
-      .map(async (r) => {
-        const c = await apiJson<{ ok?: boolean; points?: { px: number }[] }>(
-          `/api/prices/chart?asset=${encodeURIComponent(`${r.code}:${r.issuer}`)}&range=1d`,
-        );
-        const last = c?.ok ? c.points?.[c.points.length - 1]?.px : undefined;
-        if (last) fallback[`${r.code}:${r.issuer}`] = last;
-      }),
-  );
+  if (p?.prices) {
+    await Promise.all(
+      rows
+        .filter((r) => r.listed !== false && r.issuer && p.prices?.[r.code] == null)
+        .slice(0, 10)
+        .map(async (r) => {
+          const c = await apiJson<{ ok?: boolean; points?: { px: number }[] }>(
+            `/api/prices/chart?asset=${encodeURIComponent(`${r.code}:${r.issuer}`)}&range=1d`,
+          );
+          const last = c?.ok ? c.points?.[c.points.length - 1]?.px : undefined;
+          if (last) fallback[`${r.code}:${r.issuer}`] = last;
+        }),
+    );
+  }
   const tokens: TokenBalance[] = rows
     .map((r) => {
       const listed = r.listed !== false;

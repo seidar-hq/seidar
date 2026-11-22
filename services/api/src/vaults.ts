@@ -343,93 +343,63 @@ export async function getVaultPositions(address: string) {
   const positions: EarnPosition[] = [];
   const notes: string[] = [];
 
-  // DeFindex: share balance on every funded vault of the on-chain catalogue
-  // (not only the API's curated list); underlying is pro-rata per asset leg.
-  try {
-    const { defindexCatalog } = await import("./defindex-catalog.js");
-    const { mapLimit } = await import("./rpc.js");
-    const sdk = await import("@stellar/stellar-sdk");
-    const cat = await defindexCatalog();
-    const funded = cat.vaults.filter((v) => v.totalSupply !== "0");
-    // Vault shares are standard tokens: one batched ledger read per 100
-    // vaults (a balance() simulation per vault took ~55s for the catalogue).
-    const { balancesOf } = await import("./lp-positions.js");
-    const held = await balancesOf(address, funded.map((v) => v.address));
-    const bals = funded.map((v) => held.get(v.address) ?? BigInt(0));
-    funded.forEach((v, i) => {
-      const shares = bals[i];
-      if (shares <= BigInt(0)) return;
-      const supply = BigInt(v.totalSupply);
-      positions.push({
-        protocol: "defindex",
-        vault: v.address,
-        name: v.name,
-        shares: shares.toString(),
-        underlying: v.legs.map((l) => ({
-          asset: l.asset,
-          code: l.code,
-          amount: supply > BigInt(0) ? ((BigInt(l.totalBase) * shares) / supply).toString() : "0",
-        })),
-        valueUsd: v.legs.some((l) => l.priceUsd == null && BigInt(l.totalBase) > BigInt(0))
-          ? null
-          : v.legs.reduce((s, l) => {
-              const amt = supply > BigInt(0) ? (BigInt(l.totalBase) * shares) / supply : BigInt(0);
-              return s + (Number(amt) / 10 ** l.decimals) * (l.priceUsd ?? 0);
-            }, 0),
-      });
-    });
-  } catch {
-    notes.push("defindex balances unreachable");
-  }
+  const runDefindex = async () => {
+    try {
+      const { defindexUserPositions } = await import("./defindex-catalog.js");
+      positions.push(...(await defindexUserPositions(address)));
+    } catch {
+      notes.push("defindex balances unreachable");
+    }
+  };
 
-  try {
-    const sdk = await import("@stellar/stellar-sdk");
-    for (const v of UPSHIFT_VAULTS) {
-      try {
-        const bal = (await sorobanView(v.address, "balance", [
-          sdk.Address.fromString(address).toScVal(),
-        ])) as unknown;
-        const n =
-          typeof bal === "bigint"
-            ? bal
-            : typeof bal === "number"
-              ? BigInt(Math.floor(bal))
-              : typeof bal === "string" && /^\d+$/.test(bal)
-                ? BigInt(bal)
-                : BigInt(0);
-        if (n > BigInt(0)) {
-          // Underlying = shares x total_assets / total_supply (ERC-4626 style).
+  const runUpshift = async () => {
+    try {
+      const { balancesOf } = await import("./lp-positions.js");
+      const held = await balancesOf(
+        address,
+        UPSHIFT_VAULTS.map((v) => v.address),
+      );
+      const hitVaults = UPSHIFT_VAULTS.filter((v) => (held.get(v.address) ?? 0n) > 0n);
+      if (hitVaults.length === 0) return;
+
+      const { livePrices } = await import("./prices.js");
+      const { prices } = await livePrices([...new Set(hitVaults.map((v) => v.assetCode))]).catch(() => ({
+        prices: {} as Record<string, number | null>,
+      }));
+      await Promise.all(
+        hitVaults.map(async (v) => {
+          const n = held.get(v.address) ?? 0n;
+          if (n <= 0n) return;
           let underlying: { asset: string; code?: string; amount: string }[] = [];
           let valueUsd: number | null = null;
           try {
             const [ta, ts] = await Promise.all([sorobanView(v.address, "total_assets"), sorobanView(v.address, "total_supply")]);
             const supplyN = BigInt(String(ts));
-            const amt = supplyN > BigInt(0) ? (BigInt(String(ta)) * n) / supplyN : BigInt(0);
+            const amt = supplyN > 0n ? (BigInt(String(ta)) * n) / supplyN : 0n;
             underlying = [{ asset: v.asset, code: v.assetCode, amount: amt.toString() }];
-            const { livePrices } = await import("./prices.js");
-            const px = (await livePrices([v.assetCode])).prices[v.assetCode] ?? (v.assetCode === "USDC" ? 1 : null);
+            const px = prices[v.assetCode] ?? (v.assetCode === "USDC" ? 1 : null);
             valueUsd = px != null ? (Number(amt) / 10 ** v.assetDecimals) * px : null;
           } catch {
             /* shares still shown */
           }
           positions.push({ protocol: "upshift", vault: v.address, name: v.name, shares: n.toString(), underlying, valueUsd });
-        }
-      } catch {
-        /* skip one vault */
-      }
+        }),
+      );
+    } catch {
+      notes.push("upshift balances unreachable");
     }
-  } catch {
-    notes.push("upshift balances unreachable");
-  }
+  };
 
-  try {
-    const { sentoraPositions } = await import("./sentora.js");
-    const { livePrices } = await import("./prices.js");
-    const { prices } = await livePrices(["XLM", "USDC", "PYUSD"]);
-    positions.push(...(await sentoraPositions(address, prices)));
-  } catch {
-    notes.push("sentora balances unreachable");
-  }
+  const runSentora = async () => {
+    try {
+      const { sentoraPositions } = await import("./sentora.js");
+      positions.push(...(await sentoraPositions(address)));
+    } catch {
+      notes.push("sentora balances unreachable");
+    }
+  };
+
+  await Promise.all([runDefindex(), runUpshift(), runSentora()]);
 
   return { status: 200, body: { ok: true, positions, notes } };
 }

@@ -7,11 +7,17 @@ import { PoolV2, PoolUser, PositionsEstimate } from "@blend-capital/blend-sdk";
 import { livePrices } from "./prices.js";
 import { PINNED_POOLS } from "./pools.js";
 import { isTestnet, networkPassphrase, TESTNET } from "./net.js";
-import { retryable, rpcUrl, rpcUrls, sorobanView as sharedView } from "./rpc.js";
+import { retryable, rpcUrl, rpcUrls, sorobanView as sharedView, withRpc } from "./rpc.js";
 import { tokenMetas } from "./token-meta.js";
 
 /** Blend SDK network for the request's network (net.ts). */
 const NETWORK = () => ({ rpc: rpcUrl(), passphrase: networkPassphrase() });
+
+const BLEND_CACHE_MS = 60_000;
+const blendPoolCache = new Map<
+  string,
+  { at: number; pool: PoolV2; oracle: Awaited<ReturnType<PoolV2["loadOracle"]>> | null }
+>();
 
 // The pool list is shared with pools.ts (one source, so they never drift).
 
@@ -108,19 +114,53 @@ export async function getPositions(address: string, only?: PositionProtocol) {
   const priceMap = new Map<string, number>();
 
   // ---- Blend V2: per-pool user estimates (USD, oracle-denominated) ----
-  if (!only || only === "blend") {
-    const queue = isTestnet() ? [TESTNET.blendPool] : [...PINNED_POOLS];
+  const runBlend = async () => {
+    if (only && only !== "blend") return;
+    const pools = isTestnet() ? [TESTNET.blendPool] : [...PINNED_POOLS];
+    let queue = pools;
+    try {
+      const sdk = await import("@stellar/stellar-sdk");
+      const holderVal = sdk.Address.fromString(address).toScVal();
+      const keyOf = (pid: string) =>
+        sdk.xdr.LedgerKey.contractData(
+          new sdk.xdr.LedgerKeyContractData({
+            contract: sdk.Address.fromString(pid).toScAddress(),
+            key: sdk.xdr.ScVal.scvVec([sdk.xdr.ScVal.scvSymbol("Positions"), holderVal]),
+            durability: sdk.xdr.ContractDataDurability.persistent(),
+          }),
+        );
+      const res = await withRpc((server) => server.getLedgerEntries(...pools.map(keyOf)));
+      const active = new Set<string>();
+      for (const e of res.entries ?? []) {
+        active.add(sdk.Address.fromScAddress(e.val.contractData().contract()).toString());
+      }
+      queue = pools.filter((pid) => active.has(pid));
+    } catch {
+      /* prefilter failed: fall back to full pool scan */
+    }
+    if (queue.length === 0) return;
+
+    const netPrefix = isTestnet() ? "test" : "main";
     const readBlendPool = async (pid: string, attempt: number): Promise<void> => {
       const urls = rpcUrls();
       const net = { ...NETWORK(), rpc: urls[attempt % urls.length] };
-      const pool = await PoolV2.load(net, pid);
+      const cacheKey = `${netPrefix}:${pid}`;
+      const cached = attempt === 0 ? blendPoolCache.get(cacheKey) : undefined;
+      let pool: PoolV2;
       // A broken pool oracle must not hide the user's position: read
       // the position anyway and value it at 0 with a note.
-      let oracle: Awaited<ReturnType<typeof pool.loadOracle>> | null = null;
-      try {
-        oracle = await pool.loadOracle();
-      } catch (e) {
-        if (retryable(e)) throw e;
+      let oracle: Awaited<ReturnType<typeof PoolV2.prototype.loadOracle>> | null = null;
+      if (cached && Date.now() - cached.at < BLEND_CACHE_MS) {
+        pool = cached.pool;
+        oracle = cached.oracle;
+      } else {
+        pool = await PoolV2.load(net, pid);
+        try {
+          oracle = await pool.loadOracle();
+        } catch (e) {
+          if (retryable(e)) throw e;
+        }
+        blendPoolCache.set(cacheKey, { at: Date.now(), pool, oracle });
       }
       for (const [asset] of pool.reserves.entries()) {
         const px = oracle?.getPriceFloat(asset);
@@ -238,16 +278,23 @@ export async function getPositions(address: string, only?: PositionProtocol) {
       }
     });
     await Promise.all(workers);
-  }
+  };
 
   // ---- XOXNO: render-ready account positions (human amounts + USD) ----
   // XOXNO is mainnet-only. The SDK read client is the same source the
   // XOXNO app uses, so newly supplied assets appear without indexer lag.
-  if ((!only || only === "xoxno") && !isTestnet()) {
+  const runXoxno = async () => {
+    if ((only && only !== "xoxno") || isTestnet()) return;
     try {
       const { createStellarLendingReadClient } = await import("@xoxno/sdk-js/stellar-lending/read");
       const client = createStellarLendingReadClient({ baseUrl: "https://api.xoxno.com" });
-      const accounts = await client.positions(address);
+      let xoxnoTimer: ReturnType<typeof setTimeout> | undefined;
+      const accounts = await Promise.race([
+        client.positions(address),
+        new Promise<never>((_, reject) => {
+          xoxnoTimer = setTimeout(() => reject(new Error("timeout after 15000 ms")), 15_000);
+        }),
+      ]).finally(() => clearTimeout(xoxnoTimer));
       const contracts = new Set<string>();
       for (const account of accounts) {
         for (const p of [...account.supplied, ...account.borrow]) {
@@ -323,7 +370,9 @@ export async function getPositions(address: string, only?: PositionProtocol) {
     } catch (e) {
       errors.push(`xoxno: ${String(e).slice(0, 100)}`);
     }
-  }
+  };
+
+  await Promise.all([runBlend(), runXoxno()]);
 
   const blendHealth = blendEffLia > 0 ? blendEffColl / blendEffLia : null;
   let claimableUsd: number | null = claimableBlnd > 0 ? null : 0;

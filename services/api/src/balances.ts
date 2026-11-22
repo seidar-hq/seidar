@@ -91,8 +91,10 @@ export interface WalletBalance {
 }
 
 export async function getBalances(address: string) {
+  const regP = getSwapTokens().catch(() => null);
   const r = await fetch(`${horizonUrl()}/accounts/${address}?_=${Date.now()}`, {
     cache: "no-store",
+    signal: AbortSignal.timeout(12_000),
   });
   if (r.status === 404) return { ok: true as const, balances: [] as WalletBalance[] };
   if (!r.ok) throw new Error(`horizon ${r.status}`);
@@ -105,10 +107,22 @@ export async function getBalances(address: string) {
   // Stellar keeps (2 + subentries + sponsoring - sponsored) x 0.5 XLM locked in every account
   // (base reserve 0.5 XLM); XLM promised to open offers can't be spent either.
   const reserveXlm = (2 + (body.subentry_count ?? 0) + (body.num_sponsoring ?? 0) - (body.num_sponsored ?? 0)) * 0.5;
+  const raw = body.balances ?? [];
+  const hasIssued = raw.some((b) => b?.asset_type !== "native" && Number(b?.balance ?? 0) > 0);
+  if (!hasIssued) {
+    const balances: (WalletBalance & { listed: boolean })[] = [];
+    for (const b of raw) {
+      const n = Number(b?.balance ?? 0);
+      if (!(n > 0) || b.asset_type !== "native") continue;
+      const locked = reserveXlm + Number(b.selling_liabilities ?? 0);
+      balances.push({ code: "XLM", issuer: null, balance: n, spendable: Math.max(0, n - locked), listed: true });
+    }
+    return { ok: true as const, balances };
+  }
   // A code alone proves nothing (anyone can issue "USDC"): `listed` marks
   // assets whose code + issuer match the swap registry, the only ones the
   // app prices.
-  const reg = await getSwapTokens().catch(() => null);
+  const reg = await regP;
   const listedContracts = new Set(((reg?.body.ok ? reg.body.tokens : []) as { contract: string }[]).map((t) => t.contract));
   const sdk = await import("@stellar/stellar-sdk");
   const { networkPassphrase } = await import("./net.js");
@@ -121,7 +135,7 @@ export async function getBalances(address: string) {
     }
   };
   const balances: (WalletBalance & { listed: boolean })[] = [];
-  for (const b of body.balances ?? []) {
+  for (const b of raw) {
     const n = Number(b?.balance ?? 0);
     if (!(n > 0)) continue;
     if (b.asset_type === "native") {
@@ -147,7 +161,10 @@ export async function getBalance(address: string) {
   let xlm = 0;
   let live = false;
   try {
-    const acct = await fetch(`${horizonUrl()}/accounts/${address}`, { cache: "no-store" });
+    const acct = await fetch(`${horizonUrl()}/accounts/${address}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(12_000),
+    });
     // 404 = the account doesn't exist on this network: a real 0, not a
     // failed read (callers keep their last value on live:false, which left
     // another network's balance on screen).

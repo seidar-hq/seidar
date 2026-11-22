@@ -348,8 +348,8 @@ app.get("/vaults/detail", async (c) => {
    response; a cancelled scan never settles, so one older than SCAN_MAX_MS is replaced. */
 type Scan = { job: Promise<{ status: number; body: unknown }>; done: boolean; owed: boolean; at: number };
 const scans = new Map<string, Scan>();
-const SCAN_MAX_MS = 50_000;
-async function boundedScan(key: string, run: () => Promise<{ status: number; body: unknown }>, ms = 25_000) {
+const SCAN_MAX_MS = 180_000;
+async function boundedScan(key: string, run: () => Promise<{ status: number; body: unknown }>, ms = 12_000) {
   let scan = scans.get(key);
   if (scan?.done || (scan && Date.now() - scan.at > SCAN_MAX_MS)) {
     scans.delete(key); // a warming caller collecting its result (or a dead scan); the next read rescans
