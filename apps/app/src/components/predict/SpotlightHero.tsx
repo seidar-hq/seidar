@@ -10,7 +10,7 @@ import LocalFireDepartmentRoundedIcon from "@mui/icons-material/LocalFireDepartm
 import { fmtCents, fmtCompactUsd, fmtPct, type PredictEvent } from "./usePredict";
 
 const SLIDE_MS = 7000;
-const SEG_COLORS = ["#93B4FD", "#2AD0B3", "#F8908E", "#C79BFF", "#89C96E", "#32C5F4"];
+const SEG_COLORS = ["#22C55E", "#EF4444", "#60A5FA", "#A855F7", "#F59E0B", "#06B6D4"];
 
 const pulse = keyframes`
   0%, 100% { transform: scale(1); opacity: 1; }
@@ -201,10 +201,10 @@ function SlideContent({
           {!isMulti ? (
             <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
               <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                <Typography sx={{ fontSize: "0.8125rem", fontWeight: 700, color: "#2AD0B3" }}>
+                <Typography sx={{ fontSize: "0.8125rem", fontWeight: 700, color: "#4ADE80" }}>
                   {yesLabel} {fmtPct(yesProb)}
                 </Typography>
-                <Typography sx={{ fontSize: "0.8125rem", fontWeight: 700, color: "#F8908E" }}>
+                <Typography sx={{ fontSize: "0.8125rem", fontWeight: 700, color: "#F87171" }}>
                   {noLabel} {fmtPct(noProb)}
                 </Typography>
               </Box>
@@ -214,7 +214,7 @@ function SlideContent({
                     width: `${Math.max(5, Math.min(95, yesProb * 100))}%`,
                     height: "100%",
                     borderRadius: "0.3125rem",
-                    backgroundColor: "#2AD0B3",
+                    backgroundColor: "#22C55E",
                     transition: "width 520ms cubic-bezier(0.22, 1, 0.36, 1)",
                   }}
                 />
@@ -224,7 +224,7 @@ function SlideContent({
                     minWidth: "5%",
                     height: "100%",
                     borderRadius: "0.3125rem",
-                    backgroundColor: "#F8908E",
+                    backgroundColor: "#EF4444",
                     transition: "width 520ms cubic-bezier(0.22, 1, 0.36, 1)",
                   }}
                 />
@@ -288,13 +288,13 @@ function SlideContent({
                 px: "1rem",
                 height: "2.375rem",
                 borderRadius: "0.75rem",
-                backgroundColor: "rgba(42,208,179,0.16)",
-                border: "0.0625rem solid rgba(42,208,179,0.4)",
-                color: "#2AD0B3",
+                backgroundColor: "rgba(34,197,94,0.15)",
+                border: "0.0625rem solid rgba(34,197,94,0.38)",
+                color: "#4ADE80",
                 fontSize: "0.8125rem",
                 fontWeight: 700,
                 transition: "transform 160ms ease, background-color 160ms ease",
-                "&:hover": { transform: "translateY(-1px)", backgroundColor: "rgba(42,208,179,0.26)" },
+                "&:hover": { transform: "translateY(-1px)", backgroundColor: "rgba(34,197,94,0.25)" },
               }}
             >
               Buy {yesLabel} {fmtCents(yesProb)}
@@ -305,13 +305,13 @@ function SlideContent({
                 px: "1rem",
                 height: "2.375rem",
                 borderRadius: "0.75rem",
-                backgroundColor: "rgba(248,144,142,0.16)",
-                border: "0.0625rem solid rgba(248,144,142,0.38)",
-                color: "#F8908E",
+                backgroundColor: "rgba(239,68,68,0.15)",
+                border: "0.0625rem solid rgba(239,68,68,0.38)",
+                color: "#F87171",
                 fontSize: "0.8125rem",
                 fontWeight: 700,
                 transition: "transform 160ms ease, background-color 160ms ease",
-                "&:hover": { transform: "translateY(-1px)", backgroundColor: "rgba(248,144,142,0.26)" },
+                "&:hover": { transform: "translateY(-1px)", backgroundColor: "rgba(239,68,68,0.25)" },
               }}
             >
               Buy {noLabel} {fmtCents(noProb)}

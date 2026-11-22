@@ -14,7 +14,7 @@ function ProbabilityGauge({ prob }: { prob: number }) {
   const radius = 26;
   const arcLen = Math.PI * radius;
   const dashOffset = arcLen * (1 - clamped);
-  const color = clamped >= 0.5 ? "#2AD0B3" : "#F8908E";
+  const color = clamped >= 0.5 ? "#22C55E" : "#EF4444";
 
   return (
     <Box sx={{ position: "relative", width: "4.25rem", height: "2.5rem", flexShrink: 0, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
@@ -176,7 +176,7 @@ export function MarketCard({
                 width: `${Math.max(5, Math.min(95, yesProb * 100))}%`,
                 height: "100%",
                 borderRadius: "0.25rem",
-                backgroundColor: "#2AD0B3",
+                backgroundColor: "#22C55E",
                 transition: "width 480ms cubic-bezier(0.22, 1, 0.36, 1)",
               }}
             />
@@ -186,7 +186,7 @@ export function MarketCard({
                 minWidth: "5%",
                 height: "100%",
                 borderRadius: "0.25rem",
-                backgroundColor: "#F8908E",
+                backgroundColor: "#EF4444",
                 transition: "width 480ms cubic-bezier(0.22, 1, 0.36, 1)",
               }}
             />
@@ -201,14 +201,14 @@ export function MarketCard({
                 height: "2.5rem",
                 px: "0.75rem",
                 borderRadius: "0.75rem",
-                backgroundColor: "rgba(42,208,179,0.13)",
-                border: "0.0625rem solid rgba(42,208,179,0.3)",
+                backgroundColor: "rgba(34,197,94,0.13)",
+                border: "0.0625rem solid rgba(34,197,94,0.32)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
-                color: "#2AD0B3",
+                color: "#4ADE80",
                 transition: "background-color 160ms ease, transform 160ms ease",
-                "&:hover": { backgroundColor: "rgba(42,208,179,0.24)", transform: "translateY(-1px)" },
+                "&:hover": { backgroundColor: "rgba(34,197,94,0.24)", transform: "translateY(-1px)" },
               }}
             >
               <Typography noWrap sx={{ fontSize: "0.8125rem", fontWeight: 700 }}>
@@ -228,14 +228,14 @@ export function MarketCard({
                 height: "2.5rem",
                 px: "0.75rem",
                 borderRadius: "0.75rem",
-                backgroundColor: "rgba(248,144,142,0.13)",
-                border: "0.0625rem solid rgba(248,144,142,0.28)",
+                backgroundColor: "rgba(239,68,68,0.13)",
+                border: "0.0625rem solid rgba(239,68,68,0.32)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
-                color: "#F8908E",
+                color: "#F87171",
                 transition: "background-color 160ms ease, transform 160ms ease",
-                "&:hover": { backgroundColor: "rgba(248,144,142,0.24)", transform: "translateY(-1px)" },
+                "&:hover": { backgroundColor: "rgba(239,68,68,0.24)", transform: "translateY(-1px)" },
               }}
             >
               <Typography noWrap sx={{ fontSize: "0.8125rem", fontWeight: 700 }}>
