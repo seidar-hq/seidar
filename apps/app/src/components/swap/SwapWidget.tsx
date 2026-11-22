@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useEffect, useState } from "react";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -82,7 +82,7 @@ const AmountInput = styled(InputBase)(({ theme }) => ({
   "& input::placeholder": { color: theme.palette.grey[200], opacity: 1 },
 }));
 
-const TokenPill = styled(ButtonBase)(({ theme }) => ({
+const TokenPill = styled(ButtonBase, { shouldForwardProp: (p) => p !== "hidden" })<{ hidden?: boolean }>(({ theme, hidden }) => ({
   display: "inline-flex",
   alignItems: "center",
   gap: "0.5rem",
@@ -92,7 +92,11 @@ const TokenPill = styled(ButtonBase)(({ theme }) => ({
   borderRadius: "6.25rem",
   backgroundColor: theme.palette.overlay.white08,
   border: `0.0625rem solid ${theme.palette.grey[300]}`,
+  opacity: hidden ? 0 : 1,
+  pointerEvents: hidden ? "none" : "auto",
+  transition: "background-color 160ms ease, border-color 160ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1)",
   "&:hover": { backgroundColor: theme.palette.overlay.white20 },
+  "&:active": { transform: "scale(0.965)" },
 }));
 
 const SmallPill = styled(ButtonBase)(({ theme }) => ({
@@ -149,12 +153,22 @@ const DetailRow = ({ label, tip, value, color }: { label: string; tip: string; v
   </SpaceRow>
 );
 
-function TokenButton({ token, onClick }: { token: SwapToken | null; onClick: () => void }) {
+function TokenButton({
+  token,
+  onClick,
+  buttonRef,
+  hidden,
+}: {
+  token: SwapToken | null;
+  onClick: () => void;
+  buttonRef?: React.RefObject<HTMLButtonElement | null>;
+  hidden?: boolean;
+}) {
   return (
-    <TokenPill onClick={onClick}>
+    <TokenPill ref={buttonRef} hidden={hidden} onClick={onClick}>
       {token ? (
         <>
-          <TokenLogo code={token.code} issuer={token.issuer} size="2.25rem" />
+          <TokenLogo code={token.code} issuer={token.issuer} contract={token.contract} size="2.25rem" />
           <Typography variant="subtitle1" color="common.black">
             {token.code}
           </Typography>
@@ -203,8 +217,19 @@ function SwapPanel({ tokens, onPairChange }: { tokens: SwapToken[]; onPairChange
   const [amount, setAmount] = useState("");
   const [slippage, setSlippage] = useState("0.5");
   const [picker, setPicker] = useState<"from" | "to" | null>(null);
+  const [lastSide, setLastSide] = useState<"from" | "to">("from");
+  const [morphActive, setMorphActive] = useState(false);
+  const fromBtnRef = useRef<HTMLButtonElement | null>(null);
+  const toBtnRef = useRef<HTMLButtonElement | null>(null);
   const [details, setDetails] = useState(false);
   const [addingTrust, setAddingTrust] = useState(false);
+
+  const openPicker = (side: "from" | "to") => {
+    setLastSide(side);
+    setPicker(side);
+  };
+  const activeSide = picker ?? lastSide;
+  const hiddenSide = picker !== null || morphActive ? activeSide : null;
 
   // Default pair once the catalogue loads: XLM -> USDC, or XLM / USDC -> the token in ?buy=CODE:ISSUER
   // (Home's Swap buttons) when the catalogue has it.
@@ -362,7 +387,7 @@ function SwapPanel({ tokens, onPairChange }: { tokens: SwapToken[]; onPairChange
               inputProps={{ inputMode: "decimal" }}
               onChange={(e) => /^\d*\.?\d*$/.test(e.target.value) && setAmount(e.target.value)}
             />
-            <TokenButton token={from} onClick={() => setPicker("from")} />
+            <TokenButton token={from} buttonRef={fromBtnRef} hidden={hiddenSide === "from"} onClick={() => openPicker("from")} />
           </SpaceRow>
           <SpaceRow>
             <Typography variant="subtitle3" color={insufficient ? "error.main" : "grey.200"}>
@@ -390,7 +415,7 @@ function SwapPanel({ tokens, onPairChange }: { tokens: SwapToken[]; onPairChange
               </Typography>
               {quoting && <CircularProgress size={16} />}
             </Box>
-            <TokenButton token={to} onClick={() => setPicker("to")} />
+            <TokenButton token={to} buttonRef={toBtnRef} hidden={hiddenSide === "to"} onClick={() => openPicker("to")} />
           </SpaceRow>
           <SpaceRow>
             <Typography variant="subtitle3" color="grey.200">
@@ -519,9 +544,12 @@ function SwapPanel({ tokens, onPairChange }: { tokens: SwapToken[]; onPairChange
         open={picker !== null}
         onClose={() => setPicker(null)}
         tokens={tokens}
-        selected={picker === "from" ? fromC : toC}
+        selected={activeSide === "from" ? fromC : toC}
+        anchorRef={activeSide === "from" ? fromBtnRef : toBtnRef}
+        anchorToken={activeSide === "from" ? from : to}
+        onMorphStateChange={setMorphActive}
         onSelect={(t) => {
-          if (picker === "from") {
+          if (activeSide === "from") {
             if (t.contract === toC) setToC(fromC);
             setFromC(t.contract);
           } else {
