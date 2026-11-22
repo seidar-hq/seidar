@@ -92,7 +92,7 @@ export default function PredictPositions({ addresses }: { addresses: string[] })
       rows={rows}
       isLoading={loading && rows.length === 0}
       emptyDataText="No open prediction positions"
-      onRowClick={(r) => router.push(`/trade-swap/predict?event=${encodeURIComponent(r.eventSlug)}`)}
+      onRowClick={(r) => router.push(`/trade/predict?event=${encodeURIComponent(r.eventSlug)}`)}
       getRowId={(r) => `${r.wallet}:${r.tokenId}`}
     />
   );

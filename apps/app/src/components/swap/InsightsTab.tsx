@@ -297,7 +297,7 @@ export default function InsightsTab() {
         tail: " in rewards",
         note: sources.length ? `Rewards · ${sources.join(", ")}` : "Rewards",
         alwaysShowNote: true,
-        href: onlyZenex ? "/trade-swap/perps" : "/earn",
+        href: onlyZenex ? "/trade/perps" : "/earn",
         icon: <RedeemOutlinedIcon />,
       },
     ];
@@ -468,7 +468,7 @@ export default function InsightsTab() {
         accentTone: up ? "green" : "red",
         tail: "",
         note: `${formatUsd(p.netPnl)} net PnL · Mark $${fmtPx(p.markPrice)}`,
-        href: "/trade-swap/perps",
+        href: "/trade/perps",
         icon: <TokenLogo code="XLM" size="1.75rem" />,
       });
     }
@@ -615,7 +615,7 @@ export default function InsightsTab() {
         tail: "",
         note: `Mark $${fmtPx(p.markPrice)} · Liq $${fmtPx(p.liquidationPrice)}`,
         alwaysShowNote: true,
-        href: "/trade-swap/perps",
+        href: "/trade/perps",
         icon: tight || mid ? <WarningAmberRoundedIcon sx={{ color: tight ? DOWN : AMBER }} /> : <ShieldOutlinedIcon sx={{ color: UP }} />,
       });
     }
@@ -630,7 +630,7 @@ export default function InsightsTab() {
         tail: "",
         note: `${stablePct}% in stablecoins across ${gross.length} priced asset${gross.length === 1 ? "" : "s"}`,
         alwaysShowNote: true,
-        href: "/trade-swap/dex",
+        href: "/trade/dex",
         icon: concentrated ? <WarningAmberRoundedIcon sx={{ color: AMBER }} /> : <ShieldOutlinedIcon sx={{ color: "grey.200" }} />,
       });
     }
@@ -662,7 +662,7 @@ export default function InsightsTab() {
         accentTone: "green",
         tail: "",
         note: "Zenex · Leverage perpetuals on Stellar",
-        href: "/trade-swap/perps",
+        href: "/trade/perps",
         icon: <ShowChartRoundedIcon />,
       },
       {
@@ -692,7 +692,7 @@ export default function InsightsTab() {
         accentTone: "green",
         tail: " across Stellar DEXs",
         note: "Soroswap · Aquarius · Phoenix · SDEX",
-        href: "/trade-swap/dex",
+        href: "/trade/dex",
         icon: <SwapHorizRoundedIcon />,
       },
     ],

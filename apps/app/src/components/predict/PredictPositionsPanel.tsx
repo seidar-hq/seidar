@@ -51,8 +51,9 @@ export function PredictPositionsPanel({
         sx={{
           borderRadius: "1.25rem",
           p: "3rem 1.5rem",
-          backgroundColor: "#1A1C22",
-          border: "0.0625rem solid rgba(255,255,255,0.08)",
+          backgroundColor: "surfaceBg.section",
+          border: "0.0625rem solid",
+          borderColor: "border.main1000",
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
@@ -60,11 +61,11 @@ export function PredictPositionsPanel({
           textAlign: "center",
         }}
       >
-        <EmojiEventsRoundedIcon sx={{ fontSize: "2.5rem", color: "#60A5FA" }} />
-        <Typography sx={{ fontSize: "1.125rem", fontWeight: 700, color: "#F8FAFC" }}>
+        <EmojiEventsRoundedIcon sx={{ fontSize: "2.5rem", color: "grey.200" }} />
+        <Typography sx={{ fontSize: "1.125rem", fontWeight: 700, color: "common.black" }}>
           Connect your Stellar wallet to track &amp; settle predictions
         </Typography>
-        <Typography sx={{ fontSize: "0.875rem", color: "#9CA3AF", maxWidth: "30rem" }}>
+        <Typography sx={{ fontSize: "0.875rem", color: "grey.200", maxWidth: "30rem" }}>
           Your Freighter or Lobstr wallet deterministically controls your gasless Polymarket Safe. Any device loads your exact same positions automatically.
         </Typography>
         <ConnectPill onClick={openConnectModal} />
@@ -95,7 +96,7 @@ export function PredictPositionsPanel({
       }
       await new Promise((r) => setTimeout(r, 2500));
     }
-    setStatusMsg({ tone: "info", text: "Still confirming Circle attestation — click Claim to Stellar below shortly." });
+    setStatusMsg({ tone: "info", text: "Still confirming Circle attestation — click Sign & Collect below shortly." });
   };
 
   const handleToggleKeepCredit = async (next: boolean) => {
@@ -141,7 +142,7 @@ export function PredictPositionsPanel({
       );
       if (!r.ok) throw new Error(r.error || "Claim failed.");
       if (r.keptInCredit || !r.intentId) {
-        setStatusMsg({ tone: "success", text: "Winnings redeemed into Predict Credit for instant re-bets!" });
+        setStatusMsg({ tone: "success", text: "Winnings redeemed into your Safe balance for instant <1s re-bets!" });
         onRefresh();
       } else {
         await finalizeStellarClaim(r.intentId, "Claiming winnings");
@@ -171,7 +172,7 @@ export function PredictPositionsPanel({
       );
       if (!r.ok) throw new Error(r.error || "Sell failed.");
       if (r.keptInCredit || !r.intentId) {
-        setStatusMsg({ tone: "success", text: "Position sold into Predict Credit!" });
+        setStatusMsg({ tone: "success", text: "Position sold into your Safe balance!" });
         onRefresh();
       } else {
         await finalizeStellarClaim(r.intentId, "Settling sale proceeds");
@@ -210,14 +211,14 @@ export function PredictPositionsPanel({
       {/* Top KPI Summary Strip */}
       <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(13.5rem, 1fr))", gap: "0.75rem" }}>
         {[
-          { label: "Total Predict Equity", value: formatUsd(portfolio.totals.totalEquityUsd), color: "#F8FAFC" },
-          { label: "Active Positions", value: formatUsd(portfolio.totals.positionsValueUsd), color: "#93C5FD" },
+          { label: "Total Predict Equity", value: formatUsd(portfolio.totals.totalEquityUsd), color: "common.black" },
+          { label: "Active Positions", value: formatUsd(portfolio.totals.positionsValueUsd), color: "common.black" },
           { label: "Claimable Wins", value: formatUsd(portfolio.totals.claimableUsd), color: "#34D399" },
           {
-            label: "Predict Credit",
+            label: "Usable Balance",
             value: formatUsd(portfolio.cash.totalCashUsd),
             sub: portfolio.account.safeAddress ? shortAddress(portfolio.account.safeAddress, 6, 4) : "Not provisioned yet",
-            color: "#FBBF24",
+            color: "common.black",
           },
         ].map((k) => (
           <Box
@@ -225,29 +226,31 @@ export function PredictPositionsPanel({
             sx={{
               p: "1rem 1.125rem",
               borderRadius: "1rem",
-              backgroundColor: "#1A1C22",
-              border: "0.0625rem solid rgba(255,255,255,0.075)",
+              backgroundColor: "surfaceBg.section",
+              border: "0.0625rem solid",
+              borderColor: "border.main1000",
               display: "flex",
               flexDirection: "column",
               gap: "0.25rem",
             }}
           >
-            <Typography sx={{ fontSize: "0.75rem", fontWeight: 600, color: "#9CA3AF" }}>{k.label}</Typography>
+            <Typography sx={{ fontSize: "0.75rem", fontWeight: 600, color: "grey.200" }}>{k.label}</Typography>
             <Typography sx={{ fontSize: "1.5rem", fontWeight: 800, color: k.color, fontVariantNumeric: "tabular-nums" }}>
               {k.value}
             </Typography>
-            {k.sub && <Typography sx={{ fontSize: "0.75rem", color: "#6B7280" }}>{k.sub}</Typography>}
+            {k.sub && <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>{k.sub}</Typography>}
           </Box>
         ))}
       </Box>
 
-      {/* Credit & Withdraw Settings Bar */}
+      {/* Settlement Toggle & Instant Re-bet Setting */}
       <Box
         sx={{
           p: "1rem 1.25rem",
           borderRadius: "1rem",
-          backgroundColor: "#181B23",
-          border: "0.0625rem solid rgba(52,108,255,0.24)",
+          backgroundColor: "surfaceBg.section",
+          border: "0.0625rem solid",
+          borderColor: "border.main1000",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
@@ -258,10 +261,10 @@ export function PredictPositionsPanel({
         <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
           <BoltRoundedIcon sx={{ color: "#34D399" }} />
           <Box>
-            <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "#F8FAFC" }}>
-              Keep winnings in Predict Credit for instant &lt;1s re-bets
+            <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "common.black" }}>
+              Keep winnings ready for instant &lt;1s re-bets
             </Typography>
-            <Typography sx={{ fontSize: "0.75rem", color: "#9CA3AF" }}>
+            <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>
               When off (default), claims &amp; sales automatically bridge USDC back to your Stellar wallet in ~8s.
             </Typography>
           </Box>
@@ -282,8 +285,8 @@ export function PredictPositionsPanel({
                 borderRadius: "0.75rem",
                 textTransform: "none",
                 fontWeight: 700,
-                borderColor: "rgba(52,108,255,0.45)",
-                color: "#93C5FD",
+                borderColor: "border.main700",
+                color: "common.black",
               }}
             >
               {busyId === "withdraw" ? <CircularProgress size={16} sx={{ mr: "0.5rem" }} /> : null}
@@ -299,10 +302,10 @@ export function PredictPositionsPanel({
         </Alert>
       )}
 
-      {/* Pending 1-click Stellar Claims from completed CCTP Fast Transfers */}
+      {/* Pending 1-click Stellar Claims */}
       {awaitingClaims.length > 0 && (
         <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-          <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "#60A5FA" }}>
+          <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "common.black" }}>
             Ready to Collect on Stellar ({awaitingClaims.length})
           </Typography>
           {awaitingClaims.map((it) => (
@@ -311,8 +314,9 @@ export function PredictPositionsPanel({
               sx={{
                 p: "0.875rem 1rem",
                 borderRadius: "0.875rem",
-                backgroundColor: "rgba(52,108,255,0.12)",
-                border: "0.0625rem solid rgba(52,108,255,0.4)",
+                backgroundColor: "surfaceBg.section",
+                border: "0.0625rem solid",
+                borderColor: "border.main700",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
@@ -321,16 +325,16 @@ export function PredictPositionsPanel({
               }}
             >
               <Box>
-                <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "#F8FAFC" }}>
+                <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "common.black" }}>
                   Collect {formatUsd(it.amount_usd)} USDC to your Stellar wallet
                 </Typography>
-                <Typography sx={{ fontSize: "0.75rem", color: "#9CA3AF" }}>{it.question}</Typography>
+                <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>{it.question}</Typography>
               </Box>
               <Button
                 variant="contained"
                 disabled={busyId === it.id}
                 onClick={() => void handlePendingStellarClaim(it.id)}
-                sx={{ borderRadius: "0.75rem", fontWeight: 700, textTransform: "none", backgroundColor: "#346CFF" }}
+                sx={{ borderRadius: "0.75rem", fontWeight: 700, textTransform: "none", backgroundColor: "#FAFAFA", color: "#141414" }}
               >
                 {busyId === it.id ? <CircularProgress size={16} sx={{ mr: "0.4rem" }} /> : null}
                 Sign &amp; Collect on Stellar
@@ -353,7 +357,7 @@ export function PredictPositionsPanel({
                 sx={{
                   p: "1rem",
                   borderRadius: "1rem",
-                  backgroundColor: "rgba(16,185,129,0.08)",
+                  backgroundColor: "surfaceBg.section",
                   border: "0.0625rem solid rgba(16,185,129,0.4)",
                   animation: `${glow} 2.6s ease-in-out infinite`,
                   "@media (prefers-reduced-motion: reduce)": { animation: "none" },
@@ -363,7 +367,7 @@ export function PredictPositionsPanel({
                 }}
               >
                 <Box sx={{ display: "flex", justifyContent: "space-between", gap: "0.75rem" }}>
-                  <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "#F8FAFC" }}>{pos.title}</Typography>
+                  <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "common.black" }}>{pos.title}</Typography>
                   <CheckCircleRoundedIcon sx={{ color: "#34D399" }} />
                 </Box>
                 <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -388,7 +392,7 @@ export function PredictPositionsPanel({
                   }}
                 >
                   {busyId === pos.tokenId ? <CircularProgress size={16} sx={{ mr: "0.5rem" }} /> : null}
-                  {portfolio.account.keepCredit ? "Redeem to Credit" : "Claim to Stellar (~8s)"}
+                  {portfolio.account.keepCredit ? "Redeem to Balance" : "Claim to Stellar (~8s)"}
                 </Button>
               </Box>
             ))}
@@ -398,7 +402,7 @@ export function PredictPositionsPanel({
 
       {/* Open & Resolving Positions */}
       <Box sx={{ display: "flex", flexDirection: "column", gap: "0.625rem" }}>
-        <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "#F3F4F6" }}>
+        <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "common.black" }}>
           Open Positions ({portfolio.open.length + portfolio.resolving.length})
         </Typography>
         {loading ? (
@@ -410,12 +414,13 @@ export function PredictPositionsPanel({
             sx={{
               p: "2rem",
               borderRadius: "1rem",
-              backgroundColor: "#1A1C22",
-              border: "0.0625rem solid rgba(255,255,255,0.07)",
+              backgroundColor: "surfaceBg.section",
+              border: "0.0625rem solid",
+              borderColor: "border.main1000",
               textAlign: "center",
             }}
           >
-            <Typography sx={{ fontSize: "0.875rem", color: "#9CA3AF" }}>
+            <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }}>
               No active prediction positions yet. Pick any market above to place your first bet straight from Stellar.
             </Typography>
           </Box>
@@ -427,8 +432,9 @@ export function PredictPositionsPanel({
                 sx={{
                   p: "1rem",
                   borderRadius: "1rem",
-                  backgroundColor: "#1A1C22",
-                  border: "0.0625rem solid rgba(255,255,255,0.08)",
+                  backgroundColor: "surfaceBg.section",
+                  border: "0.0625rem solid",
+                  borderColor: "border.main1000",
                   display: "flex",
                   flexDirection: "column",
                   gap: "0.75rem",
@@ -436,11 +442,11 @@ export function PredictPositionsPanel({
               >
                 <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "0.75rem" }}>
                   <ButtonBase onClick={() => onSelectEvent(pos.eventSlug)} sx={{ textAlign: "left" }}>
-                    <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "#F8FAFC", "&:hover": { color: "#93C5FD" } }}>
+                    <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "common.black", "&:hover": { opacity: 0.85 } }}>
                       {pos.title}
                     </Typography>
                   </ButtonBase>
-                  <ButtonBase onClick={() => onSelectEvent(pos.eventSlug)} sx={{ color: "#9CA3AF" }}>
+                  <ButtonBase onClick={() => onSelectEvent(pos.eventSlug)} sx={{ color: "grey.200" }}>
                     <OpenInNewRoundedIcon sx={{ fontSize: "1rem" }} />
                   </ButtonBase>
                 </Box>
@@ -461,14 +467,14 @@ export function PredictPositionsPanel({
                   >
                     {pos.outcome} · {formatAmount(pos.shares, 2)} shares
                   </Box>
-                  <Typography sx={{ fontSize: "0.8125rem", color: "#9CA3AF" }}>
+                  <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>
                     Avg {fmtCents(pos.avgPrice)} → Now {fmtCents(pos.curPrice)}
                   </Typography>
                 </Box>
 
-                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", pt: "0.5rem", borderTop: "0.0625rem solid rgba(255,255,255,0.06)" }}>
+                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", pt: "0.5rem", borderTop: "0.0625rem solid", borderColor: "border.main1000" }}>
                   <Box>
-                    <Typography sx={{ fontSize: "0.9375rem", fontWeight: 800, color: "#F8FAFC" }}>
+                    <Typography sx={{ fontSize: "0.9375rem", fontWeight: 800, color: "common.black" }}>
                       {formatUsd(pos.valueUsd)}
                     </Typography>
                     <Typography sx={{ fontSize: "0.75rem", fontWeight: 700, color: pos.pnlUsd >= 0 ? "#34D399" : "#FB7185" }}>
@@ -489,8 +495,8 @@ export function PredictPositionsPanel({
                         borderRadius: "0.625rem",
                         textTransform: "none",
                         fontWeight: 700,
-                        borderColor: "rgba(255,255,255,0.18)",
-                        color: "#F3F4F6",
+                        borderColor: "border.main700",
+                        color: "common.black",
                       }}
                     >
                       {busyId === pos.tokenId ? <CircularProgress size={14} sx={{ mr: "0.35rem" }} /> : null}

@@ -41,7 +41,7 @@ function ProbabilityGauge({ prob }: { prob: number }) {
           bottom: 0,
           fontSize: "0.875rem",
           fontWeight: 800,
-          color: "#F8FAFC",
+          color: "common.black",
           lineHeight: 1,
           fontVariantNumeric: "tabular-nums",
         }}
@@ -90,8 +90,9 @@ export function MarketCard({
         position: "relative",
         borderRadius: "1.125rem",
         p: "1rem",
-        backgroundColor: "#1A1C22",
-        border: "0.0625rem solid rgba(255,255,255,0.075)",
+        backgroundColor: "surfaceBg.section",
+        border: "0.0625rem solid",
+        borderColor: "border.main1000",
         display: "flex",
         flexDirection: "column",
         justifyContent: "space-between",
@@ -102,7 +103,7 @@ export function MarketCard({
         transition: "transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease, box-shadow 220ms ease",
         "&:hover": {
           transform: "translateY(-3px)",
-          borderColor: "rgba(52,108,255,0.42)",
+          borderColor: "border.main700",
           boxShadow: "0 16px 36px rgba(0,0,0,0.4)",
         },
         "&:hover .predict-card-thumb": {
@@ -119,8 +120,9 @@ export function MarketCard({
             borderRadius: "0.75rem",
             overflow: "hidden",
             flexShrink: 0,
-            background: "linear-gradient(135deg, #1E293B 0%, #312E81 100%)",
-            border: "0.0625rem solid rgba(255,255,255,0.1)",
+            backgroundColor: "surfaceBg.softInset",
+            border: "0.0625rem solid",
+            borderColor: "border.main1000",
             display: "grid",
             placeItems: "center",
           }}
@@ -140,7 +142,7 @@ export function MarketCard({
               }}
             />
           ) : (
-            <ShowChartRoundedIcon sx={{ color: "#93C5FD", fontSize: "1.375rem" }} />
+            <ShowChartRoundedIcon sx={{ color: "grey.200", fontSize: "1.375rem" }} />
           )}
         </Box>
 
@@ -149,7 +151,7 @@ export function MarketCard({
             sx={{
               fontSize: "0.9375rem",
               fontWeight: 700,
-              color: "#F3F4F6",
+              color: "common.black",
               lineHeight: 1.32,
               display: "-webkit-box",
               WebkitLineClamp: 2,
@@ -237,13 +239,13 @@ export function MarketCard({
                   px: "0.625rem",
                   py: "0.375rem",
                   borderRadius: "0.5rem",
-                  backgroundColor: "rgba(255,255,255,0.035)",
+                  backgroundColor: "surfaceBg.softInset",
                   overflow: "hidden",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
                   gap: "0.5rem",
-                  "&:hover": { backgroundColor: "rgba(255,255,255,0.07)" },
+                  "&:hover": { backgroundColor: "surfaceBg.pill" },
                 }}
               >
                 <Box
@@ -253,21 +255,21 @@ export function MarketCard({
                     top: 0,
                     bottom: 0,
                     width: `${Math.max(2, Math.min(100, p * 100))}%`,
-                    backgroundColor: "rgba(52,108,255,0.14)",
+                    backgroundColor: "rgba(255,255,255,0.06)",
                     pointerEvents: "none",
                   }}
                 />
-                <Typography noWrap sx={{ position: "relative", fontSize: "0.78125rem", fontWeight: 600, color: "#E5E7EB" }}>
+                <Typography noWrap sx={{ position: "relative", fontSize: "0.78125rem", fontWeight: 600, color: "common.black" }}>
                   {m.groupItemTitle || m.question}
                 </Typography>
-                <Typography sx={{ position: "relative", fontSize: "0.8125rem", fontWeight: 800, color: "#93C5FD", fontVariantNumeric: "tabular-nums" }}>
+                <Typography sx={{ position: "relative", fontSize: "0.8125rem", fontWeight: 800, color: "#E5E5E5", fontVariantNumeric: "tabular-nums" }}>
                   {fmtPct(p)}
                 </Typography>
               </Box>
             );
           })}
           {event.markets.length > 3 && (
-            <Typography sx={{ fontSize: "0.6875rem", color: "#6B7280", px: "0.25rem" }}>
+            <Typography sx={{ fontSize: "0.6875rem", color: "grey.200", px: "0.25rem" }}>
               +{event.markets.length - 3} more outcomes
             </Typography>
           )}
@@ -275,13 +277,13 @@ export function MarketCard({
       )}
 
       {/* Footer metadata */}
-      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", pt: "0.5rem", borderTop: "0.0625rem solid rgba(255,255,255,0.05)" }}>
-        <Typography sx={{ fontSize: "0.75rem", fontWeight: 600, color: "#9CA3AF" }}>
+      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", pt: "0.5rem", borderTop: "0.0625rem solid", borderColor: "border.main1000" }}>
+        <Typography sx={{ fontSize: "0.75rem", fontWeight: 600, color: "grey.200" }}>
           {fmtCompactUsd(event.volume24hr || event.volume)} Vol
         </Typography>
         <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
           {endLabel && (
-            <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", color: "#9CA3AF" }}>
+            <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", color: "grey.200" }}>
               <ScheduleRoundedIcon sx={{ fontSize: "0.85rem" }} />
               <Typography sx={{ fontSize: "0.75rem", fontWeight: 500 }}>{endLabel}</Typography>
             </Box>
@@ -289,12 +291,12 @@ export function MarketCard({
           <Typography
             sx={{
               fontSize: "0.6875rem",
-              fontWeight: 700,
-              color: "#8AB4FF",
+              fontWeight: 600,
+              color: "grey.200",
               px: "0.45rem",
               py: "0.125rem",
               borderRadius: "0.375rem",
-              backgroundColor: "rgba(52,108,255,0.12)",
+              backgroundColor: "surfaceBg.softInset",
             }}
           >
             {event.category}

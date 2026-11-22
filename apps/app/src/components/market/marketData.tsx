@@ -144,7 +144,7 @@ export const assetParam = (a: AssetRef) => (a.contract ? `${a.code}:${a.contract
 export const assetHref = (a: AssetRef) => `/asset?asset=${encodeURIComponent(assetParam(a))}`;
 
 /** Swap with this asset preselected as the token to buy. */
-export const swapHref = (a: AssetRef) => `/trade-swap/dex?buy=${encodeURIComponent(assetParam(a))}`;
+export const swapHref = (a: AssetRef) => `/trade/dex?buy=${encodeURIComponent(assetParam(a))}`;
 
 export const compactUsd = (v: number | null | undefined) => {
   if (v == null || !Number.isFinite(v)) return "—";

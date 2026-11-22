@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
-import Chip from "@mui/material/Chip";
 import Typography from "@mui/material/Typography";
 import { keyframes } from "@mui/system";
 import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
@@ -11,73 +10,51 @@ import LocalFireDepartmentRoundedIcon from "@mui/icons-material/LocalFireDepartm
 import VerifiedRoundedIcon from "@mui/icons-material/VerifiedRounded";
 import { fmtCents, fmtCompactUsd, fmtPct, type PredictEvent } from "./usePredict";
 
+const SLIDE_MS = 7000;
+
 const pulse = keyframes`
   0%, 100% { transform: scale(1); opacity: 1; }
   50% { transform: scale(1.45); opacity: 0.45; }
 `;
 
-const shimmerBorder = keyframes`
-  0% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
-`;
-
-export function SpotlightHero({
-  events,
+function SlideContent({
+  ev,
   onSelectEvent,
   onQuickOutcome,
 }: {
-  events: PredictEvent[];
+  ev: PredictEvent;
   onSelectEvent: (slug: string) => void;
   onQuickOutcome: (ev: PredictEvent, outcomeIdx: 0 | 1) => void;
 }) {
-  const featured = events.slice(0, 5);
-  const [idx, setIdx] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const pm = ev.primaryMarket;
+  if (!pm) return null;
 
-  useEffect(() => {
-    if (paused || featured.length <= 1) return;
-    const t = setInterval(() => setIdx((i) => (i + 1) % featured.length), 6500);
-    return () => clearInterval(t);
-  }, [paused, featured.length]);
-
-  const active = featured[idx] ?? featured[0];
-  if (!active || !active.primaryMarket) return null;
-
-  const pm = active.primaryMarket;
   const yesProb = pm.outcomePrices[0] ?? 0.5;
   const noProb = pm.outcomePrices[1] ?? 1 - yesProb;
   const yesLabel = pm.outcomes[0] ?? "Yes";
   const noLabel = pm.outcomes[1] ?? "No";
-  const isMulti = active.markets.length > 1;
-  const topContenders = active.markets.slice(0, 3);
+  const isMulti = ev.markets.length > 1;
+  const topContenders = ev.markets.slice(0, 3);
 
   return (
     <Box
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
       sx={{
         position: "relative",
-        borderRadius: "1.25rem",
+        height: "100%",
+        width: "100%",
         overflow: "hidden",
-        minHeight: { xs: "21rem", md: "20.5rem" },
-        backgroundColor: "#14161B",
-        border: "0.0625rem solid rgba(255,255,255,0.09)",
-        boxShadow: "0 20px 55px rgba(0,0,0,0.45)",
+        backgroundColor: "surfaceBg.section",
         display: "grid",
-        gridTemplateColumns: { xs: "1fr", md: "1.25fr 0.75fr" },
+        gridTemplateColumns: { xs: "1fr", md: "1.35fr 0.65fr" },
         alignItems: "stretch",
-        transition: "border-color 280ms ease, transform 280ms ease",
-        "&:hover": { borderColor: "rgba(52,108,255,0.4)" },
       }}
     >
-      {/* Atmospheric background artwork + editorial scrim */}
-      {active.image && (
+      {/* Atmospheric background artwork + neutral dark scrim */}
+      {ev.image && (
         <Box
           component="img"
-          key={active.slug}
-          src={active.image}
-          alt={active.title}
+          src={ev.image}
+          alt={ev.title}
           sx={{
             position: "absolute",
             inset: 0,
@@ -85,9 +62,8 @@ export function SpotlightHero({
             height: "100%",
             objectFit: "cover",
             opacity: 0.24,
-            filter: "saturate(1.2) blur(1px)",
+            filter: "saturate(1.1) blur(1px)",
             transform: "scale(1.04)",
-            transition: "opacity 500ms ease",
             pointerEvents: "none",
           }}
         />
@@ -97,20 +73,7 @@ export function SpotlightHero({
           position: "absolute",
           inset: 0,
           background:
-            "linear-gradient(105deg, rgba(16,18,24,0.97) 0%, rgba(16,18,24,0.88) 54%, rgba(18,22,32,0.72) 100%)",
-          pointerEvents: "none",
-        }}
-      />
-      {/* Subtle animated cobalt glow orb */}
-      <Box
-        sx={{
-          position: "absolute",
-          top: "-5rem",
-          right: "-3rem",
-          width: "22rem",
-          height: "22rem",
-          borderRadius: "50%",
-          background: "radial-gradient(circle, rgba(52,108,255,0.22) 0%, rgba(16,185,129,0.08) 45%, transparent 72%)",
+            "linear-gradient(105deg, rgba(18,18,18,0.96) 0%, rgba(18,18,18,0.86) 54%, rgba(22,22,22,0.68) 100%)",
           pointerEvents: "none",
         }}
       />
@@ -128,17 +91,17 @@ export function SpotlightHero({
         }}
       >
         <Box sx={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-          <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem", flexWrap: "wrap" }}>
+          <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
             <Box
               sx={{
                 display: "inline-flex",
                 alignItems: "center",
-                gap: "0.45rem",
+                gap: "0.4rem",
                 px: "0.625rem",
                 py: "0.25rem",
                 borderRadius: "999rem",
-                backgroundColor: "rgba(16,185,129,0.12)",
-                border: "0.0625rem solid rgba(16,185,129,0.35)",
+                backgroundColor: "rgba(255,255,255,0.08)",
+                border: "0.0625rem solid rgba(255,255,255,0.14)",
               }}
             >
               <Box
@@ -151,39 +114,48 @@ export function SpotlightHero({
                   "@media (prefers-reduced-motion: reduce)": { animation: "none" },
                 }}
               />
-              <Typography sx={{ fontSize: "0.6875rem", fontWeight: 700, color: "#34D399", letterSpacing: "0.04em" }}>
-                SPOTLIGHT MARKET
+              <Typography sx={{ fontSize: "0.6875rem", fontWeight: 700, color: "#F5F5F5", letterSpacing: "0.04em" }}>
+                SPOTLIGHT
               </Typography>
             </Box>
-            <Chip
-              size="small"
-              icon={<LocalFireDepartmentRoundedIcon sx={{ fontSize: "0.875rem !important", color: "#FB923C !important" }} />}
-              label={`${fmtCompactUsd(active.volume24hr || active.volume)} 24h Vol`}
+
+            <Box
               sx={{
-                height: "1.5rem",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.3rem",
+                px: "0.625rem",
+                py: "0.25rem",
+                borderRadius: "999rem",
                 backgroundColor: "rgba(255,255,255,0.06)",
-                color: "#E3E8F0",
-                fontSize: "0.75rem",
-                fontWeight: 600,
+                border: "0.0625rem solid rgba(255,255,255,0.08)",
               }}
-            />
-            {active.category && (
-              <Chip
-                size="small"
-                label={active.category}
+            >
+              <LocalFireDepartmentRoundedIcon sx={{ fontSize: "0.875rem", color: "#FB923C" }} />
+              <Typography sx={{ fontSize: "0.75rem", fontWeight: 600, color: "#E5E5E5" }}>
+                {fmtCompactUsd(ev.volume24hr || ev.volume)} 24h Vol
+              </Typography>
+            </Box>
+
+            {ev.category && (
+              <Box
                 sx={{
-                  height: "1.5rem",
-                  backgroundColor: "rgba(52,108,255,0.16)",
-                  color: "#8AB4FF",
-                  fontSize: "0.75rem",
-                  fontWeight: 600,
+                  px: "0.625rem",
+                  py: "0.25rem",
+                  borderRadius: "999rem",
+                  backgroundColor: "rgba(255,255,255,0.06)",
+                  border: "0.0625rem solid rgba(255,255,255,0.08)",
                 }}
-              />
+              >
+                <Typography sx={{ fontSize: "0.75rem", fontWeight: 600, color: "#D4D4D4" }}>
+                  {ev.category}
+                </Typography>
+              </Box>
             )}
           </Box>
 
           <ButtonBase
-            onClick={() => onSelectEvent(active.slug)}
+            onClick={() => onSelectEvent(ev.slug)}
             sx={{ textAlign: "left", justifyContent: "flex-start", borderRadius: "0.5rem" }}
           >
             <Typography
@@ -192,37 +164,37 @@ export function SpotlightHero({
                 fontWeight: 700,
                 lineHeight: 1.18,
                 letterSpacing: "-0.02em",
-                color: "#F8FAFC",
+                color: "#FAFAFA",
                 transition: "color 180ms ease",
-                "&:hover": { color: "#93C5FD" },
+                "&:hover": { color: "#FFFFFF" },
               }}
             >
-              {active.title}
+              {ev.title}
             </Typography>
           </ButtonBase>
 
-          {active.description && (
+          {ev.description && (
             <Typography
               sx={{
                 fontSize: "0.875rem",
-                color: "#9CA3AF",
+                color: "#A3A3A3",
                 lineHeight: 1.5,
-                maxWidth: "42rem",
+                maxWidth: "40rem",
                 display: "-webkit-box",
                 WebkitLineClamp: 2,
                 WebkitBoxOrient: "vertical",
                 overflow: "hidden",
               }}
             >
-              {active.description}
+              {ev.description}
             </Typography>
           )}
         </Box>
 
-        {/* Bottom Interactive Bar */}
+        {/* Bottom Odds & Quick Action Controls */}
         <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem" }}>
           {!isMulti ? (
-            <Box sx={{ display: "flex", flexDirection: "column", gap: "0.625rem" }}>
+            <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
               <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
                 <Typography sx={{ fontSize: "0.8125rem", fontWeight: 700, color: "#34D399" }}>
                   {yesLabel} {fmtPct(yesProb)}
@@ -233,9 +205,9 @@ export function SpotlightHero({
               </Box>
               <Box
                 sx={{
-                  height: "0.5rem",
+                  height: "0.45rem",
                   borderRadius: "999rem",
-                  backgroundColor: "rgba(244,63,94,0.35)",
+                  backgroundColor: "rgba(244,63,94,0.32)",
                   overflow: "hidden",
                   display: "flex",
                 }}
@@ -251,11 +223,11 @@ export function SpotlightHero({
               </Box>
             </Box>
           ) : (
-            <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(10.5rem, 1fr))", gap: "0.5rem" }}>
+            <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(9.5rem, 1fr))", gap: "0.5rem" }}>
               {topContenders.map((m) => (
                 <Box
                   key={m.id}
-                  onClick={() => onSelectEvent(active.slug)}
+                  onClick={() => onSelectEvent(ev.slug)}
                   sx={{
                     px: "0.75rem",
                     py: "0.5rem",
@@ -270,7 +242,7 @@ export function SpotlightHero({
                     "&:hover": { backgroundColor: "rgba(255,255,255,0.09)" },
                   }}
                 >
-                  <Typography noWrap sx={{ fontSize: "0.8125rem", fontWeight: 600, color: "#E5E7EB" }}>
+                  <Typography noWrap sx={{ fontSize: "0.8125rem", fontWeight: 600, color: "#E5E5E5" }}>
                     {m.groupItemTitle || m.question}
                   </Typography>
                   <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "#34D399", flexShrink: 0 }}>
@@ -281,91 +253,61 @@ export function SpotlightHero({
             </Box>
           )}
 
-          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap" }}>
-            <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem", flexWrap: "wrap" }}>
-              <ButtonBase
-                onClick={() => onQuickOutcome(active, 0)}
-                sx={{
-                  px: "1.125rem",
-                  height: "2.5rem",
-                  borderRadius: "0.75rem",
-                  background: "linear-gradient(135deg, rgba(16,185,129,0.22) 0%, rgba(16,185,129,0.12) 100%)",
-                  border: "0.0625rem solid rgba(16,185,129,0.45)",
-                  color: "#34D399",
-                  fontSize: "0.875rem",
-                  fontWeight: 700,
-                  gap: "0.5rem",
-                  transition: "transform 160ms ease, background 160ms ease",
-                  "&:hover": {
-                    transform: "translateY(-1px)",
-                    background: "linear-gradient(135deg, rgba(16,185,129,0.34) 0%, rgba(16,185,129,0.2) 100%)",
-                  },
-                }}
-              >
-                Buy {yesLabel} {fmtCents(yesProb)}
-              </ButtonBase>
-              <ButtonBase
-                onClick={() => onQuickOutcome(active, 1)}
-                sx={{
-                  px: "1.125rem",
-                  height: "2.5rem",
-                  borderRadius: "0.75rem",
-                  background: "linear-gradient(135deg, rgba(244,63,94,0.2) 0%, rgba(244,63,94,0.1) 100%)",
-                  border: "0.0625rem solid rgba(244,63,94,0.42)",
-                  color: "#FDA4AF",
-                  fontSize: "0.875rem",
-                  fontWeight: 700,
-                  gap: "0.5rem",
-                  transition: "transform 160ms ease, background 160ms ease",
-                  "&:hover": {
-                    transform: "translateY(-1px)",
-                    background: "linear-gradient(135deg, rgba(244,63,94,0.32) 0%, rgba(244,63,94,0.18) 100%)",
-                  },
-                }}
-              >
-                Buy {noLabel} {fmtCents(noProb)}
-              </ButtonBase>
-              <ButtonBase
-                onClick={() => onSelectEvent(active.slug)}
-                sx={{
-                  px: "0.875rem",
-                  height: "2.5rem",
-                  borderRadius: "0.75rem",
-                  color: "#CBD5E1",
-                  fontSize: "0.8125rem",
-                  fontWeight: 600,
-                  gap: "0.375rem",
-                  "&:hover": { color: "#FFFFFF", backgroundColor: "rgba(255,255,255,0.06)" },
-                }}
-              >
-                Trade Desk <ArrowForwardRoundedIcon sx={{ fontSize: "1rem" }} />
-              </ButtonBase>
-            </Box>
-
-            {/* Carousel dots */}
-            {featured.length > 1 && (
-              <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
-                {featured.map((item, i) => (
-                  <ButtonBase
-                    key={item.id}
-                    aria-label={`Spotlight ${i + 1}`}
-                    onClick={() => setIdx(i)}
-                    sx={{
-                      width: i === idx ? "1.5rem" : "0.45rem",
-                      height: "0.45rem",
-                      borderRadius: "999rem",
-                      backgroundColor: i === idx ? "#346CFF" : "rgba(255,255,255,0.24)",
-                      transition: "width 240ms ease, background-color 240ms ease",
-                    }}
-                  />
-                ))}
-              </Box>
-            )}
+          <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem", flexWrap: "wrap" }}>
+            <ButtonBase
+              onClick={() => onQuickOutcome(ev, 0)}
+              sx={{
+                px: "1rem",
+                height: "2.375rem",
+                borderRadius: "0.75rem",
+                backgroundColor: "rgba(16,185,129,0.16)",
+                border: "0.0625rem solid rgba(16,185,129,0.38)",
+                color: "#34D399",
+                fontSize: "0.8125rem",
+                fontWeight: 700,
+                transition: "transform 160ms ease, background-color 160ms ease",
+                "&:hover": { transform: "translateY(-1px)", backgroundColor: "rgba(16,185,129,0.26)" },
+              }}
+            >
+              Buy {yesLabel} {fmtCents(yesProb)}
+            </ButtonBase>
+            <ButtonBase
+              onClick={() => onQuickOutcome(ev, 1)}
+              sx={{
+                px: "1rem",
+                height: "2.375rem",
+                borderRadius: "0.75rem",
+                backgroundColor: "rgba(244,63,94,0.15)",
+                border: "0.0625rem solid rgba(244,63,94,0.36)",
+                color: "#FDA4AF",
+                fontSize: "0.8125rem",
+                fontWeight: 700,
+                transition: "transform 160ms ease, background-color 160ms ease",
+                "&:hover": { transform: "translateY(-1px)", backgroundColor: "rgba(244,63,94,0.25)" },
+              }}
+            >
+              Buy {noLabel} {fmtCents(noProb)}
+            </ButtonBase>
+            <ButtonBase
+              onClick={() => onSelectEvent(ev.slug)}
+              sx={{
+                px: "0.875rem",
+                height: "2.375rem",
+                borderRadius: "0.75rem",
+                color: "#D4D4D4",
+                fontSize: "0.8125rem",
+                fontWeight: 600,
+                gap: "0.35rem",
+                "&:hover": { color: "#FFFFFF", backgroundColor: "rgba(255,255,255,0.08)" },
+              }}
+            >
+              Trade <ArrowForwardRoundedIcon sx={{ fontSize: "1rem" }} />
+            </ButtonBase>
           </Box>
         </Box>
       </Box>
 
-      {/* Right Visual Showcase Tile */}
+      {/* Right Event Artwork Tile */}
       <Box
         sx={{
           position: "relative",
@@ -377,75 +319,178 @@ export function SpotlightHero({
         }}
       >
         <Box
-          onClick={() => onSelectEvent(active.slug)}
+          onClick={() => onSelectEvent(ev.slug)}
           sx={{
             position: "relative",
             width: "100%",
-            height: { xs: "11rem", md: "100%" },
-            minHeight: { md: "15rem" },
+            height: { xs: "10rem", md: "100%" },
             borderRadius: "1rem",
             overflow: "hidden",
             cursor: "pointer",
-            p: "0.0625rem",
-            background: "linear-gradient(125deg, rgba(52,108,255,0.55), rgba(16,185,129,0.4), rgba(255,255,255,0.12))",
-            backgroundSize: "200% 200%",
-            animation: `${shimmerBorder} 6s ease infinite`,
-            "@media (prefers-reduced-motion: reduce)": { animation: "none" },
+            backgroundColor: "surfaceBg.softInset",
+            border: "0.0625rem solid rgba(255,255,255,0.1)",
+            display: "flex",
+            alignItems: "flex-end",
           }}
         >
+          {ev.image && (
+            <Box
+              component="img"
+              src={ev.image}
+              alt={ev.title}
+              sx={{
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+                objectFit: "cover",
+                transition: "transform 480ms cubic-bezier(0.22, 1, 0.36, 1)",
+                "&:hover": { transform: "scale(1.06)" },
+              }}
+            />
+          )}
           <Box
             sx={{
               position: "relative",
+              zIndex: 1,
               width: "100%",
-              height: "100%",
-              borderRadius: "0.95rem",
-              overflow: "hidden",
-              backgroundColor: "#181B22",
+              p: "0.875rem 1rem",
+              background: "linear-gradient(180deg, transparent 0%, rgba(16,16,16,0.92) 78%)",
               display: "flex",
-              alignItems: "flex-end",
+              alignItems: "center",
+              justifyContent: "space-between",
             }}
           >
-            {active.image ? (
-              <Box
-                component="img"
-                src={active.image}
-                alt={active.title}
-                sx={{
-                  position: "absolute",
-                  inset: 0,
-                  width: "100%",
-                  height: "100%",
-                  objectFit: "cover",
-                  transition: "transform 480ms cubic-bezier(0.22, 1, 0.36, 1)",
-                  "&:hover": { transform: "scale(1.06)" },
-                }}
-              />
-            ) : null}
-            <Box
-              sx={{
-                position: "relative",
-                zIndex: 1,
-                width: "100%",
-                p: "0.875rem 1rem",
-                background: "linear-gradient(180deg, transparent 0%, rgba(12,14,18,0.92) 75%)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-              }}
-            >
-              <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
-                <VerifiedRoundedIcon sx={{ fontSize: "1rem", color: "#60A5FA" }} />
-                <Typography sx={{ fontSize: "0.75rem", fontWeight: 600, color: "#E2E8F0" }}>
-                  Settled with Stellar USDC
-                </Typography>
-              </Box>
-              <Typography sx={{ fontSize: "0.75rem", fontWeight: 700, color: "#34D399" }}>
-                Liq {fmtCompactUsd(active.liquidity)}
+            <Box sx={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+              <VerifiedRoundedIcon sx={{ fontSize: "0.95rem", color: "#FAFAFA" }} />
+              <Typography sx={{ fontSize: "0.75rem", fontWeight: 600, color: "#E5E5E5" }}>
+                Stellar USDC
               </Typography>
             </Box>
+            <Typography sx={{ fontSize: "0.75rem", fontWeight: 700, color: "#34D399" }}>
+              Liq {fmtCompactUsd(ev.liquidity)}
+            </Typography>
           </Box>
         </Box>
       </Box>
+    </Box>
+  );
+}
+
+/**
+ * Explore-style horizontal sliding spotlight carousel with white expanding timer pills underneath.
+ */
+export function SpotlightHero({
+  events,
+  onSelectEvent,
+  onQuickOutcome,
+}: {
+  events: PredictEvent[];
+  onSelectEvent: (slug: string) => void;
+  onQuickOutcome: (ev: PredictEvent, outcomeIdx: 0 | 1) => void;
+}) {
+  const featured = events.filter((e) => e.primaryMarket).slice(0, 5);
+  const n = featured.length;
+  const [pos, setPos] = useState(0);
+  const [instant, setInstant] = useState(false);
+  const active = n > 0 ? pos % n : 0;
+
+  const go = (k: number) => {
+    setInstant(false);
+    setPos(k);
+  };
+  const next = () => go(pos + 1);
+  const onSlid = () => {
+    if (pos === n && n > 0) {
+      setInstant(true);
+      setPos(0);
+    }
+  };
+
+  useEffect(() => {
+    if (!instant) return;
+    const f = requestAnimationFrame(() => requestAnimationFrame(() => setInstant(false)));
+    return () => cancelAnimationFrame(f);
+  }, [instant]);
+
+  if (n === 0) return null;
+  const track = n > 1 ? [...featured, featured[0]] : featured;
+
+  return (
+    <Box
+      sx={{
+        display: "flex",
+        flexDirection: "column",
+        minWidth: 0,
+        "&:hover .predict-dot-fill, &:focus-within .predict-dot-fill": { animationPlayState: "paused" },
+      }}
+    >
+      <Box
+        sx={{
+          position: "relative",
+          borderRadius: "1.25rem",
+          overflow: "hidden",
+          height: { xs: "22rem", lg: "23.5rem" },
+          backgroundColor: "surfaceBg.section",
+          border: "0.0625rem solid",
+          borderColor: "border.main1000",
+        }}
+      >
+        <Box
+          onTransitionEnd={(e) => e.target === e.currentTarget && onSlid()}
+          sx={{
+            display: "flex",
+            height: "100%",
+            transform: `translate3d(${-pos * 100}%, 0, 0)`,
+            transition: instant ? "none" : "transform .7s cubic-bezier(.22,.61,.36,1)",
+          }}
+        >
+          {track.map((ev, k) => (
+            <Box key={`${ev.id}-${k}`} aria-hidden={k % n !== active || (n > 1 && k === n)} sx={{ flex: "0 0 100%", minWidth: 0, height: "100%" }}>
+              <SlideContent ev={ev} onSelectEvent={onSelectEvent} onQuickOutcome={onQuickOutcome} />
+            </Box>
+          ))}
+        </Box>
+      </Box>
+
+      {n > 1 && (
+        <Box sx={{ display: "flex", justifyContent: "center", gap: "0.5rem", pt: "0.75rem" }}>
+          {featured.map((item, k) => (
+            <ButtonBase
+              key={item.id}
+              aria-label={`Go to slide ${k + 1}`}
+              aria-current={k === active}
+              onClick={() => go(k)}
+              sx={{
+                position: "relative",
+                height: "0.5rem",
+                width: k === active ? "2.5rem" : "0.5rem",
+                borderRadius: "9999px",
+                overflow: "hidden",
+                bgcolor: "rgba(250,250,250,0.2)",
+                transition: "width .3s",
+              }}
+            >
+              {k === active && (
+                <Box
+                  key={active}
+                  className="predict-dot-fill"
+                  onAnimationEnd={next}
+                  sx={{
+                    position: "absolute",
+                    inset: 0,
+                    bgcolor: "#fafafa",
+                    borderRadius: "9999px",
+                    transformOrigin: "left",
+                    animation: `predict-dot ${SLIDE_MS}ms linear forwards`,
+                    "@keyframes predict-dot": { from: { transform: "scaleX(0)" }, to: { transform: "scaleX(1)" } },
+                  }}
+                />
+              )}
+            </ButtonBase>
+          ))}
+        </Box>
+      )}
     </Box>
   );
 }

@@ -1,5 +1,10 @@
-import TradeSwap from "@/components/trade/TradeSwap";
+"use client";
+
+import { useEffect } from "react";
 
 export default function Page() {
-  return <TradeSwap />;
+  useEffect(() => {
+    window.location.replace("/trade" + window.location.search);
+  }, []);
+  return null;
 }

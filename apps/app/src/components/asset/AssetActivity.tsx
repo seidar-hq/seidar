@@ -1327,7 +1327,7 @@ export const MyOrdersTab = memo(function MyOrdersTab({
         <Typography sx={{ fontSize: "0.9375rem", color: "grey.200" }}>
           You don&apos;t have active Stellar DEX offers involving {code} right now.
         </Typography>
-        <PillBtn onClick={() => router.push("/trade-swap")}>Open Swap</PillBtn>
+        <PillBtn onClick={() => router.push("/trade")}>Open Swap</PillBtn>
       </Box>
     );
   }

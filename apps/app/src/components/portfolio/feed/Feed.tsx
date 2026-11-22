@@ -290,7 +290,7 @@ const FeedRow = memo(function FeedRow({
     const label = it.account ? walletName(it.account, it.accountLabel) : null;
 
     return (
-      <Box component="a" href={it.tx ? `https://stellar.expert/explorer/public/tx/${it.tx}` : "/trade-swap/perps"} target={it.tx ? "_blank" : undefined} rel={it.tx ? "noreferrer" : undefined} sx={rowShellSx(fresh)}>
+      <Box component="a" href={it.tx ? `https://stellar.expert/explorer/public/tx/${it.tx}` : "/trade/perps"} target={it.tx ? "_blank" : undefined} rel={it.tx ? "noreferrer" : undefined} sx={rowShellSx(fresh)}>
         <RowHeader
           left={
             it.account ? (
@@ -630,7 +630,7 @@ const FeedRow = memo(function FeedRow({
 
   if (it.kind === "at_risk") {
     return (
-      <Box component="a" href={it.venue === "zenex" ? "/trade-swap/perps" : `/earn/lending&borrow/view?protocol=blend&pool=${it.pool}`} sx={rowShellSx(fresh)}>
+      <Box component="a" href={it.venue === "zenex" ? "/trade/perps" : `/earn/lending&borrow/view?protocol=blend&pool=${it.pool}`} sx={rowShellSx(fresh)}>
         <RowHeader
           left={
             <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>

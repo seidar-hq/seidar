@@ -6,8 +6,8 @@ import ButtonBase from "@mui/material/ButtonBase";
 import Typography from "@mui/material/Typography";
 import { keyframes } from "@mui/system";
 import BoltRoundedIcon from "@mui/icons-material/BoltRounded";
-import SouthEastRoundedIcon from "@mui/icons-material/SouthEastRounded";
 import NorthEastRoundedIcon from "@mui/icons-material/NorthEastRounded";
+import SouthEastRoundedIcon from "@mui/icons-material/SouthEastRounded";
 import TokenLogo from "@/components/common/TokenLogo";
 import { fmtCents, fmtCompactUsd, fmtPct, type FastRound } from "./usePredict";
 
@@ -52,13 +52,15 @@ export function FastCryptoStrip({
               width: "1.625rem",
               height: "1.625rem",
               borderRadius: "0.5rem",
-              background: "linear-gradient(135deg, rgba(52,108,255,0.28) 0%, rgba(16,185,129,0.25) 100%)",
-              border: "0.0625rem solid rgba(52,108,255,0.45)",
+              backgroundColor: "surfaceBg.section",
+              border: "0.0625rem solid",
+              borderColor: "border.main1000",
               display: "grid",
               placeItems: "center",
+              color: "common.black",
             }}
           >
-            <BoltRoundedIcon sx={{ fontSize: "1rem", color: "#60A5FA" }} />
+            <BoltRoundedIcon sx={{ fontSize: "1rem" }} />
           </Box>
           <Box>
             <Box sx={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
@@ -91,7 +93,7 @@ export function FastCryptoStrip({
               </Box>
             </Box>
             <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>
-              Rapid 5m &amp; 15m Up/Down contracts — instant &lt;1s execution with Predict Credit
+              5m &amp; 15m Up/Down contracts settled in USDC
             </Typography>
           </Box>
         </Box>
@@ -102,8 +104,9 @@ export function FastCryptoStrip({
             gap: "0.25rem",
             p: "0.2rem",
             borderRadius: "999rem",
-            backgroundColor: "surfaceBg.softInset",
-            border: "0.0625rem solid rgba(255,255,255,0.08)",
+            backgroundColor: "surfaceBg.section",
+            border: "0.0625rem solid",
+            borderColor: "border.main1000",
           }}
         >
           {(["all", "5m", "15m"] as const).map((tab) => (
@@ -117,8 +120,8 @@ export function FastCryptoStrip({
                 fontSize: "0.75rem",
                 fontWeight: 700,
                 textTransform: "uppercase",
-                color: filter === tab ? "#FFFFFF" : "#9CA3AF",
-                backgroundColor: filter === tab ? "#346CFF" : "transparent",
+                color: filter === tab ? "#141414" : "grey.200",
+                backgroundColor: filter === tab ? "#FAFAFA" : "transparent",
                 transition: "all 180ms ease",
               }}
             >
@@ -143,7 +146,8 @@ export function FastCryptoStrip({
                   height: "8.25rem",
                   borderRadius: "1rem",
                   backgroundColor: "surfaceBg.section",
-                  border: "0.0625rem solid rgba(255,255,255,0.06)",
+                  border: "0.0625rem solid",
+                  borderColor: "border.main1000",
                   opacity: 0.6,
                 }}
               />
@@ -160,8 +164,9 @@ export function FastCryptoStrip({
                     position: "relative",
                     borderRadius: "1rem",
                     p: "0.9375rem",
-                    background: "linear-gradient(160deg, rgba(28,31,39,0.95) 0%, rgba(20,22,28,0.98) 100%)",
-                    border: "0.0625rem solid rgba(255,255,255,0.08)",
+                    backgroundColor: "surfaceBg.section",
+                    border: "0.0625rem solid",
+                    borderColor: "border.main1000",
                     cursor: "pointer",
                     overflow: "hidden",
                     display: "flex",
@@ -171,12 +176,12 @@ export function FastCryptoStrip({
                     transition: "transform 200ms ease, border-color 200ms ease, box-shadow 200ms ease",
                     "&:hover": {
                       transform: "translateY(-2px)",
-                      borderColor: "rgba(52,108,255,0.45)",
+                      borderColor: "border.main700",
                       boxShadow: "0 12px 28px rgba(0,0,0,0.35)",
                     },
                   }}
                 >
-                  {/* Top progress bar reflecting live countdown */}
+                  {/* Top countdown bar */}
                   <Box
                     sx={{
                       position: "absolute",
@@ -184,14 +189,14 @@ export function FastCryptoStrip({
                       left: 0,
                       right: 0,
                       height: "0.15rem",
-                      backgroundColor: "rgba(255,255,255,0.06)",
+                      backgroundColor: "surfaceBg.softInset",
                     }}
                   >
                     <Box
                       sx={{
                         width: `${pctRemaining}%`,
                         height: "100%",
-                        backgroundColor: endingSoon ? "#F59E0B" : "#346CFF",
+                        backgroundColor: endingSoon ? "#F59E0B" : "#FAFAFA",
                         transition: "width 950ms linear, background-color 250ms ease",
                       }}
                     />
@@ -202,7 +207,7 @@ export function FastCryptoStrip({
                       <TokenLogo code={r.asset} size="1.875rem" />
                       <Box sx={{ minWidth: 0 }}>
                         <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
-                          <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "#F8FAFC" }}>
+                          <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "common.black" }}>
                             {r.asset} {r.intervalLabel.toUpperCase()}
                           </Typography>
                           <Typography
@@ -212,14 +217,14 @@ export function FastCryptoStrip({
                               px: "0.375rem",
                               py: "0.0625rem",
                               borderRadius: "0.375rem",
-                              backgroundColor: "rgba(255,255,255,0.07)",
-                              color: "#9CA3AF",
+                              backgroundColor: "surfaceBg.softInset",
+                              color: "grey.200",
                             }}
                           >
                             {fmtCompactUsd(r.volume)}
                           </Typography>
                         </Box>
-                        <Typography noWrap sx={{ fontSize: "0.75rem", color: "#9CA3AF" }}>
+                        <Typography noWrap sx={{ fontSize: "0.75rem", color: "grey.200" }}>
                           Up or Down
                         </Typography>
                       </Box>
@@ -230,8 +235,9 @@ export function FastCryptoStrip({
                         px: "0.55rem",
                         py: "0.25rem",
                         borderRadius: "0.5rem",
-                        backgroundColor: endingSoon ? "rgba(245,158,11,0.14)" : "rgba(52,108,255,0.14)",
-                        border: `0.0625rem solid ${endingSoon ? "rgba(245,158,11,0.4)" : "rgba(52,108,255,0.3)"}`,
+                        backgroundColor: endingSoon ? "rgba(245,158,11,0.14)" : "surfaceBg.softInset",
+                        border: "0.0625rem solid",
+                        borderColor: endingSoon ? "rgba(245,158,11,0.4)" : "border.main1000",
                         fontVariantNumeric: "tabular-nums",
                       }}
                     >
@@ -239,7 +245,7 @@ export function FastCryptoStrip({
                         sx={{
                           fontSize: "0.8125rem",
                           fontWeight: 800,
-                          color: endingSoon ? "#FBBF24" : "#93C5FD",
+                          color: endingSoon ? "#FBBF24" : "common.black",
                         }}
                       >
                         {formatCountdown(left)}
@@ -298,7 +304,7 @@ export function FastCryptoStrip({
                       <Typography sx={{ fontSize: "0.8125rem", fontWeight: 800 }}>{fmtCents(r.downPrice)}</Typography>
                     </ButtonBase>
                   </Box>
-                  <Typography sx={{ fontSize: "0.6875rem", color: "#6B7280", textAlign: "center" }}>
+                  <Typography sx={{ fontSize: "0.6875rem", color: "grey.200", textAlign: "center" }}>
                     Implied {fmtPct(r.upPrice)} Up · {fmtPct(r.downPrice)} Down
                   </Typography>
                 </Box>

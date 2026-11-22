@@ -236,7 +236,7 @@ const ALL_NAV: NavEntry[] = [
     darkIcon: "/assets/nav/dashboardDarkIcon.svg",
     IconComponent: TravelExploreOutlinedIcon,
   },
-  { title: "Trade", value: "/trade-swap", lightIcon: "/assets/nav/tradeSwapLightIcon.svg", darkIcon: "/assets/nav/tradeSwapDarkIcon.svg" },
+  { title: "Trade", value: "/trade", lightIcon: "/assets/nav/tradeSwapLightIcon.svg", darkIcon: "/assets/nav/tradeSwapDarkIcon.svg" },
   { title: "Earn", value: "/earn", lightIcon: "/assets/nav/earnLightIcon.svg", darkIcon: "/assets/nav/earnDarkIcon.svg" },
   {
     title: "Automations",
@@ -253,10 +253,10 @@ const NAV = ALL_NAV.filter(
 );
 
 const TRADE_ITEMS: SubEntry[] = [
-  { title: "Swap", subtitle: "Best route across Stellar DEXs", path: "/trade-swap/dex", Icon: SwapDropdownIcon },
-  { title: "Bridge", subtitle: "Bring funds from other chains", path: "/trade-swap/bridge", Icon: BridgeDropdownIcon },
-  { title: "Perps", subtitle: "Perpetual futures on Zenex", path: "/trade-swap/perps", Icon: DerivativesDropdownIcon },
-  { title: "Predict", subtitle: "Bet on real-world outcomes", path: "/trade-swap/predict", Icon: PredictDropdownIcon },
+  { title: "Swap", subtitle: "Best route across Stellar DEXs", path: "/trade/dex", Icon: SwapDropdownIcon },
+  { title: "Bridge", subtitle: "Bring funds from other chains", path: "/trade/bridge", Icon: BridgeDropdownIcon },
+  { title: "Perps", subtitle: "Perpetual futures on Zenex", path: "/trade/perps", Icon: DerivativesDropdownIcon },
+  { title: "Predict", subtitle: "Bet on real-world outcomes", path: "/trade/predict", Icon: PredictDropdownIcon },
 ];
 
 const EARN_ITEMS: SubEntry[] = [
@@ -314,6 +314,8 @@ export default function Header() {
       if (value === "/") return pathname === "/";
       if (value === "/portfolio")
         return pathname.startsWith("/portfolio") || pathname.startsWith("/dashboard") || pathname === "/";
+      if (value === "/trade")
+        return pathname.startsWith("/trade");
       return pathname.startsWith(value);
     },
     [pathname],
@@ -325,7 +327,7 @@ export default function Header() {
   };
 
   const activeSubLabel = (value: string) => {
-    if (value === "/trade-swap") return TRADE_ITEMS.find((i) => pathname.startsWith(i.path))?.title ?? null;
+    if (value === "/trade") return TRADE_ITEMS.find((i) => pathname.startsWith(i.path))?.title ?? null;
     if (value === "/earn") return EARN_ITEMS.find((i) => pathname.startsWith(i.path))?.title ?? null;
     return null;
   };
@@ -416,7 +418,7 @@ export default function Header() {
               {NAV.map((item) => {
                 const active = isActive(item.value);
                 const isEarn = item.value === "/earn";
-                const isTrade = item.value === "/trade-swap";
+                const isTrade = item.value === "/trade";
                 const sub = active ? activeSubLabel(item.value) : null;
                 const open = (isEarn && earnAnchor) || (isTrade && tradeAnchor);
                 return (

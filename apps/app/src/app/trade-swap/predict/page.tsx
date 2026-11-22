@@ -1,5 +1,10 @@
-import TradeSwap from "@/components/trade/TradeSwap";
+"use client";
 
-export default function PredictPage() {
-  return <TradeSwap />;
+import { useEffect } from "react";
+
+export default function Page() {
+  useEffect(() => {
+    window.location.replace("/trade/predict" + window.location.search);
+  }, []);
+  return null;
 }

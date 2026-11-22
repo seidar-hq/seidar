@@ -1,22 +1,27 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import CircularProgress from "@mui/material/CircularProgress";
+import Divider from "@mui/material/Divider";
 import InputBase from "@mui/material/InputBase";
+import Menu from "@mui/material/Menu";
+import MenuItem from "@mui/material/MenuItem";
 import Typography from "@mui/material/Typography";
-import BoltRoundedIcon from "@mui/icons-material/BoltRounded";
+import BoltOutlinedIcon from "@mui/icons-material/BoltOutlined";
+import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
+import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
 import PublicOffRoundedIcon from "@mui/icons-material/PublicOffRounded";
 import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import Shimmer from "@/components/common/Shimmer";
-import { formatUsd } from "@/lib/format";
 import { useWallet } from "@/wallet/WalletContext";
 import { FastCryptoStrip } from "./FastCryptoStrip";
 import { MarketCard } from "./MarketCard";
 import { MarketDetailView } from "./MarketDetailView";
+import { PredictPositionsCard } from "./PredictPositionsCard";
 import { PredictPositionsPanel } from "./PredictPositionsPanel";
 import { SpotlightHero } from "./SpotlightHero";
 import {
@@ -29,15 +34,26 @@ import {
   type PredictEvent,
 } from "./usePredict";
 
-const CATEGORIES = [
-  { id: "all", label: "Trending" },
-  { id: "crypto", label: "Crypto" },
+type FeedItem = { id: string; label: string; dividerAfter?: boolean; icon?: "fast" };
+
+const CATEGORIES: FeedItem[] = [
+  { id: "trending", label: "Trending" },
+  { id: "fast", label: "Fast", icon: "fast" },
+  { id: "breaking", label: "Breaking" },
+  { id: "new", label: "New", dividerAfter: true },
   { id: "politics", label: "Politics" },
   { id: "sports", label: "Sports" },
-  { id: "finance", label: "Macro & Finance" },
-  { id: "tech", label: "Tech & AI" },
-  { id: "pop-culture", label: "Culture" },
-] as const;
+  { id: "crypto", label: "Crypto" },
+  { id: "esports", label: "Esports" },
+  { id: "iran", label: "Iran" },
+  { id: "finance", label: "Finance" },
+  { id: "geopolitics", label: "Geopolitics" },
+  { id: "tech", label: "Tech" },
+  { id: "elections", label: "Elections" },
+  { id: "culture", label: "Culture" },
+  { id: "economy", label: "Economy" },
+  { id: "weather", label: "Weather" },
+];
 
 const SORTS: Array<{ id: "volume24hr" | "volume" | "liquidity" | "endDate"; label: string }> = [
   { id: "volume24hr", label: "24h Volume" },
@@ -50,24 +66,28 @@ function PredictInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const eventSlug = searchParams.get("event");
-  const { activeWallet, isConnected } = useWallet();
+  const { activeWallet } = useWallet();
   const address = activeWallet?.address ?? null;
 
   const [view, setView] = useState<"markets" | "positions">("markets");
-  const [category, setCategory] = useState<string>("all");
+  const [category, setCategory] = useState<string>("trending");
   const [sort, setSort] = useState<"volume24hr" | "volume" | "liquidity" | "endDate">("volume24hr");
+  const [searchOpen, setSearchOpen] = useState(false);
   const [searchInput, setSearchInput] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
+  const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
   const [selectedMarketId, setSelectedMarketId] = useState<string | null>(null);
   const [initialOutcome, setInitialOutcome] = useState<0 | 1>(0);
+  const catScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQ(searchInput.trim()), 280);
     return () => clearTimeout(t);
   }, [searchInput]);
 
+  const queryCategory = category === "fast" ? "crypto" : category;
   const geo = usePredictGeoblock();
-  const { events, loading: mktsLoading } = usePredictMarkets({ category, q: debouncedQ, sort });
+  const { events, loading: mktsLoading } = usePredictMarkets({ category: queryCategory, q: debouncedQ, sort });
   const { rounds, loading: fastLoading } = useFastCryptoMarkets();
   const { portfolio, loading: posLoading, refresh: refreshPortfolio } = usePredictPortfolio(address);
   const { event: detailEvent, book, history, loading: detailLoading, error: detailError } = usePredictEvent(
@@ -78,13 +98,13 @@ function PredictInner() {
   const openEvent = (slug: string, marketId?: string, outcomeIdx: 0 | 1 = 0) => {
     setSelectedMarketId(marketId ?? null);
     setInitialOutcome(outcomeIdx);
-    router.push(`/trade-swap/predict?event=${encodeURIComponent(slug)}`);
+    router.push(`/trade/predict?event=${encodeURIComponent(slug)}`);
   };
 
   const closeEvent = () => {
     setSelectedMarketId(null);
     setInitialOutcome(0);
-    router.push("/trade-swap/predict");
+    router.push("/trade/predict");
   };
 
   const handleQuickOutcome = (ev: PredictEvent, outcomeIdx: 0 | 1) => {
@@ -95,151 +115,213 @@ function PredictInner() {
     openEvent(round.slug, round.marketId, outcomeIdx);
   };
 
-  const claimableCount = portfolio.claimable.length;
+  const scrollCategoriesRight = () => {
+    catScrollRef.current?.scrollBy({ left: 240, behavior: "smooth" });
+  };
+
+  const showFastStrip = !debouncedQ && (category === "trending" || category === "fast" || category === "crypto");
 
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: "1.375rem", pb: "3rem" }}>
-      {/* Top Workspace Bar */}
-      <Box
-        sx={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "1rem",
-          flexWrap: "wrap",
-          p: "0.875rem 1.25rem",
-          borderRadius: "1.125rem",
-          background: "linear-gradient(90deg, rgba(26,28,34,0.98) 0%, rgba(22,26,38,0.95) 100%)",
-          border: "0.0625rem solid rgba(255,255,255,0.08)",
-        }}
-      >
-        <Box sx={{ display: "flex", alignItems: "center", gap: "0.875rem", flexWrap: "wrap" }}>
-          <Typography sx={{ fontSize: "1.25rem", fontWeight: 800, color: "#F8FAFC", letterSpacing: "-0.02em" }}>
-            Predict
-          </Typography>
-          <Typography
-            sx={{
-              fontSize: "0.75rem",
-              fontWeight: 700,
-              px: "0.55rem",
-              py: "0.1875rem",
-              borderRadius: "999rem",
-              backgroundColor: "rgba(52,108,255,0.16)",
-              color: "#93C5FD",
-            }}
-          >
-            Polymarket on Stellar
-          </Typography>
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "1.25rem", pb: "3rem" }}>
+      {/* Clean Polymarket-style horizontal category bar (replaces bulky header bar) */}
+      {!eventSlug && (
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "0.5rem",
+            borderBottom: "0.0625rem solid",
+            borderColor: "border.main1000",
+            pb: 0,
+            pt: "0.25rem",
+          }}
+        >
           <Box
+            ref={catScrollRef}
             sx={{
-              display: "inline-flex",
-              p: "0.2rem",
-              borderRadius: "999rem",
-              backgroundColor: "rgba(0,0,0,0.3)",
-              border: "0.0625rem solid rgba(255,255,255,0.06)",
+              display: "flex",
+              alignItems: "center",
+              gap: "1.125rem",
+              overflowX: "auto",
+              flex: 1,
+              scrollbarWidth: "none",
+              "&::-webkit-scrollbar": { display: "none" },
             }}
           >
-            <ButtonBase
-              onClick={() => {
-                setView("markets");
-                if (eventSlug) closeEvent();
-              }}
-              sx={{
-                px: "0.875rem",
-                height: "2rem",
-                borderRadius: "999rem",
-                fontSize: "0.8125rem",
-                fontWeight: 700,
-                color: view === "markets" ? "#FFFFFF" : "#9CA3AF",
-                backgroundColor: view === "markets" ? "#346CFF" : "transparent",
-                transition: "all 180ms ease",
-              }}
-            >
-              Markets
-            </ButtonBase>
-            <ButtonBase
-              onClick={() => {
-                setView("positions");
-                if (eventSlug) closeEvent();
-              }}
-              sx={{
-                px: "0.875rem",
-                height: "2rem",
-                borderRadius: "999rem",
-                fontSize: "0.8125rem",
-                fontWeight: 700,
-                gap: "0.375rem",
-                color: view === "positions" ? "#FFFFFF" : "#9CA3AF",
-                backgroundColor: view === "positions" ? "#346CFF" : "transparent",
-                transition: "all 180ms ease",
-              }}
-            >
-              My Positions
-              {portfolio.open.length + claimableCount > 0 && (
-                <Box
-                  component="span"
-                  sx={{
-                    px: "0.4rem",
-                    py: "0.0625rem",
-                    borderRadius: "999rem",
-                    fontSize: "0.6875rem",
-                    backgroundColor: claimableCount > 0 ? "#10B981" : "rgba(255,255,255,0.16)",
-                    color: "#FFFFFF",
-                  }}
-                >
-                  {portfolio.open.length + claimableCount}
+            {CATEGORIES.map((c) => {
+              const active = view === "markets" && category === c.id;
+              return (
+                <Box key={c.id} sx={{ display: "flex", alignItems: "center", gap: "1.125rem", flexShrink: 0 }}>
+                  <ButtonBase
+                    onClick={() => {
+                      setView("markets");
+                      setCategory(c.id);
+                    }}
+                    sx={{
+                      position: "relative",
+                      py: "0.625rem",
+                      gap: "0.35rem",
+                      fontSize: "0.9375rem",
+                      fontWeight: active ? 700 : 500,
+                      color: active ? "common.black" : "grey.200",
+                      whiteSpace: "nowrap",
+                      transition: "color 160ms ease",
+                      "&:hover": { color: "common.black" },
+                      "&::after": active
+                        ? {
+                            content: '""',
+                            position: "absolute",
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            height: "0.125rem",
+                            backgroundColor: "#FAFAFA",
+                            borderRadius: "999rem",
+                          }
+                        : undefined,
+                    }}
+                  >
+                    {c.icon === "fast" && <BoltOutlinedIcon sx={{ fontSize: "1rem" }} />}
+                    {c.label}
+                  </ButtonBase>
+                  {c.dividerAfter && (
+                    <Box sx={{ width: "0.0625rem", height: "1rem", backgroundColor: "border.main1000", flexShrink: 0 }} />
+                  )}
                 </Box>
-              )}
-            </ButtonBase>
+              );
+            })}
           </Box>
-        </Box>
 
-        {isConnected && (
-          <Box sx={{ display: "flex", alignItems: "center", gap: "0.875rem", flexWrap: "wrap" }}>
-            <Box
-              onClick={() => {
-                if (eventSlug) closeEvent();
-                setView("positions");
-              }}
+          <Box sx={{ display: "flex", alignItems: "center", gap: "0.25rem", flexShrink: 0 }}>
+            <ButtonBase
+              aria-label="Scroll categories right"
+              onClick={scrollCategoriesRight}
               sx={{
-                display: "flex",
-                alignItems: "center",
-                gap: "0.45rem",
-                px: "0.75rem",
+                width: "1.875rem",
                 height: "2.125rem",
-                borderRadius: "999rem",
-                backgroundColor: "rgba(16,185,129,0.12)",
-                border: "0.0625rem solid rgba(16,185,129,0.32)",
-                cursor: "pointer",
+                borderRadius: "0.5rem",
+                color: "grey.200",
+                "&:hover": { color: "common.black", backgroundColor: "surfaceBg.pill" },
               }}
             >
-              <BoltRoundedIcon sx={{ fontSize: "1rem", color: "#34D399" }} />
-              <Typography sx={{ fontSize: "0.8125rem", fontWeight: 700, color: "#A7F3D0" }}>
-                Credit {formatUsd(portfolio.cash.totalCashUsd)}
-              </Typography>
-            </Box>
-            {portfolio.totals.claimableUsd > 0 && (
-              <ButtonBase
-                onClick={() => {
-                  if (eventSlug) closeEvent();
-                  setView("positions");
-                }}
-                sx={{
-                  px: "0.875rem",
-                  height: "2.125rem",
-                  borderRadius: "999rem",
-                  backgroundColor: "#10B981",
-                  color: "#FFFFFF",
-                  fontSize: "0.8125rem",
-                  fontWeight: 800,
-                }}
-              >
-                Claim {formatUsd(portfolio.totals.claimableUsd)}
-              </ButtonBase>
-            )}
+              <ChevronRightRoundedIcon sx={{ fontSize: "1.125rem" }} />
+            </ButtonBase>
+
+            <ButtonBase
+              onClick={() => setSearchOpen((v) => !v)}
+              aria-label="Search markets"
+              sx={{
+                width: "2rem",
+                height: "2.125rem",
+                borderRadius: "0.5rem",
+                color: searchOpen || debouncedQ ? "common.black" : "grey.200",
+                "&:hover": { color: "common.black", backgroundColor: "surfaceBg.pill" },
+              }}
+            >
+              <SearchRoundedIcon sx={{ fontSize: "1.05rem" }} />
+            </ButtonBase>
+
+            <ButtonBase
+              onClick={(e) => setMoreAnchor(e.currentTarget)}
+              sx={{
+                px: "0.55rem",
+                height: "2.125rem",
+                borderRadius: "0.5rem",
+                gap: "0.25rem",
+                fontSize: "0.875rem",
+                fontWeight: 600,
+                color: moreAnchor || view === "positions" ? "common.black" : "grey.200",
+                "&:hover": { color: "common.black", backgroundColor: "surfaceBg.pill" },
+              }}
+            >
+              More <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.05rem" }} />
+            </ButtonBase>
           </Box>
-        )}
-      </Box>
+
+          <Menu
+            anchorEl={moreAnchor}
+            open={Boolean(moreAnchor)}
+            onClose={() => setMoreAnchor(null)}
+            slotProps={{
+              paper: {
+                elevation: 0,
+                sx: {
+                  mt: "0.35rem",
+                  minWidth: "12.5rem",
+                  borderRadius: "0.875rem",
+                  backgroundColor: "surfaceBg.section",
+                  border: "0.0625rem solid",
+                  borderColor: "border.main1000",
+                },
+              },
+            }}
+          >
+            <MenuItem
+              onClick={() => {
+                setView(view === "positions" ? "markets" : "positions");
+                setMoreAnchor(null);
+              }}
+              sx={{ fontSize: "0.875rem", fontWeight: 600, color: "common.black" }}
+            >
+              {view === "positions" ? "Back to Markets" : "My Positions & Settlement"}
+            </MenuItem>
+            <Divider sx={{ my: "0.25rem", borderColor: "border.main1000" }} />
+            <Typography sx={{ px: "1rem", py: "0.25rem", fontSize: "0.6875rem", color: "grey.200", fontWeight: 700 }}>
+              SORT MARKETS BY
+            </Typography>
+            {SORTS.map((s) => (
+              <MenuItem
+                key={s.id}
+                selected={sort === s.id}
+                onClick={() => {
+                  setSort(s.id);
+                  setView("markets");
+                  setMoreAnchor(null);
+                }}
+                sx={{ fontSize: "0.8125rem", color: sort === s.id ? "common.black" : "grey.200", fontWeight: sort === s.id ? 700 : 500 }}
+              >
+                {s.label}
+              </MenuItem>
+            ))}
+          </Menu>
+        </Box>
+      )}
+
+      {/* Optional compact search strip toggled via search icon */}
+      {!eventSlug && searchOpen && (
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.625rem",
+            px: "1rem",
+            height: "2.625rem",
+            borderRadius: "0.875rem",
+            backgroundColor: "surfaceBg.section",
+            border: "0.0625rem solid",
+            borderColor: "border.main1000",
+            maxWidth: "28rem",
+          }}
+        >
+          <SearchRoundedIcon sx={{ fontSize: "1.125rem", color: "grey.200" }} />
+          <InputBase
+            autoFocus
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Search markets by topic, candidate, asset…"
+            sx={{ flex: 1, fontSize: "0.875rem", color: "common.black" }}
+          />
+          {searchInput && (
+            <ButtonBase
+              onClick={() => setSearchInput("")}
+              sx={{ fontSize: "0.75rem", fontWeight: 600, color: "grey.200", "&:hover": { color: "common.black" } }}
+            >
+              Clear
+            </ButtonBase>
+          )}
+        </Box>
+      )}
 
       {geo.blocked && (
         <Alert
@@ -286,108 +368,65 @@ function PredictInner() {
           />
         )
       ) : view === "positions" ? (
-        <PredictPositionsPanel
-          portfolio={portfolio}
-          loading={posLoading}
-          onSelectEvent={(slug) => openEvent(slug)}
-          onRefresh={refreshPortfolio}
-        />
+        <Box sx={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <Typography sx={{ fontSize: "1.125rem", fontWeight: 700, color: "common.black" }}>
+              Your Prediction Positions
+            </Typography>
+            <ButtonBase
+              onClick={() => setView("markets")}
+              sx={{
+                px: "0.875rem",
+                height: "2rem",
+                borderRadius: "999rem",
+                backgroundColor: "surfaceBg.section",
+                border: "0.0625rem solid",
+                borderColor: "border.main1000",
+                fontSize: "0.8125rem",
+                fontWeight: 600,
+                color: "common.black",
+              }}
+            >
+              Back to Markets
+            </ButtonBase>
+          </Box>
+          <PredictPositionsPanel
+            portfolio={portfolio}
+            loading={posLoading}
+            onSelectEvent={(slug) => openEvent(slug)}
+            onRefresh={refreshPortfolio}
+          />
+        </Box>
       ) : (
         <>
-          {/* Spotlight Hero Banner */}
+          {/* 2-Column Hero Row: Wider Spotlight Carousel + Side Positions Summary Card */}
           {events.length > 0 && !debouncedQ && (
-            <SpotlightHero
-              events={events}
-              onSelectEvent={(slug) => openEvent(slug)}
-              onQuickOutcome={handleQuickOutcome}
-            />
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1fr) 23.5rem" },
+                gap: "1rem",
+                alignItems: "start",
+              }}
+            >
+              <SpotlightHero
+                events={events}
+                onSelectEvent={(slug) => openEvent(slug)}
+                onQuickOutcome={handleQuickOutcome}
+              />
+              <PredictPositionsCard
+                portfolio={portfolio}
+                loading={posLoading}
+                onSelectEvent={(slug) => openEvent(slug)}
+                onOpenAllPositions={() => setView("positions")}
+              />
+            </Box>
           )}
 
           {/* Fast 5m / 15m Crypto Rounds */}
-          {!debouncedQ && (
+          {showFastStrip && (
             <FastCryptoStrip rounds={rounds} loading={fastLoading} onSelectRound={handleSelectRound} />
           )}
-
-          {/* Category + Search + Sort Filter Toolbar */}
-          <Box
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "0.75rem",
-              flexWrap: "wrap",
-            }}
-          >
-            <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem", flexWrap: "wrap" }}>
-              {CATEGORIES.map((c) => {
-                const active = category === c.id;
-                return (
-                  <ButtonBase
-                    key={c.id}
-                    onClick={() => setCategory(c.id)}
-                    sx={{
-                      px: "0.875rem",
-                      height: "2.125rem",
-                      borderRadius: "999rem",
-                      fontSize: "0.8125rem",
-                      fontWeight: 700,
-                      color: active ? "#FFFFFF" : "#9CA3AF",
-                      backgroundColor: active ? "#346CFF" : "#1A1C22",
-                      border: `0.0625rem solid ${active ? "#346CFF" : "rgba(255,255,255,0.08)"}`,
-                      transition: "all 180ms ease",
-                      "&:hover": { color: "#FFFFFF", borderColor: "rgba(52,108,255,0.45)" },
-                    }}
-                  >
-                    {c.label}
-                  </ButtonBase>
-                );
-              })}
-            </Box>
-
-            <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-              <Box
-                sx={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "0.5rem",
-                  px: "0.875rem",
-                  height: "2.25rem",
-                  borderRadius: "999rem",
-                  backgroundColor: "#1A1C22",
-                  border: "0.0625rem solid rgba(255,255,255,0.09)",
-                  width: { xs: "100%", sm: "15.5rem" },
-                }}
-              >
-                <SearchRoundedIcon sx={{ fontSize: "1.1rem", color: "#9CA3AF" }} />
-                <InputBase
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="Search markets…"
-                  sx={{ flex: 1, fontSize: "0.8125rem", color: "#F8FAFC" }}
-                />
-              </Box>
-
-              <Box sx={{ display: "inline-flex", gap: "0.25rem", p: "0.2rem", borderRadius: "999rem", backgroundColor: "#1A1C22", border: "0.0625rem solid rgba(255,255,255,0.08)" }}>
-                {SORTS.map((s) => (
-                  <ButtonBase
-                    key={s.id}
-                    onClick={() => setSort(s.id)}
-                    sx={{
-                      px: "0.625rem",
-                      height: "1.875rem",
-                      borderRadius: "999rem",
-                      fontSize: "0.75rem",
-                      fontWeight: 700,
-                      color: sort === s.id ? "#FFFFFF" : "#9CA3AF",
-                      backgroundColor: sort === s.id ? "rgba(255,255,255,0.12)" : "transparent",
-                    }}
-                  >
-                    {s.label}
-                  </ButtonBase>
-                ))}
-              </Box>
-            </Box>
-          </Box>
 
           {/* Markets Grid */}
           {mktsLoading && events.length === 0 ? (
@@ -403,15 +442,16 @@ function PredictInner() {
               sx={{
                 p: "3rem 1.5rem",
                 borderRadius: "1.25rem",
-                backgroundColor: "#1A1C22",
-                border: "0.0625rem solid rgba(255,255,255,0.08)",
+                backgroundColor: "surfaceBg.section",
+                border: "0.0625rem solid",
+                borderColor: "border.main1000",
                 textAlign: "center",
               }}
             >
-              <Typography sx={{ fontSize: "1rem", fontWeight: 700, color: "#E5E7EB" }}>
+              <Typography sx={{ fontSize: "1rem", fontWeight: 700, color: "common.black" }}>
                 No matching markets right now
               </Typography>
-              <Typography sx={{ fontSize: "0.875rem", color: "#9CA3AF", mt: "0.35rem" }}>
+              <Typography sx={{ fontSize: "0.875rem", color: "grey.200", mt: "0.35rem" }}>
                 Try switching categories or clearing your search query.
               </Typography>
             </Box>

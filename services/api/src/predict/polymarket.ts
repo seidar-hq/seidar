@@ -190,6 +190,22 @@ export async function checkGeoblock(): Promise<{ blocked: boolean; country?: str
   }
 }
 
+const CATEGORY_ALIAS: Record<string, string> = {
+  culture: "pop-culture",
+  "pop-culture": "pop-culture",
+  tech: "tech",
+  finance: "finance",
+  politics: "politics",
+  sports: "sports",
+  crypto: "crypto",
+  esports: "esports",
+  geopolitics: "geopolitics",
+  elections: "elections",
+  economy: "economy",
+  weather: "weather",
+  iran: "iran",
+};
+
 export async function listPredictMarkets(params: {
   category?: string;
   q?: string;
@@ -202,18 +218,21 @@ export async function listPredictMarkets(params: {
   const sort = params.sort ?? "volume24hr";
   const category = (params.category ?? "all").trim().toLowerCase();
   const q = (params.q ?? "").trim().toLowerCase();
+  const isFeedSpecial = category === "all" || category === "trending" || category === "breaking" || category === "new";
+  const tagSlug = !isFeedSpecial ? CATEGORY_ALIAS[category] ?? category : "";
+  const effectiveOrder = category === "new" && !params.sort ? "id" : sort;
 
-  const cacheKey = `predict:events:${sort}:${category}:${q}:${limit}:${offset}`;
+  const cacheKey = `predict:events:${effectiveOrder}:${category}:${q}:${limit}:${offset}`;
   const res = await withCache(cacheKey, 20_000, async () => {
     const u = new URL(`${GAMMA_API}/events`);
     u.searchParams.set("active", "true");
     u.searchParams.set("closed", "false");
-    u.searchParams.set("limit", String(q || (category && category !== "all" && category !== "trending") ? 80 : limit));
+    u.searchParams.set("limit", String(q || (!isFeedSpecial || category === "breaking") ? 80 : limit));
     u.searchParams.set("offset", String(offset));
-    u.searchParams.set("order", sort);
-    u.searchParams.set("ascending", sort === "endDate" ? "true" : "false");
-    if (category && category !== "all" && category !== "trending" && !q) {
-      u.searchParams.set("tag_slug", category);
+    u.searchParams.set("order", effectiveOrder);
+    u.searchParams.set("ascending", effectiveOrder === "endDate" ? "true" : "false");
+    if (tagSlug && !q) {
+      u.searchParams.set("tag_slug", tagSlug);
     }
 
     const r = await fetch(u.toString(), { signal: AbortSignal.timeout(12_000) });
@@ -221,11 +240,21 @@ export async function listPredictMarkets(params: {
     let rows = ((await r.json()) as Record<string, unknown>[]).map(normalizeEvent);
     rows = rows.filter((ev) => ev.markets.length > 0 && ev.markets.some((m) => m.clobTokenIds.length >= 2));
 
-    if (category && category !== "all" && category !== "trending" && q) {
+    if (category === "breaking" && !q) {
+      rows.sort((a, b) => {
+        const da = Math.abs(a.primaryMarket?.oneDayPriceChange ?? 0);
+        const db = Math.abs(b.primaryMarket?.oneDayPriceChange ?? 0);
+        return db - da || b.volume24hr - a.volume24hr;
+      });
+    }
+
+    if (!isFeedSpecial && q) {
+      const needle = category === "pop-culture" ? "culture" : category;
       rows = rows.filter(
         (ev) =>
-          ev.category.toLowerCase().includes(category) ||
-          ev.tags.some((t) => t.toLowerCase().includes(category)),
+          ev.category.toLowerCase().includes(needle) ||
+          ev.tags.some((t) => t.toLowerCase().includes(needle)) ||
+          ev.title.toLowerCase().includes(needle),
       );
     }
     if (q) {
@@ -238,20 +267,22 @@ export async function listPredictMarkets(params: {
       );
     }
     // Backfill if tag filter yielded empty (Gamma tag_slug sometimes differs from display category)
-    if (rows.length === 0 && category !== "all" && category !== "trending" && !q) {
+    if (rows.length === 0 && !isFeedSpecial && !q) {
       const fb = await fetch(
-        `${GAMMA_API}/events?active=true&closed=false&limit=80&order=${encodeURIComponent(sort)}&ascending=false`,
+        `${GAMMA_API}/events?active=true&closed=false&limit=100&order=${encodeURIComponent(effectiveOrder)}&ascending=false`,
         { signal: AbortSignal.timeout(12_000) },
       );
       if (fb.ok) {
+        const needle = category === "pop-culture" ? "culture" : category;
         rows = ((await fb.json()) as Record<string, unknown>[])
           .map(normalizeEvent)
           .filter((ev) => ev.markets.length > 0)
           .filter(
             (ev) =>
-              ev.category.toLowerCase().includes(category) ||
-              ev.tags.some((t) => t.toLowerCase().includes(category)) ||
-              ev.title.toLowerCase().includes(category),
+              ev.category.toLowerCase().includes(needle) ||
+              ev.tags.some((t) => t.toLowerCase().includes(needle)) ||
+              ev.title.toLowerCase().includes(needle) ||
+              ev.description.toLowerCase().includes(needle),
           );
       }
     }

@@ -408,7 +408,7 @@ export default function HeroCarousel() {
     },
     {
       key: "rwa",
-      href: topRwa[0] ? swapHref(topRwa[0]) : "/trade-swap/dex",
+      href: topRwa[0] ? swapHref(topRwa[0]) : "/trade/dex",
       title: ["Real-world assets", "on Stellar"],
       sub: (
         <>
@@ -431,7 +431,7 @@ export default function HeroCarousel() {
     },
     {
       key: "perps",
-      href: "/trade-swap/perps",
+      href: "/trade/perps",
       title: ["Long or short XLM", "up to 25×"],
       sub: (
         <>

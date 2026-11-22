@@ -69,11 +69,11 @@ function SwapTab() {
 }
 
 const tabOf = (path: string) =>
-  path.startsWith("/trade-swap/predict")
+  path.startsWith("/trade/predict") || path.startsWith("/trade-swap/predict")
     ? "predict"
-    : path.startsWith("/trade-swap/perps")
+    : path.startsWith("/trade/perps") || path.startsWith("/trade-swap/perps")
       ? "perps"
-      : path.startsWith("/trade-swap/bridge")
+      : path.startsWith("/trade/bridge") || path.startsWith("/trade-swap/bridge")
         ? "bridge"
         : "dex";
 

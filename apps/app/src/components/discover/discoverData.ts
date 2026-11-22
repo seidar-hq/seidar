@@ -198,7 +198,7 @@ export function useCopyItems(p: Portfolio) {
         risk: tokenRisk(t.code, t.price, t.listed),
         blocked: !t.listed || !t.price ? "No market price to size a copy" : !a.contract ? "Not tradable on Stellar DEXs" : null,
         asset: a,
-        href: a.contract ? `/trade-swap/dex?buy=${t.issuer ? `${t.code}:${t.issuer}` : "XLM"}` : null,
+        href: a.contract ? `/trade/dex?buy=${t.issuer ? `${t.code}:${t.issuer}` : "XLM"}` : null,
       });
     }
 

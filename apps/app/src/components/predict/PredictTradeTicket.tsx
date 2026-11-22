@@ -135,7 +135,7 @@ export function PredictTradeTicket({
     if (!activeWallet || !address || rawUsdcIn < 1) return;
     setBusy(true);
     setExecState("bridging");
-    setExecMsg(usingCredit ? "Signing order with Predict Credit…" : "Preparing 1-step Stellar → Polymarket execution…");
+    setExecMsg(usingCredit ? "Signing instant order with your usable Safe USDC balance…" : "Preparing 1-step Stellar → Polymarket execution…");
 
     try {
       const stepPayload = await authedPost<{
@@ -175,7 +175,6 @@ export function PredictTradeTicket({
 
       if (!stepPayload.xdr || !stepPayload.intentId) throw new Error("Bridge transaction was not generated.");
 
-      // Sign & send Stellar approve (if needed) + CCTP burn XDR
       const firstSent = await signAndSend(stepPayload.xdr, activeWallet, undefined, { kind: "predict", protocol: "polymarket" });
       let burnHash = firstSent.hash;
 
@@ -197,7 +196,7 @@ export function PredictTradeTicket({
 
       refreshAfterTx(address, "predict");
       setExecState("wrapping");
-      setExecMsg("USDC bridging to Polygon (~12s) → wrapping to pUSD & filling order…");
+      setExecMsg("USDC bridging (~12s) → wrapping & filling order…");
 
       const deadline = Date.now() + 95_000;
       while (Date.now() < deadline) {
@@ -224,7 +223,7 @@ export function PredictTradeTicket({
         if (st === "credited") {
           setExecState("credited");
           setExecMsg(
-            adv.intent?.error || "Price moved above your slippage cap. USDC is safely held as Predict Credit for instant re-bet!",
+            adv.intent?.error || "Odds moved past your slippage limit. Your USDC stays safely in your account for an instant retry or Stellar withdrawal.",
           );
           onCompleted();
           setBusy(false);
@@ -232,7 +231,7 @@ export function PredictTradeTicket({
         }
         await new Promise((r) => setTimeout(r, 2500));
       }
-      throw new Error("Bridge still confirming — check My Positions in a few seconds.");
+      throw new Error("Bridge still confirming — check Your Positions in a few seconds.");
     } catch (e) {
       setExecState("error");
       setExecMsg(e instanceof Error ? e.message : String(e));
@@ -267,8 +266,8 @@ export function PredictTradeTicket({
       setExecState("done");
       setExecMsg(
         r.keptInCredit
-          ? `Sold for $${(r.usdProceeds ?? 0).toFixed(2)} — kept in Predict Credit for <1s re-bets.`
-          : `Sold for $${(r.usdProceeds ?? 0).toFixed(2)} — bridging back to your Stellar wallet (~8s)! Check My Positions to confirm receipt.`,
+          ? `Sold for $${(r.usdProceeds ?? 0).toFixed(2)} — kept ready for instant <1s re-bets.`
+          : `Sold for $${(r.usdProceeds ?? 0).toFixed(2)} — bridging back to your Stellar wallet (~8s). Check Your Positions to confirm receipt.`,
       );
       onCompleted();
     } catch (e) {
@@ -315,9 +314,9 @@ export function PredictTradeTicket({
       sx={{
         borderRadius: "1.25rem",
         p: "1.25rem",
-        background: "linear-gradient(180deg, #1E2129 0%, #171920 100%)",
-        border: "0.0625rem solid rgba(255,255,255,0.09)",
-        boxShadow: "0 20px 50px rgba(0,0,0,0.45)",
+        backgroundColor: "surfaceBg.section",
+        border: "0.0625rem solid",
+        borderColor: "border.main1000",
         display: "flex",
         flexDirection: "column",
         gap: "1rem",
@@ -330,8 +329,9 @@ export function PredictTradeTicket({
           gridTemplateColumns: "1fr 1fr",
           p: "0.25rem",
           borderRadius: "0.875rem",
-          backgroundColor: "rgba(0,0,0,0.32)",
-          border: "0.0625rem solid rgba(255,255,255,0.06)",
+          backgroundColor: "surfaceBg.softInset",
+          border: "0.0625rem solid",
+          borderColor: "border.main1000",
         }}
       >
         {(["BUY", "SELL"] as const).map((m) => (
@@ -343,8 +343,8 @@ export function PredictTradeTicket({
               borderRadius: "0.6875rem",
               fontSize: "0.875rem",
               fontWeight: 700,
-              color: mode === m ? "#F8FAFC" : "#9CA3AF",
-              backgroundColor: mode === m ? "#262B38" : "transparent",
+              color: mode === m ? "#141414" : "grey.200",
+              backgroundColor: mode === m ? "#FAFAFA" : "transparent",
               transition: "all 180ms ease",
             }}
           >
@@ -374,15 +374,16 @@ export function PredictTradeTicket({
                 gap: "0.2rem",
                 backgroundColor: active
                   ? isYes
-                    ? "rgba(16,185,129,0.2)"
-                    : "rgba(244,63,94,0.18)"
-                  : "rgba(255,255,255,0.04)",
-                border: `0.0625rem solid ${active ? accent : "rgba(255,255,255,0.08)"}`,
+                    ? "rgba(16,185,129,0.18)"
+                    : "rgba(244,63,94,0.16)"
+                  : "surfaceBg.softInset",
+                border: "0.0625rem solid",
+                borderColor: active ? accent : "border.main1000",
                 boxShadow: active ? `0 0 0 1px ${accent}` : "none",
                 transition: "all 180ms ease",
               }}
             >
-              <Typography sx={{ fontSize: "0.75rem", fontWeight: 700, color: active ? "#FFFFFF" : "#9CA3AF" }}>
+              <Typography sx={{ fontSize: "0.75rem", fontWeight: 700, color: active ? "common.black" : "grey.200" }}>
                 {label}
               </Typography>
               <Typography sx={{ fontSize: "1.125rem", fontWeight: 800, color: isYes ? "#34D399" : "#FB7185", fontVariantNumeric: "tabular-nums" }}>
@@ -393,21 +394,22 @@ export function PredictTradeTicket({
         })}
       </Box>
 
-      {/* Pay with Stellar token + Credit indicator */}
+      {/* Pay with Stellar token */}
       {mode === "BUY" && (
         <Box
           sx={{
             p: "0.875rem",
             borderRadius: "0.875rem",
-            backgroundColor: "rgba(0,0,0,0.28)",
-            border: "0.0625rem solid rgba(255,255,255,0.07)",
+            backgroundColor: "surfaceBg.softInset",
+            border: "0.0625rem solid",
+            borderColor: "surfaceBg.softInsetStrong",
             display: "flex",
             flexDirection: "column",
             gap: "0.625rem",
           }}
         >
           <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <Typography sx={{ fontSize: "0.75rem", fontWeight: 600, color: "#9CA3AF" }}>Pay with</Typography>
+            <Typography sx={{ fontSize: "0.75rem", fontWeight: 600, color: "grey.200" }}>Pay with</Typography>
             {usingCredit ? (
               <Box
                 sx={{
@@ -424,10 +426,10 @@ export function PredictTradeTicket({
                 }}
               >
                 <BoltRoundedIcon sx={{ fontSize: "0.85rem" }} />
-                Instant Predict Credit ({formatUsd(portfolio.cash.totalCashUsd)})
+                Instant Balance ({formatUsd(portfolio.cash.totalCashUsd)})
               </Box>
             ) : payToken ? (
-              <Typography sx={{ fontSize: "0.75rem", color: "#9CA3AF" }}>
+              <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>
                 Bal: {formatAmount(payToken.balance, 4)} {payToken.code}
               </Typography>
             ) : null}
@@ -443,7 +445,7 @@ export function PredictTradeTicket({
                 flex: 1,
                 fontSize: "1.625rem",
                 fontWeight: 800,
-                color: "#F8FAFC",
+                color: "common.black",
                 fontVariantNumeric: "tabular-nums",
               }}
             />
@@ -456,14 +458,14 @@ export function PredictTradeTicket({
                   pr: "0.625rem",
                   height: "2.25rem",
                   borderRadius: "999rem",
-                  backgroundColor: "rgba(255,255,255,0.08)",
+                  backgroundColor: "surfaceBg.pill",
                   flexShrink: 0,
-                  "&:hover": { backgroundColor: "rgba(255,255,255,0.14)" },
+                  "&:hover": { opacity: 0.9 },
                 }}
               >
                 <TokenLogo code={payToken.code} issuer={payToken.issuer} size="1.375rem" />
-                <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "#F8FAFC" }}>{payToken.code}</Typography>
-                <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.1rem", color: "#9CA3AF" }} />
+                <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "common.black" }}>{payToken.code}</Typography>
+                <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.1rem", color: "grey.200" }} />
               </ButtonBase>
             )}
           </Box>
@@ -482,11 +484,11 @@ export function PredictTradeTicket({
                 sx={{
                   height: "1.875rem",
                   borderRadius: "0.5rem",
-                  backgroundColor: "rgba(255,255,255,0.06)",
+                  backgroundColor: "surfaceBg.pill",
                   fontSize: "0.75rem",
                   fontWeight: 700,
-                  color: "#E5E7EB",
-                  "&:hover": { backgroundColor: "rgba(52,108,255,0.22)", color: "#FFFFFF" },
+                  color: "common.black",
+                  "&:hover": { backgroundColor: "#333333" },
                 }}
               >
                 ${amt}
@@ -494,7 +496,7 @@ export function PredictTradeTicket({
             ))}
           </Box>
           {needsSwap && swapQ.quoting && (
-            <Typography sx={{ fontSize: "0.75rem", color: "#93C5FD" }}>Quoting best Stellar DEX route → USDC…</Typography>
+            <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>Quoting best Stellar DEX route → USDC…</Typography>
           )}
           {needsSwap && swapQ.quoteError && (
             <Typography sx={{ fontSize: "0.75rem", color: "#FB7185" }}>{swapQ.quoteError}</Typography>
@@ -507,18 +509,19 @@ export function PredictTradeTicket({
           sx={{
             p: "0.875rem",
             borderRadius: "0.875rem",
-            backgroundColor: "rgba(0,0,0,0.28)",
-            border: "0.0625rem solid rgba(255,255,255,0.07)",
+            backgroundColor: "surfaceBg.softInset",
+            border: "0.0625rem solid",
+            borderColor: "surfaceBg.softInsetStrong",
             display: "flex",
             flexDirection: "column",
             gap: "0.5rem",
           }}
         >
           <Box sx={{ display: "flex", justifyContent: "space-between" }}>
-            <Typography sx={{ fontSize: "0.75rem", color: "#9CA3AF" }}>Shares to sell</Typography>
+            <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>Shares to sell</Typography>
             <ButtonBase
               onClick={() => matchedPos && setAmountStr(String(matchedPos.shares))}
-              sx={{ fontSize: "0.75rem", fontWeight: 700, color: "#60A5FA" }}
+              sx={{ fontSize: "0.75rem", fontWeight: 700, color: "common.black" }}
             >
               Max {matchedPos ? formatAmount(matchedPos.shares, 2) : "0"}
             </ButtonBase>
@@ -528,15 +531,15 @@ export function PredictTradeTicket({
             onChange={(e) => /^\d*\.?\d*$/.test(e.target.value) && setAmountStr(e.target.value)}
             placeholder="0"
             inputProps={{ inputMode: "decimal", "aria-label": "Shares amount" }}
-            sx={{ fontSize: "1.625rem", fontWeight: 800, color: "#F8FAFC" }}
+            sx={{ fontSize: "1.625rem", fontWeight: 800, color: "common.black" }}
           />
         </Box>
       )}
 
       {/* Slippage protection chips */}
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <Tooltip title="If odds spike above your cap while Circle bridges your USDC (~12s), the fill cancels cleanly and funds stay in Predict Credit." arrow>
-          <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", color: "#9CA3AF", cursor: "help" }}>
+        <Tooltip title="If odds spike above your cap while Circle bridges your USDC (~12s), the order cancels cleanly and your USDC stays safely in your account for an instant retry or withdrawal." arrow>
+          <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", color: "grey.200", cursor: "help" }}>
             <Typography sx={{ fontSize: "0.75rem", fontWeight: 600 }}>Slippage Guard</Typography>
             <InfoOutlinedIcon sx={{ fontSize: "0.9rem" }} />
           </Box>
@@ -552,8 +555,8 @@ export function PredictTradeTicket({
                 borderRadius: "0.5rem",
                 fontSize: "0.75rem",
                 fontWeight: 700,
-                backgroundColor: slippagePct === s ? "#346CFF" : "rgba(255,255,255,0.06)",
-                color: slippagePct === s ? "#FFFFFF" : "#9CA3AF",
+                backgroundColor: slippagePct === s ? "#FAFAFA" : "surfaceBg.softInset",
+                color: slippagePct === s ? "#141414" : "grey.200",
               }}
             >
               {s}%
@@ -567,36 +570,36 @@ export function PredictTradeTicket({
         sx={{
           p: "0.875rem",
           borderRadius: "0.875rem",
-          backgroundColor: "rgba(255,255,255,0.03)",
+          backgroundColor: "surfaceBg.softInset",
           display: "flex",
           flexDirection: "column",
           gap: "0.45rem",
         }}
       >
         <Box sx={{ display: "flex", justifyContent: "space-between" }}>
-          <Typography sx={{ fontSize: "0.8125rem", color: "#9CA3AF" }}>
+          <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>
             {mode === "BUY" ? "Est. Shares" : "Est. Proceeds"}
           </Typography>
-          <Typography sx={{ fontSize: "0.8125rem", fontWeight: 700, color: "#F3F4F6", fontVariantNumeric: "tabular-nums" }}>
+          <Typography sx={{ fontSize: "0.8125rem", fontWeight: 700, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
             {mode === "BUY" ? `${estShares.toFixed(2)} shares` : formatUsd(potentialPayout)}
           </Typography>
         </Box>
         {mode === "BUY" && (
           <>
             <Box sx={{ display: "flex", justifyContent: "space-between" }}>
-              <Typography sx={{ fontSize: "0.8125rem", color: "#9CA3AF" }}>Circle CCTP V2</Typography>
-              <Typography sx={{ fontSize: "0.8125rem", fontWeight: 600, color: "#D1D5DB" }}>
+              <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>Circle CCTP V2</Typography>
+              <Typography sx={{ fontSize: "0.8125rem", fontWeight: 600, color: "common.black" }}>
                 {usingCredit ? "Instant ($0)" : "~$0.06 forwarding fee"}
               </Typography>
             </Box>
             <Box sx={{ display: "flex", justifyContent: "space-between" }}>
-              <Typography sx={{ fontSize: "0.8125rem", color: "#9CA3AF" }}>Seidar Fee (0.10%)</Typography>
-              <Typography sx={{ fontSize: "0.8125rem", fontWeight: 600, color: "#D1D5DB" }}>
+              <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>Seidar Fee (0.10%)</Typography>
+              <Typography sx={{ fontSize: "0.8125rem", fontWeight: 600, color: "common.black" }}>
                 {formatUsd(feeUsd)}
               </Typography>
             </Box>
-            <Box sx={{ display: "flex", justifyContent: "space-between", pt: "0.35rem", borderTop: "0.0625rem solid rgba(255,255,255,0.06)" }}>
-              <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "#E5E7EB" }}>Potential Payout</Typography>
+            <Box sx={{ display: "flex", justifyContent: "space-between", pt: "0.35rem", borderTop: "0.0625rem solid", borderColor: "border.main1000" }}>
+              <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "common.black" }}>Potential Payout</Typography>
               <Typography sx={{ fontSize: "0.9375rem", fontWeight: 800, color: "#34D399", fontVariantNumeric: "tabular-nums" }}>
                 {formatUsd(potentialPayout)} (+{roiPct.toFixed(0)}%)
               </Typography>
@@ -621,8 +624,8 @@ export function PredictTradeTicket({
             outcomeIdx === 0
               ? "linear-gradient(135deg, #10B981 0%, #059669 100%)"
               : "linear-gradient(135deg, #F43F5E 0%, #E11D48 100%)",
-          boxShadow: outcomeIdx === 0 ? "0 8px 24px rgba(16,185,129,0.28)" : "0 8px 24px rgba(244,63,94,0.28)",
-          "&.Mui-disabled": { background: "rgba(255,255,255,0.08)", color: "#6B7280", boxShadow: "none" },
+          boxShadow: outcomeIdx === 0 ? "0 8px 24px rgba(16,185,129,0.25)" : "0 8px 24px rgba(244,63,94,0.25)",
+          "&.Mui-disabled": { background: "surfaceBg.pill", color: "grey.200", boxShadow: "none" },
         }}
       >
         {busy && <CircularProgress size={18} color="inherit" sx={{ mr: "0.5rem" }} />}
