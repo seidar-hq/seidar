@@ -14,7 +14,7 @@ function ProbabilityGauge({ prob }: { prob: number }) {
   const radius = 26;
   const arcLen = Math.PI * radius;
   const dashOffset = arcLen * (1 - clamped);
-  const color = clamped >= 0.5 ? "#10B981" : "#F43F5E";
+  const color = clamped >= 0.5 ? "#2AD0B3" : "#F8908E";
 
   return (
     <Box sx={{ position: "relative", width: "4.25rem", height: "2.5rem", flexShrink: 0, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
@@ -77,6 +77,7 @@ export function MarketCard({
   if (!pm) return null;
 
   const isMulti = event.markets.length > 1;
+  const totalCount = event.marketCount ?? event.markets.length;
   const yesProb = pm.outcomePrices[0] ?? 0.5;
   const noProb = pm.outcomePrices[1] ?? 1 - yesProb;
   const yesLabel = pm.outcomes[0] ?? "Yes";
@@ -166,62 +167,85 @@ export function MarketCard({
         {!isMulti && <ProbabilityGauge prob={yesProb} />}
       </Box>
 
-      {/* Middle: Binary action pills OR Multi-outcome contender bars */}
+      {/* Middle: Binary segmented pill bar + Yes/No buttons OR Multi-outcome contender bars */}
       {!isMulti ? (
-        <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
-          <ButtonBase
-            onClick={(e) => {
-              e.stopPropagation();
-              onQuickOutcome(event, 0);
-            }}
-            sx={{
-              height: "2.625rem",
-              px: "0.75rem",
-              borderRadius: "0.75rem",
-              backgroundColor: "rgba(16,185,129,0.13)",
-              border: "0.0625rem solid rgba(16,185,129,0.28)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              color: "#34D399",
-              transition: "background-color 160ms ease, transform 160ms ease",
-              "&:hover": { backgroundColor: "rgba(16,185,129,0.24)", transform: "translateY(-1px)" },
-            }}
-          >
-            <Typography noWrap sx={{ fontSize: "0.8125rem", fontWeight: 700 }}>
-              {yesLabel}
-            </Typography>
-            <Typography sx={{ fontSize: "0.875rem", fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>
-              {fmtCents(yesProb)}
-            </Typography>
-          </ButtonBase>
+        <Box sx={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}>
+          <Box sx={{ display: "flex", alignItems: "center", gap: "0.2rem", height: "0.45rem" }}>
+            <Box
+              sx={{
+                width: `${Math.max(5, Math.min(95, yesProb * 100))}%`,
+                height: "100%",
+                borderRadius: "0.25rem",
+                backgroundColor: "#2AD0B3",
+                transition: "width 480ms cubic-bezier(0.22, 1, 0.36, 1)",
+              }}
+            />
+            <Box
+              sx={{
+                flex: 1,
+                minWidth: "5%",
+                height: "100%",
+                borderRadius: "0.25rem",
+                backgroundColor: "#F8908E",
+                transition: "width 480ms cubic-bezier(0.22, 1, 0.36, 1)",
+              }}
+            />
+          </Box>
+          <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
+            <ButtonBase
+              onClick={(e) => {
+                e.stopPropagation();
+                onQuickOutcome(event, 0);
+              }}
+              sx={{
+                height: "2.5rem",
+                px: "0.75rem",
+                borderRadius: "0.75rem",
+                backgroundColor: "rgba(42,208,179,0.13)",
+                border: "0.0625rem solid rgba(42,208,179,0.3)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                color: "#2AD0B3",
+                transition: "background-color 160ms ease, transform 160ms ease",
+                "&:hover": { backgroundColor: "rgba(42,208,179,0.24)", transform: "translateY(-1px)" },
+              }}
+            >
+              <Typography noWrap sx={{ fontSize: "0.8125rem", fontWeight: 700 }}>
+                {yesLabel}
+              </Typography>
+              <Typography sx={{ fontSize: "0.875rem", fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>
+                {fmtCents(yesProb)}
+              </Typography>
+            </ButtonBase>
 
-          <ButtonBase
-            onClick={(e) => {
-              e.stopPropagation();
-              onQuickOutcome(event, 1);
-            }}
-            sx={{
-              height: "2.625rem",
-              px: "0.75rem",
-              borderRadius: "0.75rem",
-              backgroundColor: "rgba(244,63,94,0.12)",
-              border: "0.0625rem solid rgba(244,63,94,0.26)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              color: "#FB7185",
-              transition: "background-color 160ms ease, transform 160ms ease",
-              "&:hover": { backgroundColor: "rgba(244,63,94,0.23)", transform: "translateY(-1px)" },
-            }}
-          >
-            <Typography noWrap sx={{ fontSize: "0.8125rem", fontWeight: 700 }}>
-              {noLabel}
-            </Typography>
-            <Typography sx={{ fontSize: "0.875rem", fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>
-              {fmtCents(noProb)}
-            </Typography>
-          </ButtonBase>
+            <ButtonBase
+              onClick={(e) => {
+                e.stopPropagation();
+                onQuickOutcome(event, 1);
+              }}
+              sx={{
+                height: "2.5rem",
+                px: "0.75rem",
+                borderRadius: "0.75rem",
+                backgroundColor: "rgba(248,144,142,0.13)",
+                border: "0.0625rem solid rgba(248,144,142,0.28)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                color: "#F8908E",
+                transition: "background-color 160ms ease, transform 160ms ease",
+                "&:hover": { backgroundColor: "rgba(248,144,142,0.24)", transform: "translateY(-1px)" },
+              }}
+            >
+              <Typography noWrap sx={{ fontSize: "0.8125rem", fontWeight: 700 }}>
+                {noLabel}
+              </Typography>
+              <Typography sx={{ fontSize: "0.875rem", fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>
+                {fmtCents(noProb)}
+              </Typography>
+            </ButtonBase>
+          </Box>
         </Box>
       ) : (
         <Box sx={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
@@ -268,9 +292,9 @@ export function MarketCard({
               </Box>
             );
           })}
-          {event.markets.length > 3 && (
+          {totalCount > 3 && (
             <Typography sx={{ fontSize: "0.6875rem", color: "grey.200", px: "0.25rem" }}>
-              +{event.markets.length - 3} more outcomes
+              +{totalCount - 3} more outcomes
             </Typography>
           )}
         </Box>

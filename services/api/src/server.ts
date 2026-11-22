@@ -38,10 +38,12 @@ try {
 const PORT = Number(process.env.API_PORT) || 3002;
 
 startWarmers();
-// Pre-warm Zenex market stats and 1h candles in the background so /trade-swap/perps loads warm cache at once.
+// Pre-warm Zenex market stats and 1h candles in the background so /trade/perps loads warm cache at once.
 void import("./zenex.js").then(({ zenexMarket, zenexCandles }) =>
   Promise.allSettled([zenexMarket(), zenexCandles({ symbol: "XLMUSD", resolution: "60" })]),
 );
+// Pre-warm Predict trending markets & fast crypto rounds so /trade/predict loads warm cache immediately.
+void import("./predict/polymarket.js").then(({ warmPredict }) => warmPredict().catch(() => {}));
 serve({ fetch: app.fetch, port: PORT }, (info) => {
   console.log(`[api] up on :${info.port}`);
 });

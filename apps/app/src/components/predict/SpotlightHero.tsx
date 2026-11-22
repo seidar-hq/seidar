@@ -7,10 +7,10 @@ import Typography from "@mui/material/Typography";
 import { keyframes } from "@mui/system";
 import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
 import LocalFireDepartmentRoundedIcon from "@mui/icons-material/LocalFireDepartmentRounded";
-import VerifiedRoundedIcon from "@mui/icons-material/VerifiedRounded";
 import { fmtCents, fmtCompactUsd, fmtPct, type PredictEvent } from "./usePredict";
 
 const SLIDE_MS = 7000;
+const SEG_COLORS = ["#93B4FD", "#2AD0B3", "#F8908E", "#C79BFF", "#89C96E", "#32C5F4"];
 
 const pulse = keyframes`
   0%, 100% { transform: scale(1); opacity: 1; }
@@ -35,6 +35,11 @@ function SlideContent({
   const noLabel = pm.outcomes[1] ?? "No";
   const isMulti = ev.markets.length > 1;
   const topContenders = ev.markets.slice(0, 3);
+  const segMarkets = ev.markets.slice(0, 6);
+  const segSum = Math.max(
+    0.01,
+    segMarkets.reduce((acc, m) => acc + Math.max(0.02, m.outcomePrices[0] ?? 0), 0),
+  );
 
   return (
     <Box
@@ -191,65 +196,88 @@ function SlideContent({
           )}
         </Box>
 
-        {/* Bottom Odds & Quick Action Controls */}
+        {/* Bottom Odds, Segmented Pill Bar & Quick Action Controls */}
         <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem" }}>
           {!isMulti ? (
             <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
               <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                <Typography sx={{ fontSize: "0.8125rem", fontWeight: 700, color: "#34D399" }}>
+                <Typography sx={{ fontSize: "0.8125rem", fontWeight: 700, color: "#2AD0B3" }}>
                   {yesLabel} {fmtPct(yesProb)}
                 </Typography>
-                <Typography sx={{ fontSize: "0.8125rem", fontWeight: 700, color: "#FB7185" }}>
+                <Typography sx={{ fontSize: "0.8125rem", fontWeight: 700, color: "#F8908E" }}>
                   {noLabel} {fmtPct(noProb)}
                 </Typography>
               </Box>
-              <Box
-                sx={{
-                  height: "0.45rem",
-                  borderRadius: "999rem",
-                  backgroundColor: "rgba(244,63,94,0.32)",
-                  overflow: "hidden",
-                  display: "flex",
-                }}
-              >
+              <Box sx={{ display: "flex", alignItems: "center", gap: "0.25rem", height: "0.625rem" }}>
                 <Box
                   sx={{
-                    width: `${Math.max(4, Math.min(96, yesProb * 100))}%`,
+                    width: `${Math.max(5, Math.min(95, yesProb * 100))}%`,
                     height: "100%",
-                    background: "linear-gradient(90deg, #059669 0%, #34D399 100%)",
+                    borderRadius: "0.3125rem",
+                    backgroundColor: "#2AD0B3",
+                    transition: "width 520ms cubic-bezier(0.22, 1, 0.36, 1)",
+                  }}
+                />
+                <Box
+                  sx={{
+                    flex: 1,
+                    minWidth: "5%",
+                    height: "100%",
+                    borderRadius: "0.3125rem",
+                    backgroundColor: "#F8908E",
                     transition: "width 520ms cubic-bezier(0.22, 1, 0.36, 1)",
                   }}
                 />
               </Box>
             </Box>
           ) : (
-            <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(9.5rem, 1fr))", gap: "0.5rem" }}>
-              {topContenders.map((m) => (
-                <Box
-                  key={m.id}
-                  onClick={() => onSelectEvent(ev.slug)}
-                  sx={{
-                    px: "0.75rem",
-                    py: "0.5rem",
-                    borderRadius: "0.625rem",
-                    backgroundColor: "rgba(255,255,255,0.05)",
-                    border: "0.0625rem solid rgba(255,255,255,0.08)",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: "0.5rem",
-                    cursor: "pointer",
-                    "&:hover": { backgroundColor: "rgba(255,255,255,0.09)" },
-                  }}
-                >
-                  <Typography noWrap sx={{ fontSize: "0.8125rem", fontWeight: 600, color: "#E5E5E5" }}>
-                    {m.groupItemTitle || m.question}
-                  </Typography>
-                  <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: "#34D399", flexShrink: 0 }}>
-                    {fmtPct(m.outcomePrices[0] ?? 0.5)}
-                  </Typography>
-                </Box>
-              ))}
+            <Box sx={{ display: "flex", flexDirection: "column", gap: "0.625rem" }}>
+              <Box sx={{ display: "flex", alignItems: "center", gap: "0.25rem", height: "0.625rem" }}>
+                {segMarkets.map((m, idx) => {
+                  const weight = Math.max(0.02, m.outcomePrices[0] ?? 0) / segSum;
+                  return (
+                    <Box
+                      key={m.id}
+                      sx={{
+                        width: `${(weight * 100).toFixed(2)}%`,
+                        minWidth: "4%",
+                        height: "100%",
+                        borderRadius: "0.3125rem",
+                        backgroundColor: SEG_COLORS[idx % SEG_COLORS.length],
+                        transition: "width 520ms cubic-bezier(0.22, 1, 0.36, 1)",
+                      }}
+                    />
+                  );
+                })}
+              </Box>
+              <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(9.5rem, 1fr))", gap: "0.5rem" }}>
+                {topContenders.map((m, idx) => (
+                  <Box
+                    key={m.id}
+                    onClick={() => onSelectEvent(ev.slug)}
+                    sx={{
+                      px: "0.75rem",
+                      py: "0.5rem",
+                      borderRadius: "0.625rem",
+                      backgroundColor: "rgba(255,255,255,0.05)",
+                      border: "0.0625rem solid rgba(255,255,255,0.08)",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "0.5rem",
+                      cursor: "pointer",
+                      "&:hover": { backgroundColor: "rgba(255,255,255,0.09)" },
+                    }}
+                  >
+                    <Typography noWrap sx={{ fontSize: "0.8125rem", fontWeight: 600, color: "#E5E5E5" }}>
+                      {m.groupItemTitle || m.question}
+                    </Typography>
+                    <Typography sx={{ fontSize: "0.875rem", fontWeight: 700, color: SEG_COLORS[idx % SEG_COLORS.length], flexShrink: 0 }}>
+                      {fmtPct(m.outcomePrices[0] ?? 0.5)}
+                    </Typography>
+                  </Box>
+                ))}
+              </Box>
             </Box>
           )}
 
@@ -260,13 +288,13 @@ function SlideContent({
                 px: "1rem",
                 height: "2.375rem",
                 borderRadius: "0.75rem",
-                backgroundColor: "rgba(16,185,129,0.16)",
-                border: "0.0625rem solid rgba(16,185,129,0.38)",
-                color: "#34D399",
+                backgroundColor: "rgba(42,208,179,0.16)",
+                border: "0.0625rem solid rgba(42,208,179,0.4)",
+                color: "#2AD0B3",
                 fontSize: "0.8125rem",
                 fontWeight: 700,
                 transition: "transform 160ms ease, background-color 160ms ease",
-                "&:hover": { transform: "translateY(-1px)", backgroundColor: "rgba(16,185,129,0.26)" },
+                "&:hover": { transform: "translateY(-1px)", backgroundColor: "rgba(42,208,179,0.26)" },
               }}
             >
               Buy {yesLabel} {fmtCents(yesProb)}
@@ -277,13 +305,13 @@ function SlideContent({
                 px: "1rem",
                 height: "2.375rem",
                 borderRadius: "0.75rem",
-                backgroundColor: "rgba(244,63,94,0.15)",
-                border: "0.0625rem solid rgba(244,63,94,0.36)",
-                color: "#FDA4AF",
+                backgroundColor: "rgba(248,144,142,0.16)",
+                border: "0.0625rem solid rgba(248,144,142,0.38)",
+                color: "#F8908E",
                 fontSize: "0.8125rem",
                 fontWeight: 700,
                 transition: "transform 160ms ease, background-color 160ms ease",
-                "&:hover": { transform: "translateY(-1px)", backgroundColor: "rgba(244,63,94,0.25)" },
+                "&:hover": { transform: "translateY(-1px)", backgroundColor: "rgba(248,144,142,0.26)" },
               }}
             >
               Buy {noLabel} {fmtCents(noProb)}
@@ -307,7 +335,7 @@ function SlideContent({
         </Box>
       </Box>
 
-      {/* Right Event Artwork Tile */}
+      {/* Right Event Artwork Tile (clean image without text overlays) */}
       <Box
         sx={{
           position: "relative",
@@ -329,8 +357,6 @@ function SlideContent({
             cursor: "pointer",
             backgroundColor: "surfaceBg.softInset",
             border: "0.0625rem solid rgba(255,255,255,0.1)",
-            display: "flex",
-            alignItems: "flex-end",
           }}
         >
           {ev.image && (
@@ -349,28 +375,6 @@ function SlideContent({
               }}
             />
           )}
-          <Box
-            sx={{
-              position: "relative",
-              zIndex: 1,
-              width: "100%",
-              p: "0.875rem 1rem",
-              background: "linear-gradient(180deg, transparent 0%, rgba(16,16,16,0.92) 78%)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-            }}
-          >
-            <Box sx={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
-              <VerifiedRoundedIcon sx={{ fontSize: "0.95rem", color: "#FAFAFA" }} />
-              <Typography sx={{ fontSize: "0.75rem", fontWeight: 600, color: "#E5E5E5" }}>
-                Stellar USDC
-              </Typography>
-            </Box>
-            <Typography sx={{ fontSize: "0.75rem", fontWeight: 700, color: "#34D399" }}>
-              Liq {fmtCompactUsd(ev.liquidity)}
-            </Typography>
-          </Box>
         </Box>
       </Box>
     </Box>

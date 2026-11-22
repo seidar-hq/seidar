@@ -9,6 +9,7 @@ import BoltRoundedIcon from "@mui/icons-material/BoltRounded";
 import NorthEastRoundedIcon from "@mui/icons-material/NorthEastRounded";
 import SouthEastRoundedIcon from "@mui/icons-material/SouthEastRounded";
 import TokenLogo from "@/components/common/TokenLogo";
+import { FastCryptoCardSkeleton } from "./PredictSkeletons";
 import { fmtCents, fmtCompactUsd, fmtPct, type FastRound } from "./usePredict";
 
 const blinkDot = keyframes`
@@ -139,19 +140,7 @@ export function FastCryptoStrip({
         }}
       >
         {loading && visible.length === 0
-          ? Array.from({ length: 4 }).map((_, i) => (
-              <Box
-                key={i}
-                sx={{
-                  height: "8.25rem",
-                  borderRadius: "1rem",
-                  backgroundColor: "surfaceBg.section",
-                  border: "0.0625rem solid",
-                  borderColor: "border.main1000",
-                  opacity: 0.6,
-                }}
-              />
-            ))
+          ? Array.from({ length: 4 }).map((_, i) => <FastCryptoCardSkeleton key={i} />)
           : visible.map((r) => {
               const left = Math.max(0, r.endTime - nowSec);
               const pctRemaining = Math.max(0, Math.min(100, (left / r.intervalSec) * 100));

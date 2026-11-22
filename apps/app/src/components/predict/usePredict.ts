@@ -50,6 +50,7 @@ export type PredictEvent = {
   closed: boolean;
   negRisk: boolean;
   markets: PredictMarket[];
+  marketCount?: number;
   primaryMarket: PredictMarket | null;
 };
 
@@ -206,23 +207,41 @@ export function usePredictMarkets(params: {
 }) {
   const key = `predict:mkts:${params.category}:${params.sort}:${params.q.trim().toLowerCase()}`;
   const path = `/api/predict/markets?category=${encodeURIComponent(params.category)}&sort=${encodeURIComponent(params.sort)}&q=${encodeURIComponent(params.q.trim())}&limit=24`;
-  const { value, loading, error } = useShared<{ ok?: boolean; events?: PredictEvent[] } | null>(
+  type MktResp = { ok?: boolean; events?: PredictEvent[] };
+  const { value, loading, error } = useShared<MktResp | null>(
     key,
-    () => apiJson<{ ok?: boolean; events?: PredictEvent[] }>(path).catch(() => null),
-    30_000,
+    async () => {
+      try {
+        const res = await apiJson<MktResp>(path);
+        return res?.ok ? res : null;
+      } catch {
+        return null;
+      }
+    },
+    45_000,
   );
+  const ready = Boolean(value?.ok);
   return {
     events: value?.events ?? [],
-    loading: loading && !value,
+    ready,
+    loading: loading || (!value && !error),
     error,
     refresh: () => invalidateShared(key),
   };
 }
 
 export function useFastCryptoMarkets() {
-  const { value, loading } = useShared<{ ok?: boolean; rounds?: FastRound[] } | null>(
+  type FastResp = { ok?: boolean; rounds?: FastRound[] };
+  const { value, loading } = useShared<FastResp | null>(
     "predict:fast",
-    () => apiJson<{ ok?: boolean; rounds?: FastRound[] }>("/api/predict/fast").catch(() => null),
+    async () => {
+      try {
+        const res = await apiJson<FastResp>("/api/predict/fast");
+        return res?.ok ? res : null;
+      } catch {
+        return null;
+      }
+    },
     10_000,
   );
   return {

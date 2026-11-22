@@ -16,13 +16,13 @@ import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
 import PublicOffRoundedIcon from "@mui/icons-material/PublicOffRounded";
 import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
-import Shimmer from "@/components/common/Shimmer";
 import { useWallet } from "@/wallet/WalletContext";
 import { FastCryptoStrip } from "./FastCryptoStrip";
 import { MarketCard } from "./MarketCard";
 import { MarketDetailView } from "./MarketDetailView";
 import { PredictPositionsCard } from "./PredictPositionsCard";
 import { PredictPositionsPanel } from "./PredictPositionsPanel";
+import { MarketCardSkeleton, SpotlightHeroSkeleton } from "./PredictSkeletons";
 import { SpotlightHero } from "./SpotlightHero";
 import {
   useFastCryptoMarkets,
@@ -87,7 +87,7 @@ function PredictInner() {
 
   const queryCategory = category === "fast" ? "crypto" : category;
   const geo = usePredictGeoblock();
-  const { events, loading: mktsLoading } = usePredictMarkets({ category: queryCategory, q: debouncedQ, sort });
+  const { events, ready, loading: mktsLoading } = usePredictMarkets({ category: queryCategory, q: debouncedQ, sort });
   const { rounds, loading: fastLoading } = useFastCryptoMarkets();
   const { portfolio, loading: posLoading, refresh: refreshPortfolio } = usePredictPortfolio(address);
   const { event: detailEvent, book, history, loading: detailLoading, error: detailError } = usePredictEvent(
@@ -399,8 +399,8 @@ function PredictInner() {
         </Box>
       ) : (
         <>
-          {/* 2-Column Hero Row: Wider Spotlight Carousel + Side Positions Summary Card */}
-          {events.length > 0 && !debouncedQ && (
+          {/* 2-Column Hero Row: Always render structured skeleton or live hero + side positions card */}
+          {!debouncedQ && (events.length > 0 || mktsLoading || !ready) && (
             <Box
               sx={{
                 display: "grid",
@@ -409,11 +409,15 @@ function PredictInner() {
                 alignItems: "start",
               }}
             >
-              <SpotlightHero
-                events={events}
-                onSelectEvent={(slug) => openEvent(slug)}
-                onQuickOutcome={handleQuickOutcome}
-              />
+              {events.length > 0 ? (
+                <SpotlightHero
+                  events={events}
+                  onSelectEvent={(slug) => openEvent(slug)}
+                  onQuickOutcome={handleQuickOutcome}
+                />
+              ) : (
+                <SpotlightHeroSkeleton />
+              )}
               <PredictPositionsCard
                 portfolio={portfolio}
                 loading={posLoading}
@@ -429,15 +433,13 @@ function PredictInner() {
           )}
 
           {/* Markets Grid */}
-          {mktsLoading && events.length === 0 ? (
+          {(mktsLoading || (!ready && events.length === 0)) ? (
             <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(18.5rem, 1fr))", gap: "0.875rem" }}>
               {Array.from({ length: 8 }).map((_, i) => (
-                <Box key={i} sx={{ borderRadius: "1.125rem", overflow: "hidden" }}>
-                  <Shimmer on width="100%" height="13.5rem" />
-                </Box>
+                <MarketCardSkeleton key={i} />
               ))}
             </Box>
-          ) : events.length === 0 ? (
+          ) : ready && events.length === 0 ? (
             <Box
               sx={{
                 p: "3rem 1.5rem",

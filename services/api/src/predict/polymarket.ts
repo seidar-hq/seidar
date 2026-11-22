@@ -63,6 +63,7 @@ export type NormalizedEvent = {
   closed: boolean;
   negRisk: boolean;
   markets: NormalizedMarket[];
+  marketCount?: number;
   primaryMarket: NormalizedMarket | null;
 };
 
@@ -223,7 +224,7 @@ export async function listPredictMarkets(params: {
   const effectiveOrder = category === "new" && !params.sort ? "id" : sort;
 
   const cacheKey = `predict:events:${effectiveOrder}:${category}:${q}:${limit}:${offset}`;
-  const res = await withCache(cacheKey, 20_000, async () => {
+  const res = await withCache(cacheKey, 60_000, async () => {
     const u = new URL(`${GAMMA_API}/events`);
     u.searchParams.set("active", "true");
     u.searchParams.set("closed", "false");
@@ -286,10 +287,23 @@ export async function listPredictMarkets(params: {
           );
       }
     }
-    return rows.slice(0, limit);
+    return rows.slice(0, limit).map((ev) => ({
+      ...ev,
+      description: ev.description.length > 260 ? `${ev.description.slice(0, 260)}…` : ev.description,
+      marketCount: ev.markets.length,
+      markets: ev.markets.slice(0, 4),
+    }));
   });
 
   return { ok: true as const, events: res.value ?? [] };
+}
+
+/** Pre-warms trending & fast crypto markets into memory cache so cold page loads hit warm cache. */
+export async function warmPredict() {
+  await Promise.allSettled([
+    listPredictMarkets({ category: "trending", sort: "volume24hr", limit: 24 }),
+    listFastCryptoMarkets(),
+  ]);
 }
 
 /** Discovers live Polymarket 5m and 15m Up/Down crypto rounds across BTC, ETH, SOL, XRP. */
