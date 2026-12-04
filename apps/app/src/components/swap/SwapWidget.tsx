@@ -346,8 +346,8 @@ function SwapPanel({
       : outAmount > 0 && typeof quote?.amountOutUsd === "number" && quote.amountOutUsd > 0
         ? quote.amountOutUsd
         : null;
-  const fromUsdText = fromAmtNum > 0 ? (fromUsdVal != null ? `≈ ${formatUsd(fromUsdVal)}` : "—") : `≈ ${formatUsd(0)}`;
-  const toUsdText = outAmount > 0 ? (toUsdVal != null ? `≈ ${formatUsd(toUsdVal)}` : "—") : `≈ ${formatUsd(0)}`;
+  const fromUsdText = fromAmtNum > 0 ? (fromUsdVal != null ? formatUsd(fromUsdVal) : "—") : formatUsd(0);
+  const toUsdText = outAmount > 0 ? (toUsdVal != null ? formatUsd(toUsdVal) : "—") : formatUsd(0);
   const spotRate = pxIn && pxOut && pxOut > 0 ? pxIn / pxOut : null;
 
   useEffect(() => {
@@ -603,7 +603,7 @@ function SwapPanel({
               >
                 <Typography variant="subtitle3" color="inherit">
                   {inputDenom === "usd"
-                    ? `≈ ${fromAmtNum > 0 ? formatAmount(fromAmtNum, 4) : "0"} ${from?.code ?? ""}`
+                    ? `${fromAmtNum > 0 ? formatAmount(fromAmtNum, 4) : "0"} ${from?.code ?? ""}`
                     : fromUsdText}
                 </Typography>
                 <SwapVertRoundedIcon sx={{ fontSize: "0.875rem", opacity: 0.85, display: "block" }} />

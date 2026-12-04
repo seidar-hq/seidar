@@ -526,7 +526,7 @@ export default function SwapOrderAutomations({
   }, [mode, fromAmtNum, isTrailingStop, trailingInitialTrigger, isOco, tpNum, triggerNum, isBuyStrategy, marketOutAmount, spotRate]);
 
   const fromUsdVal = pxIn != null ? fromAmtNum * pxIn : null;
-  const fromUsdText = fromAmtNum > 0 ? (fromUsdVal != null ? `≈ ${formatUsd(fromUsdVal)}` : "—") : `≈ ${formatUsd(0)}`;
+  const fromUsdText = fromAmtNum > 0 ? (fromUsdVal != null ? formatUsd(fromUsdVal) : "—") : formatUsd(0);
 
   // Emit live interactive order lines to the TradingView chart so the user sees orders move in real time
   // when typing, clicking % presets, or dragging lines directly on the chart.
@@ -1156,7 +1156,7 @@ export default function SwapOrderAutomations({
                 >
                   <Typography variant="subtitle3" color="inherit">
                     {inputDenom === "usd"
-                      ? `≈ ${fromAmtNum > 0 ? formatAmount(fromAmtNum, 4) : "0"} ${from?.code ?? ""}`
+                      ? `${fromAmtNum > 0 ? formatAmount(fromAmtNum, 4) : "0"} ${from?.code ?? ""}`
                       : fromUsdText}
                   </Typography>
                   <SwapVertRoundedIcon sx={{ fontSize: "0.875rem", opacity: 0.85, display: "block" }} />
@@ -1199,6 +1199,51 @@ export default function SwapOrderAutomations({
             </SpaceRow>
           </Panel>
 
+          {/* 2b. Compact Single-Row Stop Loss Mode Strip (Fixed / Trailing) */}
+          {limitStrategy === "stop_loss" && (
+            <Panel sx={{ py: "0.75rem", px: "1rem" }}>
+              <SpaceRow>
+                <Typography variant="subtitle1" color="grey.200" sx={{ flexShrink: 0 }}>
+                  Stop Type
+                </Typography>
+                <Box
+                  sx={(t) => ({
+                    display: "inline-flex",
+                    alignItems: "center",
+                    p: "0.1875rem",
+                    borderRadius: "999rem",
+                    backgroundColor: t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : t.palette.overlay.white08,
+                    border: `0.0625rem solid ${t.palette.overlay.white08}`,
+                    flexShrink: 0,
+                  })}
+                >
+                  {(["fixed", "trailing"] as const).map((m) => {
+                    const active = stopLossMode === m;
+                    return (
+                      <ButtonBase
+                        key={m}
+                        onClick={() => setStopLossMode(m)}
+                        sx={{
+                          px: "0.625rem",
+                          py: "0.25rem",
+                          borderRadius: "999rem",
+                          fontSize: "0.75rem",
+                          fontWeight: active ? 700 : 600,
+                          color: active ? "common.black" : "grey.200",
+                          backgroundColor: active ? "overlay.white20" : "transparent",
+                          transition: "all 140ms ease",
+                          "&:hover": { color: "common.black" },
+                        }}
+                      >
+                        {m === "fixed" ? "Fixed" : "Trailing"}
+                      </ButtonBase>
+                    );
+                  })}
+                </Box>
+              </SpaceRow>
+            </Panel>
+          )}
+
           {/* 3. Trigger Card(s) */}
           {!isOco && !isBracket && (
             <Panel sx={{ py: "0.9375rem", gap: "0.625rem" }}>
@@ -1221,43 +1266,6 @@ export default function SwapOrderAutomations({
                           : "drops to"}
                   </Typography>
                 </Box>
-
-                {limitStrategy === "stop_loss" && (
-                  <Box
-                    sx={(t) => ({
-                      display: "inline-flex",
-                      alignItems: "center",
-                      p: "0.1875rem",
-                      borderRadius: "999rem",
-                      backgroundColor: t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : t.palette.overlay.white08,
-                      border: `0.0625rem solid ${t.palette.overlay.white08}`,
-                      flexShrink: 0,
-                    })}
-                  >
-                    {(["fixed", "trailing"] as const).map((m) => {
-                      const active = stopLossMode === m;
-                      return (
-                        <ButtonBase
-                          key={m}
-                          onClick={() => setStopLossMode(m)}
-                          sx={{
-                            px: "0.5625rem",
-                            py: "0.2rem",
-                            borderRadius: "999rem",
-                            fontSize: "0.75rem",
-                            fontWeight: active ? 700 : 600,
-                            color: active ? "common.black" : "grey.200",
-                            backgroundColor: active ? "overlay.white20" : "transparent",
-                            transition: "all 140ms ease",
-                            "&:hover": { color: "common.black" },
-                          }}
-                        >
-                          {m === "fixed" ? "Fixed" : "Trailing"}
-                        </ButtonBase>
-                      );
-                    })}
-                  </Box>
-                )}
               </SpaceRow>
 
               {isTrailingStop ? (
@@ -1420,8 +1428,19 @@ export default function SwapOrderAutomations({
                     )}
                   </SpaceRow>
 
-                  <SpaceRow sx={{ flexWrap: "wrap", pt: "0.125rem" }}>
-                    <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
+                  <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem", pt: "0.125rem" }}>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: "0.3125rem", flexWrap: "wrap" }}>
+                      {SINGLE_PRESETS[singleStrat].map((p) => (
+                        <PresetPill
+                          key={p.label}
+                          active={activePreset === p.delta}
+                          onClick={() => applyOffset(p.delta, "trigger")}
+                        >
+                          {p.label}
+                        </PresetPill>
+                      ))}
+                    </Box>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem", flexWrap: "wrap" }}>
                       <ButtonBase
                         onClick={() => applyOffset(0, "trigger")}
                         sx={{ fontSize: "0.75rem", color: "grey.200", "&:hover": { color: "common.black" } }}
@@ -1433,18 +1452,7 @@ export default function SwapOrderAutomations({
                         <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>· 1.5% buffer</Typography>
                       )}
                     </Box>
-                    <Box sx={{ display: "flex", alignItems: "center", gap: "0.3125rem" }}>
-                      {SINGLE_PRESETS[singleStrat].map((p) => (
-                        <PresetPill
-                          key={p.label}
-                          active={activePreset === p.delta}
-                          onClick={() => applyOffset(p.delta, "trigger")}
-                        >
-                          {p.label}
-                        </PresetPill>
-                      ))}
-                    </Box>
-                  </SpaceRow>
+                  </Box>
                 </>
               )}
             </Panel>
@@ -1885,7 +1893,7 @@ export default function SwapOrderAutomations({
                   >
                     <Typography variant="subtitle3" color="inherit">
                       {inputDenom === "usd"
-                        ? `≈ ${fromAmtNum > 0 ? formatAmount(fromAmtNum, 4) : "0"} ${from?.code ?? ""}`
+                        ? `${fromAmtNum > 0 ? formatAmount(fromAmtNum, 4) : "0"} ${from?.code ?? ""}`
                         : fromUsdText}
                     </Typography>
                     <SwapVertRoundedIcon sx={{ fontSize: "0.875rem", opacity: 0.85, display: "block" }} />

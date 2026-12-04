@@ -1603,7 +1603,7 @@ export default function AssetTrade({
       </Box>
       {receiveUsd != null && (
         <Typography sx={{ fontSize: "0.75rem", color: "grey.200", textAlign: "right", mt: "-0.625rem", px: "0.25rem" }}>
-          ≈ {formatUsd(receiveUsd)}
+          {formatUsd(receiveUsd)}
         </Typography>
       )}
 
