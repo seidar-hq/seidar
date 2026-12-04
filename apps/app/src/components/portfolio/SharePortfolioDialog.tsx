@@ -591,7 +591,7 @@ const ShareDialog = styled(Dialog)({
     padding: "1.5rem",
     borderRadius: "1.75rem",
     border: "0.0625rem solid #323232",
-    backgroundColor: "#1A1A1A",
+    backgroundColor: "#11100E",
     backgroundImage: "none",
     color: "#fff",
     overflow: "hidden",

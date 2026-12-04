@@ -26,10 +26,10 @@
 :root,
 :root.theme-dark,
 html.theme-dark:root {
-  --tv-color-platform-background: #1a1a1a;
-  --tv-color-pane-background: #1a1a1a;
-  --tv-color-pane-background-secondary: #1a1a1a;
-  --tv-color-toolbar-background: #1a1a1a;
+  --tv-color-platform-background: #11100E;
+  --tv-color-pane-background: #11100E;
+  --tv-color-pane-background-secondary: #11100E;
+  --tv-color-toolbar-background: #11100E;
 
   --tv-color-toolbar-button-background-hover: #242424;
   --tv-color-toolbar-button-background-secondary-hover: #2c2c2c;
@@ -47,14 +47,14 @@ html.theme-dark:root {
   --tv-color-toolbar-divider-background: rgba(91, 91, 91, 0.28);
   --tv-color-toolbar-save-layout-loader: #9e9e9e;
 
-  --tv-color-popup-background: #222222;
+  --tv-color-popup-background: #191815;
   --tv-color-popup-element-text: #e0e0e0;
   --tv-color-popup-element-text-hover: #ffffff;
   --tv-color-popup-element-background-hover: #2c2c2c;
   --tv-color-popup-element-divider-background: rgba(91, 91, 91, 0.28);
   --tv-color-popup-element-secondary-text: #9e9e9e;
   --tv-color-popup-element-hint-text: #757575;
-  --tv-color-popup-element-text-active: #1a1a1a;
+  --tv-color-popup-element-text-active: #11100E;
   --tv-color-popup-element-background-active: #aebfff;
   --tv-color-popup-element-toolbox-text: #9e9e9e;
   --tv-color-popup-element-toolbox-text-hover: #ffffff;
@@ -74,7 +74,7 @@ body,
 .layout__area--left,
 .layout__area--bottom,
 .layout__area--center {
-  background-color: #1a1a1a !important;
+  background-color: #11100E !important;
   font-family: "Seidar Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
 }
 

@@ -210,7 +210,7 @@ export function ChartTip({ title, rows }: { title: string; rows: { label: string
         minWidth: "12rem",
         p: "0.75rem 1rem",
         borderRadius: "0.75rem",
-        backgroundColor: "#1A1A1A",
+        backgroundColor: "#11100E",
         border: `0.0625rem solid ${theme.palette.overlay.white08}`,
         boxShadow: `0 0.5rem 1.5rem ${theme.palette.shadow.heavy}`,
         display: "flex",

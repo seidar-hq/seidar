@@ -2,7 +2,7 @@ import type { Components, PaletteMode, Theme } from "@mui/material/styles";
 import type { AppColors } from "./palette";
 
 /** Tooltip surface (dark): solid, so the arrow and box are one colour. */
-const TOOLTIP_DARK = "#1F1F1F";
+const TOOLTIP_DARK = "#191815";
 const TOOLTIP_DARK_BORDER = "#3A3A3A";
 
 export const getComponents = (d: AppColors, g: PaletteMode): Components<Omit<Theme, "components">> => ({

@@ -100,7 +100,7 @@ function PillSelect<T extends string>({
               mt: "0.375rem",
               minWidth: "9.5rem",
               borderRadius: "0.875rem",
-              backgroundColor: dark ? "#1F1F1F" : theme.palette.surfaceBg.section,
+              backgroundColor: dark ? "#191815" : theme.palette.surfaceBg.section,
               backgroundImage: "none",
               border: `0.0625rem solid ${dark ? "#323232" : theme.palette.border.main1000}`,
               boxShadow: `0 0.75rem 2rem ${theme.palette.shadow.heavy}`,
@@ -528,7 +528,7 @@ export default function SettingsView({
         <Box
           sx={{
             borderRadius: "16px",
-            backgroundColor: dark ? "#1A1A1A" : theme.palette.surfaceBg.section,
+            backgroundColor: dark ? "#11100E" : theme.palette.surfaceBg.section,
             border: `0.0625rem solid ${railBorder}`,
             overflow: "hidden",
             display: "flex",

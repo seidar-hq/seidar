@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   icons: { icon: "/assets/favicon.svg" },
 };
 
-export const viewport: Viewport = { themeColor: "#1a1a1a", width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { themeColor: "#0B0B09", width: "device-width", initialScale: 1 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (

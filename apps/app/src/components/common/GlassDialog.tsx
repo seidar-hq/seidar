@@ -9,19 +9,19 @@ import Typography from "@mui/material/Typography";
 import { styled } from "@mui/material/styles";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 
-// Modal surface (matches the wallet account modal): solid dark card, hairline border, round corners.
+// Modal surface (Portals dark sandstone highlight): solid #191815 card, hairline white-10 border, round corners.
 export const MODAL = {
-  bg: "#1F1F1F",
-  border: "#323232",
-  inset: "#2A2A2A",
-  insetHover: "#333333",
+  bg: "#191815",
+  border: "rgba(255, 255, 255, 0.10)",
+  inset: "#22201C",
+  insetHover: "#2B2924",
   muted: "#8A8A8A",
   dangerBg: "#402522",
   danger: "#C74430",
 } as const;
 
 export const GlassPaper = styled(Dialog)(({ theme }) => ({
-  "& .MuiBackdrop-root": { backgroundColor: "rgba(0, 0, 0, 0.6)" },
+  "& .MuiBackdrop-root": { backgroundColor: "rgba(0, 0, 0, 0.55)" },
   "& .MuiDialog-paper": {
     width: "90vw",
     maxWidth: "29.4375rem",
