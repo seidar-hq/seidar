@@ -304,17 +304,24 @@ function computeLimitRate(
   price: number,
   priceBase: "sell" | "buy",
   triggerDir: "below" | "above",
+  slippageOverrideBps?: number,
 ): { rate: string; slippageBps: number } {
   const over = triggerDir === "above";
   const buyPerSell = priceBase === "buy" ? 1 / price : price;
   // Buying dips (buy-in-sell below) and taking profit (sell-in-buy above) both clear at least the
   // trigger rate; breakout buys / stop-limit sells allow SLIP_BPS below it so execution can fill.
   const favorable = (priceBase === "buy" && !over) || (priceBase === "sell" && over);
-  const effective = favorable ? buyPerSell : buyPerSell * (1 - SLIP_BPS / 10_000);
+  const bps =
+    typeof slippageOverrideBps === "number" && Number.isFinite(slippageOverrideBps)
+      ? Math.max(0, Math.min(5000, Math.round(slippageOverrideBps)))
+      : favorable
+        ? 0
+        : SLIP_BPS;
+  const effective = bps > 0 ? buyPerSell * (1 - bps / 10_000) : buyPerSell;
   const rawRate = minRate(effective, sellDecimals, buyDecimals);
   return {
     rate: BigInt(rawRate) > BigInt(0) ? rawRate : "1",
-    slippageBps: favorable ? 0 : SLIP_BPS,
+    slippageBps: bps,
   };
 }
 
@@ -328,6 +335,7 @@ export function limitPlan(o: {
   triggerDir?: "below" | "above";
   priceBase?: "sell" | "buy";
   strategy?: LimitSingleStrategy;
+  slippageBps?: number;
   validUntil: number | null;
   expiresAt: number | null;
 }): Plan {
@@ -337,7 +345,14 @@ export function limitPlan(o: {
   const over = triggerDir === "above";
   const base = priceBase === "buy" ? o.buy : o.sell;
   const quote = priceBase === "buy" ? o.sell : o.buy;
-  const { rate, slippageBps } = computeLimitRate(o.sell.decimals, o.buy.decimals, o.price, priceBase, triggerDir);
+  const { rate, slippageBps } = computeLimitRate(
+    o.sell.decimals,
+    o.buy.decimals,
+    o.price,
+    priceBase,
+    triggerDir,
+    o.slippageBps,
+  );
   return {
     kind: "limit",
     pool: o.pool,

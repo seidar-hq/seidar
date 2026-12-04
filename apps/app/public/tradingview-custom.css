@@ -1,3 +1,25 @@
+@font-face {
+  font-family: "Seidar Grotesk";
+  src: url(/fonts/SeidarGrotesk-Regular.woff2) format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Seidar Grotesk";
+  src: url(/fonts/SeidarGrotesk-Medium.woff2) format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Seidar Grotesk";
+  src: url(/fonts/SeidarGrotesk-SemiBold.woff2) format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* Seidar dark palette overrides for TradingView Advanced Charts (custom_css_url).
  * Uses html.theme-dark:root specificity so TradingView's theme-dark tokens yield to Seidar's neutrals. */
 
@@ -40,7 +62,7 @@ html.theme-dark:root {
   --tv-color-popup-element-toolbox-background-hover: #2f2f2f;
   --tv-color-popup-element-toolbox-background-active-hover: #346cff;
 
-  --tv-font-family: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --tv-font-family: "Seidar Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
 body,
@@ -53,7 +75,7 @@ body,
 .layout__area--bottom,
 .layout__area--center {
   background-color: #1a1a1a !important;
-  font-family: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  font-family: "Seidar Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
 }
 
 /* Keep the plot pane positioned so the Seidar watermark sits centered as a lightweight GPU overlay,

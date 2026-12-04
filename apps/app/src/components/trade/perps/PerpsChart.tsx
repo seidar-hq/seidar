@@ -777,7 +777,7 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
             interval: "60",
             library_path: "/charting_library/",
             custom_css_url: "/tradingview-custom.css?v=5",
-            custom_font_family: '"Public Sans", -apple-system, BlinkMacSystemFont, sans-serif',
+            custom_font_family: '"Seidar Grotesk", -apple-system, BlinkMacSystemFont, sans-serif',
             locale: "en",
             datafeed,
             autosize: true,

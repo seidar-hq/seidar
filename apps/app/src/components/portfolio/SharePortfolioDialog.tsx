@@ -70,7 +70,7 @@ const C = {
   allocPalette: ["#E5E7EB", "#9CA3AF", "#01BA64", "#6B7280", "#4B5563"],
 };
 
-const font = (weight: number, size: number) => `${weight} ${size}px "Public Sans", sans-serif`;
+const font = (weight: number, size: number) => `${weight} ${size}px "Seidar Grotesk", sans-serif`;
 
 const rgba = (hex: string, a: number) => {
   const n = parseInt(hex.slice(1), 16);

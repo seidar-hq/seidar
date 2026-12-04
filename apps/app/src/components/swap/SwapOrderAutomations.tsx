@@ -39,6 +39,7 @@ import { useShared } from "@/lib/useShared";
 import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
 import TokenSelectDialog, { type SwapToken } from "./TokenSelectDialog";
+import LimitSlippageDialog, { SlippagePersonIcon } from "./LimitSlippageDialog";
 import { fromBase, useSwapQuote } from "./useSwapQuote";
 import type { ChartOverlayListener, PairListener } from "./SwapWidget";
 import type { TvOrderLine } from "@/components/trade/perps/PerpsChart";
@@ -330,6 +331,9 @@ export default function SwapOrderAutomations({
   const [tpPreset, setTpPreset] = useState<number | null>(10);
   const [slPreset, setSlPreset] = useState<number | null>(-10);
   const [stopLossMode, setStopLossMode] = useState<"fixed" | "trailing">("fixed");
+  const [limitSlipMode, setLimitSlipMode] = useState<"auto" | "custom">("auto");
+  const [limitCustomSlip, setLimitCustomSlip] = useState("");
+  const [slipDialogOpen, setSlipDialogOpen] = useState(false);
   const [trailPct, setTrailPct] = useState("5");
   const [trailPreset, setTrailPreset] = useState<number | null>(5);
   const [useActivation, setUseActivation] = useState(false);
@@ -950,6 +954,10 @@ export default function SwapOrderAutomations({
       }
 
       const dir: "below" | "above" = limitStrategy === "take_profit" || limitStrategy === "buy_pump" ? "above" : "below";
+      const customSlipBps =
+        limitSlipMode === "custom"
+          ? Math.round(Math.min(50, Math.max(0, Number(limitCustomSlip) || 0)) * 100)
+          : undefined;
       const plan = limitPlan({
         pool,
         sell: sellTok,
@@ -959,6 +967,7 @@ export default function SwapOrderAutomations({
         triggerDir: dir,
         priceBase,
         strategy: limitStrategy,
+        slippageBps: customSlipBps,
         validUntil,
         expiresAt,
       });
@@ -1428,7 +1437,7 @@ export default function SwapOrderAutomations({
                     )}
                   </SpaceRow>
 
-                  <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem", pt: "0.125rem" }}>
+                  <Box sx={{ display: "flex", flexDirection: "column", gap: "0.75rem", pt: "0.25rem" }}>
                     <Box sx={{ display: "flex", alignItems: "center", gap: "0.3125rem", flexWrap: "wrap" }}>
                       {SINGLE_PRESETS[singleStrat].map((p) => (
                         <PresetPill
@@ -1440,7 +1449,7 @@ export default function SwapOrderAutomations({
                         </PresetPill>
                       ))}
                     </Box>
-                    <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem", flexWrap: "wrap" }}>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem", flexWrap: "wrap" }}>
                       <ButtonBase
                         onClick={() => applyOffset(0, "trigger")}
                         sx={{ fontSize: "0.75rem", color: "grey.200", "&:hover": { color: "common.black" } }}
@@ -1448,9 +1457,31 @@ export default function SwapOrderAutomations({
                         Market {livePrice != null && livePrice > 0 ? `${isUsdQuote ? "$" : ""}${fmtPxInput(livePrice)}` : "—"}
                         {!isUsdQuote && livePrice != null ? ` ${quoteCode}` : ""}
                       </ButtonBase>
-                      {needsSlipBuffer && (
-                        <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>· 1.5% buffer</Typography>
-                      )}
+                      <ButtonBase
+                        onClick={() => setSlipDialogOpen(true)}
+                        aria-label="Edit slippage tolerance"
+                        sx={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "0.25rem",
+                          fontSize: "0.75rem",
+                          fontWeight: 500,
+                          color: "grey.200",
+                          "&:hover": { color: "common.black" },
+                        }}
+                      >
+                        <SlippagePersonIcon size={13} />
+                        <Box
+                          component="span"
+                          sx={{
+                            borderBottom: "1px dotted currentColor",
+                            lineHeight: 1.2,
+                            pb: "1px",
+                          }}
+                        >
+                          {limitSlipMode === "auto" ? "Auto" : `${limitCustomSlip || "0"}%`}
+                        </Box>
+                      </ButtonBase>
                     </Box>
                   </Box>
                 </>
@@ -2286,6 +2317,21 @@ export default function SwapOrderAutomations({
             if (t.contract === fromC) setFromC(toC);
             setToC(t.contract);
           }
+        }}
+      />
+      <LimitSlippageDialog
+        open={slipDialogOpen}
+        onClose={() => setSlipDialogOpen(false)}
+        mode={limitSlipMode}
+        customValue={limitCustomSlip}
+        autoPct={needsSlipBuffer ? 1.5 : 0}
+        onSelectAuto={() => {
+          setLimitSlipMode("auto");
+          setLimitCustomSlip("");
+        }}
+        onSelectCustom={(val) => {
+          setLimitSlipMode("custom");
+          setLimitCustomSlip(val);
         }}
       />
       <TxDialog open={flow.open} title={flow.title} steps={flow.steps} error={flow.error} onClose={flow.close} />

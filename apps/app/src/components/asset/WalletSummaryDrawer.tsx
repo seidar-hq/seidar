@@ -777,7 +777,7 @@ function SummaryPriceChart({
           return (
             <g key={i}>
               <line x1={PAD_L} x2={W - PAD_R} y1={y} y2={y} stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
-              <text x={W - PAD_R + 6} y={y + 3} fill="rgba(255,255,255,0.52)" fontSize="10" fontFamily="Public Sans, sans-serif">
+              <text x={W - PAD_R + 6} y={y + 3} fill="rgba(255,255,255,0.52)" fontSize="10" fontFamily="Seidar Grotesk, sans-serif">
                 {fmtPrice(val)}
               </text>
             </g>
@@ -802,7 +802,7 @@ function SummaryPriceChart({
         {markers.map((m) => (
           <g key={m.id}>
             <circle cx={m.x} cy={m.y} r="7" fill={m.side === "buy" ? UP : DOWN} stroke={theme.palette.surfaceBg.section} strokeWidth="1.5" />
-            <text x={m.x} y={m.y + 3.2} textAnchor="middle" fill="#FFFFFF" fontSize="8.5" fontWeight="700" fontFamily="Public Sans, sans-serif">
+            <text x={m.x} y={m.y + 3.2} textAnchor="middle" fill="#FFFFFF" fontSize="8.5" fontWeight="700" fontFamily="Seidar Grotesk, sans-serif">
               {m.side === "buy" ? "B" : "S"}
             </text>
           </g>
@@ -812,10 +812,10 @@ function SummaryPriceChart({
           <line x1={xOf(hoverPt.t)} x2={xOf(hoverPt.t)} y1={PAD_T} y2={PAD_T + plotH} stroke="rgba(255,255,255,0.35)" strokeDasharray="3 3" strokeWidth="1" />
         )}
 
-        <text x={PAD_L} y={H - 5} fill="rgba(255,255,255,0.45)" fontSize="10" fontFamily="Public Sans, sans-serif">
+        <text x={PAD_L} y={H - 5} fill="rgba(255,255,255,0.45)" fontSize="10" fontFamily="Seidar Grotesk, sans-serif">
           {dateFmt(minT)}
         </text>
-        <text x={W - PAD_R} y={H - 5} textAnchor="end" fill="rgba(255,255,255,0.45)" fontSize="10" fontFamily="Public Sans, sans-serif">
+        <text x={W - PAD_R} y={H - 5} textAnchor="end" fill="rgba(255,255,255,0.45)" fontSize="10" fontFamily="Seidar Grotesk, sans-serif">
           {dateFmt(maxT)}
         </text>
       </Box>

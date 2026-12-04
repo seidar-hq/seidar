@@ -1,6 +1,6 @@
 import type { Theme } from "@mui/material/styles";
 
-const FONT = "Public Sans, sans-serif";
+const FONT = '"Seidar Grotesk", sans-serif';
 
 const text = (fontSize: string, fontWeight: number, lineHeight: string, color: string) => ({
   fontFamily: FONT,
