@@ -489,7 +489,17 @@ export default function HeroCarousel() {
       // re-renders nothing (no React state change).
       sx={{ "&:hover .explore-dot-fill, &:focus-within .explore-dot-fill": { animationPlayState: "paused" } }}
     >
-      <Box sx={{ position: "relative", borderRadius: "1.25rem", overflow: "hidden", height: { xs: "13.75rem", md: "16rem" }, bgcolor: "#111" }}>
+      <Box
+        sx={{
+          position: "relative",
+          borderRadius: "0.875rem",
+          overflow: "hidden",
+          height: { xs: "13.75rem", md: "16rem" },
+          bgcolor: "#111",
+          border: "0.0625rem solid",
+          borderColor: "border.main1000",
+        }}
+      >
         <Box
           onTransitionEnd={(e) => e.target === e.currentTarget && onSlid()}
           sx={{

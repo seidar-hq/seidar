@@ -17,7 +17,7 @@ const lockedCard = (theme: Theme) => {
     justifyContent: "center",
     gap: "1rem",
     padding: "1rem 3.75rem",
-    borderRadius: "1.5rem",
+    borderRadius: "0.875rem",
     backgroundColor: dark ? theme.palette.surfaceBg.section : theme.palette.common.white,
     border: `0.0625rem solid ${dark ? theme.palette.border.main1000 : theme.palette.border.main600}`,
     boxShadow: "none",
@@ -117,7 +117,7 @@ const SpotRoot = styled(Box, { shouldForwardProp: (p) => p !== "bare" })<{ bare?
     alignItems: "center",
     gap: "1rem",
     padding: "1rem 3.75rem",
-    borderRadius: "1.5rem",
+    borderRadius: "0.875rem",
     ...(bare
       ? { backgroundColor: "transparent", border: "none", boxShadow: "none" }
       : {

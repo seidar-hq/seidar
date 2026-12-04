@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -86,7 +85,7 @@ export function ProtocolSection({
   children: React.ReactNode;
 }) {
   return (
-    <Box sx={{ my: "0.75rem", backgroundColor: "grey.400", padding: "1.25rem", borderRadius: "1.25rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
+    <Box sx={{ my: "0.75rem", backgroundColor: "grey.400", padding: "1.25rem", borderRadius: "0.875rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap", ml: "0.5rem" }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
           {logo && <Box component="img" src={logo} alt="" sx={{ width: "2.25rem", height: "2.25rem", aspectRatio: "1", borderRadius: "50%", objectFit: "cover" }} />}
@@ -283,7 +282,6 @@ export const pinnedColumnAt = (query: string) => ({
     paddingTop: "6.9rem",
     paddingBottom: "1rem",
     overflowY: "auto",
-    overscrollBehaviorY: "contain",
     // Browser default ("auto") on purpose: SmoothScroll hands nested scrolling natively to this
     // column while it has room and passes the wheel back to the page at its two ends.
     scrollbarWidth: "none",
@@ -295,17 +293,9 @@ export const pinnedColumn = pinnedColumnAt(SPLIT_QUERY);
 
 /** Sets a page up for `pinnedColumn`; returns the props that column needs. */
 export function usePinnedColumn(): object {
-  // globals.css gives body overflow-x: hidden, which makes it a scroll container that never scrolls,
-  // so sticky never pins. clip cuts the sideways overflow the same way without that side effect.
-  useEffect(() => {
-    const prev = document.body.style.overflowX;
-    document.body.style.overflowX = "clip";
-    return () => {
-      document.body.style.overflowX = prev;
-    };
-  }, []);
-  // The column scrolls itself and passes the wheel to the page at its ends (see pinnedColumnAt), so it
-  // needs no other props; the hook stays for the body fix and as the one place that sets pages up.
+  // globals.css statically sets `overflow-x: clip` on both `html` and `body`, so sticky columns pin
+  // cleanly without mutating `document.body.style` (which could capture `"hidden"` from an open modal
+  // and turn `body` into a broken secondary scroll container on unmount).
   return {};
 }
 

@@ -39,6 +39,7 @@ export type Automation = {
   debt: string;
   config: Record<string, unknown>;
   rules: RuleRef[];
+  state?: Record<string, unknown>;
   status: string;
   last_check_at: string | null;
   last_health: number | null;
@@ -334,6 +335,9 @@ const ROLE_LABEL: Record<string, string> = {
   switch: "Allow the collateral switch",
   unwind: "Allow unwind rounds on the pool",
   swap: "Allow the keeper to sell this token",
+  entry: "Allow the entry Limit Buy swap",
+  take_profit: "Allow the Take Profit sell swap",
+  stop_loss: "Allow the Stop Loss sell swap",
   pool: "Allow the pool actions",
   reward: "Allow moving claimed AQUA",
   share: "Allow burning the pool shares",

@@ -266,12 +266,13 @@ export default function TokenPanel({ current }: { current: string }) {
       </Tooltip>
 
       {/* Click-away layer (floating only), clear so the page stays visible. */}
-      {open && !docked && <Box onClick={() => setOpen(false)} sx={{ position: "fixed", inset: 0, zIndex: 1199, backgroundColor: "rgba(0,0,0,0.25)", "@keyframes tpFade": { from: { opacity: 0 }, to: { opacity: 1 } }, animation: "tpFade 240ms ease" }} />}
+      {open && !docked && <Box data-lenis-prevent onClick={() => setOpen(false)} sx={{ position: "fixed", inset: 0, zIndex: 1199, backgroundColor: "rgba(0,0,0,0.25)", "@keyframes tpFade": { from: { opacity: 0 }, to: { opacity: 1 } }, animation: "tpFade 240ms ease" }} />}
 
       <Box
         role="dialog"
         aria-label="Tokens"
         aria-hidden={!open}
+        data-lenis-prevent
         sx={(t) => ({
           position: "fixed",
           zIndex: 1200,

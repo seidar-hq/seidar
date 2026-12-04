@@ -12,8 +12,11 @@
 //   stop_loss    Close rule (price under, one-shot) + debt approve
 //   take_profit  Close rule (price over, one-shot) + debt approve
 //   switch       Switch rule (price, one-shot, source pinned) + new-collateral approve
-//   limit        Swap rule on the sold token (budget + min rate)
-//   dca          Swap rule on the sold token (budget + per-run fill + max slippage, cooldown = interval)
+//   limit              Swap rule on the sold token (budget + min rate)
+//   limit_oco          Two Swap rules (take_profit + stop_loss) on the sold token; filling one cancels the other
+//   limit_buy_oco      Entry Swap rule (quote -> base) plus linked take_profit + stop_loss Swap exit rules
+//   limit_trailing_sl  Keeper-tracked trailing stop Swap rule (trigger = Always + max_fill oracle floor)
+//   dca                Swap rule on the sold token (budget + per-run fill + max slippage, cooldown = interval)
 //   lp_compound  Compound rules on the Aqua pool, AQUA and the pool tokens
 //   lp_exit      LpExit rules on the Aqua pool and its share token
 //
@@ -80,6 +83,9 @@ export const KINDS = [
   "take_profit",
   "switch",
   "limit",
+  "limit_oco",
+  "limit_buy_oco",
+  "limit_trailing_sl",
   "dca",
   "lp_compound",
   "lp_exit",
@@ -302,7 +308,16 @@ export async function listAutomation(owner: string) {
       : [];
     return {
       status: 200,
-      body: { ok: true, automations: automations.map((a) => ({ ...a, config: asJson(a.config, {}), rules: asJson(a.rules, []) })), runs },
+      body: {
+        ok: true,
+        automations: automations.map((a) => ({
+          ...a,
+          config: asJson(a.config, {}),
+          rules: asJson(a.rules, []),
+          state: asJson(a.state, {}),
+        })),
+        runs,
+      },
     };
   } catch (e) {
     return fail(errMsg(e));

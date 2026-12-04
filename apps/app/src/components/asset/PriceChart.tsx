@@ -8,8 +8,11 @@ import {
   tvApiRes,
   type TvBar,
   type TvFetchBarsResult,
+  type TvOrderLine,
   type TvPeriodParams,
 } from "@/components/trade/perps/PerpsChart";
+
+const DEFAULT_PRICE_CHART_HEIGHT = { xs: "28.5rem", sm: "32.5rem" } as const;
 
 type ZenexCandleResp = {
   ok?: boolean;
@@ -117,13 +120,15 @@ export default memo(function PriceChart({
   chartKey,
   livePrice,
   spark,
-  height = { xs: "28.5rem", sm: "32.5rem" },
+  height = DEFAULT_PRICE_CHART_HEIGHT,
+  orderLines,
 }: {
   code: string;
   chartKey: string | null;
   livePrice: number | null;
   spark?: number[];
   height?: string | number | Record<string, string>;
+  orderLines?: TvOrderLine[];
 }) {
   const isXlm = code.toUpperCase() === "XLM" && (chartKey === "native" || !chartKey);
   const livePriceRef = useRef<number | null>(livePrice);
@@ -304,6 +309,7 @@ export default memo(function PriceChart({
       fetchBars={fetchBars}
       fetchLatestBars={fetchLatestBars}
       pollMs={isXlm ? 3_000 : 60_000}
+      orderLines={orderLines}
     />
   );
 });

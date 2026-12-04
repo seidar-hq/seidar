@@ -109,12 +109,22 @@ describe("XOXNO quote normalization", () => {
     assert.equal(requestedReferralId, "2");
   });
 
-  it("rejects Curve routes", async () => {
-    await withFetch(response(route("Curve")), async () => {
-      await assert.rejects(
-        xoxnoQuote({ assetIn: XLM, assetOut: USDC, amount: "1000000", referralId: 2 }),
-        /Curve/,
-      );
+  it("accepts Curve routes now that XOXNO's router supports opcode 7", async () => {
+    const curveResp = {
+      ...response(route("Curve")),
+      paths: [
+        {
+          splitPpm: 1_000_000,
+          swaps: [{ dex: "Curve", address: POOL, from: XLM, to: USDC, amountIn: "1000000", amountOut: "1000000" }],
+        },
+      ],
+    };
+    await withFetch(curveResp, async () => {
+      const q = await xoxnoQuote({ assetIn: XLM, assetOut: USDC, amount: "1000000", referralId: 2 });
+      assert.equal(q.provider, "xoxno");
+      assert.deepEqual(q.routePlan, [
+        { swapInfo: { protocol: "curve", path: [XLM, USDC] }, percent: "100.00" },
+      ]);
     });
   });
 

@@ -6,8 +6,31 @@ import { useTheme, type Theme } from "@mui/material/styles";
 
 export type Period<T extends string = string> = { value: T; label: string };
 
-const buttonSx = (theme: Theme, active: boolean) => {
+const buttonSx = (theme: Theme, active: boolean, variant: "accent" | "neutral") => {
   const dark = theme.palette.mode === "dark";
+  if (variant === "neutral") {
+    return {
+      minWidth: "fit-content",
+      width: "1.75rem",
+      height: "1.75rem",
+      padding: "0.25rem 0.5rem",
+      borderRadius: "6.25rem",
+      fontWeight: active ? 600 : 400,
+      fontSize: "0.75rem",
+      textTransform: "none",
+      minHeight: "auto",
+      backgroundColor: active ? (dark ? "rgba(255,255,255,0.09)" : theme.palette.grey[200]) : "transparent",
+      color: active ? (dark ? "#FAFAFA" : theme.palette.common.black) : dark ? "#8A8A8A" : theme.palette.grey[600],
+      borderTop: "none",
+      borderBottom: "none",
+      boxShadow: "none",
+      "&:hover": {
+        backgroundColor: active ? (dark ? "rgba(255,255,255,0.12)" : theme.palette.grey[200]) : dark ? "rgba(255,255,255,0.05)" : theme.palette.grey[100],
+        color: dark ? "#FAFAFA" : theme.palette.common.black,
+        boxShadow: "none",
+      },
+    } as const;
+  }
   return {
     minWidth: "fit-content",
     width: "1.75rem",
@@ -36,17 +59,19 @@ export default function PeriodButtons<T extends string>({
   value,
   onChange,
   noTopMargin = false,
+  variant = "accent",
 }: {
   periods: Period<T>[];
   value: T;
   onChange: (v: T) => void;
   noTopMargin?: boolean;
+  variant?: "accent" | "neutral";
 }) {
   const theme = useTheme();
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: noTopMargin ? "nowrap" : "wrap", mt: noTopMargin ? 0 : "0.5rem" }}>
       {periods.map((p) => (
-        <Button key={p.value} disableElevation onClick={() => onChange(p.value)} sx={buttonSx(theme, value === p.value)}>
+        <Button key={p.value} disableElevation onClick={() => onChange(p.value)} sx={buttonSx(theme, value === p.value, variant)}>
           {p.label}
         </Button>
       ))}

@@ -98,6 +98,11 @@ async function runSchema(): Promise<void> {
     } catch {
       /* column already exists on fresh or already-migrated D1 databases */
     }
+    try {
+      await d1.prepare("ALTER TABLE automations ADD COLUMN state TEXT NOT NULL DEFAULT '{}'").bind().all();
+    } catch {
+      /* column already exists on fresh or already-migrated D1 databases */
+    }
     return;
   }
   const p = getPool();
@@ -313,9 +318,11 @@ async function runSchema(): Promise<void> {
       last_note TEXT NOT NULL DEFAULT '',
       network TEXT NOT NULL DEFAULT 'mainnet',
       tag TEXT NOT NULL DEFAULT '',
+      state JSONB NOT NULL DEFAULT '{}',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     ALTER TABLE automations ADD COLUMN IF NOT EXISTS tag TEXT NOT NULL DEFAULT '';
+    ALTER TABLE automations ADD COLUMN IF NOT EXISTS state JSONB NOT NULL DEFAULT '{}';
     CREATE INDEX IF NOT EXISTS automations_owner_idx ON automations (owner_wallet, id DESC);
     CREATE INDEX IF NOT EXISTS automations_account_idx ON automations (account, status);
     -- What the keeper did (or tried): one row per attempt.
@@ -430,7 +437,7 @@ CREATE TABLE IF NOT EXISTS analytics_active (day TEXT NOT NULL, hash TEXT NOT NU
 CREATE TABLE IF NOT EXISTS analytics_adjustments (id INTEGER PRIMARY KEY, params TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS automation_accounts (address TEXT PRIMARY KEY, owner_wallet TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', deploy_tx TEXT NOT NULL DEFAULT '', network TEXT NOT NULL DEFAULT 'mainnet', created_at ${TS});
 CREATE INDEX IF NOT EXISTS automation_accounts_owner_idx ON automation_accounts (owner_wallet, created_at DESC);
-CREATE TABLE IF NOT EXISTS automations (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, owner_wallet TEXT NOT NULL, kind TEXT NOT NULL, pool TEXT NOT NULL DEFAULT '', collateral TEXT NOT NULL DEFAULT '', debt TEXT NOT NULL DEFAULT '', config TEXT NOT NULL DEFAULT '{}', rules TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'active', last_check_at TEXT, last_health REAL, last_note TEXT NOT NULL DEFAULT '', network TEXT NOT NULL DEFAULT 'mainnet', tag TEXT NOT NULL DEFAULT '', created_at ${TS});
+CREATE TABLE IF NOT EXISTS automations (id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, owner_wallet TEXT NOT NULL, kind TEXT NOT NULL, pool TEXT NOT NULL DEFAULT '', collateral TEXT NOT NULL DEFAULT '', debt TEXT NOT NULL DEFAULT '', config TEXT NOT NULL DEFAULT '{}', rules TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'active', last_check_at TEXT, last_health REAL, last_note TEXT NOT NULL DEFAULT '', network TEXT NOT NULL DEFAULT 'mainnet', tag TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT '{}', created_at ${TS});
 CREATE INDEX IF NOT EXISTS automations_owner_idx ON automations (owner_wallet, id DESC);
 CREATE INDEX IF NOT EXISTS automations_account_idx ON automations (account, status);
 CREATE TABLE IF NOT EXISTS automation_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, automation_id INTEGER NOT NULL, kind TEXT NOT NULL, health_before REAL, health_after REAL, withdrawn TEXT, repaid TEXT, tx_hash TEXT, status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created_at ${TS});

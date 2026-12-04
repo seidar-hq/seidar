@@ -37,13 +37,16 @@ import {
   flashOk,
   leverageIssues,
   leveragePlan,
-  limitDefaults,
+  limitBuyOcoPlan,
+  limitOcoPlan,
   limitPlan,
+  type LimitStrategy,
   lpExitPlan,
   protectionIssues,
   protectionPlan,
   repayPricePlan,
   switchPlan,
+  trailingStopPlan,
 } from "./plans";
 
 export type StrategyCtx = {
@@ -392,17 +395,52 @@ function useSwapPair(ctx: StrategyCtx) {
   return { codes, sell, setSell, buy, setBuy, sellTok, buyTok };
 }
 
-export function LimitPanel({ ctx }: { ctx: StrategyCtx }) {
+const LIMIT_STRATEGY_OPTIONS: { value: LimitStrategy; label: string }[] = [
+  { value: "take_profit", label: "Sell · Take Profit" },
+  { value: "stop_loss", label: "Sell · Stop Loss" },
+  { value: "buy_dip", label: "Buy · Buy the Dip" },
+  { value: "buy_pump", label: "Buy · Buy the Pump" },
+  { value: "oco", label: "Combo · One Cancels Other (OCO)" },
+  { value: "limit_buy_oco", label: "Combo · Limit Buy → OCO" },
+];
+
+const LIMIT_STABLES = new Set(["USDC", "EURC", "PYUSD", "USDT0", "USDGLO"]);
+
+export function LimitPanel({ ctx, hideTitle = false }: { ctx: StrategyCtx; hideTitle?: boolean }) {
   const s = useSwapPair(ctx);
-  const defs = limitDefaults(s.sell, s.buy);
-  const [dir, setDir] = useState<"below" | "above">(defs.triggerDir);
-  useEffect(() => {
-    setDir(defs.triggerDir);
-  }, [defs.triggerDir, s.sell, s.buy]);
+  const [strategy, setStrategy] = useState<LimitStrategy>("buy_dip");
+  const isBuy = strategy === "buy_dip" || strategy === "buy_pump" || strategy === "limit_buy_oco";
+  const isOco = strategy === "oco";
+  const isBracket = strategy === "limit_buy_oco";
+
+  const switchStrategy = (next: LimitStrategy) => {
+    const nextIsBuy = next === "buy_dip" || next === "buy_pump" || next === "limit_buy_oco";
+    const sellStable = LIMIT_STABLES.has(s.sell);
+    const buyStable = LIMIT_STABLES.has(s.buy);
+    if (nextIsBuy && !sellStable && buyStable) {
+      const prevSell = s.sell;
+      s.setSell(s.buy);
+      s.setBuy(prevSell);
+      setActivationPrice("");
+    } else if (!nextIsBuy && sellStable && !buyStable) {
+      const prevSell = s.sell;
+      s.setSell(s.buy);
+      s.setBuy(prevSell);
+      setActivationPrice("");
+    }
+    setStrategy(next);
+  };
+
   const [amount, setAmount] = useState("");
   const [price, setPrice] = useState("");
+  const [tpPrice, setTpPrice] = useState("");
+  const [slPrice, setSlPrice] = useState("");
+  const [slMode, setSlMode] = useState<"fixed" | "trailing">("fixed");
+  const [trailPct, setTrailPct] = useState("5");
+  const [activationPrice, setActivationPrice] = useState("");
   const [days, setDays] = useState("30");
-  const priceBase = defs.priceBase;
+
+  const priceBase: "sell" | "buy" = isBuy ? "buy" : "sell";
   const baseTok = priceBase === "buy" ? s.buyTok : s.sellTok;
   const quoteTok = priceBase === "buy" ? s.sellTok : s.buyTok;
   const baseCode = priceBase === "buy" ? s.buy : s.sell;
@@ -410,7 +448,55 @@ export function LimitPanel({ ctx }: { ctx: StrategyCtx }) {
   const { price: now, loaded } = useOraclePrice(ctx.pool, baseTok?.contract ?? null, quoteTok?.contract ?? null);
   const amountBase = s.sellTok ? toBase(amount, s.sellTok.decimals) : null;
   const p = num(price);
+  const tp = num(tpPrice);
+  const sl = num(slPrice);
+  const trailNum = num(trailPct);
+  const actNum = num(activationPrice);
+  const isTrailing = strategy === "stop_loss" && slMode === "trailing";
   const d = num(days);
+
+  const dir: "below" | "above" = strategy === "take_profit" || strategy === "buy_pump" ? "above" : "below";
+
+  let priceProblem: string | null = null;
+  if (isOco) {
+    priceProblem =
+      priceIssue(tp, "Enter the take profit price.") ??
+      priceIssue(sl, "Enter the stop loss price.") ??
+      (!(tp > sl)
+        ? "Take profit price must be above stop loss price."
+        : now != null && tp <= now
+          ? `Take profit must be above ${fmtPx(now)}.`
+          : now != null && sl >= now
+            ? `Stop loss must be below ${fmtPx(now)}.`
+            : null);
+  } else if (isBracket) {
+    priceProblem =
+      priceIssue(p, "Enter the entry limit buy price.") ??
+      priceIssue(tp, "Enter the take profit exit price.") ??
+      priceIssue(sl, "Enter the stop loss exit price.") ??
+      (!(sl < p && p < tp)
+        ? "Prices must satisfy Stop Loss < Entry < Take Profit."
+        : now != null && p >= now
+          ? `Entry buy price must be below ${fmtPx(now)}.`
+          : null);
+  } else if (isTrailing) {
+    priceProblem =
+      !(trailNum >= 0.5 && trailNum <= 90)
+        ? "Trail distance must be between 0.5% and 90%."
+        : activationPrice.trim()
+          ? priceIssue(actNum, "Enter a valid activation price.") ??
+            (now != null && actNum <= now ? `Activation price must be above ${fmtPx(now)}.` : null)
+          : null;
+  } else {
+    priceProblem =
+      priceIssue(p, "Enter the limit price.") ??
+      (now != null && dir === "above" && p <= now
+        ? `Trigger price must be above ${fmtPx(now)}.`
+        : now != null && dir === "below" && p >= now
+          ? `Trigger price must be below ${fmtPx(now)}.`
+          : null);
+  }
+
   const problem =
     ctx.xoxno
       ? "Pick a Blend market above to price the order (limit orders don't use XOXNO)."
@@ -420,45 +506,120 @@ export function LimitPanel({ ctx }: { ctx: StrategyCtx }) {
           ? "The market's oracle doesn't price this pair."
           : !amountBase || BigInt(amountBase) <= BigInt(0)
             ? "Enter how much to sell."
-            : priceIssue(p, "Enter the limit price.") ??
+            : priceProblem ??
               (!(d > 0 && d <= 180)
                 ? "Expiry between 1 and 180 days."
                 : ctx.ledger == null
                   ? "Loading current ledger…"
                   : null);
+
   const validUntil = ctx.ledger != null ? ctx.ledger + Math.round((d * 86_400) / 5) : null;
-  const buildPlan = () =>
-    ctx.ledger != null && validUntil != null && s.sellTok && s.buyTok && amountBase
-      ? limitPlan({
-          pool: ctx.pool,
-          sell: s.sellTok,
-          buy: s.buyTok,
-          amount: amountBase,
-          price: p,
-          triggerDir: dir,
-          priceBase,
-          validUntil,
-          expiresAt: Date.now() + d * 86_400_000,
-        })
-      : null;
+  const expiresAt = Date.now() + d * 86_400_000;
+  const buildPlan = () => {
+    if (ctx.ledger == null || validUntil == null || !s.sellTok || !s.buyTok || !amountBase) return null;
+    if (strategy === "oco") {
+      return limitOcoPlan({ pool: ctx.pool, sell: s.sellTok, buy: s.buyTok, amount: amountBase, tpPrice: tp, slPrice: sl, validUntil, expiresAt });
+    }
+    if (strategy === "limit_buy_oco") {
+      return limitBuyOcoPlan({ pool: ctx.pool, quote: s.sellTok, base: s.buyTok, amount: amountBase, entryPrice: p, tpPrice: tp, slPrice: sl, validUntil, expiresAt });
+    }
+    if (isTrailing) {
+      return trailingStopPlan({
+        pool: ctx.pool,
+        sell: s.sellTok,
+        buy: s.buyTok,
+        amount: amountBase,
+        trailingBps: Math.round(trailNum * 100),
+        activationPrice: activationPrice.trim() && actNum > 0 ? actNum : null,
+        validUntil,
+        expiresAt,
+      });
+    }
+    return limitPlan({
+      pool: ctx.pool,
+      sell: s.sellTok,
+      buy: s.buyTok,
+      amount: amountBase,
+      price: p,
+      triggerDir: dir,
+      priceBase,
+      strategy,
+      validUntil,
+      expiresAt,
+    });
+  };
   const favorable = (priceBase === "buy" && dir === "below") || (priceBase === "sell" && dir === "above");
+  const ruleNote =
+    strategy === "oco"
+      ? `Installs 2 Swap rules on ${s.sell} (${s.buy} target): Take Profit above ${tpPrice || "TP"} and Stop Loss below ${slPrice || "SL"}. Filling one cancels the other. Expires after ${d || "—"} days.`
+      : strategy === "limit_buy_oco"
+        ? `Installs 3 Swap rules: Limit Buy ${s.buy} below ${price || "entry"}, then automatic Take Profit (${tpPrice || "TP"}) & Stop Loss (${slPrice || "SL"}) exits once filled. Expires after ${d || "—"} days.`
+        : isTrailing
+          ? `Installs 1 Swap rule with keeper-tracked ${trailPct || "5"}% peak watermark ratcheting${activationPrice.trim() ? ` (activates ≥ ${activationPrice} ${quoteCode})` : ""}. Enforces a ≤ 3% live Blend oracle floor on-chain and expires after ${d || "—"} days.`
+          : `The guard lets the keeper sell only ${s.sell} for ${s.buy} when ${baseCode} is ${dir === "below" ? "under" : "over"} ${price || "your price"} ${quoteCode}, at most your total, and at least ${favorable ? "your price" : "1.5% below the trigger price"} after fees. The rule expires on chain after ${d || "—"} days.`;
+
   return (
     <Panel>
-      <PanelTitle icon={<SellOutlinedIcon />} title="Limit order" subtitle="Sell from the smart account once the oracle price crosses your level — hands-off, with partial fills." />
-      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: "0.75rem" }}>
-        <Pick label="Sell" value={s.sell} onChange={s.setSell} options={s.codes.map((c) => ({ value: c, label: c }))} />
-        <Pick label="Buy" value={s.buy} onChange={s.setBuy} options={s.codes.map((c) => ({ value: c, label: c }))} />
-        <Pick
-          label={`When ${baseCode} goes`}
-          value={dir}
-          onChange={setDir}
+      {!hideTitle && (
+        <PanelTitle icon={<SellOutlinedIcon />} title="Limit order" subtitle="Sell, buy dips/breakouts, or place OCO & bracket orders from the smart account." />
+      )}
+      {strategy === "stop_loss" && (
+        <Segment
+          value={slMode}
+          onChange={setSlMode}
           options={[
-            { value: "below", label: "Below" },
-            { value: "above", label: "Above" },
+            { value: "fixed", label: "Fixed price" },
+            { value: "trailing", label: "Trailing %" },
           ]}
         />
-        <Field label={`Trigger price (${quoteCode} per ${baseCode})`} value={price} onChange={setPrice} help={`Oracle now: ${fmtPx(now)}`} />
+      )}
+      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: "0.75rem" }}>
+        <Pick label="Strategy" value={strategy} onChange={(v) => switchStrategy(v as LimitStrategy)} options={LIMIT_STRATEGY_OPTIONS} />
+        <Pick
+          label="Sell"
+          value={s.sell}
+          onChange={(v) => {
+            s.setSell(v);
+            setActivationPrice("");
+          }}
+          options={s.codes.map((c) => ({ value: c, label: c }))}
+        />
+        <Pick
+          label="Buy"
+          value={s.buy}
+          onChange={(v) => {
+            s.setBuy(v);
+            setActivationPrice("");
+          }}
+          options={s.codes.map((c) => ({ value: c, label: c }))}
+        />
         <Field label="Total to sell" value={amount} onChange={setAmount} suffix={s.sell} />
+        {!isOco && !isTrailing && (
+          <Field
+            label={isBracket ? `Entry buy price (${quoteCode} per ${baseCode})` : `Trigger price (${quoteCode} per ${baseCode})`}
+            value={price}
+            onChange={setPrice}
+            help={`Oracle now: ${fmtPx(now)} · triggers ${dir}`}
+          />
+        )}
+        {isTrailing && (
+          <>
+            <Field label="Trail distance (%)" value={trailPct} onChange={setTrailPct} suffix="%" help={`Oracle now: ${fmtPx(now)} · 0.5%–90%`} />
+            <Field
+              label={`Activation price (${quoteCode} per ${baseCode}, optional)`}
+              value={activationPrice}
+              onChange={setActivationPrice}
+              placeholder="Immediate"
+              help="Leave blank to start trailing immediately"
+            />
+          </>
+        )}
+        {(isOco || isBracket) && (
+          <>
+            <Field label={`Take profit (${quoteCode} per ${baseCode})`} value={tpPrice} onChange={setTpPrice} help={`Triggers above · now ${fmtPx(now)}`} />
+            <Field label={`Stop loss (${quoteCode} per ${baseCode})`} value={slPrice} onChange={setSlPrice} help="Triggers below · 1.5% buffer" />
+          </>
+        )}
         <Field label="Expires after" value={days} onChange={setDays} suffix="days" />
       </Box>
       <EnableBar
@@ -466,18 +627,20 @@ export function LimitPanel({ ctx }: { ctx: StrategyCtx }) {
         disabled={ctx.disabled}
         onClick={() => {
           const plan = buildPlan();
-          if (plan) enable(ctx, "Enable limit order", plan);
+          if (plan)
+            enable(
+              ctx,
+              isTrailing ? "Enable trailing stop loss" : `Enable ${LIMIT_STRATEGY_OPTIONS.find((x) => x.value === strategy)?.label ?? "limit order"}`,
+              plan,
+            );
         }}
-        notes={[
-          `The guard lets the keeper sell only ${s.sell} for ${s.buy} when ${baseCode} is ${dir === "below" ? "under" : "over"} ${price || "your price"} ${quoteCode}, at most your total, and at least ${favorable ? "your price" : "1.5% below the trigger price"} after fees. The rule expires on chain after ${d || "—"} days.`,
-          FEE_NOTE,
-        ]}
+        notes={[ruleNote, FEE_NOTE]}
       />
     </Panel>
   );
 }
 
-export function DcaPanel({ ctx }: { ctx: StrategyCtx }) {
+export function DcaPanel({ ctx, hideTitle = false }: { ctx: StrategyCtx; hideTitle?: boolean }) {
   const s = useSwapPair(ctx);
   const [amount, setAmount] = useState("");
   const [fill, setFill] = useState("");
@@ -508,7 +671,9 @@ export function DcaPanel({ ctx }: { ctx: StrategyCtx }) {
       : null;
   return (
     <Panel>
-      <PanelTitle icon={<ScheduleRoundedIcon />} title="DCA" subtitle="Buy on a schedule from the smart account: a fixed amount every interval, until the budget is spent." />
+      {!hideTitle && (
+        <PanelTitle icon={<ScheduleRoundedIcon />} title="DCA" subtitle="Buy on a schedule from the smart account: a fixed amount every interval, until the budget is spent." />
+      )}
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: "0.75rem" }}>
         <Pick label="Sell" value={s.sell} onChange={s.setSell} options={s.codes.map((c) => ({ value: c, label: c }))} />
         <Pick label="Buy" value={s.buy} onChange={s.setBuy} options={s.codes.map((c) => ({ value: c, label: c }))} />

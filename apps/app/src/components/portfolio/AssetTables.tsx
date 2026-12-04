@@ -167,7 +167,6 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
   const predict = usePredictPortfolios(portfolio.addresses);
   const { changes } = usePriceChanges(portfolio.exposures, "1d");
   const multi = portfolio.addresses.length > 1;
-  const assetsTotal = portfolio.totals.assetsUsd;
   // Which figures are updating after a transaction.
   const busyOf = (kind: AllRow["kind"]) =>
     kind === "Wallet"
@@ -180,110 +179,21 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
             ? false
             : portfolio.lendingRefreshing;
 
+  const supplyAssetCell = (r: SupplyRow) =>
+    r.kind === "lp" ? (
+      <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>
+        <PairLogos legs={r.legs ?? []} />
+        <Typography variant="body3" color="common.black">
+          {r.code}
+        </Typography>
+      </Box>
+    ) : (
+      token(r.code, r.issuer)
+    );
+
   // Assets: one row per token per wallet, so a multi-wallet portfolio shows where each holding sits.
   const assetRows: (TokenBalance & { wallet: string })[] = [];
   for (const t of portfolio.assets) assetRows.push({ ...t, wallet: "" });
-
-  const assetCols: Column<TokenBalance & { wallet: string }>[] = [
-    { id: "token", header: "Token", cell: (r) => token(r.code, r.issuer) },
-    { id: "balance", header: "Actual Balance", cell: (r) => <Num tip={String(r.amount)} busy={portfolio.assetsRefreshing}>{formatAmount(r.amount)}</Num> },
-    {
-      id: "usd",
-      header: "USD Balance",
-      cell: (r) => (
-        <Num color="common.black" tip={r.listed ? undefined : "Unlisted token: no reliable price"} busy={portfolio.assetsRefreshing}>
-          {r.listed && r.price != null ? formatUsd(r.usd) : "—"}
-        </Num>
-      ),
-    },
-    {
-      id: "change",
-      header: "Change 24h",
-      cell: (r) => {
-        const c = changes[!r.issuer && r.code === "XLM" ? "native" : `${r.code}:${r.issuer}`];
-        if (c == null) return <Num>—</Num>;
-        return (
-          <Num color={c >= 0 ? "green.main" : "error.main"} tip={`${c.toFixed(4)}%`}>
-            {c > 0 ? "+" : ""}
-            {pctText(c)}
-          </Num>
-        );
-      },
-    },
-    { id: "alloc", header: "Allocation", cell: (r) => <Num busy={portfolio.assetsRefreshing}>{assetsTotal > 0 ? pctText((r.usd / assetsTotal) * 100) : "0.00%"}</Num> },
-  ];
-
-  const supplyCols: Column<SupplyRow>[] = [
-    {
-      id: "token",
-      header: "Asset",
-      cell: (r) =>
-        r.kind === "lp" ? (
-          <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>
-            <PairLogos legs={r.legs ?? []} />
-            <Typography variant="body3" color="common.black">
-              {r.code}
-            </Typography>
-          </Box>
-        ) : (
-          token(r.code, r.issuer)
-        ),
-    },
-    { id: "protocol", header: "Protocol", cell: (r) => <ProtocolCell id={r.protocol} name={r.kind === "lp" ? `${r.label} pool` : r.label} /> },
-    {
-      id: "amount",
-      header: "Amount",
-      cell: (r) =>
-        r.kind === "lp" ? (
-          <Num busy={portfolio.lpRefreshing}>{(r.legs ?? []).map((l) => `${formatAmount(l.amount, 4)} ${l.code}`).join(" + ")}</Num>
-        ) : (
-          <Num busy={portfolio.lendingRefreshing}>
-            {r.amount != null ? (
-              <>
-                {formatAmount(r.amount)} <TokenName code={r.code} issuer={r.issuer} contract={r.contract} />
-              </>
-            ) : (
-              "—"
-            )}
-          </Num>
-        ),
-    },
-    {
-      id: "usd",
-      header: "USD Value",
-      cell: (r) => (
-        <Num color="common.black" busy={r.kind === "lp" ? portfolio.lpRefreshing : portfolio.lendingRefreshing}>
-          {formatUsd(r.usd)}
-        </Num>
-      ),
-    },
-    ...(multi ? [{ id: "wallet", header: "Wallet", cell: (r: SupplyRow) => <WalletCell address={r.wallet} /> }] : []),
-  ];
-
-  const borrowCols: Column<BorrowRow>[] = [
-    { id: "token", header: "Asset", cell: (r) => token(r.code, r.issuer) },
-    { id: "protocol", header: "Protocol", cell: (r) => <ProtocolCell id={r.protocol} name={r.protocol === "blend" ? "Blend" : "XOXNO"} /> },
-    { id: "amount", header: "Debt", cell: (r) => <Num busy={portfolio.lendingRefreshing}>{r.amount != null ? `${formatAmount(r.amount)} ${r.code}` : "—"}</Num> },
-    { id: "usd", header: "USD Value", cell: (r) => <Num color="error.main" busy={portfolio.lendingRefreshing}>{formatUsd(r.usd)}</Num> },
-    ...(multi ? [{ id: "wallet", header: "Wallet", cell: (r: BorrowRow) => <WalletCell address={r.wallet} /> }] : []),
-  ];
-
-  const vaultCols: Column<VaultRow>[] = [
-    {
-      id: "vault",
-      header: "Vault",
-      cell: (r) => token(r.underlying[0]?.code ?? "V", r.underlying[0]?.issuer ?? null, r.protocol),
-    },
-    { id: "name", header: "Name", cell: (r) => <Num color="common.black">{r.name}</Num> },
-    { id: "protocol", header: "Protocol", cell: (r) => <ProtocolCell id={r.protocol} name={vaultProtocol(r.protocol).name} /> },
-    {
-      id: "underlying",
-      header: "Underlying",
-      cell: (r) => <Num busy={portfolio.vaultsRefreshing}>{r.underlying.map((u) => `${formatAmount(u.amount, 4)} ${u.code}`).join(" + ") || "—"}</Num>,
-    },
-    { id: "usd", header: "USD Value", cell: (r) => <Num color="common.black" busy={portfolio.vaultsRefreshing}>{formatUsd(r.usd)}</Num> },
-    ...(multi ? [{ id: "wallet", header: "Wallet", cell: (r: VaultRow) => <WalletCell address={r.wallet} /> }] : []),
-  ];
 
   // All: every category in one list, largest value first.
   const allRows: AllRow[] = [
@@ -306,7 +216,7 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
     ...portfolio.supplied.map((r, i): AllRow => ({
       id: `s:${r.wallet}:${r.pool}:${r.code}:${i}`,
       kind: r.kind === "lp" ? "Liquidity" : "Supplied",
-      asset: supplyCols[0].cell!(r),
+      asset: supplyAssetCell(r),
       protocol: r.kind === "lp" ? `${r.label} pool` : r.label,
       protocolId: r.protocol,
       href: supplyLink(r),
@@ -370,7 +280,7 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
     ...portfolio.addresses.flatMap((a) => {
       const pred = predict.byAddress[`predict:acct:${a}`];
       if (!pred?.ok) return [];
-      const rows = [...pred.claimable, ...pred.open, ...pred.resolving].map(
+      const rows = [...(pred.claimable ?? []), ...(pred.open ?? []), ...(pred.resolving ?? [])].map(
         (pos): AllRow => ({
           id: `pr:${a}:${pos.tokenId}`,
           kind: "Predict",
@@ -400,7 +310,7 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
           wallet: a,
         }),
       );
-      if (pred.cash.totalCashUsd >= 0.5) {
+      if ((pred.cash?.totalCashUsd ?? 0) >= 0.5) {
         rows.push({
           id: `pr-cash:${a}`,
           kind: "Predict",
@@ -419,6 +329,142 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
       }
       return rows;
     }),
+  ];
+
+  // Overall gross positive portfolio balance so every asset/position share reflects % of total balance.
+  const grossPositiveUsd = allRows.reduce((s, r) => s + (r.usd != null && r.usd > 0 ? r.usd : 0), 0);
+  const overallTotal = grossPositiveUsd > 0 ? grossPositiveUsd : Math.max(0, portfolio.totals.totalUsd);
+  const allocPct = (usd: number | null | undefined) =>
+    usd != null && Number.isFinite(usd) && overallTotal > 0 ? (Math.abs(usd) / overallTotal) * 100 : null;
+
+  const assetCols: Column<TokenBalance & { wallet: string }>[] = [
+    { id: "token", header: "Token", cell: (r) => token(r.code, r.issuer) },
+    { id: "balance", header: "Actual Balance", cell: (r) => <Num tip={String(r.amount)} busy={portfolio.assetsRefreshing}>{formatAmount(r.amount)}</Num> },
+    {
+      id: "usd",
+      header: "USD Balance",
+      cell: (r) => (
+        <Num color="common.black" tip={r.listed ? undefined : "Unlisted token: no reliable price"} busy={portfolio.assetsRefreshing}>
+          {r.listed && r.price != null ? formatUsd(r.usd) : "—"}
+        </Num>
+      ),
+    },
+    {
+      id: "change",
+      header: "Change 24h",
+      cell: (r) => {
+        const c = changes[!r.issuer && r.code === "XLM" ? "native" : `${r.code}:${r.issuer}`];
+        if (c == null) return <Num>—</Num>;
+        return (
+          <Num color={c >= 0 ? "green.main" : "error.main"} tip={`${c.toFixed(4)}%`}>
+            {c > 0 ? "+" : ""}
+            {pctText(c)}
+          </Num>
+        );
+      },
+    },
+    {
+      id: "alloc",
+      header: "Allocation",
+      cell: (r) => {
+        const p = allocPct(r.listed && r.price != null ? r.usd : null);
+        return <Num busy={portfolio.assetsRefreshing}>{p == null ? "—" : pctText(p)}</Num>;
+      },
+      sortValue: (r) => allocPct(r.listed && r.price != null ? r.usd : null) ?? -1,
+    },
+  ];
+
+  const supplyCols: Column<SupplyRow>[] = [
+    {
+      id: "token",
+      header: "Asset",
+      cell: supplyAssetCell,
+    },
+    { id: "protocol", header: "Protocol", cell: (r) => <ProtocolCell id={r.protocol} name={r.kind === "lp" ? `${r.label} pool` : r.label} /> },
+    {
+      id: "amount",
+      header: "Amount",
+      cell: (r) =>
+        r.kind === "lp" ? (
+          <Num busy={portfolio.lpRefreshing}>{(r.legs ?? []).map((l) => `${formatAmount(l.amount, 4)} ${l.code}`).join(" + ")}</Num>
+        ) : (
+          <Num busy={portfolio.lendingRefreshing}>
+            {r.amount != null ? (
+              <>
+                {formatAmount(r.amount)} <TokenName code={r.code} issuer={r.issuer} contract={r.contract} />
+              </>
+            ) : (
+              "—"
+            )}
+          </Num>
+        ),
+    },
+    {
+      id: "usd",
+      header: "USD Value",
+      cell: (r) => (
+        <Num color="common.black" busy={r.kind === "lp" ? portfolio.lpRefreshing : portfolio.lendingRefreshing}>
+          {formatUsd(r.usd)}
+        </Num>
+      ),
+    },
+    {
+      id: "alloc",
+      header: "Allocation",
+      cell: (r) => {
+        const p = allocPct(r.usd);
+        return <Num busy={r.kind === "lp" ? portfolio.lpRefreshing : portfolio.lendingRefreshing}>{p == null ? "—" : pctText(p)}</Num>;
+      },
+      sortValue: (r) => allocPct(r.usd) ?? -1,
+    },
+    ...(multi ? [{ id: "wallet", header: "Wallet", cell: (r: SupplyRow) => <WalletCell address={r.wallet} /> }] : []),
+  ];
+
+  const borrowCols: Column<BorrowRow>[] = [
+    { id: "token", header: "Asset", cell: (r) => token(r.code, r.issuer) },
+    { id: "protocol", header: "Protocol", cell: (r) => <ProtocolCell id={r.protocol} name={r.protocol === "blend" ? "Blend" : "XOXNO"} /> },
+    { id: "amount", header: "Debt", cell: (r) => <Num busy={portfolio.lendingRefreshing}>{r.amount != null ? `${formatAmount(r.amount)} ${r.code}` : "—"}</Num> },
+    { id: "usd", header: "USD Value", cell: (r) => <Num color="error.main" busy={portfolio.lendingRefreshing}>{formatUsd(r.usd)}</Num> },
+    {
+      id: "alloc",
+      header: "Allocation",
+      cell: (r) => {
+        const p = allocPct(r.usd);
+        return (
+          <Num color="error.main" busy={portfolio.lendingRefreshing}>
+            {p == null ? "—" : pctText(p)}
+          </Num>
+        );
+      },
+      sortValue: (r) => allocPct(r.usd) ?? -1,
+    },
+    ...(multi ? [{ id: "wallet", header: "Wallet", cell: (r: BorrowRow) => <WalletCell address={r.wallet} /> }] : []),
+  ];
+
+  const vaultCols: Column<VaultRow>[] = [
+    {
+      id: "vault",
+      header: "Vault",
+      cell: (r) => token(r.underlying[0]?.code ?? "V", r.underlying[0]?.issuer ?? null, r.protocol),
+    },
+    { id: "name", header: "Name", cell: (r) => <Num color="common.black">{r.name}</Num> },
+    { id: "protocol", header: "Protocol", cell: (r) => <ProtocolCell id={r.protocol} name={vaultProtocol(r.protocol).name} /> },
+    {
+      id: "underlying",
+      header: "Underlying",
+      cell: (r) => <Num busy={portfolio.vaultsRefreshing}>{r.underlying.map((u) => `${formatAmount(u.amount, 4)} ${u.code}`).join(" + ") || "—"}</Num>,
+    },
+    { id: "usd", header: "USD Value", cell: (r) => <Num color="common.black" busy={portfolio.vaultsRefreshing}>{formatUsd(r.usd)}</Num> },
+    {
+      id: "alloc",
+      header: "Allocation",
+      cell: (r) => {
+        const p = allocPct(r.usd);
+        return <Num busy={portfolio.vaultsRefreshing}>{p == null ? "—" : pctText(p)}</Num>;
+      },
+      sortValue: (r) => allocPct(r.usd) ?? -1,
+    },
+    ...(multi ? [{ id: "wallet", header: "Wallet", cell: (r: VaultRow) => <WalletCell address={r.wallet} /> }] : []),
   ];
 
   const allCols: Column<AllRow>[] = [
@@ -443,6 +489,19 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
           </Num>
         ),
       sortValue: (r) => r.usd ?? -Infinity,
+    },
+    {
+      id: "alloc",
+      header: "Allocation",
+      cell: (r) => {
+        const p = allocPct(r.usd);
+        return (
+          <Num color={r.usd != null && r.usd < 0 ? "error.main" : "black.main100"} busy={busyOf(r.kind)}>
+            {p == null ? "—" : pctText(p)}
+          </Num>
+        );
+      },
+      sortValue: (r) => allocPct(r.usd) ?? -1,
     },
     ...(multi ? [{ id: "wallet", header: "Wallet", cell: (r: AllRow) => (r.wallet ? <WalletCell address={r.wallet} /> : <Num>All wallets</Num>) }] : []),
   ];

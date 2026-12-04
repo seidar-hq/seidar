@@ -19,29 +19,53 @@ export async function dexQuoteUsd(contract: string, decimals: number): Promise<n
   if (contract === USDC) return 1;
   const hit = await cacheGet<number>(key(contract)).catch(() => null);
   if (hit != null && hit > 0) return hit;
+
+  // Fast check: DefiLlama Stellar contract price (covers RWA/Centrifuge like JQQQ, JTRSY, JAAA & long-tail).
   try {
-    const amount = (BigInt(10) ** BigInt(decimals)).toString();
-    const q = (await soroPost("/quote", {
-      assetIn: contract,
-      assetOut: USDC,
-      amount,
-      tradeType: "EXACT_IN",
-      protocols: ["soroswap", "aqua", "phoenix", "sdex"],
-    })) as Record<string, unknown>;
-    // Per whole token actually swapped: Seidar's Soroswap partner fee comes off the input first.
-    const leg = tradedLeg(q);
-    if (!leg) return null;
-    const out = Number(leg.out) / 1e7 / (Number(leg.inp) / 10 ** decimals);
-    // Soroswap's SDEX impact counts its partner fee (and is sometimes nonsense): one token on the
-    // book is near mid anyway, so only the AMM routes' own figure is used.
-    const impact = q.platform === "sdex" ? 0 : Math.max(0, Number(q.priceImpactPct) || 0);
-    if (!(out > 0) || impact > 35) return null;
-    const px = out / (1 - impact / 100);
-    await cacheSet(key(contract), px, TTL).catch(() => {});
-    return px;
+    const r = await fetch(`https://coins.llama.fi/prices/current/stellar:${contract}`, {
+      signal: AbortSignal.timeout(5_000),
+      cache: "no-store",
+    });
+    if (r.ok) {
+      const j = (await r.json()) as { coins?: Record<string, { price?: number }> };
+      const llamaPx = Number(j?.coins?.[`stellar:${contract}`]?.price);
+      if (Number.isFinite(llamaPx) && llamaPx > 0) {
+        await cacheSet(key(contract), llamaPx, TTL).catch(() => {});
+        return llamaPx;
+      }
+    }
   } catch {
-    return null;
+    /* fall through to DEX quote */
   }
+
+  const one = BigInt(10) ** BigInt(decimals);
+  const probeAmounts = [one, one * 1000n, ...(decimals >= 2 ? [one / 100n] : [])];
+  for (const probe of probeAmounts) {
+    if (probe <= 0n) continue;
+    try {
+      const q = (await soroPost("/quote", {
+        assetIn: contract,
+        assetOut: USDC,
+        amount: probe.toString(),
+        tradeType: "EXACT_IN",
+        protocols: ["soroswap", "aqua", "phoenix", "sdex", "sushi"],
+      })) as Record<string, unknown>;
+      // Per whole token actually swapped: Seidar's Soroswap partner fee comes off the input first.
+      const leg = tradedLeg(q);
+      if (!leg) continue;
+      const out = Number(leg.out) / 1e7 / (Number(leg.inp) / 10 ** decimals);
+      // Soroswap's SDEX impact counts its partner fee (and is sometimes nonsense): one token on the
+      // book is near mid anyway, so only the AMM routes' own figure is used.
+      const impact = q.platform === "sdex" ? 0 : Math.max(0, Number(q.priceImpactPct) || 0);
+      if (!(out > 0) || impact > 35) continue;
+      const px = out / (1 - impact / 100);
+      await cacheSet(key(contract), px, TTL).catch(() => {});
+      return px;
+    } catch {
+      continue;
+    }
+  }
+  return null;
 }
 
 /** Prices keyed by contract. Null = genuinely unpriceable right now. */

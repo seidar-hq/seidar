@@ -12,7 +12,6 @@ import { submitAndWait } from "./rpc.js";
 import { invokeFor } from "./invoke.js";
 import { aggregator, encodeRoutes, SMART_SWAP_PROTOCOLS, type RawTrade } from "./swap-route.js";
 import { MAX_FEE_BPS, netOf, routerAddress, swapFeeBps } from "./fees.js";
-import { routeUsesCurve } from "./xoxno-route.js";
 
 export const SORO_BASE = "https://api.soroswap.finance";
 export const soroNetwork = () => (isTestnet() ? "testnet" : "mainnet");
@@ -129,7 +128,6 @@ export async function xoxnoQuote(input: {
   if (raw.platform !== "aggregator" || !routeXdr) throw new Error("XOXNO returned an incomplete quote");
   if (raw.amountIn !== input.amount) throw new Error("XOXNO changed the input amount");
   if (amountOut <= 0n || minOut <= 0n) throw new Error("XOXNO returned an incomplete quote");
-  if (await routeUsesCurve(routeXdr)) throw new Error("XOXNO route uses Curve, which its router cannot execute yet.");
 
   const { verifyStellarRouteBytes } = await import("@xoxno/sdk-js/stellar-lending");
   const route = verifyStellarRouteBytes(routeXdr, {
@@ -235,36 +233,48 @@ export function friendlySwapQuoteError(raw: string, status?: number): string {
 const USDC_CONTRACT = "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75";
 
 /**
- * Read-only USD spot price for any Soroban token via a 1-token XOXNO quote into USDC.
+ * Read-only USD spot price for any Soroban token via a XOXNO quote into USDC.
  * Works even for Curve-routed pairs (like sUSDe -> USDC) since no route execution is built.
+ * Scales probe size for micro-cap tokens (1000 units) and expensive/thin-pool tokens (0.01 units).
  */
 export async function xoxnoSpotUsd(contract: string, decimals: number): Promise<number | null> {
   if (isTestnet() || !isContract(contract) || decimals < 0 || decimals > 18) return null;
   if (contract === USDC_CONTRACT) return 1;
-  try {
-    const amountIn = (10n ** BigInt(decimals)).toString();
-    const raw = (await xoxnoGet(
-      {
-        from: contract,
-        to: USDC_CONTRACT,
-        amountIn,
-        slippage: 0.005,
-        platform: "aggregator",
-        referralId: xoxnoReferralId(),
-      },
-      5_000,
-    )) as XoxnoRaw;
-    if (typeof raw.amountInUsd === "number" && Number.isFinite(raw.amountInUsd) && raw.amountInUsd > 0) {
-      return raw.amountInUsd;
-    }
-    const outUsdc = /^\d+$/.test(String(raw.amountOut ?? "")) ? Number(raw.amountOut) / 1e7 : 0;
-    const impact =
-      typeof raw.priceImpact === "number" && Number.isFinite(raw.priceImpact) ? Math.max(0, raw.priceImpact) : 0;
-    if (!(outUsdc > 0) || impact > 0.35) return null;
-    return outUsdc / (1 - impact);
-  } catch {
-    return null;
+  const one = 10n ** BigInt(decimals);
+  const probes: { amountIn: bigint; scale: number }[] = [
+    { amountIn: one, scale: 1 },
+    { amountIn: one * 1000n, scale: 1000 },
+  ];
+  if (decimals >= 2) {
+    probes.push({ amountIn: one / 100n, scale: 0.01 });
   }
+  for (const probe of probes) {
+    if (probe.amountIn <= 0n) continue;
+    try {
+      const raw = (await xoxnoGet(
+        {
+          from: contract,
+          to: USDC_CONTRACT,
+          amountIn: probe.amountIn.toString(),
+          slippage: 0.005,
+          platform: "aggregator",
+          referralId: xoxnoReferralId(),
+        },
+        5_000,
+      )) as XoxnoRaw;
+      if (typeof raw.amountInUsd === "number" && Number.isFinite(raw.amountInUsd) && raw.amountInUsd > 0) {
+        return raw.amountInUsd / probe.scale;
+      }
+      const outUsdc = /^\d+$/.test(String(raw.amountOut ?? "")) ? Number(raw.amountOut) / 1e7 : 0;
+      const impact =
+        typeof raw.priceImpact === "number" && Number.isFinite(raw.priceImpact) ? Math.max(0, raw.priceImpact) : 0;
+      if (!(outUsdc > 0) || impact > 0.35) continue;
+      return outUsdc / probe.scale / (1 - impact);
+    } catch {
+      continue;
+    }
+  }
+  return null;
 }
 
 const RPC_URL = process.env.RPC_URL?.trim() || "https://mainnet.sorobanrpc.com";
@@ -755,7 +765,6 @@ async function buildXoxnoSwap(quote: unknown, from: string, signer?: string) {
   if (!/^\d+$/.test(amountIn) || BigInt(amountIn) <= 0n) throw new Error("malformed XOXNO quote");
   if (!/^\d+$/.test(minOut) || BigInt(minOut) <= 0n) throw new Error("malformed XOXNO quote");
   if (!routeXdr) throw new Error("XOXNO quote has no route");
-  if (await routeUsesCurve(routeXdr)) throw new Error("XOXNO route uses Curve, which its router cannot execute yet.");
   const { verifyStellarRouteBytes } = await import("@xoxno/sdk-js/stellar-lending");
   const route = verifyStellarRouteBytes(routeXdr, { tokenIn: assetIn, tokenOut: assetOut, minOut, amountIn });
   if (route.referralId !== xoxnoReferralId())
@@ -841,6 +850,7 @@ export type SwapToken = {
   name: string | null;
   issuer: string | null;
   icon?: string | null;
+  price?: number | null;
 };
 
 const LIST_URL = "https://raw.githubusercontent.com/soroswap/token-list/main/tokenList.json";
@@ -909,8 +919,35 @@ const PINNED: SwapToken[] = [
     issuer: "GDF6VOEGRWLOZ64PQQGKD2IYWA22RLT37GJKS2EJXZHT2VLAGWLC5TOB",
   },
 ];
-const TOKENS_TTL = 60 * 60 * 1000;
-const TOKENS_CACHE_KEY = "tokens:registry:v3";
+const TOKENS_TTL = 30 * 60 * 1000;
+const TOKENS_CACHE_KEY = "tokens:registry:v6";
+
+/** Live contracts that currently have at least one active DEX pool (contract -> live usdPrice). */
+async function fetchPooledContracts(): Promise<Map<string, number | null> | null> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await fetch(`${XOXNO_BASE}/api/v1/tokens`, {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!r.ok) continue;
+      const list = (await r.json()) as { id?: string; lp?: boolean; dexes?: unknown[]; usdPrice?: unknown }[];
+      if (!Array.isArray(list) || list.length === 0) continue;
+      const map = new Map<string, number | null>();
+      for (const t of list) {
+        if (typeof t?.id === "string" && /^C[A-Z2-7]{55}$/.test(t.id) && !t.lp && Array.isArray(t.dexes) && t.dexes.length > 0) {
+          const px = typeof t.usdPrice === "number" && Number.isFinite(t.usdPrice) && t.usdPrice > 0 ? t.usdPrice : null;
+          map.set(t.id, px);
+        }
+      }
+      if (map.size > 0) return map;
+    } catch {
+      /* retry once */
+    }
+  }
+  return null;
+}
 
 /** Testnet tokens: the Blend testnet pool's reserves, read from their contracts. */
 async function testnetTokens(): Promise<SwapToken[]> {
@@ -934,16 +971,20 @@ export async function getSwapTokens() {
     return { status: 200, body: { ok: true, cached: true, updatedAt: hit.value.at, tokens: hit.value.tokens } };
   }
   try {
-    const r = await fetch(LIST_URL, { cache: "no-store" });
+    const [r, pooled] = await Promise.all([fetch(LIST_URL, { cache: "no-store" }), fetchPooledContracts()]);
     if (!r.ok) throw new Error(`list http ${r.status}`);
     const data = await r.json();
     const assets: { code?: string; contract?: string; decimals?: number; name?: string; issuer?: string; icon?: string }[] =
       Array.isArray(data) ? data : (data.assets ?? []);
-    const seen = new Set<string>(PINNED.map((t) => t.code.toUpperCase()));
-    const tokens: SwapToken[] = [...PINNED];
+    const hasPool = (contract: string) => !pooled || pooled.has(contract);
+    const poolPrice = (contract: string) => pooled?.get(contract) ?? null;
+    const pinnedActive = PINNED.filter((t) => hasPool(t.contract)).map((t) => ({ ...t, price: poolPrice(t.contract) }));
+    const seen = new Set<string>(pinnedActive.map((t) => t.code.toUpperCase()));
+    const tokens: SwapToken[] = [...pinnedActive];
     for (const a of assets) {
       if (typeof a?.code !== "string" || typeof a?.contract !== "string") continue;
       if (!/^C[A-Z2-7]{55}$/.test(a.contract)) continue;
+      if (!hasPool(a.contract)) continue;
       const code = a.code.trim();
       const key = code.toUpperCase();
       if (!code || seen.has(key)) continue;
@@ -955,9 +996,10 @@ export async function getSwapTokens() {
         name: typeof a.name === "string" ? a.name : null,
         issuer: typeof a.issuer === "string" && a.issuer.startsWith("G") ? a.issuer : null,
         icon: typeof a.icon === "string" && a.icon.trim() ? a.icon.trim() : null,
+        price: poolPrice(a.contract),
       });
     }
-    await cacheSet(TOKENS_CACHE_KEY, { at: Date.now(), tokens }, TOKENS_TTL).catch(() => {});
+    await cacheSet(TOKENS_CACHE_KEY, { at: Date.now(), tokens }, pooled ? TOKENS_TTL : 30_000).catch(() => {});
     return { status: 200, body: { ok: true, cached: false, updatedAt: Date.now(), tokens } };
   } catch (e) {
     if (hit) {

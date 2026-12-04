@@ -28,7 +28,7 @@ export default function PredictPositions({ addresses }: { addresses: string[] })
   const rows: Row[] = addresses.flatMap((a) => {
     const p = byAddress[`predict:acct:${a}`];
     if (!p?.ok) return [];
-    return [...p.claimable, ...p.open, ...p.resolving].map((pos) => ({ ...pos, wallet: a }));
+    return [...(p.claimable ?? []), ...(p.open ?? []), ...(p.resolving ?? [])].map((pos) => ({ ...pos, wallet: a }));
   });
   const multi = addresses.length > 1;
   const name = (a: string) => {

@@ -54,10 +54,60 @@ type TvSymbolInfo = {
   format: "price";
 };
 
+export type TvOrderLine = {
+  id: string;
+  price: number;
+  text: string;
+  quantity?: string;
+  color: string;
+  lineStyle?: 0 | 1 | 2;
+  onMove?: (newPrice: number) => void;
+};
+
+type TvOrderLineAdapter = {
+  setPrice: (p: number) => TvOrderLineAdapter;
+  getPrice: () => number;
+  setText: (t: string) => TvOrderLineAdapter;
+  setQuantity: (q: string) => TvOrderLineAdapter;
+  setTooltip?: (t: string) => TvOrderLineAdapter;
+  setEditable?: (v: boolean) => TvOrderLineAdapter;
+  setCancellable?: (v: boolean) => TvOrderLineAdapter;
+  setLineColor: (c: string) => TvOrderLineAdapter;
+  setLineStyle: (s: number) => TvOrderLineAdapter;
+  setLineWidth: (w: number) => TvOrderLineAdapter;
+  setLineLength: (l: number) => TvOrderLineAdapter;
+  setExtendLeft: (e: boolean) => TvOrderLineAdapter;
+  setBodyBackgroundColor: (c: string) => TvOrderLineAdapter;
+  setBodyBorderColor: (c: string) => TvOrderLineAdapter;
+  setBodyTextColor: (c: string) => TvOrderLineAdapter;
+  setQuantityBackgroundColor: (c: string) => TvOrderLineAdapter;
+  setQuantityBorderColor: (c: string) => TvOrderLineAdapter;
+  setQuantityTextColor: (c: string) => TvOrderLineAdapter;
+  onMove: (cb: () => void) => TvOrderLineAdapter;
+  onMoving?: (cb: () => void) => TvOrderLineAdapter;
+  remove: () => void;
+};
+
+type TvShapeApi = {
+  getPoints?: () => { price: number; time: number }[];
+  setPoints?: (pts: { price: number; time?: number }[]) => void;
+  setProperties?: (props: Record<string, unknown>) => void;
+};
+
+type TvChartApi = {
+  createOrderLine?: () => Promise<TvOrderLineAdapter> | TvOrderLineAdapter;
+  createShape?: (point: { price: number; time?: number }, opts: Record<string, unknown>) => Promise<string | null> | string | null;
+  getShapeById?: (entityId: string) => TvShapeApi | null;
+  removeEntity?: (entityId: string) => void;
+};
+
 type TvWidgetInstance = {
   onChartReady: (cb: () => void) => void;
+  activeChart?: () => TvChartApi;
   applyOverrides?: (overrides: Record<string, unknown>) => void;
   headerReady?: () => Promise<void>;
+  subscribe?: (event: string, cb: (...args: unknown[]) => void) => void;
+  unsubscribe?: (event: string, cb: (...args: unknown[]) => void) => void;
   remove: () => void;
 };
 
@@ -272,18 +322,33 @@ type SubscriberEntry = {
   timer: ReturnType<typeof setInterval>;
 };
 
+const DEFAULT_TV_HEIGHT = { xs: "25rem", md: "33.5rem" } as const;
+
+type OrderLineEntry = {
+  kind: "orderLine" | "shape";
+  adapter?: TvOrderLineAdapter;
+  entityId?: string;
+  draggable: boolean;
+  lastPrice: number;
+  lastText: string;
+  lastQuantity: string;
+  lastColor: string;
+  lastLineStyle: number;
+};
+
 export const TradingViewCanvas = memo(function TradingViewCanvas({
   symbolKey,
   displaySymbol,
   description,
   exchange = "SEIDAR",
   exchangeDesc = "Seidar Market Data",
-  height = { xs: "25rem", md: "33.5rem" },
+  height = DEFAULT_TV_HEIGHT,
   livePriceRef,
   registerTickSink,
   fetchBars,
   fetchLatestBars,
   pollMs = 3_000,
+  orderLines,
 }: {
   symbolKey: string;
   displaySymbol: string;
@@ -296,9 +361,18 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
   fetchBars: (resolution: string, periodParams: TvPeriodParams) => Promise<TvFetchBarsResult>;
   fetchLatestBars?: (resolution: string) => Promise<TvBar[]>;
   pollMs?: number;
+  orderLines?: TvOrderLine[];
 }) {
   const containerId = useId().replace(/:/g, "_");
   const holderRef = useRef<HTMLDivElement | null>(null);
+  const widgetRef = useRef<TvWidgetInstance | null>(null);
+  const linesRef = useRef<Map<string, OrderLineEntry>>(new Map());
+  const entityToLineIdRef = useRef<Map<string, string>>(new Map());
+  const orderLineUnsupportedRef = useRef(false);
+  const pendingIdsRef = useRef<Set<string>>(new Set());
+  const latestSpecsRef = useRef<Map<string, TvOrderLine>>(new Map());
+  const draggingIdRef = useRef<string | null>(null);
+  const moveHandlersRef = useRef<Map<string, ((newPrice: number) => void) | undefined>>(new Map());
   const readyRef = useRef(false);
   const fetchBarsRef = useRef(fetchBars);
   const fetchLatestBarsRef = useRef(fetchLatestBars);
@@ -312,6 +386,8 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
     let widget: TvWidgetInstance | null = null;
     const subscribers = new Map<string, SubscriberEntry>();
     const latestBarByRes = new Map<string, TvBar>();
+    const linesMap = linesRef.current;
+    const moveHandlersMap = moveHandlersRef.current;
     let liveTouchedAt = 0;
     let idleId: number | null = null;
     let fallbackIdleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -323,34 +399,90 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
     readyRef.current = false;
     if (holderRef.current) holderRef.current.style.pointerEvents = "none";
 
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let touchLastY = 0;
+    let touchAxis: "none" | "x" | "y" = "none";
+
+    const emitParentTouchScroll = (phase: "start" | "move" | "end", deltaY = 0) => {
+      window.dispatchEvent(new CustomEvent("seidar:iframe-touch-scroll", { detail: { phase, deltaY } }));
+    };
+
+    const onIframeTouchStart = (e: TouchEvent) => {
+      if (disposed) return;
+      if (!e.touches || e.touches.length !== 1) {
+        if (touchAxis === "y") emitParentTouchScroll("end");
+        touchAxis = "x";
+        return;
+      }
+      const t = e.touches[0];
+      const iframeW = boundIframe?.clientWidth ?? 0;
+      const inRightScale = iframeW > 140 && t.clientX > iframeW - 76;
+      const interactive =
+        e.target instanceof Element &&
+        !!e.target.closest("button, a, input, select, [role='button'], [role='menuitem'], [role='dialog']");
+      touchStartX = t.clientX;
+      touchStartY = t.clientY;
+      touchLastY = t.clientY;
+      touchAxis = inRightScale || interactive ? "x" : "none";
+    };
+
+    const onIframeTouchMove = (e: TouchEvent) => {
+      if (disposed || touchAxis === "x") return;
+      if (!e.touches || e.touches.length !== 1) {
+        if (touchAxis === "y") emitParentTouchScroll("end");
+        touchAxis = "x";
+        return;
+      }
+      const t = e.touches[0];
+      const totalDx = touchStartX - t.clientX;
+      const totalDy = touchStartY - t.clientY;
+      if (touchAxis === "none") {
+        if (Math.hypot(totalDx, totalDy) < 6) return;
+        const doc = boundIframe?.contentDocument;
+        if (Math.abs(totalDy) > Math.abs(totalDx) * 1.15 && !(doc && isIframeScrollable(e.target, doc, totalDx, totalDy))) {
+          touchAxis = "y";
+          touchLastY = t.clientY;
+          emitParentTouchScroll("start");
+        } else {
+          touchAxis = "x";
+          return;
+        }
+      }
+      const stepDy = touchLastY - t.clientY;
+      touchLastY = t.clientY;
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      if (stepDy !== 0) {
+        emitParentTouchScroll("move", stepDy);
+      }
+    };
+
+    const onIframeTouchEnd = () => {
+      if (touchAxis === "y") {
+        emitParentTouchScroll("end");
+      }
+      touchAxis = "none";
+    };
+
     const onIframeWheel = (e: WheelEvent) => {
       if (disposed || e.ctrlKey) return;
       const doc = boundIframe?.contentDocument;
       if (doc && isIframeScrollable(e.target, doc, e.deltaX, e.deltaY)) return;
       e.preventDefault();
       e.stopPropagation();
-      const rect = boundIframe?.getBoundingClientRect();
-      holderRef.current?.dispatchEvent(
-        new WheelEvent("wheel", {
-          deltaX: e.deltaX,
-          deltaY: e.deltaY,
-          deltaMode: e.deltaMode,
-          clientX: rect ? rect.left + e.clientX : e.clientX,
-          clientY: rect ? rect.top + e.clientY : e.clientY,
-          ctrlKey: e.ctrlKey,
-          shiftKey: e.shiftKey,
-          altKey: e.altKey,
-          metaKey: e.metaKey,
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
+      const mult = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1;
+      window.scrollBy({ left: e.deltaX * mult, top: e.deltaY * mult, behavior: "auto" });
     };
 
     const detachIframeWheel = () => {
       if (boundDoc) {
         try {
           boundDoc.removeEventListener("wheel", onIframeWheel, { capture: true });
+          boundDoc.removeEventListener("touchstart", onIframeTouchStart, { capture: true });
+          boundDoc.removeEventListener("touchmove", onIframeTouchMove, { capture: true });
+          boundDoc.removeEventListener("touchend", onIframeTouchEnd, { capture: true });
+          boundDoc.removeEventListener("touchcancel", onIframeTouchEnd, { capture: true });
         } catch {}
         boundDoc = null;
       }
@@ -382,12 +514,16 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
         boundDoc = doc;
         iframe.addEventListener("load", attachIframeWheel);
         doc.addEventListener("wheel", onIframeWheel, { passive: false, capture: true });
+        doc.addEventListener("touchstart", onIframeTouchStart, { passive: true, capture: true });
+        doc.addEventListener("touchmove", onIframeTouchMove, { passive: false, capture: true });
+        doc.addEventListener("touchend", onIframeTouchEnd, { passive: true, capture: true });
+        doc.addEventListener("touchcancel", onIframeTouchEnd, { passive: true, capture: true });
       } catch {}
     }
 
     if (holderRef.current && typeof MutationObserver !== "undefined") {
       mo = new MutationObserver(() => attachIframeWheel());
-      mo.observe(holderRef.current, { childList: true, subtree: true });
+      mo.observe(holderRef.current, { childList: true });
     }
 
     const markReady = () => {
@@ -401,6 +537,7 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
         holderRef.current.style.pointerEvents = "auto";
       }
       attachIframeWheel();
+      if (boundDoc) mo?.disconnect();
       setReady(true);
     };
 
@@ -631,18 +768,15 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
       loadTradingViewLibrary()
         .then(() => {
           if (disposed || !holderRef.current || !window.TradingView?.widget) return;
-          const chartOverrides = {
-            ...TV_CHART_OVERRIDES,
-            // Translucent clear lets the #1A1A1A + Seidar watermark show behind candlesticks
-            // while keeping luminance dark enough for TradingView's dark-theme classifier.
-            "paneProperties.background": "rgba(26, 26, 26, 0.2)",
-          };
+          // Keep paneProperties.background 100% opaque (#1A1A1A) so TradingView's 2D canvases
+          // never incur full-frame alpha-blending compositing lag on crosshair movement.
+          const chartOverrides = { ...TV_CHART_OVERRIDES };
           widget = new window.TradingView.widget({
             container: holderRef.current,
             symbol: displaySymbol,
             interval: "60",
             library_path: "/charting_library/",
-            custom_css_url: "/tradingview-custom.css?v=4",
+            custom_css_url: "/tradingview-custom.css?v=5",
             custom_font_family: '"Public Sans", -apple-system, BlinkMacSystemFont, sans-serif',
             locale: "en",
             datafeed,
@@ -677,10 +811,32 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
               "volume.volume.color.1": "rgba(1, 186, 100, 0.28)",
             },
           });
+          widgetRef.current = widget;
           revealSafetyTimer = setTimeout(markReady, 4_000);
+          const onDrawingEvent = (idArg: unknown, typeArg: unknown) => {
+            if (disposed || typeof idArg !== "string") return;
+            const evType = String(typeArg ?? "");
+            if (evType !== "move" && evType !== "points_changed" && evType !== "properties_changed") return;
+            const lineId = entityToLineIdRef.current.get(idArg);
+            if (!lineId) return;
+            const fn = moveHandlersRef.current.get(lineId);
+            if (!fn) return;
+            try {
+              const pts = widget?.activeChart?.()?.getShapeById?.(idArg)?.getPoints?.();
+              const p = pts?.[0]?.price;
+              if (typeof p === "number" && Number.isFinite(p) && p > 0) {
+                const entry = linesRef.current.get(lineId);
+                if (entry) entry.lastPrice = p;
+                fn(p);
+              }
+            } catch {}
+          };
           widget.onChartReady(() => {
             try {
               widget?.applyOverrides?.(chartOverrides);
+            } catch {}
+            try {
+              widget?.subscribe?.("drawing_event", onDrawingEvent);
             } catch {}
             markReady();
           });
@@ -716,6 +872,13 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
         clearInterval(sub.timer);
       }
       subscribers.clear();
+      linesMap.clear();
+      entityToLineIdRef.current.clear();
+      pendingIdsRef.current.clear();
+      latestSpecsRef.current.clear();
+      draggingIdRef.current = null;
+      moveHandlersMap.clear();
+      widgetRef.current = null;
       try {
         widget?.remove();
       } catch {}
@@ -724,6 +887,291 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbolKey, displaySymbol, exchange, description, pollMs]);
 
+  useEffect(() => {
+    if (!ready || !widgetRef.current) return;
+    let chart: TvChartApi | null = null;
+    try {
+      chart = widgetRef.current.activeChart?.() ?? null;
+    } catch {
+      chart = null;
+    }
+    if (!chart || (!chart.createOrderLine && !chart.createShape)) return;
+
+    const activeChart = chart;
+    const shapeLabel = (text: string, qty: string) => (qty ? `${text} · ${qty}` : text);
+    const removeEntry = (entry: OrderLineEntry) => {
+      try {
+        if (entry.kind === "orderLine") {
+          entry.adapter?.remove();
+        } else if (entry.entityId) {
+          entityToLineIdRef.current.delete(entry.entityId);
+          activeChart.removeEntity?.(entry.entityId);
+        }
+      } catch {}
+    };
+
+    const valid = (orderLines ?? []).filter((l) => Number.isFinite(l.price) && l.price > 0);
+    const validById = new Map(valid.map((l) => [l.id, l]));
+    latestSpecsRef.current = validById;
+
+    // Remove lines that are no longer present or whose draggability changed.
+    for (const [id, entry] of linesRef.current.entries()) {
+      const next = validById.get(id);
+      const nextDraggable = Boolean(next?.onMove);
+      if (!next || entry.draggable !== nextDraggable) {
+        removeEntry(entry);
+        linesRef.current.delete(id);
+        moveHandlersRef.current.delete(id);
+      }
+    }
+
+    const applyUpdates = (entry: OrderLineEntry, spec: TvOrderLine) => {
+      const qty = spec.quantity ?? "";
+      const style = spec.lineStyle ?? 0;
+      const isDraggingThis = draggingIdRef.current === spec.id;
+      try {
+        if (entry.kind === "shape" && entry.entityId) {
+          const shape = activeChart.getShapeById?.(entry.entityId);
+          if (!shape) return;
+          if (!isDraggingThis) {
+            const curPrice = shape.getPoints?.()?.[0]?.price ?? entry.lastPrice;
+            const relDiff = Math.abs(curPrice - spec.price) / Math.max(spec.price, 1e-12);
+            if (relDiff > 1e-6) {
+              shape.setPoints?.([{ price: spec.price, time: Math.floor(Date.now() / 1000) }]);
+              entry.lastPrice = spec.price;
+            }
+          }
+          if (entry.lastText !== spec.text || entry.lastQuantity !== qty || entry.lastColor !== spec.color || entry.lastLineStyle !== style) {
+            shape.setProperties?.({
+              linecolor: spec.color,
+              linestyle: style,
+              text: shapeLabel(spec.text, qty),
+              textcolor: spec.color,
+            });
+            entry.lastText = spec.text;
+            entry.lastQuantity = qty;
+            entry.lastColor = spec.color;
+            entry.lastLineStyle = style;
+          }
+          return;
+        }
+        const adapter = entry.adapter;
+        if (!adapter) return;
+        if (!isDraggingThis) {
+          let curPrice = entry.lastPrice;
+          try {
+            curPrice = adapter.getPrice();
+          } catch {}
+          const relDiff = Math.abs(curPrice - spec.price) / Math.max(spec.price, 1e-12);
+          if (relDiff > 1e-6) {
+            adapter.setPrice(spec.price);
+            entry.lastPrice = spec.price;
+          }
+        }
+        if (entry.lastText !== spec.text) {
+          adapter.setText(spec.text);
+          entry.lastText = spec.text;
+        }
+        if (entry.lastQuantity !== qty) {
+          adapter.setQuantity(qty);
+          entry.lastQuantity = qty;
+        }
+        if (entry.lastLineStyle !== style) {
+          adapter.setLineStyle(style);
+          entry.lastLineStyle = style;
+        }
+        if (entry.lastColor !== spec.color) {
+          adapter
+            .setLineColor(spec.color)
+            .setBodyBorderColor(spec.color)
+            .setBodyTextColor(spec.color)
+            .setQuantityBackgroundColor(spec.color)
+            .setQuantityBorderColor(spec.color);
+          entry.lastColor = spec.color;
+        }
+      } catch {
+        // Ignore transient chart teardown errors while switching symbols.
+      }
+    };
+
+    const createHorizontalShape = (lineId: string) => {
+      if (typeof activeChart.createShape !== "function") {
+        pendingIdsRef.current.delete(lineId);
+        return;
+      }
+      const initial = latestSpecsRef.current.get(lineId);
+      if (!initial) {
+        pendingIdsRef.current.delete(lineId);
+        return;
+      }
+      const draggable = Boolean(initial.onMove);
+      const qty = initial.quantity ?? "";
+      const style = initial.lineStyle ?? 0;
+      let created: Promise<string | null> | string | null = null;
+      try {
+        created = activeChart.createShape(
+          { price: initial.price, time: Math.floor(Date.now() / 1000) },
+          {
+            shape: "horizontal_line",
+            lock: !draggable,
+            disableSelection: !draggable,
+            disableSave: true,
+            disableUndo: true,
+            overrides: {
+              linecolor: initial.color,
+              linestyle: style,
+              linewidth: 1.5,
+              showLabel: true,
+              text: shapeLabel(initial.text, qty),
+              textcolor: initial.color,
+              horzLabelsAlign: "right",
+              vertLabelsAlign: "middle",
+              fontsize: 12,
+              bold: true,
+            },
+          },
+        );
+      } catch {
+        pendingIdsRef.current.delete(lineId);
+        return;
+      }
+      Promise.resolve(created)
+        .then((entityId) => {
+          pendingIdsRef.current.delete(lineId);
+          if (!entityId) return;
+          const latest = latestSpecsRef.current.get(lineId);
+          if (!latest || !readyRef.current || !widgetRef.current) {
+            try {
+              activeChart.removeEntity?.(entityId);
+            } catch {}
+            return;
+          }
+          const dup = linesRef.current.get(lineId);
+          if (dup) removeEntry(dup);
+          const nextEntry: OrderLineEntry = {
+            kind: "shape",
+            entityId,
+            draggable: Boolean(latest.onMove),
+            lastPrice: initial.price,
+            lastText: initial.text,
+            lastQuantity: qty,
+            lastColor: initial.color,
+            lastLineStyle: style,
+          };
+          entityToLineIdRef.current.set(entityId, lineId);
+          linesRef.current.set(lineId, nextEntry);
+          applyUpdates(nextEntry, latest);
+        })
+        .catch(() => {
+          pendingIdsRef.current.delete(lineId);
+        });
+    };
+
+    for (const spec of valid) {
+      moveHandlersRef.current.set(spec.id, spec.onMove);
+      const existing = linesRef.current.get(spec.id);
+      if (existing) {
+        applyUpdates(existing, spec);
+        continue;
+      }
+      if (pendingIdsRef.current.has(spec.id)) continue;
+      pendingIdsRef.current.add(spec.id);
+
+      const lineId = spec.id;
+
+      if (orderLineUnsupportedRef.current || typeof activeChart.createOrderLine !== "function") {
+        createHorizontalShape(lineId);
+        continue;
+      }
+
+      let orderLineResult: Promise<TvOrderLineAdapter> | TvOrderLineAdapter;
+      try {
+        orderLineResult = activeChart.createOrderLine();
+      } catch {
+        orderLineUnsupportedRef.current = true;
+        createHorizontalShape(lineId);
+        continue;
+      }
+
+      Promise.resolve(orderLineResult)
+        .then((line) => {
+          pendingIdsRef.current.delete(lineId);
+          const latest = latestSpecsRef.current.get(lineId);
+          if (!latest || !readyRef.current || !widgetRef.current) {
+            try {
+              line.remove();
+            } catch {}
+            return;
+          }
+          const dup = linesRef.current.get(lineId);
+          if (dup) removeEntry(dup);
+          const draggable = Boolean(latest.onMove);
+          const qty = latest.quantity ?? "";
+          const style = latest.lineStyle ?? 0;
+          moveHandlersRef.current.set(lineId, latest.onMove);
+          line
+            .setPrice(latest.price)
+            .setText(latest.text)
+            .setQuantity(qty)
+            .setLineColor(latest.color)
+            .setLineStyle(style)
+            .setLineWidth(1.5)
+            .setLineLength(25)
+            .setExtendLeft(true)
+            .setBodyBackgroundColor("#1A1A1A")
+            .setBodyBorderColor(latest.color)
+            .setBodyTextColor(latest.color)
+            .setQuantityBackgroundColor(latest.color)
+            .setQuantityBorderColor(latest.color)
+            .setQuantityTextColor("#0E0E0E");
+          line.setCancellable?.(false);
+          line.setEditable?.(draggable);
+          if (draggable) {
+            line.setTooltip?.("Drag line to adjust price");
+            let rafId: number | null = null;
+            const emitPrice = () => {
+              const fn = moveHandlersRef.current.get(lineId);
+              if (!fn) return;
+              try {
+                const p = line.getPrice();
+                if (Number.isFinite(p) && p > 0) fn(p);
+              } catch {}
+            };
+            line.onMoving?.(() => {
+              draggingIdRef.current = lineId;
+              if (rafId != null) return;
+              rafId = requestAnimationFrame(() => {
+                rafId = null;
+                emitPrice();
+              });
+            });
+            line.onMove(() => {
+              if (rafId != null) {
+                cancelAnimationFrame(rafId);
+                rafId = null;
+              }
+              draggingIdRef.current = null;
+              emitPrice();
+            });
+          }
+          linesRef.current.set(lineId, {
+            kind: "orderLine",
+            adapter: line,
+            draggable,
+            lastPrice: latest.price,
+            lastText: latest.text,
+            lastQuantity: qty,
+            lastColor: latest.color,
+            lastLineStyle: style,
+          });
+        })
+        .catch(() => {
+          orderLineUnsupportedRef.current = true;
+          createHorizontalShape(lineId);
+        });
+    }
+  }, [ready, orderLines]);
+
   return (
     <Box
       sx={{
@@ -731,9 +1179,7 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
         width: "100%",
         height,
         backgroundColor: "#1A1A1A",
-        contain: "strict",
-        transform: "translateZ(0)",
-        backfaceVisibility: "hidden",
+        overflow: "hidden",
       }}
     >
       <Box
@@ -830,7 +1276,7 @@ const ZenexTvChart = memo(function ZenexTvChart({
       description={`${displaySymbol} Perpetual`}
       exchange="ZENEX"
       exchangeDesc="Zenex Perps"
-      height={{ xs: "25rem", md: "33.5rem" }}
+      height={DEFAULT_TV_HEIGHT}
       livePriceRef={livePriceRef}
       registerTickSink={registerTickSink}
       fetchBars={fetchBars}

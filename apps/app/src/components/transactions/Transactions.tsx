@@ -8,6 +8,7 @@ import Switch from "@mui/material/Switch";
 import Typography from "@mui/material/Typography";
 import { useTheme } from "@mui/material/styles";
 import SaveAltIcon from "@mui/icons-material/SaveAlt";
+import { PortfolioPageSkeleton } from "@/components/layout/PageSkeletons";
 import { SpotLocked } from "@/components/trade/TradeLocked";
 import { useWallet } from "@/wallet/WalletContext";
 import ActivityTable from "./ActivityTable";
@@ -149,7 +150,7 @@ function ToActivity() {
 
 export default function Transactions() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<PortfolioPageSkeleton />}>
       <ToActivity />
     </Suspense>
   );

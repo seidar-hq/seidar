@@ -91,7 +91,7 @@ export default function ZoomChart({ series, mode = "price", height = "18rem", fo
         timeScale: { borderColor: line, timeVisible: intraday, secondsVisible: false, rightOffset: 2 },
         crosshair: { mode: lc.CrosshairMode.Magnet },
         localization: { priceFormatter: (v: number) => formatRef.current(v) },
-        handleScale: fixed ? false : { axisPressedMouseMove: { time: true, price: true }, mouseWheel: true, pinch: true, axisDoubleClickReset: true },
+        handleScale: fixed ? false : { axisPressedMouseMove: { time: true, price: true }, mouseWheel: false, pinch: true, axisDoubleClickReset: true },
         handleScroll: fixed ? false : { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       });
       chart.subscribeCrosshairMove((p: MouseEventParams) => {

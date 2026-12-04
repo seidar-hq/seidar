@@ -219,6 +219,9 @@ const KIND_RULES: Record<string, { need: string[]; allow: string[] }> = {
   take_profit: { need: ["close"], allow: ["debt_approve"] },
   switch: { need: ["switch"], allow: ["approve"] },
   limit: { need: ["swap"], allow: [] },
+  limit_oco: { need: ["take_profit", "stop_loss"], allow: [] },
+  limit_buy_oco: { need: ["entry", "take_profit", "stop_loss"], allow: [] },
+  limit_trailing_sl: { need: ["swap"], allow: [] },
   dca: { need: ["swap"], allow: [] },
   lp_compound: { need: ["pool"], allow: ["reward", "token0", "token1", "token2", "token3"] },
   lp_exit: { need: ["pool"], allow: ["share"] },
@@ -242,6 +245,55 @@ export function planProblem(p: Plan, ctx: RuleContext = {}): string | null {
     if (r.pool !== p.pool) return "every rule of an automation watches the same pool";
     const why = ruleProblem(r, ctx);
     if (why) return `${r.role}: ${why}`;
+  }
+  if (p.kind === "limit_oco") {
+    const tp = p.rules.find((r) => r.role === "take_profit")!;
+    const sl = p.rules.find((r) => r.role === "stop_loss")!;
+    if (tp.action !== "Swap" || sl.action !== "Swap") return "OCO legs must be swap rules";
+    if (tp.target !== sl.target || tp.asset !== sl.asset) return "OCO legs must sell and buy the same pair";
+    if (tp.trigger.kind !== "price_above" || sl.trigger.kind !== "price_below")
+      return "OCO needs a price-above take profit and price-below stop loss";
+    if (tp.trigger.base !== sl.trigger.base || tp.trigger.quote !== sl.trigger.quote)
+      return "OCO legs must watch the same price pair";
+    if (!(tp.trigger.value > sl.trigger.value)) return "take profit price must be above stop loss price";
+    if (tp.maxAmount !== sl.maxAmount) return "OCO legs must share the same sell budget";
+  }
+  if (p.kind === "limit_buy_oco") {
+    const entry = p.rules.find((r) => r.role === "entry")!;
+    const tp = p.rules.find((r) => r.role === "take_profit")!;
+    const sl = p.rules.find((r) => r.role === "stop_loss")!;
+    if (entry.action !== "Swap" || tp.action !== "Swap" || sl.action !== "Swap") return "bracket legs must be swap rules";
+    if (!entry.asset || tp.target !== entry.asset || sl.target !== entry.asset)
+      return "OCO exits must sell the token bought by the entry order";
+    if (tp.asset !== entry.target || sl.asset !== entry.target) return "OCO exits must sell back into the entry quote token";
+    if (entry.trigger.kind !== "price_below" || tp.trigger.kind !== "price_above" || sl.trigger.kind !== "price_below")
+      return "bracket needs price-below entry, price-above take profit, and price-below stop loss";
+    if (
+      entry.trigger.base !== entry.asset ||
+      entry.trigger.quote !== entry.target ||
+      tp.trigger.base !== entry.asset ||
+      tp.trigger.quote !== entry.target ||
+      sl.trigger.base !== entry.asset ||
+      sl.trigger.quote !== entry.target
+    )
+      return "all bracket legs must price the bought token in the quote token";
+    if (!(sl.trigger.value < entry.trigger.value && entry.trigger.value < tp.trigger.value))
+      return "prices must satisfy stop loss < entry < take profit";
+    if (tp.maxAmount !== sl.maxAmount) return "OCO exit legs must share the same exit budget";
+  }
+  if (p.kind === "limit_trailing_sl") {
+    const swap = p.rules.find((r) => r.role === "swap")!;
+    if (swap.action !== "Swap") return "trailing stop loss must be a swap rule";
+    if (swap.trigger.kind !== "always") return "trailing stop loss uses a keeper-tracked always trigger";
+    if (!(BigInt(swap.maxFill ?? "0") > 0n)) return "trailing stop loss needs an on-chain oracle floor (maxFill)";
+    if (p.config.sell !== swap.target || p.config.buy !== swap.asset)
+      return "trailing stop config must match the swap rule pair";
+    const bps = Number(p.config.trailingBps);
+    if (!Number.isInteger(bps) || bps < 50 || bps > 9000) return "trail distance must be between 0.5% and 90%";
+    if (p.config.activationPrice != null) {
+      const act = Number(p.config.activationPrice);
+      if (!Number.isFinite(act) || !(Math.round(act * S7) > 0)) return "activation price must be above 0";
+    }
   }
   const bands = p.rules.map(bandOf).filter((b): b is Band => b != null);
   for (let i = 0; i < bands.length; i++)

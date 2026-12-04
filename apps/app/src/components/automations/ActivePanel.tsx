@@ -25,15 +25,35 @@ export const KIND_LABEL: Record<string, string> = {
   take_profit: "Take profit",
   switch: "Collateral switch",
   limit: "Limit order",
+  limit_oco: "Limit · OCO",
+  limit_buy_oco: "Limit Buy → OCO",
+  limit_trailing_sl: "Limit · Trailing Stop Loss",
   dca: "DCA",
   lp_compound: "Auto-compound",
   lp_exit: "LP stop loss",
 };
 
+const LIMIT_STRATEGY_LABEL: Record<string, string> = {
+  take_profit: "Take Profit",
+  stop_loss: "Stop Loss",
+  buy_dip: "Buy the Dip",
+  buy_pump: "Buy the Pump",
+};
+
+function kindTitle(a: Automation): string {
+  if (a.kind === "limit") {
+    const s = typeof a.config?.strategy === "string" ? LIMIT_STRATEGY_LABEL[a.config.strategy] : null;
+    if (s) return `Limit · ${s}`;
+  }
+  return KIND_LABEL[a.kind] ?? a.kind;
+}
+
 const ago = (iso: string) => {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
   return s < 90 ? `${Math.round(s)}s ago` : s < 5400 ? `${Math.round(s / 60)}m ago` : s < 129_600 ? `${Math.round(s / 3600)}h ago` : `${Math.round(s / 86_400)}d ago`;
 };
+
+const fmtTrailPx = (v: number) => (v >= 100 ? v.toFixed(2) : v.toPrecision(5));
 
 function summary(a: Automation, tokens: Tok[]): string {
   const c = a.config;
@@ -54,6 +74,15 @@ function summary(a: Automation, tokens: Tok[]): string {
       return c.direction && c.price != null
         ? `sell ${c.sellCode} for ${c.buyCode} · ${c.priceBaseCode ?? c.sellCode} ${c.direction === "over" ? "over" : "under"} ${c.price}`
         : `sell ${c.sellCode} for ${c.buyCode} at ${c.price ?? "limit"}`;
+    case "limit_oco":
+      return `sell ${c.sellCode} for ${c.buyCode} · TP > ${c.tpPrice} · SL < ${c.slPrice}`;
+    case "limit_buy_oco":
+      return `buy ${c.baseCode} with ${c.quoteCode} < ${c.entryPrice} · TP > ${c.tpPrice} · SL < ${c.slPrice}`;
+    case "limit_trailing_sl": {
+      const bps = Number(c.trailingBps ?? 0);
+      const pctStr = `${(bps / 100).toFixed(bps % 100 === 0 ? 0 : bps % 10 === 0 ? 1 : 2)}%`;
+      return `sell ${c.sellCode} for ${c.buyCode} · trail ${pctStr}${c.activationPrice ? ` · activates ≥ ${c.activationPrice}` : ""}`;
+    }
     case "dca":
       return `${c.sellCode} → ${c.buyCode} every ${Math.round(Number(c.intervalSec) / 3600)}h`;
     default:
@@ -97,7 +126,7 @@ export function ActivePanel({
             <Inset key={a.id} sx={{ opacity: a.status === "active" ? 1 : 0.6 }}>
               <Box sx={{ display: "flex", justifyContent: "space-between", gap: "0.75rem", alignItems: "flex-start" }}>
                 <Box sx={{ minWidth: 0 }}>
-                  <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: "common.black" }}>{KIND_LABEL[a.kind] ?? a.kind}</Typography>
+                  <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: "common.black" }}>{kindTitle(a)}</Typography>
                   <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>{summary(a, tokens)}</Typography>
                 </Box>
                 {a.status === "active" ? (
@@ -107,7 +136,7 @@ export function ActivePanel({
                         size="small"
                         variant="outlined"
                         disabled={!!disabled || !signer}
-                        onClick={() => signer && run(`Disable ${KIND_LABEL[a.kind] ?? a.kind}`, (on) => disableAutomation(signer, a, ids, on))}
+                        onClick={() => signer && run(`Disable ${kindTitle(a)}`, (on) => disableAutomation(signer, a, ids, on))}
                         sx={{ borderRadius: "999rem", flexShrink: 0 }}
                       >
                         Disable
@@ -118,6 +147,32 @@ export function ActivePanel({
                   <Typography sx={{ fontSize: "0.75rem", color: "grey.200", flexShrink: 0 }}>{a.status === "done" ? "Finished" : "Off"}</Typography>
                 )}
               </Box>
+              {a.kind === "limit_trailing_sl" &&
+                (Number(a.state?.highWatermark) > 0 ? (
+                  <Typography sx={{ fontSize: "0.75rem", fontVariantNumeric: "tabular-nums" }}>
+                    <Box component="span" sx={{ color: "#A3F063", fontWeight: 600 }}>
+                      Peak: {fmtTrailPx(Number(a.state?.highWatermark))} {String(a.config.priceQuoteCode ?? a.config.buyCode ?? "")}
+                    </Box>
+                    {Number(a.state?.triggerPrice) > 0 && (
+                      <>
+                        {" · "}
+                        <Box component="span" sx={{ color: "#F87171", fontWeight: 600 }}>
+                          Trigger: {fmtTrailPx(Number(a.state?.triggerPrice))} {String(a.config.priceQuoteCode ?? a.config.buyCode ?? "")}
+                        </Box>
+                      </>
+                    )}
+                    {Number(a.state?.lastPrice) > 0 && (
+                      <Box component="span" sx={{ color: "grey.200" }}>
+                        {" · "}Last: {fmtTrailPx(Number(a.state?.lastPrice))}
+                      </Box>
+                    )}
+                  </Typography>
+                ) : a.config?.activationPrice ? (
+                  <Typography sx={{ fontSize: "0.75rem", color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
+                    Pending activation ≥ {fmtTrailPx(Number(a.config.activationPrice))}{" "}
+                    {String(a.config.priceQuoteCode ?? a.config.buyCode ?? "")}
+                  </Typography>
+                ) : null)}
               <Typography sx={{ fontSize: "0.75rem", color: "common.black" }}>
                 {a.last_note || "Watching…"}
                 {a.last_check_at ? <Box component="span" sx={{ color: "grey.200" }}> · checked {ago(a.last_check_at)}</Box> : null}

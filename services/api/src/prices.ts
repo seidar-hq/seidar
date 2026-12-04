@@ -144,9 +144,9 @@ async function sdexXlmUsd(code: string, issuer: string, xlmUsd: number | null): 
     const bid = Number(book?.bids?.[0]?.price ?? 0);
     const ask = Number(book?.asks?.[0]?.price ?? 0);
     if (!(bid > 0 && ask > 0)) return null;
-    // Reject crossed/gappy books (>5% spread).
+    // Reject crossed/gappy books (>15% spread).
     const mid = (bid + ask) / 2;
-    if (!(mid > 0) || (ask - bid) / mid > 0.05) return null;
+    if (!(mid > 0) || (ask - bid) / mid > 0.15) return null;
     return mid * xlmUsd;
   } catch {
     return null;
@@ -172,7 +172,7 @@ async function sdexUsdcMid(code: string, issuer: string): Promise<number | null>
     const ask = Number(book?.asks?.[0]?.price ?? 0);
     if (!(bid > 0 && ask > 0)) return null;
     const mid = (bid + ask) / 2;
-    if (!(mid > 0) || (ask - bid) / mid > 0.05) return null;
+    if (!(mid > 0) || (ask - bid) / mid > 0.15) return null;
     return mid;
   } catch {
     return null;
@@ -523,7 +523,37 @@ export async function livePrices(
     }
   }
 
-  // 5d. Live DEX / XOXNO quote against USDC for listed swap tokens with no oracle/market/SDEX price (e.g. sUSDe).
+  // 5d. DefiLlama Coins API batch lookup by Stellar contract (covers RWA/Centrifuge like JQQQ, JTRSY, JAAA & long-tail tokens in 1 fast call).
+  const llamaNeed = uncached.filter((c) => prices[c] == null);
+  if (llamaNeed.length > 0) {
+    try {
+      const { getSwapTokens } = await import("./swap.js");
+      const reg = await getSwapTokens().catch(() => null);
+      const toks = (reg?.body.ok ? reg.body.tokens : []) as { code: string; contract: string }[];
+      const pairs = llamaNeed
+        .map((c) => ({ code: c, contract: toks.find((t) => t.code.toUpperCase() === c)?.contract ?? "" }))
+        .filter((p) => /^C[A-Z2-7]{55}$/.test(p.contract));
+      if (pairs.length > 0) {
+        const keys = pairs.map((p) => `stellar:${p.contract}`).join(",");
+        const res = (await fetchJson(
+          `https://coins.llama.fi/prices/current/${encodeURIComponent(keys)}`,
+          6000,
+        )) as { coins?: Record<string, { price?: number }> };
+        for (const p of pairs) {
+          const px = Number(res?.coins?.[`stellar:${p.contract}`]?.price);
+          if (Number.isFinite(px) && px > 0) {
+            prices[p.code] = px;
+            sources[p.code] = "defillama";
+            await cacheSet(KEYS.priceSpot(p.code), px, TTL_MS.pricesSpot, SPOT_RETAIN_MS).catch(() => {});
+          }
+        }
+      }
+    } catch {
+      /* DefiLlama fallback is best-effort */
+    }
+  }
+
+  // 5e. Live DEX / XOXNO quote against USDC for listed swap tokens with no oracle/market/SDEX/DefiLlama price (e.g. sUSDe, ZOMB, HITZ).
   const dexNeed = uncached.filter((c) => prices[c] == null);
   if (dexNeed.length > 0) {
     try {

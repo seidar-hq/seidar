@@ -14,6 +14,7 @@ import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import EmojiEventsRoundedIcon from "@mui/icons-material/EmojiEventsRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import { ConnectPill } from "@/components/trade/TradeLocked";
+import Skeleton from "@/components/common/Skeleton";
 import { formatAmount, formatUsd, shortAddress } from "@/lib/format";
 import { refreshAfterTx, signAndSend } from "@/lib/tx";
 import { useWallet } from "@/wallet/WalletContext";
@@ -49,11 +50,9 @@ export function PredictPositionsPanel({
     return (
       <Box
         sx={{
-          borderRadius: "1.25rem",
+          borderRadius: "0.875rem",
           p: "3rem 1.5rem",
           backgroundColor: "surfaceBg.section",
-          border: "0.0625rem solid",
-          borderColor: "border.main1000",
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
@@ -225,10 +224,8 @@ export function PredictPositionsPanel({
             key={k.label}
             sx={{
               p: "1rem 1.125rem",
-              borderRadius: "1rem",
+              borderRadius: "0.875rem",
               backgroundColor: "surfaceBg.section",
-              border: "0.0625rem solid",
-              borderColor: "border.main1000",
               display: "flex",
               flexDirection: "column",
               gap: "0.25rem",
@@ -247,10 +244,8 @@ export function PredictPositionsPanel({
       <Box
         sx={{
           p: "1rem 1.25rem",
-          borderRadius: "1rem",
+          borderRadius: "0.875rem",
           backgroundColor: "surfaceBg.section",
-          border: "0.0625rem solid",
-          borderColor: "border.main1000",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
@@ -285,7 +280,7 @@ export function PredictPositionsPanel({
                 borderRadius: "0.75rem",
                 textTransform: "none",
                 fontWeight: 700,
-                borderColor: "border.main700",
+                borderColor: "rgba(255,255,255,0.16)",
                 color: "common.black",
               }}
             >
@@ -315,8 +310,6 @@ export function PredictPositionsPanel({
                 p: "0.875rem 1rem",
                 borderRadius: "0.875rem",
                 backgroundColor: "surfaceBg.section",
-                border: "0.0625rem solid",
-                borderColor: "border.main700",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
@@ -356,9 +349,8 @@ export function PredictPositionsPanel({
                 key={pos.tokenId}
                 sx={{
                   p: "1rem",
-                  borderRadius: "1rem",
+                  borderRadius: "0.875rem",
                   backgroundColor: "surfaceBg.section",
-                  border: "0.0625rem solid rgba(16,185,129,0.4)",
                   animation: `${glow} 2.6s ease-in-out infinite`,
                   "@media (prefers-reduced-motion: reduce)": { animation: "none" },
                   display: "flex",
@@ -406,17 +398,31 @@ export function PredictPositionsPanel({
           Open Positions ({portfolio.open.length + portfolio.resolving.length})
         </Typography>
         {loading ? (
-          <Box sx={{ py: "2rem", textAlign: "center" }}>
-            <CircularProgress size={24} />
+          <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(21rem, 1fr))", gap: "0.75rem" }}>
+            {[0, 1, 2].map((i) => (
+              <Box
+                key={i}
+                sx={{
+                  p: "1rem",
+                  borderRadius: "0.875rem",
+                  backgroundColor: "surfaceBg.section",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.75rem",
+                }}
+              >
+                <Skeleton variant="rounded" width="80%" height="1.25rem" />
+                <Skeleton variant="rounded" width="55%" height="1rem" />
+                <Skeleton variant="rounded" width="100%" height="2.25rem" sx={{ borderRadius: "0.625rem" }} />
+              </Box>
+            ))}
           </Box>
         ) : portfolio.open.length === 0 && portfolio.resolving.length === 0 ? (
           <Box
             sx={{
               p: "2rem",
-              borderRadius: "1rem",
+              borderRadius: "0.875rem",
               backgroundColor: "surfaceBg.section",
-              border: "0.0625rem solid",
-              borderColor: "border.main1000",
               textAlign: "center",
             }}
           >
@@ -431,10 +437,8 @@ export function PredictPositionsPanel({
                 key={pos.tokenId}
                 sx={{
                   p: "1rem",
-                  borderRadius: "1rem",
+                  borderRadius: "0.875rem",
                   backgroundColor: "surfaceBg.section",
-                  border: "0.0625rem solid",
-                  borderColor: "border.main1000",
                   display: "flex",
                   flexDirection: "column",
                   gap: "0.75rem",
@@ -472,7 +476,7 @@ export function PredictPositionsPanel({
                   </Typography>
                 </Box>
 
-                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", pt: "0.5rem", borderTop: "0.0625rem solid", borderColor: "border.main1000" }}>
+                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", pt: "0.5rem", borderTop: "0.0625rem solid rgba(255,255,255,0.05)" }}>
                   <Box>
                     <Typography sx={{ fontSize: "0.9375rem", fontWeight: 800, color: "common.black" }}>
                       {formatUsd(pos.valueUsd)}
@@ -495,7 +499,7 @@ export function PredictPositionsPanel({
                         borderRadius: "0.625rem",
                         textTransform: "none",
                         fontWeight: 700,
-                        borderColor: "border.main700",
+                        borderColor: "rgba(255,255,255,0.14)",
                         color: "common.black",
                       }}
                     >

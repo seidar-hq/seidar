@@ -20,15 +20,16 @@ import Menu from "@mui/material/Menu";
 import Typography from "@mui/material/Typography";
 import { styled } from "@mui/material/styles";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
+import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import ContactPageOutlinedIcon from "@mui/icons-material/ContactPageOutlined";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
 import QRCode from "qrcode";
-import { chainLogo } from "@/components/bridge/BridgeForm";
+import { chainLogo, validAddressForKind, type OutChainKind } from "@/components/bridge/BridgeForm";
 import { ChainTokenLogo, sourceTokenLogos } from "@/components/bridge/BridgeTokenDialog";
 import { useSavedWallets } from "@/components/discover/discoverData";
-import GlassDialog from "@/components/common/GlassDialog";
+import GlassDialog, { DialogCloseButton } from "@/components/common/GlassDialog";
 import TokenLogo from "@/components/common/TokenLogo";
 import { SearchIcon } from "@/components/icons/HeaderIcons";
 import ProfileAvatar from "@/components/common/ProfileAvatar";
@@ -47,6 +48,17 @@ import { fromBase, useSwapQuote } from "./useSwapQuote";
 
 const STELLAR = "SRB";
 const USDC_ISSUER = "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
+const USDC_CONTRACT = "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75";
+const USDC_FALLBACK: SwapToken = {
+  code: "USDC",
+  contract: USDC_CONTRACT,
+  decimals: 7,
+  name: "USD Coin",
+  issuer: USDC_ISSUER,
+  balance: 0,
+  usd: 0,
+  price: 1,
+};
 
 // ---------------------------------------------------------------- shared pieces
 
@@ -261,12 +273,72 @@ function useQr(text: string) {
   return qr;
 }
 
-const Header = ({ title, sub }: { title: string; sub: React.ReactNode }) => (
+const Header = ({ title, sub, onClose, hideTitle = false }: { title: string; sub: React.ReactNode; onClose?: () => void; hideTitle?: boolean }) => (
   <Box sx={{ mb: "1.25rem" }}>
-    <Typography sx={{ fontSize: "1.1875rem", fontWeight: 700, color: "common.black" }}>{title}</Typography>
-    <Typography sx={{ mt: "0.25rem", fontSize: "0.875rem", lineHeight: 1.5, color: "grey.200" }}>{sub}</Typography>
+    {(!hideTitle || onClose) && (
+      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem" }}>
+        {!hideTitle ? <Typography sx={{ fontSize: "1.1875rem", fontWeight: 700, color: "common.black" }}>{title}</Typography> : <Box />}
+        {onClose && (
+          <DialogCloseButton onClick={onClose} aria-label="Close" sx={{ mr: "-0.375rem" }}>
+            <CloseRoundedIcon />
+          </DialogCloseButton>
+        )}
+      </Box>
+    )}
+    <Typography sx={{ mt: !hideTitle || onClose ? "0.25rem" : 0, fontSize: "0.875rem", lineHeight: 1.5, color: "grey.200" }}>{sub}</Typography>
   </Box>
 );
+
+/** Keeps modal title + close button pinned while scrolling only the content below. */
+function FlowFrame({
+  title,
+  sub,
+  onClose,
+  hideHeader,
+  children,
+  dialogs,
+}: {
+  title: string;
+  sub: React.ReactNode;
+  onClose?: () => void;
+  hideHeader?: boolean;
+  children: React.ReactNode;
+  dialogs?: React.ReactNode;
+}) {
+  if (onClose) {
+    return (
+      <Box sx={{ display: "flex", flexDirection: "column", flex: "1 1 auto", minHeight: 0, maxHeight: "86vh", overflow: "hidden" }}>
+        <Box
+          sx={{
+            flexShrink: 0,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "0.75rem",
+            p: "1.125rem 1.25rem 0.75rem",
+          }}
+        >
+          {!hideHeader ? <Typography sx={{ fontSize: "1.1875rem", fontWeight: 700, color: "common.black" }}>{title}</Typography> : <Box />}
+          <DialogCloseButton onClick={onClose} aria-label="Close" sx={{ mr: "-0.375rem" }}>
+            <CloseRoundedIcon />
+          </DialogCloseButton>
+        </Box>
+        <Box sx={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", overscrollBehaviorY: "contain", px: "1.25rem", pt: "0.125rem", pb: "1.5rem" }}>
+          <Typography sx={{ mb: "1.25rem", fontSize: "0.875rem", lineHeight: 1.5, color: "grey.200" }}>{sub}</Typography>
+          {children}
+        </Box>
+        {dialogs}
+      </Box>
+    );
+  }
+  return (
+    <Box sx={{ p: hideHeader ? "1rem 1rem 1.25rem" : "1.25rem 1.25rem 1.5rem" }}>
+      <Header title={title} sub={sub} hideTitle={hideHeader} />
+      {children}
+      {dialogs}
+    </Box>
+  );
+}
 
 // ---------------------------------------------------------------- Receive
 
@@ -323,9 +395,12 @@ function ReceiveBridge({ net, address }: { net: Network & { source: InNetwork };
     setQuote(null);
     setErr(null);
     setDeposit(null);
-    if (!(Number(amount) > 0) || (dest === "USDC" && trust !== true)) return;
+    setQuoting(false);
+    setCreating(false);
+    if (!(Number(amount) > 0) || (dest === "USDC" && trust === false)) return;
     let live = true;
     const timer = setTimeout(async () => {
+      if (!live) return;
       setQuoting(true);
       type R = { ok?: boolean; quote?: InQuote; error?: string };
       const r: R = await postJson<R>("/api/bridge/in/quote", { originAsset: token.assetId, amount, dest, recipient: address }).catch((e): R => ({ ok: false, error: String(e) }));
@@ -337,15 +412,17 @@ function ReceiveBridge({ net, address }: { net: Network & { source: InNetwork };
     return () => {
       live = false;
       clearTimeout(timer);
+      setQuoting(false);
     };
   }, [token.assetId, dest, amount, address, trust]);
 
   // The deposit address comes by itself: once an estimate is in and the amount has stayed put for a
   // moment, a real quote with a one-time address is created. No button to press.
   useEffect(() => {
-    if (!quote || deposit || creating || trust === false) return;
+    if (!quote || deposit || trust === false) return;
     let live = true;
     const timer = setTimeout(async () => {
+      if (!live) return;
       setCreating(true);
       setErr(null);
       type R = { ok?: boolean; quote?: InQuote; error?: string };
@@ -358,6 +435,7 @@ function ReceiveBridge({ net, address }: { net: Network & { source: InNetwork };
     return () => {
       live = false;
       clearTimeout(timer);
+      setCreating(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quote, trust]);
@@ -564,16 +642,18 @@ function InDepositPanel({ deposit, token, net, onReset }: { deposit: InQuote; to
 
   useEffect(() => {
     let live = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const tick = async () => {
       const qs = new URLSearchParams({ depositAddress: deposit.depositAddress ?? "", ...(deposit.depositMemo ? { memo: deposit.depositMemo } : {}) });
       const r = await apiJson<{ ok?: boolean; status?: string }>(`/api/bridge/in/status?${qs}`).catch(() => null);
       if (!live) return;
       if (r?.ok && r.status) setStatus(r.status);
-      if (!r?.status || !["SUCCESS", "REFUNDED", "FAILED"].includes(r.status)) setTimeout(tick, 6000);
+      if (!r?.status || !["SUCCESS", "REFUNDED", "FAILED"].includes(r.status)) timer = setTimeout(tick, 6000);
     };
     void tick();
     return () => {
       live = false;
+      if (timer) clearTimeout(timer);
     };
   }, [deposit.depositAddress, deposit.depositMemo]);
 
@@ -650,18 +730,23 @@ function InDepositPanel({ deposit, token, net, onReset }: { deposit: InQuote; to
   );
 }
 
-export function ReceiveFlow() {
+export function ReceiveFlow({ onClose, hideHeader = false }: { onClose?: () => void; hideHeader?: boolean } = {}) {
   const { activeWallet } = useWallet();
   const address = activeWallet?.address ?? "";
   const { list } = useReceiveNetworks();
-  const [net, setNet] = useState<Network>(list[0]);
+  const [netId, setNetId] = useState<string>(STELLAR);
+  const net = list.find((n) => n.id === netId) ?? list[0];
   const bridged = net.id !== STELLAR && !!net.source;
 
   return (
-    <Box sx={{ p: "1.25rem 1.25rem 1.5rem" }}>
-      <Header title="Receive crypto" sub="Get any Stellar token, or bring funds from another network as USDC or XLM." />
+    <FlowFrame
+      title="Receive crypto"
+      sub="Get any Stellar token, or bring funds from another network as USDC or XLM."
+      onClose={onClose}
+      hideHeader={hideHeader}
+    >
       <Step n={1} title="Select Network" state="done">
-        <NetworkSelect value={net} list={list} onChange={setNet} />
+        <NetworkSelect value={net} list={list} onChange={(n) => setNetId(n.id)} />
       </Step>
       {bridged ? (
         <ReceiveBridge key={net.id} net={net as Network & { source: InNetwork }} address={address} />
@@ -677,22 +762,81 @@ export function ReceiveFlow() {
           </Step>
         </>
       )}
-    </Box>
+    </FlowFrame>
   );
 }
 
 // ---------------------------------------------------------------- Send
 
-type OutRoute = { domain: number; name: string; chain: string; kind: "evm" | "solana"; feeUsdc: number };
+type OutRoute = {
+  domain: number | null;
+  name: string;
+  chain: string;
+  kind: OutChainKind;
+  feeUsdc: number | null;
+  destSymbol: string;
+  logo?: string;
+  hasAllbridgeCctp?: boolean;
+  hasNearIntents?: boolean;
+};
 type SendNet = Network & { route?: OutRoute };
+type OutBridgeQuote = {
+  routeId: "circle-cctp" | "allbridge-cctp-out" | "near-intents-out";
+  provider: string;
+  protocolBadge: string;
+  amountIn: string;
+  amountOut: string;
+  minAmountOut: string;
+  destSymbol?: string;
+  amountOutUsd?: string | null;
+  feeLabel: string;
+  timeEstimate: number;
+};
 
-/** Networks Send can reach: Stellar, plus every Circle CCTP destination (USDC only). */
+/** Networks Send can reach: Stellar, plus every outbound bridge aggregator destination (Circle CCTP V2 + Allbridge Core CCTP V2 + NEAR Intents 1Click). */
 function useSendNetworks(): SendNet[] {
-  const { value } = useShared<{ routes?: OutRoute[] } | null>("bridge:out:routes", () => apiJson("/api/bridge/out/routes", undefined, 30_000), 120_000);
-  return useMemo<SendNet[]>(
-    () => [{ id: STELLAR, name: "Stellar", logo: STELLAR_LOGO }, ...(value?.routes ?? []).map((r) => ({ id: r.chain, name: r.name, logo: chainLogo(r.chain), route: r }))],
-    [value],
+  const { value: agg } = useShared<{
+    outDestinations?: {
+      domain: number | null;
+      name: string;
+      chain: string;
+      kind: OutChainKind;
+      logo?: string;
+      destSymbol?: string;
+      circleFeeUsdc: number | null;
+      hasAllbridgeCctp: boolean;
+      hasNearIntents?: boolean;
+    }[];
+  } | null>("bridge:routes:out:v2", () => apiJson("/api/bridge/routes", undefined, 30_000), 120_000);
+  const { value: legacy } = useShared<{ routes?: { domain: number; name: string; chain: string; kind: "evm" | "solana"; feeUsdc: number }[] } | null>(
+    agg?.outDestinations?.length ? null : "bridge:out:routes",
+    () => apiJson("/api/bridge/out/routes", undefined, 30_000),
+    120_000,
   );
+  return useMemo<SendNet[]>(() => {
+    const outRoutes: OutRoute[] = agg?.outDestinations?.length
+      ? agg.outDestinations
+          .filter((d) => d.circleFeeUsdc != null || d.hasAllbridgeCctp || d.hasNearIntents)
+          .map((d) => ({
+            domain: d.domain,
+            name: d.name,
+            chain: d.chain,
+            kind: d.kind,
+            logo: d.logo,
+            destSymbol: d.destSymbol ?? "USDC",
+            feeUsdc: d.circleFeeUsdc,
+            hasAllbridgeCctp: d.hasAllbridgeCctp,
+            hasNearIntents: d.hasNearIntents,
+          }))
+      : (legacy?.routes ?? []).map((r) => ({ ...r, destSymbol: "USDC", feeUsdc: r.feeUsdc }));
+    return [
+      { id: STELLAR, name: "Stellar", logo: STELLAR_LOGO },
+      ...outRoutes.map((r) => {
+        const localLogo = chainLogo(r.chain);
+        return { id: r.chain, name: r.name, logo: localLogo !== STELLAR_LOGO ? localLogo : (r.logo ?? STELLAR_LOGO), route: r };
+      }),
+    ];
+  }, [agg, legacy]);
 }
 
 type OutStatus = { status?: string; forwardState?: string | null; forwardTxHash?: string | null; mintTxHash?: string | null; delayReason?: string | null };
@@ -737,7 +881,7 @@ function OutTracker({ hash, net, amount }: { hash: string; net: string; amount: 
   );
 }
 
-type RecipientKind = "stellar" | "evm" | "solana";
+type RecipientKind = "stellar" | OutChainKind;
 type RecentRecipient = { address: string; network: string; kind: RecipientKind; at: number };
 type BookTab = "my" | "followed" | "recent";
 type BookEntry = { address: string; label: string; kind: RecipientKind };
@@ -746,8 +890,7 @@ const RECENT_SEND_KEY = "seidar:send:recent:v1";
 
 function addrMatchesKind(addr: string, kind: RecipientKind): boolean {
   if (kind === "stellar") return /^G[A-Z2-7]{55}$/.test(addr);
-  if (kind === "evm") return /^0x[0-9a-fA-F]{40}$/.test(addr);
-  return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr);
+  return validAddressForKind(addr, kind);
 }
 
 function readRecentRecipients(): RecentRecipient[] {
@@ -755,7 +898,7 @@ function readRecentRecipients(): RecentRecipient[] {
   try {
     const raw = JSON.parse(localStorage.getItem(RECENT_SEND_KEY) ?? "[]");
     if (!Array.isArray(raw)) return [];
-    return raw.filter((r): r is RecentRecipient => !!r && typeof r.address === "string" && (r.kind === "stellar" || r.kind === "evm" || r.kind === "solana"));
+    return raw.filter((r): r is RecentRecipient => !!r && typeof r.address === "string" && typeof r.kind === "string");
   } catch {
     return [];
   }
@@ -1014,14 +1157,20 @@ function RecipientBookDialog({
   );
 }
 
-export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
+export function SendFlow({ tokens, onClose, hideHeader = false }: { tokens: SwapToken[]; onClose?: () => void; hideHeader?: boolean }) {
   const { activeWallet } = useWallet();
   const tx = useTxRunner();
   const list = useSendNetworks();
-  const [net, setNet] = useState<SendNet>(list[0]);
+  const [netId, setNetId] = useState<string>(STELLAR);
+  const net = list.find((n) => n.id === netId) ?? list[0];
   const route = net.route;
   const held = useMemo(() => tokens.filter((t) => t.balance > 0), [tokens]);
-  const usdc = useMemo(() => tokens.find((t) => t.code === "USDC" && t.issuer === USDC_ISSUER) ?? null, [tokens]);
+  const usdc = useMemo(
+    () =>
+      tokens.find((t) => t.contract === USDC_CONTRACT || (t.code === "USDC" && t.issuer === USDC_ISSUER)) ??
+      USDC_FALLBACK,
+    [tokens],
+  );
   const [tokenC, setTokenC] = useState<string | null>(null);
   const [picker, setPicker] = useState(false);
   const [bookOpen, setBookOpen] = useState(false);
@@ -1030,42 +1179,97 @@ export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
   const [memo, setMemo] = useState("");
   const [out, setOut] = useState<{ open: boolean; steps: TxStep[]; error: string | null }>({ open: false, steps: [], error: null });
   const [tracking, setTracking] = useState<{ hash: string; net: string; amount: string } | null>(null);
+  const [bridgeQuote, setBridgeQuote] = useState<OutBridgeQuote | null>(null);
+  const [bridgeQuoting, setBridgeQuoting] = useState(false);
+  const [bridgeErr, setBridgeErr] = useState<string | null>(null);
 
-  // External networks default to USDC, while any Stellar token can be selected and swapped to USDC automatically before CCTP burn.
+  // External networks default to USDC, while any Stellar token can be selected and swapped to USDC via our swap aggregator before bridging via our bridge aggregator.
   const token = useMemo(
-    () => tokens.find((t) => t.contract === tokenC) ?? (route ? (usdc ?? held[0] ?? tokens[0] ?? null) : (held[0] ?? tokens[0] ?? null)),
+    () => tokens.find((t) => t.contract === tokenC) ?? (route ? (tokens.find((t) => t.contract === usdc.contract) ?? held[0] ?? tokens[0] ?? usdc) : (held[0] ?? tokens[0] ?? null)),
     [tokens, tokenC, route, usdc, held],
   );
+  const priceKey = token?.code ? `px:${token.code}` : null;
+  const { value: priceData } = useShared<{ prices?: Record<string, number | null> } | null>(
+    priceKey,
+    () => apiJson(`/api/prices?codes=${encodeURIComponent(token!.code)}`),
+    60_000,
+  );
+  const tokenPx = token
+    ? (priceData?.prices?.[token.code] ?? priceData?.prices?.[token.code.toUpperCase()] ?? token.price)
+    : null;
   const watchOnly = activeWallet?.walletId === "watch";
   const clean = cleanAmount(amount);
   const tooMuch = !!token && !!clean && Number(clean) > token.balance;
-  const needsSwap = !!route && !!token && (!usdc || token.contract !== usdc.contract);
+  const needsSwap = !!route && !!token && token.contract !== usdc.contract;
   const swapBase = needsSwap && clean ? toBase(clean, token.decimals) : null;
   const swapQ = useSwapQuote(needsSwap ? token : null, needsSwap ? usdc : null, swapBase, 0.5);
-  const estUsdc = needsSwap ? (swapQ.quote ? fromBase(swapQ.quote.amountOut, usdc?.decimals ?? 7) : null) : clean ? Number(clean) : null;
+  const swapPending = needsSwap && !!clean && !swapQ.quote && !swapQ.quoteError;
+  const estUsdc = needsSwap ? (swapQ.quote ? fromBase(swapQ.quote.amountOut, usdc.decimals) : null) : clean ? Number(clean) : null;
 
-  const tooSmall = !!route && estUsdc != null && estUsdc <= route.feeUsdc;
+  const minFee = route && !route.hasNearIntents ? (route.feeUsdc ?? 0) : 0;
+  const tooSmall = !!route && estUsdc != null && minFee > 0 && estUsdc <= minFee && !bridgeQuote;
+
+  // Query the bridge aggregator (Circle CCTP V2 + Allbridge Core CCTP V2) once we have the USDC amount above the minimum fee.
+  const estUsdcStr = estUsdc != null && estUsdc > 0 ? estUsdc.toFixed(6) : null;
+  useEffect(() => {
+    setBridgeQuote(null);
+    setBridgeErr(null);
+    setBridgeQuoting(false);
+    if (!route || !estUsdcStr || (needsSwap && !swapQ.quote) || (minFee > 0 && (estUsdc ?? 0) <= minFee)) return;
+    let live = true;
+    const timer = setTimeout(async () => {
+      if (!live) return;
+      setBridgeQuoting(true);
+      type R = { ok?: boolean; quote?: OutBridgeQuote; error?: string };
+      const r: R = await postJson<R>("/api/bridge/quote", {
+        direction: "out",
+        toChain: route.chain,
+        domain: route.domain,
+        amount: estUsdcStr,
+      }).catch((e): R => ({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+      if (!live) return;
+      setBridgeQuoting(false);
+      if (r.ok && r.quote) setBridgeQuote(r.quote);
+      else setBridgeErr(r.error ?? "No bridge route available for this amount.");
+    }, 350);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      setBridgeQuoting(false);
+    };
+  }, [route?.chain, route?.domain, estUsdcStr, estUsdc, minFee, needsSwap, swapQ.quote]);
+
+  const bridgePending = !!route && !!estUsdcStr && (!needsSwap || !!swapQ.quote) && !bridgeQuote && !bridgeErr && !tooSmall;
+  const inputUsdVal =
+    estUsdc != null && estUsdc > 0
+      ? estUsdc
+      : clean && tokenPx != null && tokenPx > 0
+        ? Number(clean) * tokenPx
+        : null;
+  const destSym = bridgeQuote?.destSymbol ?? route?.destSymbol ?? "USDC";
   const recipientUsdText = !clean
     ? `≈${formatUsd(0)}`
     : route
-      ? needsSwap && swapQ.quoteError
-        ? "—"
-        : estUsdc != null
-          ? `≈${formatUsd(Math.max(0, estUsdc - route.feeUsdc))}`
-          : "Quoting…"
-      : token?.price
-        ? `≈${formatUsd(Number(clean) * token.price)}`
+      ? bridgeQuote
+        ? `≈${formatUsd(Number(bridgeQuote.amountOutUsd ?? bridgeQuote.amountOut))}`
+        : inputUsdVal != null
+          ? `≈${formatUsd(inputUsdVal)}`
+          : swapPending || swapQ.quoting || bridgeQuoting || bridgePending
+            ? "Quoting…"
+            : "—"
+      : tokenPx != null && tokenPx > 0
+        ? `≈${formatUsd(Number(clean) * tokenPx)}`
         : "—";
   const destKind: RecipientKind = !route ? "stellar" : route.kind;
   const validTo = addrMatchesKind(to.trim(), destKind);
-  const amountOk = !!clean && !tooMuch && !tooSmall && (!needsSwap || (!!swapQ.quote && estUsdc != null));
+  const amountOk = !!clean && !tooMuch && !tooSmall && (!needsSwap || (!!swapQ.quote && estUsdc != null)) && (!route || !!bridgeQuote);
   const [, s2, s3] = stepStates([true, amountOk, validTo]);
 
   const pickNet = (n: SendNet) => {
-    setNet(n);
+    setNetId(n.id);
     setTo("");
     setTracking(null);
-    setTokenC(n.route && usdc ? usdc.contract : null);
+    setTokenC(n.route ? usdc.contract : null);
   };
 
   const sendStellar = async () => {
@@ -1084,23 +1288,28 @@ export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
   };
 
   const sendOut = async () => {
-    if (!activeWallet || !route || !clean || estUsdc == null) return;
+    if (!activeWallet || !route || !clean || estUsdc == null || !bridgeQuote) return;
     if (needsSwap && !swapQ.quote) return;
     const recipient = to.trim();
     setOut({ open: true, steps: [{ key: "s0", label: "Preparing…", status: "building" }], error: null });
     try {
       const body = {
+        routeId: bridgeQuote.routeId,
         from: activeWallet.address,
+        toChain: route.chain,
         domain: route.domain,
         recipient,
+        destSymbol: destSym,
         amount: needsSwap ? estUsdc.toFixed(6) : clean,
         ...(needsSwap && swapQ.quote ? { swapQuote: swapQ.quote } : {}),
       };
-      const r = await runBuilt("/api/bridge/out/build", body, activeWallet, (steps) => setOut((o) => ({ ...o, steps })));
+      const r = await runBuilt("/api/bridge/out/agg-build", body, activeWallet, (steps) => setOut((o) => ({ ...o, steps })));
       const burn = r.hashes[r.hashes.length - 1];
       if (!r.unsigned && !r.pending && burn) {
         recordRecentRecipient({ address: recipient, network: route.name, kind: route.kind });
-        setTracking({ hash: burn, net: route.name, amount: formatAmount(estUsdc, 4) });
+        if (bridgeQuote.routeId !== "near-intents-out") {
+          setTracking({ hash: burn, net: route.name, amount: formatAmount(Number(bridgeQuote.amountOut), 4) });
+        }
         setAmount("");
       }
     } catch (e) {
@@ -1112,18 +1321,38 @@ export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
   let cta = ready;
   if (watchOnly) cta = "Watch-only wallet can't send";
   else if (!token) cta = held.length ? "Pick a token" : "No tokens to send";
+  else if (!clean) cta = "Enter amount";
   else if (tooMuch) cta = `Not enough ${token.code}`;
-  else if (needsSwap && swapQ.quoting && clean) cta = `Quoting ${token.code} → USDC…`;
-  else if (needsSwap && swapQ.quoteError && clean) cta = "No swap route to USDC";
-  else if (!clean || (needsSwap && !swapQ.quote)) cta = "Enter amount";
-  else if (tooSmall) cta = `Send > ${route?.feeUsdc.toFixed(2)} USDC value`;
+  else if (needsSwap && (swapQ.quoting || swapPending)) cta = `Quoting ${token.code} → USDC…`;
+  else if (needsSwap && swapQ.quotePaused) cta = "Retrying swap quote…";
+  else if (needsSwap && swapQ.quoteError) cta = "No swap route to USDC";
+  else if (tooSmall) cta = `Send > ${minFee.toFixed(2)} USDC value`;
+  else if (bridgeQuoting || bridgePending) cta = `Finding best ${route?.name} route…`;
+  else if (route && bridgeErr) cta = "No bridge route";
   else if (!validTo) cta = "Enter recipient";
 
   const recipientHint = "Enter recipient address";
 
   return (
-    <Box sx={{ p: "1.25rem 1.25rem 1.5rem" }}>
-      <Header title="Send crypto" sub="Send tokens to any wallet, on Stellar or another network." />
+    <FlowFrame
+      title="Send crypto"
+      sub="Send tokens to any wallet, on Stellar or another network."
+      onClose={onClose}
+      hideHeader={hideHeader}
+      dialogs={
+        <>
+          <TokenSelectDialog open={picker} onClose={() => setPicker(false)} tokens={tokens} selected={token?.contract} onSelect={(t) => setTokenC(t.contract)} />
+          <TxDialog {...tx.dialog} />
+          <TxDialog
+            open={out.open}
+            title={needsSwap && token && route ? `Swap ${token.code} & send USDC to ${route.name}` : route ? `Send USDC to ${route.name}` : "Send"}
+            steps={out.steps}
+            error={out.error}
+            onClose={() => setOut((o) => ({ ...o, open: false }))}
+          />
+        </>
+      }
+    >
       <Step n={1} title="Select Network" state="done">
         <NetworkSelect value={net} list={list} onChange={(n) => pickNet(n as SendNet)} />
       </Step>
@@ -1163,6 +1392,8 @@ export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
           {route &&
             (needsSwap && swapQ.quoteError && clean ? (
               <Note tone="error">{swapQ.quoteError}</Note>
+            ) : bridgeErr && clean ? (
+              <Note tone="error">{bridgeErr}</Note>
             ) : (
               <Typography
                 sx={{
@@ -1173,7 +1404,11 @@ export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
                   wordBreak: "break-word",
                 }}
               >
-                Arrives as USDC on {route.name} · Fee ≈ {formatUsd(route.feeUsdc)}
+                {bridgeQuote
+                  ? needsSwap && estUsdc != null
+                    ? `Swaps to ≈ ${formatAmount(estUsdc, 4)} USDC → delivers ≈ ${formatAmount(Number(bridgeQuote.amountOut), destSym === "BTC" ? 6 : 4)} ${destSym} on ${route.name} via ${bridgeQuote.protocolBadge} · Fee ${bridgeQuote.feeLabel}`
+                    : `Arrives as ≈ ${formatAmount(Number(bridgeQuote.amountOut), destSym === "BTC" ? 6 : 4)} ${destSym} on ${route.name} via ${bridgeQuote.protocolBadge} · Fee ${bridgeQuote.feeLabel}`
+                  : `Arrives as ${destSym} on ${route.name}${minFee > 0 ? ` · Fee ≈ ${formatUsd(minFee)}` : ""}`}
               </Typography>
             ))}
         </Box>
@@ -1209,7 +1444,9 @@ export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
           {to && !validTo && <Typography sx={{ fontSize: "0.75rem", color: "error.main", overflowWrap: "anywhere", wordBreak: "break-word" }}>Enter a valid {route ? route.name : "Stellar"} address.</Typography>}
           {route ? (
             <Note>
-              Circle burns the USDC on Stellar and mints native USDC on {route.name}, usually within a couple of minutes. Nothing is needed on {route.name}: the gas there is inside Circle&apos;s fee. Check the address: transfers can&apos;t be reversed.
+              {bridgeQuote?.routeId === "near-intents-out" || !route.domain
+                ? `Sent from Stellar via NEAR Intents and delivered as ${destSym} on ${route.name}, usually within a minute. Check the address: transfers can't be reversed.`
+                : `Burned on Stellar and minted as native USDC on ${route.name} via ${bridgeQuote?.protocolBadge ?? "CCTP V2"}, usually within a couple of minutes. No gas is needed on ${route.name}. Check the address: transfers can't be reversed.`}
             </Note>
           ) : (
             <Box sx={fieldSx}>
@@ -1223,15 +1460,6 @@ export function SendFlow({ tokens }: { tokens: SwapToken[] }) {
         {cta}
       </Button>
       {tracking && <OutTracker hash={tracking.hash} net={tracking.net} amount={tracking.amount} />}
-      <TokenSelectDialog open={picker} onClose={() => setPicker(false)} tokens={tokens} selected={token?.contract} onSelect={(t) => setTokenC(t.contract)} />
-      <TxDialog {...tx.dialog} />
-      <TxDialog
-        open={out.open}
-        title={needsSwap && token && route ? `Swap ${token.code} & send USDC to ${route.name}` : route ? `Send USDC to ${route.name}` : "Send"}
-        steps={out.steps}
-        error={out.error}
-        onClose={() => setOut((o) => ({ ...o, open: false }))}
-      />
-    </Box>
+    </FlowFrame>
   );
 }

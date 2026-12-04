@@ -32,7 +32,7 @@ delete process.env.DATABASE_URL;
 const rules = await import("../src/automation-rules.js");
 const auto = await import("../src/automation.js");
 const { foreignAuth } = await import("../src/smart-account-tx.js");
-const { ruleIdsFor, priceTriggered, decide, sizeSwitch, sizeXSwitch, effectiveSwitchAmount, xSwitchQuotedOut } = await import("../src/keeper.js");
+const { ruleIdsFor, priceTriggered, decide, sizeSwitch, sizeXSwitch, sizeLimitOco, sizeLimitBuyOco, sizeTrailingStop, effectiveSwitchAmount, xSwitchQuotedOut } = await import("../src/keeper.js");
 const { keeperSecret } = await import("../src/keeper-main.js");
 const { useD1, ensureSchema, getPool } = await import("../src/db.js");
 const { withNetwork } = await import("../src/net.js");
@@ -642,5 +642,599 @@ describe("keeper cross-layer safeguards (Bugs 1-3)", () => {
     } finally {
       auto.useChain(null);
     }
+  });
+});
+
+describe("OCO and Limit Buy -> OCO combos", () => {
+  type Automation = import("../src/keeper.js").Automation;
+
+  const mkOcoPlan = (tpVal = 0.3, slVal = 0.15): Plan => ({
+    kind: "limit_oco",
+    pool: POOL,
+    collateral: "",
+    debt: "",
+    config: {
+      strategy: "oco",
+      sell: XLM,
+      buy: USDC,
+      sellCode: "XLM",
+      buyCode: "USDC",
+      sellDecimals: 7,
+      buyDecimals: 7,
+      maxAmount: "1000000000",
+      tpPrice: tpVal,
+      slPrice: slVal,
+      tpMinRate: "300000000000000000",
+      slMinRate: "147750000000000000",
+      priceBase: XLM,
+      priceQuote: USDC,
+    },
+    rules: [
+      {
+        role: "take_profit",
+        target: XLM,
+        pool: POOL,
+        action: "Swap",
+        trigger: { kind: "price_above", base: XLM, quote: USDC, value: tpVal },
+        asset: USDC,
+        maxAmount: "1000000000",
+        minRate: "300000000000000000",
+        maxSlippageBps: 0,
+        cooldownLedgers: 12,
+      },
+      {
+        role: "stop_loss",
+        target: XLM,
+        pool: POOL,
+        action: "Swap",
+        trigger: { kind: "price_below", base: XLM, quote: USDC, value: slVal },
+        asset: USDC,
+        maxAmount: "1000000000",
+        minRate: "147750000000000000",
+        maxSlippageBps: 150,
+        cooldownLedgers: 12,
+      },
+    ],
+  });
+
+  const mkBracketPlan = (entryVal = 0.2, tpVal = 0.3, slVal = 0.15): Plan => ({
+    kind: "limit_buy_oco",
+    pool: POOL,
+    collateral: "",
+    debt: "",
+    config: {
+      strategy: "limit_buy_oco",
+      quote: USDC,
+      base: XLM,
+      quoteCode: "USDC",
+      baseCode: "XLM",
+      quoteDecimals: 7,
+      baseDecimals: 7,
+      entryAmount: "1000000000",
+      exitMaxAmount: "5250000000",
+      entryPrice: entryVal,
+      tpPrice: tpVal,
+      slPrice: slVal,
+      entryMinRate: "5000000000000000000",
+      tpMinRate: "300000000000000000",
+      slMinRate: "147750000000000000",
+    },
+    rules: [
+      {
+        role: "entry",
+        target: USDC,
+        pool: POOL,
+        action: "Swap",
+        trigger: { kind: "price_below", base: XLM, quote: USDC, value: entryVal },
+        asset: XLM,
+        maxAmount: "1000000000",
+        minRate: "5000000000000000000",
+        maxSlippageBps: 0,
+        cooldownLedgers: 12,
+      },
+      {
+        role: "take_profit",
+        target: XLM,
+        pool: POOL,
+        action: "Swap",
+        trigger: { kind: "price_above", base: XLM, quote: USDC, value: tpVal },
+        asset: USDC,
+        maxAmount: "5250000000",
+        minRate: "300000000000000000",
+        maxSlippageBps: 0,
+        cooldownLedgers: 12,
+      },
+      {
+        role: "stop_loss",
+        target: XLM,
+        pool: POOL,
+        action: "Swap",
+        trigger: { kind: "price_below", base: XLM, quote: USDC, value: slVal },
+        asset: USDC,
+        maxAmount: "5250000000",
+        minRate: "147750000000000000",
+        maxSlippageBps: 150,
+        cooldownLedgers: 12,
+      },
+    ],
+  });
+
+  before(async () => {
+    await initTestD1();
+  });
+
+  it("validates limit_oco invariants and verifies both Swap rules on chain", async () => {
+    const plan = mkOcoPlan();
+    assert.equal(rules.planProblem(plan, ctx), null);
+    const badTpSl = mkOcoPlan(0.15, 0.3);
+    assert.match(rules.planProblem(badTpSl, ctx) ?? "", /above stop loss/);
+    const badPair = mkOcoPlan();
+    badPair.rules[1].asset = C(88);
+    assert.match(rules.planProblem(badPair, ctx) ?? "", /same pair/);
+    const badBudget = mkOcoPlan();
+    badBudget.rules[1].maxAmount = "500";
+    assert.match(rules.planProblem(badBudget, ctx) ?? "", /same sell budget/);
+    const badTrigger = mkOcoPlan();
+    badTrigger.rules[1].trigger = { kind: "price_above", base: XLM, quote: USDC, value: 0.1 };
+    assert.match(rules.planProblem(badTrigger, ctx) ?? "", /price-above take profit and price-below stop loss/);
+
+    const tag = await rules.planTag(ACCOUNT, plan);
+    const chain = fakeChain([
+      { id: 101, name: tag, target: XLM, params: xdrOf(plan.rules[0]) },
+      { id: 102, name: tag, target: XLM, params: xdrOf(plan.rules[1]) },
+    ]);
+    assert.deepEqual(await auto.planRulesOnChain(ACCOUNT, plan, chain), { ids: { take_profit: 101, stop_loss: 102 } });
+  });
+
+  it("validates limit_buy_oco invariants and verifies all 3 Swap rules on chain", async () => {
+    const plan = mkBracketPlan();
+    assert.equal(rules.planProblem(plan, ctx), null);
+    assert.match(rules.planProblem(mkBracketPlan(0.14, 0.3, 0.15), ctx) ?? "", /stop loss < entry < take profit/);
+    assert.match(rules.planProblem(mkBracketPlan(0.35, 0.3, 0.15), ctx) ?? "", /stop loss < entry < take profit/);
+    const badExitTarget = mkBracketPlan();
+    badExitTarget.rules[1].target = C(88);
+    assert.match(rules.planProblem(badExitTarget, ctx) ?? "", /sell the token bought/);
+    const badExitAsset = mkBracketPlan();
+    badExitAsset.rules[1].asset = C(88);
+    assert.match(rules.planProblem(badExitAsset, ctx) ?? "", /into the entry quote token/);
+    const badEntryDir = mkBracketPlan();
+    badEntryDir.rules[0].trigger = { kind: "price_above", base: XLM, quote: USDC, value: 0.2 };
+    assert.match(rules.planProblem(badEntryDir, ctx) ?? "", /price-below entry/);
+
+    const tag = await rules.planTag(ACCOUNT, plan);
+    const chain = fakeChain([
+      { id: 201, name: tag, target: USDC, params: xdrOf(plan.rules[0]) },
+      { id: 202, name: tag, target: XLM, params: xdrOf(plan.rules[1]) },
+      { id: 203, name: tag, target: XLM, params: xdrOf(plan.rules[2]) },
+    ]);
+    assert.deepEqual(await auto.planRulesOnChain(ACCOUNT, plan, chain), { ids: { entry: 201, take_profit: 202, stop_loss: 203 } });
+  });
+
+  it("keeper sizeLimitOco watches, executes TP or SL, and enforces OCO mutual exclusion", async () => {
+    const db = getPool();
+    const plan = mkOcoPlan();
+    const { rows } = await db.query<{ id: number }>(
+      `INSERT INTO automations (account, owner_wallet, kind, pool, collateral, debt, config, rules, status, network, tag)
+       VALUES ($1, $2, 'limit_oco', $3, '', '', $4, $5, 'active', 'mainnet', 'test-oco')
+       RETURNING id`,
+      [
+        ACCOUNT,
+        OWNER,
+        POOL,
+        JSON.stringify(plan.config),
+        JSON.stringify([
+          { id: 101, role: "take_profit", target: XLM },
+          { id: 102, role: "stop_loss", target: XLM },
+        ]),
+      ],
+    );
+    const id = Number(rows[0].id);
+    const a: Automation = {
+      id,
+      account: ACCOUNT,
+      kind: "limit_oco",
+      pool: POOL,
+      collateral: "",
+      debt: "",
+      config: plan.config,
+      rules: [
+        { id: 101, role: "take_profit", target: XLM },
+        { id: 102, role: "stop_loss", target: XLM },
+      ],
+    };
+
+    const goodQuote = async (amt: bigint, path: string[]) => ({
+      out: path[0] === XLM ? amt : amt * 4n,
+      routes: sdk.xdr.ScVal.scvVoid(),
+      via: "test",
+    });
+
+    // Between SL (0.15) and TP (0.30): watches cleanly.
+    const watch = await decide(a, null, {
+      usage: async () => [0n, false],
+      crossPrice: async () => 0.22,
+      quote: goodQuote,
+    });
+    assert.equal(watch, null);
+
+    // Above TP (0.32): builds Take Profit on rule 101 with doneNote cancelling SL.
+    const tpBuilt = await sizeLimitOco(a, {
+      usage: async () => [0n, false],
+      crossPrice: async () => 0.32,
+      quote: goodQuote,
+    });
+    assert.ok(tpBuilt);
+    assert.equal(tpBuilt.ruleIds(0, 1, XLM), 101);
+    assert.match(tpBuilt.doneNote ?? "", /Stop Loss cancelled/);
+
+    // Below SL (0.14): builds Stop Loss on rule 102 with doneNote cancelling TP.
+    const slBuilt = await sizeLimitOco(a, {
+      usage: async () => [0n, false],
+      crossPrice: async () => 0.14,
+      quote: goodQuote,
+    });
+    assert.ok(slBuilt);
+    assert.equal(slBuilt.ruleIds(0, 1, XLM), 102);
+    assert.match(slBuilt.doneNote ?? "", /Take Profit cancelled/);
+
+    // Once TP had a partial fill (400n), SL must NEVER execute even if price crashes below SL.
+    const slBlocked = await sizeLimitOco(a, {
+      usage: async (_acc, rId) => [rId === 101 ? 400n : 0n, false],
+      crossPrice: async () => 0.1,
+      quote: goodQuote,
+    });
+    assert.equal(slBlocked, null);
+
+    // Once TP is spent, OCO marks automation done cleanly.
+    const finished = await sizeLimitOco(a, {
+      usage: async (_acc, rId) => [rId === 101 ? 1000000000n : 0n, rId === 101],
+      crossPrice: async () => 0.32,
+      quote: goodQuote,
+    });
+    assert.equal(finished, null);
+    assert.equal((await db.query<{ status: string }>("SELECT status FROM automations WHERE id = $1", [id])).rows[0].status, "done");
+  });
+
+  it("keeper sizeLimitBuyOco runs Phase 1 entry strictly before Phase 2 OCO exit", async () => {
+    const db = getPool();
+    const plan = mkBracketPlan();
+    const { rows } = await db.query<{ id: number }>(
+      `INSERT INTO automations (account, owner_wallet, kind, pool, collateral, debt, config, rules, status, network, tag)
+       VALUES ($1, $2, 'limit_buy_oco', $3, '', '', $4, $5, 'active', 'mainnet', 'test-bracket')
+       RETURNING id`,
+      [
+        ACCOUNT,
+        OWNER,
+        POOL,
+        JSON.stringify(plan.config),
+        JSON.stringify([
+          { id: 201, role: "entry", target: USDC },
+          { id: 202, role: "take_profit", target: XLM },
+          { id: 203, role: "stop_loss", target: XLM },
+        ]),
+      ],
+    );
+    const id = Number(rows[0].id);
+    const a: Automation = {
+      id,
+      account: ACCOUNT,
+      kind: "limit_buy_oco",
+      pool: POOL,
+      collateral: "",
+      debt: "",
+      config: plan.config,
+      rules: [
+        { id: 201, role: "entry", target: USDC },
+        { id: 202, role: "take_profit", target: XLM },
+        { id: 203, role: "stop_loss", target: XLM },
+      ],
+    };
+
+    const q = async (amt: bigint, path: string[]) => ({
+      out: path[0] === USDC ? amt * 6n : amt,
+      routes: sdk.xdr.ScVal.scvVoid(),
+      via: "test",
+    });
+
+    // Phase 1: price above TP (0.35) must NOT trigger TP exit before entry fills!
+    const noPrematureTp = await sizeLimitBuyOco(a, {
+      usage: async () => [0n, false],
+      crossPrice: async () => 0.35,
+      quote: q,
+    });
+    assert.equal(noPrematureTp, null);
+
+    // Phase 1 safety: price at or below SL (0.14) must NOT enter!
+    const skipBelowSl = await sizeLimitBuyOco(a, {
+      usage: async () => [0n, false],
+      crossPrice: async () => 0.14,
+      quote: q,
+    });
+    assert.equal(skipBelowSl, null);
+
+    // Phase 1 trigger: SL (0.15) < 0.18 < entry (0.20) -> builds entry rule 201, NO doneNote.
+    const entryBuilt = await decide(a, null, {
+      usage: async () => [0n, false],
+      crossPrice: async () => 0.18,
+      quote: q,
+    });
+    assert.ok(entryBuilt);
+    assert.equal(entryBuilt.ruleIds(0, 1, USDC), 201);
+    assert.equal(entryBuilt.doneNote, undefined);
+    assert.match(entryBuilt.label, /^Bracket entry:/);
+
+    // Record entry fill (5,100 XLM acquired) in automation_runs and mark entry rule spent.
+    await db.query(
+      `INSERT INTO automation_runs (automation_id, kind, withdrawn, repaid, status, note, created_at)
+       VALUES ($1, 'limit_buy_oco', '1000000000', '5100000000', 'executed', $2, $3)`,
+      [id, entryBuilt.label, new Date().toISOString()],
+    );
+    const phase2Usage = async (_acc: string, rId: number): Promise<[bigint, boolean]> =>
+      rId === 201 ? [1000000000n, true] : [0n, false];
+
+    // Phase 2: watching between SL (0.15) and TP (0.30).
+    const watchExit = await sizeLimitBuyOco(a, {
+      usage: phase2Usage,
+      crossPrice: async () => 0.24,
+      tokenBalance: async () => 5100000000n,
+      quote: q,
+    });
+    assert.equal(watchExit, null);
+
+    // Phase 2: above TP (0.32) -> builds TP rule 202 for acquired 5,100 XLM and cancels SL.
+    const tpExit = await sizeLimitBuyOco(a, {
+      usage: phase2Usage,
+      crossPrice: async () => 0.32,
+      tokenBalance: async () => 9999999999n,
+      quote: q,
+    });
+    assert.ok(tpExit);
+    assert.equal(tpExit.ruleIds(0, 1, XLM), 202);
+    assert.equal(tpExit.withdrawn, 5100000000n);
+    assert.match(tpExit.doneNote ?? "", /Stop Loss cancelled/);
+
+    // Phase 2: below SL (0.14) -> builds SL rule 203 and cancels TP.
+    const slExit = await sizeLimitBuyOco(a, {
+      usage: phase2Usage,
+      crossPrice: async () => 0.14,
+      tokenBalance: async () => 5100000000n,
+      quote: q,
+    });
+    assert.ok(slExit);
+    assert.equal(slExit.ruleIds(0, 1, XLM), 203);
+    assert.match(slExit.doneNote ?? "", /Take Profit cancelled/);
+
+    // Once TP finishes, automation closes cleanly as done.
+    await sizeLimitBuyOco(a, {
+      usage: async (_acc, rId) => (rId === 201 ? [1000000000n, true] : rId === 202 ? [5100000000n, true] : [0n, false]),
+      crossPrice: async () => 0.32,
+      tokenBalance: async () => 0n,
+      quote: q,
+    });
+    assert.equal((await db.query<{ status: string }>("SELECT status FROM automations WHERE id = $1", [id])).rows[0].status, "done");
+  });
+});
+
+describe("Trailing Stop Loss (limit_trailing_sl)", () => {
+  type Automation = import("../src/keeper.js").Automation;
+
+  const mkTrailingPlan = (trailingBps = 1000, activationPrice?: number): Plan => ({
+    kind: "limit_trailing_sl",
+    pool: POOL,
+    collateral: "",
+    debt: "",
+    config: {
+      strategy: "trailing_stop_loss",
+      sell: XLM,
+      buy: USDC,
+      sellCode: "XLM",
+      buyCode: "USDC",
+      sellDecimals: 7,
+      buyDecimals: 7,
+      maxAmount: "1000000000",
+      minRate: "1",
+      trailingBps,
+      ...(activationPrice != null ? { activationPrice } : {}),
+      priceBase: XLM,
+      priceQuote: USDC,
+      maxSlippageBps: 300,
+    },
+    rules: [
+      {
+        role: "swap",
+        target: XLM,
+        pool: POOL,
+        action: "Swap",
+        trigger: { kind: "always" },
+        asset: USDC,
+        maxAmount: "1000000000",
+        maxFill: "1000000000",
+        minRate: "1",
+        maxSlippageBps: 300,
+        cooldownLedgers: 12,
+      },
+    ],
+  });
+
+  before(async () => {
+    await initTestD1();
+  });
+
+  it("validates limit_trailing_sl invariants and verifies Swap rule on chain", async () => {
+    const plan = mkTrailingPlan(1000, 0.3);
+    assert.equal(rules.planProblem(plan, ctx), null);
+
+    assert.match(rules.planProblem(mkTrailingPlan(40), ctx) ?? "", /0\.5% and 90%/);
+    assert.match(rules.planProblem(mkTrailingPlan(9500), ctx) ?? "", /0\.5% and 90%/);
+    assert.match(rules.planProblem(mkTrailingPlan(100.5), ctx) ?? "", /0\.5% and 90%/);
+
+    const badTrig = mkTrailingPlan();
+    badTrig.rules[0].trigger = { kind: "price_below", base: XLM, quote: USDC, value: 0.2 };
+    assert.match(rules.planProblem(badTrig, ctx) ?? "", /always trigger/);
+
+    const badFill = mkTrailingPlan();
+    badFill.rules[0].maxFill = "0";
+    assert.match(rules.planProblem(badFill, ctx) ?? "", /oracle floor/);
+
+    const badPair = mkTrailingPlan();
+    badPair.config.sell = C(88);
+    assert.match(rules.planProblem(badPair, ctx) ?? "", /match the swap rule pair/);
+
+    assert.match(rules.planProblem(mkTrailingPlan(1000, 0), ctx) ?? "", /activation price must be above 0/);
+    assert.match(rules.planProblem(mkTrailingPlan(1000, -1), ctx) ?? "", /activation price must be above 0/);
+
+    const tag = await rules.planTag(ACCOUNT, plan);
+    const chain = fakeChain([{ id: 301, name: tag, target: XLM, params: xdrOf(plan.rules[0]) }]);
+    assert.deepEqual(await auto.planRulesOnChain(ACCOUNT, plan, chain), { ids: { swap: 301 } });
+  });
+
+  it("tracks peak watermark, ratchets up, holds on pullbacks, executes on cross, and handles partial fills & expiry", async () => {
+    const db = getPool();
+    const plan = mkTrailingPlan(1000);
+    const { rows } = await db.query<{ id: number }>(
+      `INSERT INTO automations (account, owner_wallet, kind, pool, collateral, debt, config, rules, state, status, network, tag)
+       VALUES ($1, $2, 'limit_trailing_sl', $3, '', '', $4, $5, '{}', 'active', 'mainnet', 'test-trail-imm')
+       RETURNING id`,
+      [ACCOUNT, OWNER, POOL, JSON.stringify(plan.config), JSON.stringify([{ id: 301, role: "swap", target: XLM }])],
+    );
+    const id = Number(rows[0].id);
+    const a: Automation = {
+      id,
+      account: ACCOUNT,
+      kind: "limit_trailing_sl",
+      pool: POOL,
+      collateral: "",
+      debt: "",
+      config: plan.config,
+      rules: [{ id: 301, role: "swap", target: XLM }],
+      state: {},
+    };
+    const q31 = async (amt: bigint) => ({ out: (amt * 31n) / 100n, routes: sdk.xdr.ScVal.scvVoid(), via: "test" });
+    const thinQ = async (amt: bigint) => ({ out: (amt * 29n) / 100n, routes: sdk.xdr.ScVal.scvVoid(), via: "test" });
+    const q34 = async (amt: bigint) => ({ out: (amt * 34n) / 100n, routes: sdk.xdr.ScVal.scvVoid(), via: "test" });
+
+    // Tick 1: initializes highWatermark = 0.25, triggerPrice = 0.225
+    assert.equal(
+      await decide(a, null, { usage: async () => [0n, false], crossPrice: async () => 0.25, quote: q31 }),
+      null,
+    );
+    let stRow = (await db.query<{ state: string; last_note: string }>("SELECT state, last_note FROM automations WHERE id = $1", [id])).rows[0];
+    let st = JSON.parse(stRow.state) as Record<string, unknown>;
+    assert.equal(st.activated, true);
+    assert.equal(st.highWatermark, 0.25);
+    assert.equal(st.triggerPrice, 0.225);
+
+    // Tick 2: rallies to 0.35 -> ratchets peak to 0.35, trigger to 0.315
+    assert.equal(
+      await sizeTrailingStop(a, { usage: async () => [0n, false], crossPrice: async () => 0.35, quote: q31 }),
+      null,
+    );
+    assert.equal(a.state?.highWatermark, 0.35);
+    assert.equal(a.state?.triggerPrice, 0.315);
+
+    // Tick 3: pulls back to 0.33 (> 0.315) -> watermark and trigger stay frozen
+    assert.equal(
+      await sizeTrailingStop(a, { usage: async () => [0n, false], crossPrice: async () => 0.33, quote: q31 }),
+      null,
+    );
+    assert.equal(a.state?.highWatermark, 0.35);
+    assert.equal(a.state?.triggerPrice, 0.315);
+
+    // Tick 4: crosses trigger (0.315) but DEX quote is too thin (>3% off oracle) -> waits cleanly
+    assert.equal(
+      await sizeTrailingStop(a, {
+        usage: async () => [0n, false],
+        crossPrice: async () => 0.315,
+        tokenBalance: async () => 1_000_000_000n,
+        quote: thinQ,
+      }),
+      null,
+    );
+    stRow = (await db.query<{ state: string; last_note: string }>("SELECT state, last_note FROM automations WHERE id = $1", [id])).rows[0];
+    assert.match(stRow.last_note, /waiting for swap liquidity/);
+    st = JSON.parse(stRow.state) as Record<string, unknown>;
+    assert.equal(st.triggered, true);
+
+    // Tick 5: healthy quote at 0.31 -> triggers full sell with peak + trail% doneNote
+    const built = await sizeTrailingStop(a, {
+      usage: async () => [0n, false],
+      crossPrice: async () => 0.31,
+      tokenBalance: async () => 1_000_000_000n,
+      quote: q31,
+    });
+    assert.ok(built);
+    assert.equal(built.ruleIds(0, 1, XLM), 301);
+    assert.equal(built.withdrawn, 1_000_000_000n);
+    assert.match(built.label, /Trailing SL \(10% off 0\.350* peak\)/);
+    assert.match(built.doneNote ?? "", /Trailing SL filled.*10% off 0\.350* peak/);
+
+    // Partial fill: 400M already sold even if price bounces to 0.34 -> sells remaining 600M
+    const partial = await sizeTrailingStop(a, {
+      usage: async () => [400_000_000n, false],
+      crossPrice: async () => 0.34,
+      tokenBalance: async () => 600_000_000n,
+      quote: q34,
+    });
+    assert.ok(partial);
+    assert.equal(partial.withdrawn, 600_000_000n);
+    assert.match(partial.doneNote ?? "", /Trailing SL filled/);
+
+    // Expired: marks done
+    const exp = await sizeTrailingStop(
+      { ...a, config: { ...a.config, expiresAt: Date.now() - 1000 } },
+      { usage: async () => [0n, false], crossPrice: async () => 0.34, quote: q34 },
+    );
+    assert.equal(exp, null);
+    assert.equal((await db.query<{ status: string }>("SELECT status FROM automations WHERE id = $1", [id])).rows[0].status, "done");
+  });
+
+  it("gates activation until oracle crosses activationPrice before trailing", async () => {
+    const db = getPool();
+    const plan = mkTrailingPlan(1000, 0.3);
+    const { rows } = await db.query<{ id: number }>(
+      `INSERT INTO automations (account, owner_wallet, kind, pool, collateral, debt, config, rules, state, status, network, tag)
+       VALUES ($1, $2, 'limit_trailing_sl', $3, '', '', $4, $5, '{}', 'active', 'mainnet', 'test-trail-act')
+       RETURNING id`,
+      [ACCOUNT, OWNER, POOL, JSON.stringify(plan.config), JSON.stringify([{ id: 302, role: "swap", target: XLM }])],
+    );
+    const id = Number(rows[0].id);
+    const a: Automation = {
+      id,
+      account: ACCOUNT,
+      kind: "limit_trailing_sl",
+      pool: POOL,
+      collateral: "",
+      debt: "",
+      config: plan.config,
+      rules: [{ id: 302, role: "swap", target: XLM }],
+      state: {},
+    };
+    const q = async (amt: bigint) => ({ out: (amt * 29n) / 100n, routes: sdk.xdr.ScVal.scvVoid(), via: "test" });
+
+    // Below 0.30 (0.25, then drop to 0.15): remains inactive with no watermark, never triggers
+    assert.equal(await sizeTrailingStop(a, { usage: async () => [0n, false], crossPrice: async () => 0.25, quote: q }), null);
+    assert.equal(a.state?.activated, false);
+    assert.equal(a.state?.highWatermark, undefined);
+
+    assert.equal(await sizeTrailingStop(a, { usage: async () => [0n, false], crossPrice: async () => 0.15, quote: q }), null);
+    assert.equal(a.state?.activated, false);
+    assert.equal(a.state?.highWatermark, undefined);
+
+    // Crosses 0.30 (0.32): activates with peak 0.32, trigger 0.288
+    assert.equal(await sizeTrailingStop(a, { usage: async () => [0n, false], crossPrice: async () => 0.32, quote: q }), null);
+    assert.equal(a.state?.activated, true);
+    assert.equal(a.state?.highWatermark, 0.32);
+    assert.equal(a.state?.triggerPrice, 0.288);
+
+    // Pulls back to 0.285 (<= 0.288): executes cleanly on rule 302
+    const built = await sizeTrailingStop(a, {
+      usage: async () => [0n, false],
+      crossPrice: async () => 0.285,
+      tokenBalance: async () => 1_000_000_000n,
+      quote: q,
+    });
+    assert.ok(built);
+    assert.equal(built.ruleIds(0, 1, XLM), 302);
+    assert.equal(built.withdrawn, 1_000_000_000n);
   });
 });

@@ -84,7 +84,7 @@ const PoolCard = styled(Box)(({ theme }) => {
     display: "flex",
     flexDirection: "column",
     overflow: "hidden",
-    borderRadius: "1.25rem",
+    borderRadius: "0.875rem",
     backgroundColor: theme.palette.surfaceBg.section,
     border: `0.0625rem solid ${dark ? theme.palette.border.main1000 : theme.palette.border.main600}`,
   };
@@ -237,7 +237,7 @@ export default function Earn() {
         <Box
           sx={{
             backgroundColor: theme.palette.surfaceBg.section,
-            borderRadius: "1.500rem",
+            borderRadius: "0.875rem",
             padding: "1.25rem",
             overflow: "hidden",
             display: "flex",

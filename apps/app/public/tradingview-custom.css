@@ -56,12 +56,13 @@ body,
   font-family: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
 }
 
-/* Keep the plot pane positioned so the Seidar watermark sits centered behind the canvas. */
+/* Keep the plot pane positioned so the Seidar watermark sits centered as a lightweight GPU overlay,
+ * allowing TradingView's 2D canvases to remain 100% opaque (no alpha-blending crosshair lag). */
 .chart-gui-wrapper {
   position: relative;
 }
 
-.chart-gui-wrapper::before {
+.chart-gui-wrapper::after {
   content: "";
   position: absolute;
   top: 50%;
@@ -70,6 +71,7 @@ body,
   aspect-ratio: 134 / 32;
   transform: translate(-50%, -50%);
   background: url("/assets/seidarChartWatermark.svg") center / contain no-repeat;
-  opacity: 0.085;
+  opacity: 0.065;
   pointer-events: none;
+  z-index: 1;
 }

@@ -88,7 +88,8 @@ const compactUsd = (v: number) => {
   if (a >= 1e9) return `$${(v / 1e9).toFixed(1)}B`;
   if (a >= 1e6) return `$${(v / 1e6).toFixed(1)}M`;
   if (a >= 1e3) return `$${(v / 1e3).toFixed(1)}K`;
-  if (a >= 1) return `$${v.toFixed(a >= 100 ? 0 : 2)}`;
+  if (a >= 0.01) return `$${v.toFixed(a >= 100 ? 0 : 2)}`;
+  if (a === 0) return "$0.00";
   return `$${v.toPrecision(2)}`;
 };
 
@@ -456,7 +457,11 @@ export default function PortfolioBalance({ portfolio }: { portfolio: Portfolio }
   const [performerRange, setPerformerRange] = useState<Range>("1d");
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const activeRange = tab === "performer" ? performerRange : timelineRange;
-  const { series: timelineSeries, loading: seriesLoading } = usePortfolioSeries(portfolio.exposures, timelineRange);
+  const { series: timelineSeries, loading: seriesLoading } = usePortfolioSeries(
+    portfolio.exposures,
+    timelineRange,
+    portfolio.totals,
+  );
   const fallbackPerf = usePerformance(portfolio.exposures, activeRange, tab === "performer" ? "all" : view);
   const perf = useMemo(() => {
     if (tab !== "performer" && timelineSeries.length >= 2) {

@@ -18,7 +18,7 @@ import type { TxStep } from "@/lib/tx";
 export const Panel = styled(Box)(({ theme }) => ({
   backgroundColor: theme.palette.surfaceBg.section,
   border: `0.0625rem solid ${theme.palette.border.main1000}`,
-  borderRadius: "1.25rem",
+  borderRadius: "0.875rem",
   padding: "1.25rem",
   display: "flex",
   flexDirection: "column",

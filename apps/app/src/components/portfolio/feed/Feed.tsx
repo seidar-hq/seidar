@@ -8,18 +8,14 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
-import Collapse from "@mui/material/Collapse";
 import Menu from "@mui/material/Menu";
 import Typography from "@mui/material/Typography";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import FilterAltOutlinedIcon from "@mui/icons-material/FilterAltOutlined";
 import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
-import KeyboardArrowUpRoundedIcon from "@mui/icons-material/KeyboardArrowUpRounded";
 import LocalFireDepartmentRoundedIcon from "@mui/icons-material/LocalFireDepartmentRounded";
-import PushPinRoundedIcon from "@mui/icons-material/PushPinRounded";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import TrendingUpRoundedIcon from "@mui/icons-material/TrendingUpRounded";
-import VerifiedRoundedIcon from "@mui/icons-material/VerifiedRounded";
 import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import { WalletHoverCard } from "@/components/asset/WalletSummaryDrawer";
 import Shimmer from "@/components/common/Shimmer";
@@ -482,7 +478,7 @@ const FeedRow = memo(function FeedRow({
   if (it.kind === "depeg") {
     if (it.mode === "stable_peg") return null;
     return (
-      <Box component="a" href={it.pool ? `/earn/lending&borrow/view?protocol=blend&pool=${it.pool}` : `/asset?code=${it.code}`} sx={rowShellSx(fresh)}>
+      <Box component="a" href={it.pool ? `/earn/lending&borrow/view?protocol=blend&pool=${it.pool}` : `/token?token=${encodeURIComponent(it.code)}`} sx={rowShellSx(fresh)}>
         <RowHeader
           left={
             <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
@@ -713,7 +709,7 @@ const FeedRow = memo(function FeedRow({
     const code = it.kind === "spike" ? it.code : it.asset.code;
     const px = it.kind === "spike" ? it.price : it.asset.price;
     const mc = it.kind === "spike" ? it.marketCap : it.asset.marketCap;
-    const href = it.kind === "spike" ? `/asset?code=${encodeURIComponent(it.code)}${it.issuer ? `&issuer=${encodeURIComponent(it.issuer)}` : it.contract ? `&contract=${encodeURIComponent(it.contract)}` : ""}` : assetHref(it.asset);
+    const href = it.kind === "spike" ? assetHref({ code: it.code, issuer: it.issuer, contract: it.contract }) : assetHref(it.asset);
 
     return (
       <Box component="a" href={href} sx={rowShellSx(fresh)}>
@@ -751,45 +747,6 @@ const FeedRow = memo(function FeedRow({
 
   return null;
 });
-
-function Recap({ recap }: { recap: { date: Date; lines: string[] } }) {
-  const [open, setOpen] = useState(true);
-  const [more, setMore] = useState(false);
-  const shown = more ? recap.lines : recap.lines.slice(0, 3);
-  return (
-    <Box sx={{ px: "0.875rem", py: "0.75rem", borderBottom: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
-      <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-        <Box component="img" src="/assets/favicon.svg" alt="" sx={{ width: "2.125rem", height: "2.125rem", borderRadius: "50%", backgroundColor: "#1d1d1d", p: "0.35rem", boxSizing: "border-box" }} />
-        <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "common.black" }}>Seidar</Typography>
-        <VerifiedRoundedIcon sx={{ fontSize: "1rem", color: "primary.main" }} />
-        <ButtonBase onClick={() => setOpen((o) => !o)} sx={{ ml: "auto", gap: "0.25rem", px: "0.5rem", height: "1.625rem", borderRadius: "0.5rem", fontSize: "0.75rem", color: "grey.200", "&:hover": { color: "common.black", backgroundColor: "overlay.white08" } }}>
-          <PushPinRoundedIcon sx={{ fontSize: "0.875rem", transform: "rotate(30deg)" }} />
-          Pinned
-          {open ? <KeyboardArrowUpRoundedIcon sx={{ fontSize: "1rem" }} /> : <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1rem" }} />}
-        </ButtonBase>
-      </Box>
-      <Collapse in={open} timeout={240}>
-        <Box sx={{ mt: "0.5rem", ml: "2.625rem", borderRadius: "0.75rem", backgroundColor: "surfaceBg.softInset", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`, overflow: "hidden" }}>
-          <Typography sx={{ px: "0.75rem", py: "0.4375rem", fontSize: "0.75rem", fontWeight: 700, color: "common.black", borderBottom: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
-            Pulse · {recap.date.toLocaleDateString([], { month: "short", day: "numeric" })}
-          </Typography>
-          <Box component="ul" sx={{ m: 0, px: "0.75rem", py: "0.5rem", pl: "1.5rem", display: "grid", gap: "0.3125rem" }}>
-            {shown.map((l, i) => (
-              <Typography component="li" key={i} sx={{ fontSize: "0.8125rem", color: "grey.100", lineHeight: 1.4 }}>
-                {l}
-              </Typography>
-            ))}
-          </Box>
-          {recap.lines.length > 3 && (
-            <ButtonBase onClick={() => setMore((m) => !m)} sx={{ px: "0.75rem", pb: "0.5rem", fontSize: "0.75rem", color: "grey.200", "&:hover": { color: "common.black" } }}>
-              {more ? "Show less" : "Show more"}
-            </ButtonBase>
-          )}
-        </Box>
-      </Collapse>
-    </Box>
-  );
-}
 
 function readSet(): Set<FeedKind> {
   try {
@@ -863,7 +820,7 @@ export default function Feed() {
     return m;
   }, [assets]);
 
-  const { items, recap, loading, failed } = useFeed({ kinds, scope, watchTokens, watchWallets, followingAddresses });
+  const { items, loading, failed } = useFeed({ kinds, scope, watchTokens, watchWallets, followingAddresses });
 
   // WalletHoverCard shared state (one Popper card, triggered strictly on wallet name or avatar).
   const [hover, setHover] = useState<{ el: HTMLElement; address: string; label: string | null } | null>(null);
@@ -1069,7 +1026,6 @@ export default function Feed() {
         }}
         sx={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehaviorY: "contain", contain: "content", pb: "0.5rem", scrollbarWidth: "thin" }}
       >
-        {recap && scope !== "watching" && <Recap recap={recap} />}
         {loading && !items.length ? (
           <Box sx={{ p: "0.75rem", display: "grid", gap: "0.75rem" }}>
             {Array.from({ length: 7 }, (_, i) => (

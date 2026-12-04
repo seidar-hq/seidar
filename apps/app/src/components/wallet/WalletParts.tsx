@@ -6,6 +6,7 @@ import Tooltip from "@mui/material/Tooltip";
 import { styled, type Theme } from "@mui/material/styles";
 import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
 import { useAlerts } from "@/components/common/Alerts";
+import ProfileAvatar from "@/components/common/ProfileAvatar";
 import { STELLAR_LOGO, displayMeta, walletMeta, type WalletKind, type WalletPeer } from "@/lib/wallets";
 
 export const EXPLORER_ACCOUNT = (address: string) => `https://stellar.expert/explorer/public/account/${address}`;
@@ -67,6 +68,58 @@ export function WalletAvatar({
           sx={{ width: `max(0.625rem, calc(${size} * 0.28))`, height: `max(0.625rem, calc(${size} * 0.28))` }}
         />
       )}
+    </AvatarRoot>
+  );
+}
+
+/** User's profile picture with the connected wallet's logo pinned in the bottom-right corner. */
+export function UserWalletAvatar({
+  address,
+  avatar,
+  walletId,
+  peer,
+  size = "2rem",
+}: {
+  address: string;
+  avatar?: string | null;
+  walletId: WalletKind | null | undefined;
+  peer?: WalletPeer;
+  size?: string;
+}) {
+  const meta = displayMeta(walletId, peer);
+  const fallback = walletMeta(walletId)?.logo ?? "/assets/defaultWallet.svg";
+  const badgeSize = `max(0.9375rem, calc(${size} * 0.44))`;
+  return (
+    <AvatarRoot sx={{ width: size, height: size }}>
+      <ProfileAvatar address={address} src={avatar} size={size} />
+      <Box
+        sx={(t) => ({
+          position: "absolute",
+          right: "-0.1875rem",
+          bottom: "-0.1875rem",
+          width: badgeSize,
+          height: badgeSize,
+          borderRadius: "50%",
+          overflow: "hidden",
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: meta?.bg ?? t.palette.sidebar.black,
+          border: `0.125rem solid ${t.palette.sidebar.black}`,
+          boxSizing: "border-box",
+        })}
+      >
+        <Box
+          component="img"
+          src={meta?.logo ?? "/assets/defaultWallet.svg"}
+          alt={meta?.name ?? "Wallet"}
+          onError={(e) => {
+            const img = e.currentTarget as HTMLImageElement;
+            if (!img.src.endsWith(fallback)) img.src = fallback;
+          }}
+          sx={meta?.bleed ? { width: "100%", height: "100%", objectFit: "cover" } : { width: "70%", height: "70%", objectFit: "contain" }}
+        />
+      </Box>
     </AvatarRoot>
   );
 }

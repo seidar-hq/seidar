@@ -4,19 +4,16 @@ import { styled } from "@mui/material/styles";
 
 // Shared card shells used by the dashboard widgets.
 
-export const SectionCard = styled(Grid)(({ theme }) => {
-  const dark = theme.palette.mode === "dark";
-  return {
-    width: "100%",
-    backgroundColor: theme.palette.surfaceBg.section,
-    border: `0.0625rem solid ${theme.palette.border.main1000}`,
-    borderRadius: dark ? "1.25rem" : "1.5rem",
-    padding: "1rem",
-    display: "flex",
-    flexDirection: "column",
-    gap: "1rem",
-  };
-});
+export const SectionCard = styled(Grid)(({ theme }) => ({
+  width: "100%",
+  backgroundColor: theme.palette.surfaceBg.section,
+  border: `0.0625rem solid ${theme.palette.border.main1000}`,
+  borderRadius: "0.875rem",
+  padding: "1rem",
+  display: "flex",
+  flexDirection: "column",
+  gap: "1rem",
+}));
 
 export const InsetCard = styled(Box)(({ theme }) => {
   const dark = theme.palette.mode === "dark";
@@ -100,7 +97,7 @@ export const KpiFooterRow = styled(Box)({
 export const PlainCard = styled(Grid)(({ theme }) => ({
   backgroundColor: theme.palette.surfaceBg.section,
   border: `0.0625rem solid ${theme.palette.border.main1000}`,
-  borderRadius: "1.5rem",
+  borderRadius: "0.875rem",
 }));
 
 // Hairline border for the dashboard's portfolio cards (solid; it used to fade out towards the bottom).

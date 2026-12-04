@@ -307,8 +307,8 @@ export default function ActionCard({
         ...(docked
           ? { px: "1.25rem", pb: "calc(1.25rem + env(safe-area-inset-bottom))" }
           : {
-              borderRadius: "1.25rem",
-              border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
+              borderRadius: "0.875rem",
+              border: (t) => `0.0625rem solid ${t.palette.border.main1000}`,
               backgroundColor: "surfaceBg.section",
               padding: "1.25rem",
             }),

@@ -13,6 +13,7 @@ import MenuItem from "@mui/material/MenuItem";
 import Toolbar from "@mui/material/Toolbar";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import useMediaQuery from "@mui/material/useMediaQuery";
 import { styled, useTheme, type SxProps, type Theme } from "@mui/material/styles";
 import type { SvgIconComponent } from "@mui/icons-material";
 import FeedbackOutlinedIcon from "@mui/icons-material/FeedbackOutlined";
@@ -26,12 +27,14 @@ import { AUTOMATIONS_ENABLED, DISCOVER_ENABLED, EXPLORE_ENABLED } from "@/lib/fe
 import TravelExploreOutlinedIcon from "@mui/icons-material/TravelExploreOutlined";
 import AutoModeOutlinedIcon from "@mui/icons-material/AutoModeOutlined";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
+import SettingsModal from "@/components/settings/SettingsModal";
 import HeaderWallet from "@/components/wallet/HeaderWallet";
 import { DerivativesDropdownIcon, PredictDropdownIcon, SearchIcon, SwapDropdownIcon } from "@/components/icons/HeaderIcons";
 import { useThemeMode } from "@/theme/ThemeModeContext";
 import NotificationButton from "./NotificationButton";
 import FeedbackDialog from "./FeedbackDialog";
 import SearchDialog from "./SearchDialog";
+import { SEARCH_TOPICS, useTypewriter } from "./useTypewriter";
 
 const Root = styled(AppBar)(({ theme }) => ({
   position: "fixed",
@@ -172,18 +175,6 @@ const SearchTrigger = styled(ButtonBase)(({ theme }) => {
   };
 });
 
-const SEARCH_TOPICS = [
-  "tokens",
-  "perps",
-  "traders",
-  "predictions",
-  "lending markets",
-  "vaults",
-  "anything",
-  "everything",
-] as const;
-const SEARCH_SLIDES = [...SEARCH_TOPICS, SEARCH_TOPICS[0]] as const;
-
 const MobileMenuButton = styled(IconButton)(({ theme }) => ({
   display: "none",
   color: theme.palette.sidebar.heading,
@@ -281,8 +272,27 @@ const menuPaperSx = (theme: Theme, minWidth: string) => ({
 
 type HoverTimer = React.MutableRefObject<ReturnType<typeof setTimeout> | null>;
 
+function TypedSearchQuery({ active }: { active: boolean }) {
+  const typed = useTypewriter(SEARCH_TOPICS, active);
+  return (
+    <Typography
+      noWrap
+      sx={{
+        lineHeight: "1.5rem",
+        fontSize: "0.875rem",
+        fontWeight: 500,
+        color: "sidebar.heading",
+        textAlign: "left",
+      }}
+    >
+      {typed}
+    </Typography>
+  );
+}
+
 export default function Header() {
   const theme = useTheme();
+  const isDesktop = useMediaQuery(theme.breakpoints.up("md"));
   const router = useRouter();
   const pathname = usePathname();
   const { isDarkMode } = useThemeMode();
@@ -292,6 +302,7 @@ export default function Header() {
   const [tradeAnchor, setTradeAnchor] = useState<HTMLElement | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const earnTimer: HoverTimer = useRef(null);
   const tradeTimer: HoverTimer = useRef(null);
@@ -309,8 +320,8 @@ export default function Header() {
 
   const isActive = useCallback(
     (value: string) => {
-      // Home owns the asset pages it links to; Portfolio also answers its old /dashboard path.
-      // Token pages (/asset) are their own page: no nav item lights up for them.
+      // Home owns the token pages it links to; Portfolio also answers its old /dashboard path.
+      // Token pages (/token) are their own page: no nav item lights up for them.
       if (value === "/") return pathname === "/";
       if (value === "/portfolio")
         return pathname.startsWith("/portfolio") || pathname.startsWith("/dashboard") || pathname === "/";
@@ -531,52 +542,31 @@ export default function Header() {
               <Box
                 aria-hidden
                 sx={{
-                  position: "relative",
-                  height: "1.5rem",
+                  display: "inline-flex",
+                  alignItems: "center",
                   flex: 1,
                   minWidth: 0,
+                  height: "1.5rem",
                   overflow: "hidden",
-                  maskImage: "linear-gradient(to bottom, transparent 0%, #000 18%, #000 82%, transparent 100%)",
-                  WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, #000 18%, #000 82%, transparent 100%)",
                 }}
               >
+                <TypedSearchQuery active={!searchOpen} />
                 <Box
+                  component="span"
                   sx={{
-                    display: "flex",
-                    flexDirection: "column",
-                    "@keyframes seidarSearchRoll": {
-                      "0%, 9.5%": { transform: "translate3d(0, 0, 0)" },
-                      "12.5%, 22%": { transform: "translate3d(0, -1.5rem, 0)" },
-                      "25%, 34.5%": { transform: "translate3d(0, -3rem, 0)" },
-                      "37.5%, 47%": { transform: "translate3d(0, -4.5rem, 0)" },
-                      "50%, 59.5%": { transform: "translate3d(0, -6rem, 0)" },
-                      "62.5%, 72%": { transform: "translate3d(0, -7.5rem, 0)" },
-                      "75%, 84.5%": { transform: "translate3d(0, -9rem, 0)" },
-                      "87.5%, 97%": { transform: "translate3d(0, -10.5rem, 0)" },
-                      "100%": { transform: "translate3d(0, -12rem, 0)" },
+                    width: "0.09375rem",
+                    height: "0.9375rem",
+                    ml: "0.125rem",
+                    backgroundColor: "sidebar.heading",
+                    flexShrink: 0,
+                    "@keyframes seidarCaret": {
+                      "0%, 49%": { opacity: 1 },
+                      "50%, 100%": { opacity: 0 },
                     },
-                    animation: "seidarSearchRoll 22.4s cubic-bezier(0.22, 1, 0.36, 1) infinite",
-                    willChange: "transform",
+                    animation: "seidarCaret 1s steps(1) infinite",
                     "@media (prefers-reduced-motion: reduce)": { animation: "none" },
                   }}
-                >
-                  {SEARCH_SLIDES.map((topic, idx) => (
-                    <Typography
-                      key={`${topic}-${idx}`}
-                      noWrap
-                      sx={{
-                        height: "1.5rem",
-                        lineHeight: "1.5rem",
-                        fontSize: "0.875rem",
-                        fontWeight: 500,
-                        color: "sidebar.heading",
-                        textAlign: "left",
-                      }}
-                    >
-                      {topic}
-                    </Typography>
-                  ))}
-                </Box>
+                />
               </Box>
             </Box>
           </SearchTrigger>
@@ -589,9 +579,12 @@ export default function Header() {
           <Tooltip title="Settings" arrow placement="bottom">
             <CircleIconButton
               aria-label="Settings"
-              onClick={() => navigate("/settings")}
+              onClick={() => {
+                if (isDesktop) setSettingsOpen(true);
+                else navigate("/settings");
+              }}
               sx={
-                isActive("/settings")
+                settingsOpen || isActive("/settings")
                   ? {
                       backgroundColor: theme.palette.sidebar.primary,
                       color: theme.palette.sidebar.white,
@@ -651,8 +644,16 @@ export default function Header() {
         </MobileDrawerList>
       </Drawer>
 
-      <SearchDialog open={searchOpen} handleClose={() => setSearchOpen(false)} />
+      <SearchDialog
+        open={searchOpen}
+        handleClose={() => setSearchOpen(false)}
+        onOpenSettings={() => {
+          if (isDesktop) setSettingsOpen(true);
+          else navigate("/settings");
+        }}
+      />
       <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
+      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </>
   );
 }

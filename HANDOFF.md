@@ -120,9 +120,7 @@ they disagree with §0, §0 wins.
 - **2026-11-15 work (search, public profiles, owner-only Following, DiceBear defaults, right
   column, share sheet, navbar scroll fix) is uncommitted; no new commits were made.**
 
-The owner said: **don't push or deploy yet.** When they say go: push `main`, deploy the API, then the
-app — from a clean worktree (memory `deploy-from-clean-tree`), because the uncommitted work below is
-in the same files.
+*(Policy updated 2026-12-04: always commit completed work and push to `origin/main`, but do **not** deploy live to Cloudflare Pages/Workers or mainnet until the owner explicitly says we are ready.)*
 
 ### Uncommitted work in the tree (each awaiting the owner)
 1. **Portfolio redesign** (`components/portfolio/*`): the action card (Swap / Send / Receive + **Tokens**
@@ -236,8 +234,8 @@ history; backend separated from the frontend like real_seidar.
 
 ## 3. Owner rules (non-negotiable)
 
-1. **Always commit completed work locally; push and deploy only when the owner asks** (updated 2026-11-19).
-   End commit messages with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Message style: `area: summary`.
+1. **Always commit completed work and push it to `origin/main`; never deploy live until the owner explicitly says we are ready** (updated 2026-12-04).
+   Do not run `wrangler deploy`, `wrangler pages deploy`, or mainnet contract deploys unless the owner asks to deploy. Message style: `area: summary`.
 2. **No "Cropr" text anywhere.** Everything is Seidar.
 3. **Stellar mainnet only. Dark theme only.** No chain pickers, no theme toggle, no testnet UI.
 4. **Give straight answers** when something isn't done or doesn't work. Report gaps as

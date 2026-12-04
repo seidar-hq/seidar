@@ -3,10 +3,10 @@
 import { Suspense, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import Box from "@mui/material/Box";
-import Skeleton from "@/components/common/Skeleton";
 import { styled } from "@mui/material/styles";
 import Footer from "./Footer";
 import Header from "./Header";
+import { PageLoadingSkeleton } from "./PageSkeletons";
 import SmoothScroll from "./SmoothScroll";
 import VersionBanner from "./VersionBanner";
 import { useWallet } from "@/wallet/WalletContext";
@@ -19,26 +19,6 @@ const AppRoot = styled(Box)(({ theme }) => ({
   [theme.breakpoints.down("sm")]: { padding: "5.5rem 0.75rem 0.75rem 0.75rem" },
   backgroundColor: theme.palette.surfaceBg.main,
 }));
-
-function AppLoading() {
-  return (
-    <Box
-      aria-label="Loading wallet session"
-      sx={{
-        display: "grid",
-        gap: "1rem",
-        alignItems: "start",
-        gridTemplateColumns: { xs: "1fr", md: "minmax(12.5rem, 1fr) 27.375rem" },
-      }}
-    >
-      <Box sx={{ display: "grid", gap: "1rem" }}>
-        <Skeleton variant="rounded" height="11rem" sx={{ borderRadius: "1rem" }} />
-        <Skeleton variant="rounded" height="22rem" sx={{ borderRadius: "1rem" }} />
-      </Box>
-      <Skeleton variant="rounded" height="38.5rem" sx={{ borderRadius: "1rem" }} />
-    </Box>
-  );
-}
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const { ready } = useWallet();
@@ -69,7 +49,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <Header />
         </Suspense>
         <Box component="main" sx={{ flexGrow: 1, width: "100%", backgroundColor: "transparent", display: "flex" }}>
-          <Box sx={{ flex: 1, minWidth: 0 }}>{ready ? children : <AppLoading />}</Box>
+          <Box sx={{ flex: 1, minWidth: 0 }}>{ready ? children : <PageLoadingSkeleton pathname={pathname} />}</Box>
         </Box>
         <Footer />
       </Box>

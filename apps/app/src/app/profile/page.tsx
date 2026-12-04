@@ -6,6 +6,7 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import { useSearchParams } from "next/navigation";
+import { PortfolioPageSkeleton } from "@/components/layout/PageSkeletons";
 import PublicProfile from "@/components/portfolio/PublicProfile";
 
 // /profile?address=G…: the public, read-only profile and portfolio of any wallet. Static export:
@@ -29,7 +30,7 @@ function Profile() {
 
 export default function Page() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<PortfolioPageSkeleton />}>
       <Profile />
     </Suspense>
   );

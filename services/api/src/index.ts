@@ -740,6 +740,10 @@ app.post("/bridge/deposit", async (c) => {
   const { bridgeDeposit } = await import("./bridge.js");
   return c.json(await bridgeDeposit(await c.req.json().catch(() => ({}))));
 });
+app.post("/bridge/out/agg-build", async (c) => {
+  const { bridgeOutBuild } = await import("./bridge.js");
+  return c.json(await bridgeOutBuild(await c.req.json().catch(() => ({}))));
+});
 app.post("/bridge/submit", async (c) => {
   const { bridgeSubmit } = await import("./bridge.js");
   return c.json(await bridgeSubmit(await c.req.json().catch(() => ({}))).catch(() => ({ ok: true })));
@@ -890,14 +894,15 @@ app.get("/predict/markets", async (c) => {
   try {
     const r = await listPredictMarkets({
       category: c.req.query("category"),
+      tag: c.req.query("tag"),
       q: c.req.query("q"),
       sort: c.req.query("sort") as "volume24hr" | "volume" | "liquidity" | "endDate" | undefined,
-      limit: Number(c.req.query("limit")) || 24,
+      limit: Number(c.req.query("limit")) || 36,
       offset: Number(c.req.query("offset")) || 0,
     });
     return c.json(r);
   } catch (e) {
-    return c.json({ ok: false, events: [], error: e instanceof Error ? e.message : String(e) });
+    return c.json({ ok: false, events: [], hasMore: false, nextOffset: 0, error: e instanceof Error ? e.message : String(e) });
   }
 });
 app.get("/predict/fast", async (c) => {
@@ -939,6 +944,45 @@ app.get("/predict/history", async (c) => {
     return c.json(await getPredictHistory(tokenId, interval));
   } catch (e) {
     return c.json({ ok: false, history: [], error: e instanceof Error ? e.message : String(e) });
+  }
+});
+app.get("/predict/histories", async (c) => {
+  const raw = c.req.query("tokenIds") ?? "";
+  const tokenIds = raw.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 6);
+  if (tokenIds.length === 0) return c.json({ ok: false, error: "tokenIds required" }, 400);
+  const interval = (c.req.query("interval") ?? "1d") as "1h" | "6h" | "1d" | "1w" | "1m" | "max";
+  const { getPredictHistories } = await import("./predict/polymarket.js");
+  try {
+    return c.json(await getPredictHistories(tokenIds, interval));
+  } catch (e) {
+    return c.json({ ok: false, histories: {}, error: e instanceof Error ? e.message : String(e) });
+  }
+});
+app.get("/predict/crypto-live", async (c) => {
+  const asset = (c.req.query("asset") ?? "").trim().toUpperCase();
+  const startTime = Number(c.req.query("startTime"));
+  const intervalSec = Number(c.req.query("intervalSec")) || 300;
+  if (!asset || !Number.isFinite(startTime) || startTime <= 0) {
+    return c.json({ ok: false, error: "asset and startTime required" }, 400);
+  }
+  const { getFastCryptoLive } = await import("./predict/polymarket.js");
+  try {
+    return c.json(await getFastCryptoLive({ asset, startTime, intervalSec }));
+  } catch (e) {
+    return c.json({ ok: false, error: e instanceof Error ? e.message : String(e) });
+  }
+});
+app.get("/predict/crypto-chart", async (c) => {
+  const asset = (c.req.query("asset") ?? "").trim().toUpperCase();
+  const range = (c.req.query("range") ?? "1m") as "1h" | "6h" | "1d" | "1w" | "1m" | "max";
+  if (!asset) {
+    return c.json({ ok: false, error: "asset required" }, 400);
+  }
+  const { getCryptoSpotChart } = await import("./predict/polymarket.js");
+  try {
+    return c.json(await getCryptoSpotChart({ asset, range }));
+  } catch (e) {
+    return c.json({ ok: false, error: e instanceof Error ? e.message : String(e) });
   }
 });
 app.get("/predict/portfolio", async (c) => {

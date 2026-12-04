@@ -21,7 +21,6 @@ import { PoolContract, RequestType } from "@blend-capital/blend-sdk";
 import { isTestnet, networkPassphrase } from "./net.js";
 import { sorobanView } from "./rpc.js";
 import { invokeFor } from "./invoke.js";
-import { routeUsesCurve } from "./xoxno-route.js";
 
 /** Build for the position owner (wallet, or smart account via `signer`). */
 const invokeAs = (from: string, signer: string | undefined, op: unknown) => invokeFor({ from, signer, op });
@@ -463,10 +462,8 @@ export async function buildXoxnoMultiply(body: {
     type Q = { amountOut?: string; amountOutMin?: string; priceImpact?: number; routeXdr?: string };
     class Refused extends Error {}
 
-    // Quote, check health and build (the build simulates). `maxSplits: 1` asks XOXNO's router for a
-    // single route: its split routes can include a leg its own strategy router then rejects on chain
-    // (seen 2026-11-01: small USDT0 -> USDC routes with a 5% Curve slice fail with #13 inside
-    // execute_strategy, while the Sushi-only route for the same amount opens fine).
+    // Quote, check health and build (the build simulates). Falls back to `maxSplits: 1` if a multi-split
+    // route ever fails simulation inside `execute_strategy`.
     const attempt = async (maxSplits?: number) => {
       const quote = await lend.getStellarAggregatorQuote(
         { from: debt, to: collateral, amountIn: debtAmount, slippage: slippageBps / 10_000, platform: "aggregator", ...(maxSplits ? { maxSplits } : {}) } as never,
@@ -474,8 +471,6 @@ export async function buildXoxnoMultiply(body: {
       );
       const q = quote as unknown as Q;
       if (!q.routeXdr || !q.amountOutMin) throw new Refused("No swap route between these assets right now. Try a smaller amount.");
-      if (await routeUsesCurve(q.routeXdr))
-        throw new Refused("XOXNO's router is rejecting Curve routes right now (error #13). Try again later.");
       // Health right after opening, at the route's minimum output (the worst case the chain accepts).
       const collUsd = (units(deposit, c.decimals) + units(q.amountOutMin, c.decimals)) * c.priceUsd!;
       const health = ((cs.ltvBps / 10_000) * collUsd) / debtUsd;

@@ -104,7 +104,7 @@ type LpResp = {
   }[];
 };
 
-type TokenList = { tokens?: { code: string; contract: string; issuer: string | null; decimals?: number; name?: string | null; icon?: string | null }[] };
+type TokenList = { tokens?: { code: string; contract: string; issuer: string | null; decimals?: number; name?: string | null; icon?: string | null; price?: number | null }[] };
 
 const POSITIONS_TTL = 120_000;
 
@@ -262,7 +262,7 @@ export function usePortfolio(addresses?: string[]) {
   const borrowedUsd = derived.borrowed.reduce((s, r) => s + r.usd, 0);
   const predictUsd = DEMO
     ? 0
-    : portfolioAddresses.reduce((s, a) => s + (predict.byAddress[`predict:acct:${a}`]?.totals.totalEquityUsd ?? 0), 0);
+    : portfolioAddresses.reduce((s, a) => s + (predict.byAddress[`predict:acct:${a}`]?.totals?.totalEquityUsd ?? 0), 0);
   const positionsUsd = suppliedUsd + vaultsUsd + predictUsd - borrowedUsd;
 
   // Net exposure per asset: what moves the portfolio when that asset's price moves.

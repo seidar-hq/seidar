@@ -62,7 +62,7 @@ const Layout = styled(Box)({
 const Main = styled(PlainCard)({ display: "flex", flexDirection: "column", gap: "1.75rem", padding: "1.5rem", minWidth: 0 });
 
 const Panel = styled(Box)(({ theme }) => ({
-  borderRadius: "1.25rem",
+  borderRadius: "0.875rem",
   border: `0.0625rem solid ${theme.palette.overlay.white08}`,
   backgroundColor: theme.palette.grey[400],
   padding: "1.25rem",

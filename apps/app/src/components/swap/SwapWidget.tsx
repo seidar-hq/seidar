@@ -8,12 +8,15 @@ import CircularProgress from "@mui/material/CircularProgress";
 import Collapse from "@mui/material/Collapse";
 import IconButton from "@mui/material/IconButton";
 import InputBase from "@mui/material/InputBase";
+import Popover from "@mui/material/Popover";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { styled } from "@mui/material/styles";
+import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import KeyboardArrowDown from "@mui/icons-material/KeyboardArrowDown";
 import SwapVertRoundedIcon from "@mui/icons-material/SwapVertRounded";
+import { DialogCloseButton, MODAL } from "@/components/common/GlassDialog";
 import Tabs from "@/components/common/Tabs";
 import TokenLogo from "@/components/common/TokenLogo";
 import Shimmer from "@/components/common/Shimmer";
@@ -31,7 +34,11 @@ import TokenSelectDialog, { type SwapToken } from "./TokenSelectDialog";
 import { useSwapTokens } from "./useSwapTokens";
 import { ReceiveFlow, SendFlow } from "./TransferFlows";
 import InsightsTab from "./InsightsTab";
+import type { LimitStrategy } from "@/components/automations/plans";
+import SwapOrderAutomations from "./SwapOrderAutomations";
+import SwapOrderModeTabs, { type SwapOrderMode } from "./SwapOrderModeTabs";
 import { fromBase, useSwapQuote, useTrustline } from "./useSwapQuote";
+import type { TvOrderLine } from "@/components/trade/perps/PerpsChart";
 
 // ---------- DEX venues (swaps always route across all of them: Auto) ----------
 
@@ -105,10 +112,6 @@ const SmallPill = styled(ButtonBase)(({ theme }) => ({
 }));
 
 const FlipButton = styled(IconButton)(({ theme }) => ({
-  position: "absolute",
-  top: "50%",
-  left: "50%",
-  transform: "translate(-50%, -50%)",
   width: "2.75rem",
   height: "2.75rem",
   zIndex: 1,
@@ -117,6 +120,18 @@ const FlipButton = styled(IconButton)(({ theme }) => ({
   border: `0.25rem solid ${theme.palette.surfaceBg.section}`,
   "&:hover": { backgroundColor: theme.palette.sidebar.primary, opacity: 0.9 },
 }));
+
+function WalletGlyph() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: "block", flexShrink: 0 }}>
+      <path d="M18 4.5H5.5a2 2 0 0 0 0 4h13a2.5 2.5 0 0 1 2.5 2.5v6.5a2.5 2.5 0 0 1-2.5 2.5H6a2.5 2.5 0 0 1-2.5-2.5V6.5" />
+      <circle cx="16.75" cy="14" r="1.4" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+const spendableMax = (t: SwapToken | null) =>
+  !t ? 0 : Math.max(0, Number((t.balance - (t.code === "XLM" && !t.issuer ? 2 : 0)).toFixed(7)));
 
 const SlippageBox = styled(Box)(({ theme }) => ({
   display: "flex",
@@ -185,6 +200,11 @@ function usePrices(codes: string[]) {
 // ---------- Swap ----------
 
 export type PairListener = (from: SwapToken | null, to: SwapToken | null) => void;
+export type SwapChartOverlay = {
+  liveRate?: number | null;
+  orderLines: TvOrderLine[];
+};
+export type ChartOverlayListener = (overlay: SwapChartOverlay) => void;
 
 /** The active wallet's balances are still loading, or updating after a transaction. */
 function useBalanceBusy() {
@@ -194,26 +214,26 @@ function useBalanceBusy() {
   return !!address && ((byAddress[address]?.loading ?? true) || refreshing);
 }
 
-function SwapPanel({ tokens, onPairChange }: { tokens: SwapToken[]; onPairChange?: PairListener }) {
-  const balBusy = useBalanceBusy();
-  const { activeWallet } = useWallet();
-  const tx = useTxRunner();
+const CHART_STABLES = new Set(["USDC", "EURC", "PYUSD", "USDT0", "USDGLO"]);
+
+/** Keep volatile/stable pairs oriented as BASE/STABLE (e.g. XLM/USDC) so switching Market/Limit/DCA or Buy/Sell never reloads or inverts the chart. */
+function canonicalChartPair(from: SwapToken | null, to: SwapToken | null): { base: SwapToken | null; quote: SwapToken | null } {
+  if (!from || !to) return { base: from, quote: to };
+  const fromStable = CHART_STABLES.has(from.code.toUpperCase());
+  const toStable = CHART_STABLES.has(to.code.toUpperCase());
+  if (fromStable && !toStable) return { base: to, quote: from };
+  return { base: from, quote: to };
+}
+
+function useSharedPairState(tokens: SwapToken[]) {
   const [fromC, setFromC] = useState<string | null>(null);
   const [toC, setToC] = useState<string | null>(null);
-  const [amount, setAmount] = useState("");
-  const [slippage, setSlippage] = useState("0.5");
-  const [picker, setPicker] = useState<"from" | "to" | null>(null);
-  const [details, setDetails] = useState(false);
-  const [addingTrust, setAddingTrust] = useState(false);
 
-  // Default pair once the catalogue loads: XLM -> USDC, or XLM / USDC -> the token in ?buy=CODE:ISSUER
-  // (Home's Swap buttons) when the catalogue has it.
   useEffect(() => {
     if (!tokens.length || fromC) return;
     const xlm = tokens.find((t) => t.code === "XLM" && !t.issuer)?.contract ?? null;
     const usdc = tokens.find((t) => t.code === "USDC" && t.issuer?.startsWith("GA5ZSE"))?.contract ?? null;
     const [code, issuer] = (new URLSearchParams(window.location.search).get("buy") ?? "").split(":");
-    // CODE:ISSUER (classic), CODE:CONTRACT (Soroban-only) or XLM.
     const buy = code
       ? tokens.find((t) => (issuer?.startsWith("C") ? t.contract === issuer : t.code === code && (t.issuer ?? null) === (issuer || null)))?.contract
       : undefined;
@@ -223,15 +243,85 @@ function SwapPanel({ tokens, onPairChange }: { tokens: SwapToken[]; onPairChange
 
   const from = tokens.find((t) => t.contract === fromC) ?? null;
   const to = tokens.find((t) => t.contract === toC) ?? null;
+  const chartPair = canonicalChartPair(from, to);
+
+  return { fromC, toC, setFromC, setToC, from, to, chartPair };
+}
+
+function SwapPanel({
+  tokens,
+  fromC: controlledFromC,
+  toC: controlledToC,
+  setFromC: controlledSetFromC,
+  setToC: controlledSetToC,
+  chartBaseContract,
+  onPairChange,
+  onChartOverlayChange,
+}: {
+  tokens: SwapToken[];
+  fromC?: string | null;
+  toC?: string | null;
+  setFromC?: (c: string | null) => void;
+  setToC?: (c: string | null) => void;
+  chartBaseContract?: string | null;
+  onPairChange?: PairListener;
+  onChartOverlayChange?: ChartOverlayListener;
+}) {
+  const balBusy = useBalanceBusy();
+  const { activeWallet } = useWallet();
+  const tx = useTxRunner();
+  const [localFromC, setLocalFromC] = useState<string | null>(null);
+  const [localToC, setLocalToC] = useState<string | null>(null);
+  const isControlled = controlledSetFromC !== undefined && controlledSetToC !== undefined;
+  const fromC = isControlled ? (controlledFromC ?? null) : localFromC;
+  const toC = isControlled ? (controlledToC ?? null) : localToC;
+  const setFromC = isControlled ? controlledSetFromC : setLocalFromC;
+  const setToC = isControlled ? controlledSetToC : setLocalToC;
+  const [amount, setAmount] = useState("");
+  const [inputDenom, setInputDenom] = useState<"token" | "usd">("token");
+  const [pctAnchor, setPctAnchor] = useState<HTMLElement | null>(null);
+  const [customPct, setCustomPct] = useState("");
+  const [slippage, setSlippage] = useState("0.5");
+  const [picker, setPicker] = useState<"from" | "to" | null>(null);
+  const [details, setDetails] = useState(false);
+  const [addingTrust, setAddingTrust] = useState(false);
+
+  // Default pair once the catalogue loads (only when used standalone/uncontrolled).
+  useEffect(() => {
+    if (isControlled || !tokens.length || fromC) return;
+    const xlm = tokens.find((t) => t.code === "XLM" && !t.issuer)?.contract ?? null;
+    const usdc = tokens.find((t) => t.code === "USDC" && t.issuer?.startsWith("GA5ZSE"))?.contract ?? null;
+    const [code, issuer] = (new URLSearchParams(window.location.search).get("buy") ?? "").split(":");
+    const buy = code
+      ? tokens.find((t) => (issuer?.startsWith("C") ? t.contract === issuer : t.code === code && (t.issuer ?? null) === (issuer || null)))?.contract
+      : undefined;
+    setFromC(buy && buy === xlm ? usdc : xlm);
+    setToC(buy ?? usdc);
+  }, [isControlled, tokens, fromC, setFromC, setToC]);
+
+  const from = tokens.find((t) => t.contract === fromC) ?? null;
+  const to = tokens.find((t) => t.contract === toC) ?? null;
   const prices = usePrices([from?.code, to?.code].filter(Boolean) as string[]);
   useEffect(() => {
-    onPairChange?.(from, to);
+    if (isControlled || !from || !to) return;
+    const cp = canonicalChartPair(from, to);
+    onPairChange?.(cp.base, cp.quote);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from?.contract, to?.contract]);
+  }, [isControlled, from?.contract, to?.contract]);
   const slipNum = Number(slippage);
   const slipBad = !(slipNum > 0 && slipNum < 100);
-  const base = from && cleanAmount(amount) ? toBase(cleanAmount(amount)!, from.decimals) : null;
-  const insufficient = !!from && !!cleanAmount(amount) && Number(amount) > from.balance;
+  const pxIn = from ? (prices[from.code] ?? prices[from.code.toUpperCase()] ?? from.price) : null;
+  const pxOut = to ? (prices[to.code] ?? prices[to.code.toUpperCase()] ?? to.price) : null;
+  const rawInputNum = Number(amount || 0);
+  const fromAmtNum = inputDenom === "usd" && pxIn && pxIn > 0 ? rawInputNum / pxIn : rawInputNum;
+  const tokenAmountStr =
+    inputDenom === "usd" && pxIn && pxIn > 0
+      ? fromAmtNum > 0 && from
+        ? String(Number(fromAmtNum.toFixed(from.decimals)))
+        : ""
+      : amount;
+  const base = from && cleanAmount(tokenAmountStr) ? toBase(cleanAmount(tokenAmountStr)!, from.decimals) : null;
+  const insufficient = !!from && !!cleanAmount(tokenAmountStr) && fromAmtNum > from.balance;
 
   // Receiving a classic asset needs a trustline on this wallet. XLM and
   // Soroban-only tokens have no issuer, so they never need one.
@@ -241,12 +331,9 @@ function SwapPanel({ tokens, onPairChange }: { tokens: SwapToken[]; onPairChange
 
   const outAmount = quote && to ? fromBase(quote.amountOut, to.decimals) : 0;
   const minOut = quote && to ? fromBase(quote.otherAmountThreshold, to.decimals) : 0;
-  const rate = quote && from && to && Number(amount) > 0 ? outAmount / Number(amount) : 0;
+  const rate = quote && from && to && fromAmtNum > 0 ? outAmount / fromAmtNum : 0;
   const impact = quote?.priceImpactPct != null ? Number(quote.priceImpactPct) : null;
   const venues = [...new Set((quote?.routePlan ?? []).map((r) => r.swapInfo?.protocol).filter(Boolean) as string[])];
-  const pxIn = from ? (prices[from.code] ?? prices[from.code.toUpperCase()] ?? from.price) : null;
-  const pxOut = to ? (prices[to.code] ?? prices[to.code.toUpperCase()] ?? to.price) : null;
-  const fromAmtNum = Number(amount || 0);
   const fromUsdVal =
     pxIn != null
       ? fromAmtNum * pxIn
@@ -259,18 +346,109 @@ function SwapPanel({ tokens, onPairChange }: { tokens: SwapToken[]; onPairChange
       : outAmount > 0 && typeof quote?.amountOutUsd === "number" && quote.amountOutUsd > 0
         ? quote.amountOutUsd
         : null;
-  const fromUsdText = fromAmtNum > 0 ? (fromUsdVal != null ? `≈${formatUsd(fromUsdVal)}` : "—") : `≈${formatUsd(0)}`;
-  const toUsdText = outAmount > 0 ? (toUsdVal != null ? `≈${formatUsd(toUsdVal)}` : "—") : `≈${formatUsd(0)}`;
+  const fromUsdText = fromAmtNum > 0 ? (fromUsdVal != null ? `≈ ${formatUsd(fromUsdVal)}` : "—") : `≈ ${formatUsd(0)}`;
+  const toUsdText = outAmount > 0 ? (toUsdVal != null ? `≈ ${formatUsd(toUsdVal)}` : "—") : `≈ ${formatUsd(0)}`;
+  const spotRate = pxIn && pxOut && pxOut > 0 ? pxIn / pxOut : null;
+
+  useEffect(() => {
+    if (!onChartOverlayChange) return;
+    const lines: TvOrderLine[] = [];
+    const execRate = rate > 0 ? rate : spotRate;
+    const invertedChart = Boolean(chartBaseContract && from && chartBaseContract !== from.contract);
+    const chartExec = execRate && execRate > 0 ? (invertedChart ? 1 / execRate : execRate) : null;
+    if (from && to && fromAmtNum > 0 && chartExec && chartExec > 0) {
+      if (!invertedChart) {
+        const qty = `${formatAmount(fromAmtNum, fromAmtNum < 1 ? 4 : 2)} ${from.code}`;
+        lines.push({
+          id: "market-exec",
+          price: chartExec,
+          text: "Market Sell",
+          quantity: qty,
+          color: "#6C8CFF",
+          lineStyle: 0,
+        });
+        const floorRate =
+          minOut > 0 && fromAmtNum > 0
+            ? minOut / fromAmtNum
+            : !slipBad
+              ? chartExec * (1 - slipNum / 100)
+              : 0;
+        if (floorRate > 0 && Math.abs(floorRate - chartExec) / chartExec > 0.0001) {
+          lines.push({
+            id: "market-min-fill",
+            price: floorRate,
+            text: `Min Fill (-${slippage}%)`,
+            quantity: minOut > 0 ? `${formatAmount(minOut, minOut < 1 ? 4 : 2)} ${to.code}` : undefined,
+            color: "#F59E0B",
+            lineStyle: 2,
+          });
+        }
+      } else {
+        const qty =
+          outAmount > 0
+            ? `${formatAmount(outAmount, outAmount < 1 ? 4 : 2)} ${to.code}`
+            : `${formatAmount(fromAmtNum, fromAmtNum < 1 ? 4 : 2)} ${from.code}`;
+        lines.push({
+          id: "market-exec",
+          price: chartExec,
+          text: "Market Buy",
+          quantity: qty,
+          color: "#22C55E",
+          lineStyle: 0,
+        });
+        const maxFillRate =
+          minOut > 0 && fromAmtNum > 0
+            ? fromAmtNum / minOut
+            : !slipBad
+              ? chartExec * (1 + slipNum / 100)
+              : 0;
+        if (maxFillRate > 0 && Math.abs(maxFillRate - chartExec) / chartExec > 0.0001) {
+          lines.push({
+            id: "market-min-fill",
+            price: maxFillRate,
+            text: `Max Fill (+${slippage}%)`,
+            quantity: minOut > 0 ? `${formatAmount(minOut, minOut < 1 ? 4 : 2)} ${to.code}` : undefined,
+            color: "#F59E0B",
+            lineStyle: 2,
+          });
+        }
+      }
+    }
+    onChartOverlayChange({ liveRate: chartExec, orderLines: lines });
+  }, [onChartOverlayChange, chartBaseContract, from, to, fromAmtNum, outAmount, rate, spotRate, minOut, slippage, slipNum, slipBad]);
 
   const flip = () => {
     setFromC(toC);
     setToC(fromC);
-    setAmount(quote && to ? String(Number(outAmount.toFixed(to.decimals))) : amount);
+    setInputDenom("token");
+    setAmount(quote && to ? String(Number(outAmount.toFixed(to.decimals))) : tokenAmountStr);
+  };
+
+  const toggleInputDenom = () => {
+    if (!(pxIn && pxIn > 0)) return;
+    if (inputDenom === "token") {
+      setAmount(rawInputNum > 0 ? String(Number((rawInputNum * pxIn).toFixed(2))) : "");
+      setInputDenom("usd");
+    } else {
+      setAmount(fromAmtNum > 0 && from ? String(Number(fromAmtNum.toFixed(from.decimals))) : "");
+      setInputDenom("token");
+    }
+  };
+
+  const applySpendPct = (pct: number) => {
+    if (!from) return;
+    const maxTok = spendableMax(from);
+    const tok = maxTok * (Math.min(100, Math.max(0, pct)) / 100);
+    if (inputDenom === "usd" && pxIn && pxIn > 0) {
+      setAmount(tok > 0 ? String(Number((tok * pxIn).toFixed(2))) : "");
+    } else {
+      setAmount(tok > 0 ? String(Number(tok.toFixed(7))) : "");
+    }
   };
 
   const execute = async () => {
     if (!activeWallet || !quote || !from || !to) return;
-    const ok = await tx.runSingle(`Swap ${from.code} → ${to.code}`, `Swap ${amount} ${from.code} for ~${formatAmount(outAmount, 4)} ${to.code}`, activeWallet, async () => {
+    const ok = await tx.runSingle(`Swap ${from.code} → ${to.code}`, `Swap ${tokenAmountStr} ${from.code} for ~${formatAmount(outAmount, 4)} ${to.code}`, activeWallet, async () => {
       const b = await postJson<{ ok?: boolean; xdr?: string; error?: string }>("/api/swap/build", {
         quote,
         from: activeWallet.address,
@@ -336,72 +514,146 @@ function SwapPanel({ tokens, onPairChange }: { tokens: SwapToken[]; onPairChange
   else disabled = false;
 
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", p: "1.25rem 1rem 1rem" }}>
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", p: "0.875rem 1rem 1rem" }}>
       <Box sx={{ position: "relative", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-        <Panel>
+        <Panel sx={{ gap: "0.625rem" }}>
           <SpaceRow>
             <Typography variant="subtitle1" color="grey.200">
-              From
+              Sell
             </Typography>
-            {from && from.balance > 0 && (
-              <SmallPill
-                onClick={() =>
-                  // Keep 2 XLM back for the reserve and fees when selling native XLM.
-                  setAmount(String(Math.max(0, Number((from.balance - (from.code === "XLM" && !from.issuer ? 2 : 0)).toFixed(7)))))
-                }
-                sx={{ color: "primary.main", fontWeight: 600 }}
-              >
-                MAX
-              </SmallPill>
-            )}
+            <Box sx={{ display: "flex", alignItems: "center", gap: "0.4375rem" }}>
+              <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", height: "1.375rem", color: "grey.200" }}>
+                <WalletGlyph />
+                <Box
+                  component="span"
+                  sx={{
+                    fontSize: "0.875rem",
+                    fontWeight: 400,
+                    lineHeight: 1,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    color: insufficient ? "error.main" : "grey.200",
+                  }}
+                >
+                  <Shimmer on={balBusy} width="3rem" height="0.875rem">
+                    {from ? formatAmount(from.balance, from.balance > 0 && from.balance < 1 ? 4 : 2) : "0"}
+                  </Shimmer>
+                </Box>
+              </Box>
+              {from && spendableMax(from) > 0 && (
+                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
+                  <SmallPill
+                    onClick={() => applySpendPct(100)}
+                    sx={{ color: "primary.main", fontWeight: 600, fontSize: "0.75rem", lineHeight: 1, height: "1.375rem", px: "0.4375rem", py: 0, display: "inline-flex", alignItems: "center", justifyContent: "center" }}
+                  >
+                    MAX
+                  </SmallPill>
+                  <SmallPill
+                    onClick={(e) => setPctAnchor(e.currentTarget)}
+                    sx={{
+                      fontWeight: 600,
+                      fontSize: "0.75rem",
+                      lineHeight: 1,
+                      height: "1.375rem",
+                      px: "0.4375rem",
+                      py: 0,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      ...(pctAnchor ? { color: "common.black", backgroundColor: "overlay.white20" } : {}),
+                    }}
+                  >
+                    %
+                  </SmallPill>
+                </Box>
+              )}
+            </Box>
           </SpaceRow>
-          <SpaceRow>
-            <AmountInput
-              placeholder="0"
-              value={amount}
-              inputProps={{ inputMode: "decimal" }}
-              onChange={(e) => /^\d*\.?\d*$/.test(e.target.value) && setAmount(e.target.value)}
-            />
+          <SpaceRow sx={{ alignItems: "center" }}>
+            <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "0.125rem" }}>
+              <Box sx={{ display: "flex", alignItems: "baseline", gap: "0.125rem", minWidth: 0 }}>
+                {inputDenom === "usd" && (
+                  <Typography sx={{ fontSize: "1.75rem", fontWeight: 500, color: "common.black", lineHeight: 1 }}>
+                    $
+                  </Typography>
+                )}
+                <AmountInput
+                  placeholder="0"
+                  value={amount}
+                  inputProps={{ inputMode: "decimal" }}
+                  onChange={(e) => /^\d*\.?\d*$/.test(e.target.value) && setAmount(e.target.value)}
+                />
+              </Box>
+              <ButtonBase
+                onClick={toggleInputDenom}
+                disabled={!(pxIn && pxIn > 0)}
+                sx={{
+                  alignSelf: "flex-start",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.25rem",
+                  color: insufficient ? "error.main" : "grey.200",
+                  borderRadius: "0.375rem",
+                  py: "0.0625rem",
+                  px: "0.125rem",
+                  ml: "-0.125rem",
+                  "&:hover": { color: "common.black" },
+                  "&.Mui-disabled": { opacity: 0.6 },
+                }}
+              >
+                <Typography variant="subtitle3" color="inherit">
+                  {inputDenom === "usd"
+                    ? `≈ ${fromAmtNum > 0 ? formatAmount(fromAmtNum, 4) : "0"} ${from?.code ?? ""}`
+                    : fromUsdText}
+                </Typography>
+                <SwapVertRoundedIcon sx={{ fontSize: "0.875rem", opacity: 0.85, display: "block" }} />
+              </ButtonBase>
+            </Box>
             <TokenButton token={from} onClick={() => setPicker("from")} />
           </SpaceRow>
-          <SpaceRow>
-            <Typography variant="subtitle3" color={insufficient ? "error.main" : "grey.200"}>
-              Balance:{" "}
-              <Shimmer on={balBusy} width="3.5rem" height="0.875rem">
-                {from ? formatAmount(from.balance, 4) : "0"}
-              </Shimmer>
-            </Typography>
-            <Typography variant="subtitle3" color="grey.200">
-              {fromUsdText}
-            </Typography>
-          </SpaceRow>
         </Panel>
-        <FlipButton onClick={flip} aria-label="Swap direction">
-          <SwapVertRoundedIcon />
-        </FlipButton>
-        <Panel>
-          <Typography variant="subtitle1" color="grey.200">
-            To
-          </Typography>
+        <Box sx={{ position: "relative", height: 0, display: "flex", justifyContent: "center", alignItems: "center", my: "-0.25rem" }}>
+          <FlipButton onClick={flip} aria-label="Swap direction">
+            <SwapVertRoundedIcon />
+          </FlipButton>
+        </Box>
+        <Panel sx={{ gap: "0.625rem" }}>
           <SpaceRow>
-            <Box sx={{ flex: 1, display: "flex", alignItems: "center", gap: "0.5rem", minWidth: 0 }}>
-              <Typography sx={{ fontSize: "1.75rem", fontWeight: 500, color: quote ? "common.black" : "grey.200" }} noWrap>
-                {quote ? formatAmount(outAmount, 6) : "0"}
+            <Typography variant="subtitle1" color="grey.200">
+              Buy
+            </Typography>
+            <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", height: "1.375rem", color: "grey.200" }}>
+              <WalletGlyph />
+              <Box
+                component="span"
+                sx={{
+                  fontSize: "0.875rem",
+                  fontWeight: 400,
+                  lineHeight: 1,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  color: "grey.200",
+                }}
+              >
+                <Shimmer on={balBusy} width="3rem" height="0.875rem">
+                  {to ? formatAmount(to.balance, to.balance > 0 && to.balance < 1 ? 4 : 2) : "0"}
+                </Shimmer>
+              </Box>
+            </Box>
+          </SpaceRow>
+          <SpaceRow sx={{ alignItems: "center" }}>
+            <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "0.125rem" }}>
+              <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", minWidth: 0 }}>
+                <Typography sx={{ fontSize: "1.75rem", fontWeight: 500, color: quote ? "common.black" : "grey.200", lineHeight: 1.25 }} noWrap>
+                  {quote ? formatAmount(outAmount, 6) : "0"}
+                </Typography>
+                {quoting && <CircularProgress size={16} />}
+              </Box>
+              <Typography variant="subtitle3" color="grey.200">
+                {toUsdText}
               </Typography>
-              {quoting && <CircularProgress size={16} />}
             </Box>
             <TokenButton token={to} onClick={() => setPicker("to")} />
-          </SpaceRow>
-          <SpaceRow>
-            <Typography variant="subtitle3" color="grey.200">
-              Balance:{" "}
-              <Shimmer on={balBusy} width="3.5rem" height="0.875rem">
-                {to ? formatAmount(to.balance, 4) : "0"}
-              </Shimmer>
-            </Typography>
-            <Typography variant="subtitle3" color="grey.200">
-              {toUsdText}
-            </Typography>
           </SpaceRow>
         </Panel>
       </Box>
@@ -515,6 +767,94 @@ function SwapPanel({ tokens, onPairChange }: { tokens: SwapToken[]; onPairChange
         </Box>
       )}
 
+      <Popover
+        open={Boolean(pctAnchor)}
+        anchorEl={pctAnchor}
+        onClose={() => setPctAnchor(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+        transformOrigin={{ vertical: "top", horizontal: "right" }}
+        slotProps={{
+          paper: {
+            sx: (t) => ({
+              mt: "0.375rem",
+              width: "16.5rem",
+              p: "1rem",
+              borderRadius: "1rem",
+              backgroundColor: t.palette.mode === "dark" ? MODAL.bg : t.palette.background.paper,
+              backgroundImage: "none",
+              border: `0.0625rem solid ${t.palette.mode === "dark" ? MODAL.border : t.palette.border.main600}`,
+              boxShadow: `0 0.75rem 2.25rem ${t.palette.shadow.heavy}`,
+              display: "flex",
+              flexDirection: "column",
+              gap: "0.75rem",
+            }),
+          },
+        }}
+      >
+        <Typography variant="subtitle1" color="common.black" sx={{ fontWeight: 600 }}>
+          Swap Amount
+        </Typography>
+        <Box
+          sx={(t) => ({
+            display: "flex",
+            alignItems: "center",
+            gap: "0.5rem",
+            height: "2.875rem",
+            px: "0.875rem",
+            borderRadius: "0.75rem",
+            backgroundColor: t.palette.mode === "dark" ? "rgba(0, 0, 0, 0.3)" : t.palette.grey[400],
+            border: `0.0625rem solid ${t.palette.mode === "dark" ? MODAL.border : t.palette.border.main600}`,
+            "&:focus-within": { borderColor: t.palette.primary.main },
+          })}
+        >
+          <InputBase
+            autoFocus
+            placeholder="0.00"
+            value={customPct}
+            inputProps={{ inputMode: "decimal", "aria-label": "Percentage of balance" }}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (/^\d*\.?\d{0,2}$/.test(v) && Number(v || 0) <= 100) setCustomPct(v);
+            }}
+            sx={{
+              flex: 1,
+              fontSize: "1rem",
+              fontWeight: 600,
+              color: "common.black",
+              fontVariantNumeric: "tabular-nums",
+              "& input": { p: 0 },
+            }}
+          />
+          <Typography sx={{ fontSize: "1.125rem", fontWeight: 700, color: "primary.main" }}>%</Typography>
+        </Box>
+        <Box sx={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={() => {
+              setCustomPct("");
+              setAmount("");
+            }}
+            sx={{ borderRadius: "999rem", px: "0.875rem", textTransform: "none", fontWeight: 600 }}
+          >
+            Reset
+          </Button>
+          <Button
+            size="small"
+            variant="solid"
+            color="primary"
+            disabled={!(Number(customPct || 0) > 0 && Number(customPct || 0) <= 100)}
+            onClick={() => {
+              applySpendPct(Number(customPct));
+              setPctAnchor(null);
+            }}
+            sx={{ borderRadius: "999rem", px: "1rem", textTransform: "none", fontWeight: 600 }}
+          >
+            Apply
+          </Button>
+        </Box>
+      </Popover>
+
       <TokenSelectDialog
         open={picker !== null}
         onClose={() => setPicker(null)}
@@ -547,14 +887,105 @@ const TAB_IN = {
   "@media (prefers-reduced-motion: reduce)": { animation: "none" },
 } as const;
 
-/** Connected swap widget: Swap, Send, Receive, wallet insights and any page-specific tabs. */
-export default function SwapWidget({ onPairChange, extraTabs = [], showInsights = true }: { onPairChange?: PairListener; extraTabs?: ExtraTab[]; showInsights?: boolean }) {
+/** Connected swap widget: Swap, Transfer (Send / Receive), wallet insights and any page-specific tabs. */
+type TransferMode = "send" | "receive";
+
+export function SwapModalFlow({ tokens, onClose }: { tokens: SwapToken[]; onClose?: () => void }) {
+  const [orderMode, setOrderMode] = useState<SwapOrderMode>("market");
+  const [limitStrategy, setLimitStrategy] = useState<LimitStrategy>("take_profit");
+  const pair = useSharedPairState(tokens);
+  return (
+    <Box sx={{ display: "flex", flexDirection: "column", flex: "1 1 auto", minHeight: 0, maxHeight: "86vh", overflow: "hidden" }}>
+      <Box
+        sx={{
+          flexShrink: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "0.75rem",
+          p: "1.125rem 1.25rem 0.75rem",
+        }}
+      >
+        <Typography sx={{ fontSize: "1.1875rem", fontWeight: 700, color: "common.black" }}>
+          Swap
+        </Typography>
+        {onClose && (
+          <DialogCloseButton onClick={onClose} aria-label="Close" sx={{ mr: "-0.375rem" }}>
+            <CloseRoundedIcon />
+          </DialogCloseButton>
+        )}
+      </Box>
+      <Box sx={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", overscrollBehaviorY: "contain" }}>
+        <Box sx={{ px: "1rem", pt: "0.25rem" }}>
+          <SwapOrderModeTabs
+            orderMode={orderMode}
+            onOrderModeChange={setOrderMode}
+            limitStrategy={limitStrategy}
+            onLimitStrategyChange={setLimitStrategy}
+          />
+        </Box>
+        {orderMode === "market" ? (
+          <SwapPanel
+            tokens={tokens}
+            fromC={pair.fromC}
+            toC={pair.toC}
+            setFromC={pair.setFromC}
+            setToC={pair.setToC}
+            chartBaseContract={pair.chartPair.base?.contract ?? null}
+          />
+        ) : (
+          <SwapOrderAutomations
+            mode={orderMode}
+            limitStrategy={limitStrategy}
+            tokens={tokens}
+            fromC={pair.fromC}
+            toC={pair.toC}
+            setFromC={pair.setFromC}
+            setToC={pair.setToC}
+            chartBaseContract={pair.chartPair.base?.contract ?? null}
+          />
+        )}
+      </Box>
+    </Box>
+  );
+}
+
+const TRANSFER_MODES = [
+  { id: "send", label: "Send", padding: "0 0.75rem" },
+  { id: "receive", label: "Receive", padding: "0 0.75rem" },
+];
+
+export default function SwapWidget({
+  onPairChange,
+  onChartOverlayChange,
+  extraTabs = [],
+  showInsights = true,
+}: {
+  onPairChange?: PairListener;
+  onChartOverlayChange?: ChartOverlayListener;
+  extraTabs?: ExtraTab[];
+  showInsights?: boolean;
+}) {
   const [tab, setTab] = useState("swap");
+  const [orderMode, setOrderMode] = useState<SwapOrderMode>("market");
+  const [limitStrategy, setLimitStrategy] = useState<LimitStrategy>("take_profit");
+  const [transferMode, setTransferMode] = useState<TransferMode>("send");
   // The pill moves at once; the tab's content (e.g. a long token list) renders just after, so the
   // slide never waits on it.
   const shown = useDeferredValue(tab);
   const { address } = useWallet();
   const tokens = useSwapTokens(address);
+  const pair = useSharedPairState(tokens);
+
+  // Notify parent of canonical chart pair only when both tokens exist, so switching
+  // Market <-> Limit <-> DCA never emits (null, null) or reloads the chart.
+  useEffect(() => {
+    if (pair.chartPair.base && pair.chartPair.quote) {
+      onPairChange?.(pair.chartPair.base, pair.chartPair.quote);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pair.chartPair.base?.contract, pair.chartPair.quote?.contract]);
+
   const rawTabs = [
     ...SWAP_TABS,
     ...(showInsights ? [{ id: "insights", label: "Insights" }] : []),
@@ -583,9 +1014,58 @@ export default function SwapWidget({ onPairChange, extraTabs = [], showInsights 
         </SwapSummary>
         <SwapDetails sx={{ p: 0 }}>
           <Box key={shown} sx={TAB_IN}>
-            {shown === "swap" && <SwapPanel tokens={tokens} onPairChange={onPairChange} />}
-            {shown === "send" && <SendFlow tokens={tokens} />}
-            {shown === "receive" && <ReceiveFlow />}
+            {shown === "swap" && (
+              <>
+                <Box sx={{ px: "1rem", pt: "0.75rem" }}>
+                  <SwapOrderModeTabs
+                    orderMode={orderMode}
+                    onOrderModeChange={setOrderMode}
+                    limitStrategy={limitStrategy}
+                    onLimitStrategyChange={setLimitStrategy}
+                  />
+                </Box>
+                {orderMode === "market" ? (
+                  <SwapPanel
+                    tokens={tokens}
+                    fromC={pair.fromC}
+                    toC={pair.toC}
+                    setFromC={pair.setFromC}
+                    setToC={pair.setToC}
+                    chartBaseContract={pair.chartPair.base?.contract ?? null}
+                    onChartOverlayChange={onChartOverlayChange}
+                  />
+                ) : (
+                  <SwapOrderAutomations
+                    mode={orderMode}
+                    limitStrategy={limitStrategy}
+                    tokens={tokens}
+                    fromC={pair.fromC}
+                    toC={pair.toC}
+                    setFromC={pair.setFromC}
+                    setToC={pair.setToC}
+                    chartBaseContract={pair.chartPair.base?.contract ?? null}
+                    onChartOverlayChange={onChartOverlayChange}
+                  />
+                )}
+              </>
+            )}
+            {shown === "transfer" && (
+              <>
+                <Box sx={{ px: "1rem", pt: "0.75rem" }}>
+                  <Tabs
+                    tabs={TRANSFER_MODES}
+                    activeTab={transferMode}
+                    setActiveTab={(id) => setTransferMode(id as TransferMode)}
+                    isPathProvided={false}
+                    fullWidth
+                    variant="underline"
+                  />
+                </Box>
+                <Box key={transferMode} sx={TAB_IN}>
+                  {transferMode === "send" ? <SendFlow tokens={tokens} hideHeader /> : <ReceiveFlow hideHeader />}
+                </Box>
+              </>
+            )}
             {showInsights && shown === "insights" && <InsightsTab />}
             {extraTabs.map((t) => (t.id === shown ? <Box key={t.id}>{t.node}</Box> : null))}
           </Box>

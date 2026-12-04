@@ -49,9 +49,14 @@ export function useExposureCharts(exposures: Exposure[], range: Range) {
 
 /**
  * Portfolio value over time: today's holdings at each point's prices. Assets without a market
- * chart contribute their current value as a flat line.
+ * chart contribute their current value as a flat line, and the final live point is anchored to
+ * current spot prices (and `totals` when provided) so the chart and headline balance always match.
  */
-export function usePortfolioSeries(exposures: Exposure[], range: Range) {
+export function usePortfolioSeries(
+  exposures: Exposure[],
+  range: Range,
+  totals?: { assetsUsd: number; positionsUsd: number; totalUsd: number },
+) {
   const { charts, loading } = useExposureCharts(exposures, range);
 
   const series = useMemo<SeriesPoint[]>(() => {
@@ -61,6 +66,13 @@ export function usePortfolioSeries(exposures: Exposure[], range: Range) {
     const flat = exposures
       .filter((e) => !charts[e.key])
       .reduce((s, e) => ({ a: s.a + e.assets * e.price, p: s.p + e.positions * e.price }), { a: 0, p: 0 });
+    // Any portfolio value not covered by raw exposures (e.g. prediction market equity or unindexed dust)
+    // is included as a baseline offset so the timeline's live endpoint matches the headline total exactly.
+    const liveExpAssets = exposures.reduce((s, e) => s + e.assets * e.price, 0);
+    const liveExpPositions = exposures.reduce((s, e) => s + e.positions * e.price, 0);
+    const extraAssets = totals ? totals.assetsUsd - liveExpAssets : 0;
+    const extraPositions = totals ? totals.positionsUsd - liveExpPositions : 0;
+
     // The longest chart sets the time grid; every series is read at those times, carrying prices forward.
     const lookup = withChart.map((e) => {
       const pts = charts[e.key];
@@ -70,17 +82,24 @@ export function usePortfolioSeries(exposures: Exposure[], range: Range) {
         return pts[j].t <= t || j === 0 ? pts[j].px : e.price;
       };
     });
-    return grid.map((t) => {
-      let assets = flat.a;
-      let positions = flat.p;
+    const lastIdx = grid.length - 1;
+    return grid.map((t, idx) => {
+      let assets = flat.a + extraAssets;
+      let positions = flat.p + extraPositions;
+      const isLast = idx === lastIdx;
       for (const [k, e] of withChart.entries()) {
-        const px = lookup[k](t);
+        const histPx = lookup[k](t);
+        const px = isLast && e.price > 0 ? e.price : histPx;
         assets += e.assets * px;
         positions += e.positions * px;
       }
+      if (isLast && totals) {
+        assets = totals.assetsUsd;
+        positions = totals.positionsUsd;
+      }
       return { time: t, assets, positions, total: assets + positions };
     });
-  }, [exposures, charts]);
+  }, [exposures, charts, totals]);
 
   return { series, loading };
 }

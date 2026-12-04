@@ -287,12 +287,35 @@ export function minRate(price: number, sellDecimals: number, buyDecimals: number
 
 const STABLE_CODES = new Set(["USDC", "EURC", "PYUSD", "USDT0", "USDGLO"]);
 
+export type LimitStrategy = "take_profit" | "stop_loss" | "buy_dip" | "buy_pump" | "oco" | "limit_buy_oco";
+export type LimitSingleStrategy = "take_profit" | "stop_loss" | "buy_dip" | "buy_pump";
+
 /** Default price quoting & trigger direction for a limit pair: stable -> volatile buys dips ("below"
  *  on the volatile token); otherwise quotes sell in buy and defaults to taking profit ("above"). */
 export function limitDefaults(sellCode: string, buyCode: string): { priceBase: "sell" | "buy"; triggerDir: "below" | "above" } {
   return STABLE_CODES.has(sellCode) && !STABLE_CODES.has(buyCode)
     ? { priceBase: "buy", triggerDir: "below" }
     : { priceBase: "sell", triggerDir: "above" };
+}
+
+function computeLimitRate(
+  sellDecimals: number,
+  buyDecimals: number,
+  price: number,
+  priceBase: "sell" | "buy",
+  triggerDir: "below" | "above",
+): { rate: string; slippageBps: number } {
+  const over = triggerDir === "above";
+  const buyPerSell = priceBase === "buy" ? 1 / price : price;
+  // Buying dips (buy-in-sell below) and taking profit (sell-in-buy above) both clear at least the
+  // trigger rate; breakout buys / stop-limit sells allow SLIP_BPS below it so execution can fill.
+  const favorable = (priceBase === "buy" && !over) || (priceBase === "sell" && over);
+  const effective = favorable ? buyPerSell : buyPerSell * (1 - SLIP_BPS / 10_000);
+  const rawRate = minRate(effective, sellDecimals, buyDecimals);
+  return {
+    rate: BigInt(rawRate) > BigInt(0) ? rawRate : "1",
+    slippageBps: favorable ? 0 : SLIP_BPS,
+  };
 }
 
 /** Hands-off limit order: sell up to `amount` of `sell` for `buy` once the oracle price crosses `price`. */
@@ -304,6 +327,7 @@ export function limitPlan(o: {
   price: number;
   triggerDir?: "below" | "above";
   priceBase?: "sell" | "buy";
+  strategy?: LimitSingleStrategy;
   validUntil: number | null;
   expiresAt: number | null;
 }): Plan {
@@ -313,20 +337,14 @@ export function limitPlan(o: {
   const over = triggerDir === "above";
   const base = priceBase === "buy" ? o.buy : o.sell;
   const quote = priceBase === "buy" ? o.sell : o.buy;
-  const buyPerSell = priceBase === "buy" ? 1 / o.price : o.price;
-  // Buying dips (buy-in-sell below) and taking profit (sell-in-buy above) both clear at least the
-  // trigger rate; breakout buys / stop-limit sells allow SLIP_BPS below it so execution can fill.
-  const favorable = (priceBase === "buy" && !over) || (priceBase === "sell" && over);
-  const effective = favorable ? buyPerSell : buyPerSell * (1 - SLIP_BPS / 10_000);
-  const rawRate = minRate(effective, o.sell.decimals, o.buy.decimals);
-  const rate = BigInt(rawRate) > BigInt(0) ? rawRate : "1";
-  const slippageBps = favorable ? 0 : SLIP_BPS;
+  const { rate, slippageBps } = computeLimitRate(o.sell.decimals, o.buy.decimals, o.price, priceBase, triggerDir);
   return {
     kind: "limit",
     pool: o.pool,
     collateral: "",
     debt: "",
     config: {
+      ...(o.strategy ? { strategy: o.strategy } : {}),
       sell: o.sell.contract,
       buy: o.buy.contract,
       sellCode: o.sell.code,
@@ -362,9 +380,237 @@ export function limitPlan(o: {
   };
 }
 
+/** OCO sell order: pairs a Take Profit (above) and Stop Loss (below) on the same sell budget. */
+export function limitOcoPlan(o: {
+  pool: string;
+  sell: { contract: string; code: string; decimals: number };
+  buy: { contract: string; code: string; decimals: number };
+  amount: string;
+  tpPrice: number;
+  slPrice: number;
+  validUntil: number | null;
+  expiresAt: number | null;
+}): Plan {
+  const tp = computeLimitRate(o.sell.decimals, o.buy.decimals, o.tpPrice, "sell", "above");
+  const sl = computeLimitRate(o.sell.decimals, o.buy.decimals, o.slPrice, "sell", "below");
+  return {
+    kind: "limit_oco",
+    pool: o.pool,
+    collateral: "",
+    debt: "",
+    config: {
+      strategy: "oco",
+      sell: o.sell.contract,
+      buy: o.buy.contract,
+      sellCode: o.sell.code,
+      buyCode: o.buy.code,
+      sellDecimals: o.sell.decimals,
+      buyDecimals: o.buy.decimals,
+      maxAmount: o.amount,
+      tpPrice: o.tpPrice,
+      slPrice: o.slPrice,
+      tpMinRate: tp.rate,
+      slMinRate: sl.rate,
+      priceBase: o.sell.contract,
+      priceQuote: o.buy.contract,
+      priceBaseCode: o.sell.code,
+      priceQuoteCode: o.buy.code,
+      expiresAt: o.expiresAt,
+    },
+    rules: [
+      {
+        role: "take_profit",
+        target: o.sell.contract,
+        pool: o.pool,
+        action: "Swap",
+        trigger: priceTrigger(o.sell.contract, o.buy.contract, o.tpPrice, true),
+        asset: o.buy.contract,
+        maxAmount: o.amount,
+        minRate: tp.rate,
+        maxSlippageBps: tp.slippageBps,
+        cooldownLedgers: 12,
+        validUntil: o.validUntil,
+      },
+      {
+        role: "stop_loss",
+        target: o.sell.contract,
+        pool: o.pool,
+        action: "Swap",
+        trigger: priceTrigger(o.sell.contract, o.buy.contract, o.slPrice, false),
+        asset: o.buy.contract,
+        maxAmount: o.amount,
+        minRate: sl.rate,
+        maxSlippageBps: sl.slippageBps,
+        cooldownLedgers: 12,
+        validUntil: o.validUntil,
+      },
+    ],
+  };
+}
+
+/** Bracket order: Limit Buy (`quote` -> `base` below `entryPrice`), then OCO exit (`take_profit` / `stop_loss`). */
+export function limitBuyOcoPlan(o: {
+  pool: string;
+  quote: { contract: string; code: string; decimals: number };
+  base: { contract: string; code: string; decimals: number };
+  amount: string;
+  entryPrice: number;
+  tpPrice: number;
+  slPrice: number;
+  validUntil: number | null;
+  expiresAt: number | null;
+}): Plan {
+  const entry = computeLimitRate(o.quote.decimals, o.base.decimals, o.entryPrice, "buy", "below");
+  const tp = computeLimitRate(o.base.decimals, o.quote.decimals, o.tpPrice, "sell", "above");
+  const sl = computeLimitRate(o.base.decimals, o.quote.decimals, o.slPrice, "sell", "below");
+  const RATE = BigInt(10) ** BigInt(18);
+  const estBase = (BigInt(o.amount) * BigInt(entry.rate)) / RATE;
+  // Allow 5% headroom so favorable entry execution still exits the entire acquired balance.
+  const headroom = (estBase * BigInt(105)) / BigInt(100);
+  const exitMaxAmount = (headroom > BigInt(0) ? headroom : BigInt(1)).toString();
+  return {
+    kind: "limit_buy_oco",
+    pool: o.pool,
+    collateral: "",
+    debt: "",
+    config: {
+      strategy: "limit_buy_oco",
+      quote: o.quote.contract,
+      base: o.base.contract,
+      quoteCode: o.quote.code,
+      baseCode: o.base.code,
+      quoteDecimals: o.quote.decimals,
+      baseDecimals: o.base.decimals,
+      entryAmount: o.amount,
+      exitMaxAmount,
+      entryPrice: o.entryPrice,
+      tpPrice: o.tpPrice,
+      slPrice: o.slPrice,
+      entryMinRate: entry.rate,
+      tpMinRate: tp.rate,
+      slMinRate: sl.rate,
+      expiresAt: o.expiresAt,
+    },
+    rules: [
+      {
+        role: "entry",
+        target: o.quote.contract,
+        pool: o.pool,
+        action: "Swap",
+        trigger: priceTrigger(o.base.contract, o.quote.contract, o.entryPrice, false),
+        asset: o.base.contract,
+        maxAmount: o.amount,
+        minRate: entry.rate,
+        maxSlippageBps: entry.slippageBps,
+        cooldownLedgers: 12,
+        validUntil: o.validUntil,
+      },
+      {
+        role: "take_profit",
+        target: o.base.contract,
+        pool: o.pool,
+        action: "Swap",
+        trigger: priceTrigger(o.base.contract, o.quote.contract, o.tpPrice, true),
+        asset: o.quote.contract,
+        maxAmount: exitMaxAmount,
+        minRate: tp.rate,
+        maxSlippageBps: tp.slippageBps,
+        cooldownLedgers: 12,
+        validUntil: o.validUntil,
+      },
+      {
+        role: "stop_loss",
+        target: o.base.contract,
+        pool: o.pool,
+        action: "Swap",
+        trigger: priceTrigger(o.base.contract, o.quote.contract, o.slPrice, false),
+        asset: o.quote.contract,
+        maxAmount: exitMaxAmount,
+        minRate: sl.rate,
+        maxSlippageBps: sl.slippageBps,
+        cooldownLedgers: 12,
+        validUntil: o.validUntil,
+      },
+    ],
+  };
+}
+
+export const TRAILING_SLIP_BPS = 300;
+
+/** Keeper-tracked Trailing Stop Loss: tracks live Blend oracle high-watermark in `automations.state`,
+ *  selling `sell` for `buy` once price drops `trailingBps` below peak. On-chain `Always` + `maxFill`
+ *  enforces a live Blend oracle value floor (`<= 3%` slippage). */
+export function trailingStopPlan(o: {
+  pool: string;
+  sell: { contract: string; code: string; decimals: number };
+  buy: { contract: string; code: string; decimals: number };
+  amount: string;
+  trailingBps: number;
+  activationPrice?: number | null;
+  validUntil: number | null;
+  expiresAt: number | null;
+}): Plan {
+  return {
+    kind: "limit_trailing_sl",
+    pool: o.pool,
+    collateral: "",
+    debt: "",
+    config: {
+      strategy: "trailing_stop_loss",
+      sell: o.sell.contract,
+      buy: o.buy.contract,
+      sellCode: o.sell.code,
+      buyCode: o.buy.code,
+      sellDecimals: o.sell.decimals,
+      buyDecimals: o.buy.decimals,
+      maxAmount: o.amount,
+      minRate: "1",
+      trailingBps: o.trailingBps,
+      ...(o.activationPrice != null && o.activationPrice > 0 ? { activationPrice: o.activationPrice } : {}),
+      priceBase: o.sell.contract,
+      priceQuote: o.buy.contract,
+      priceBaseCode: o.sell.code,
+      priceQuoteCode: o.buy.code,
+      maxSlippageBps: TRAILING_SLIP_BPS,
+      expiresAt: o.expiresAt,
+    },
+    rules: [
+      {
+        role: "swap",
+        target: o.sell.contract,
+        pool: o.pool,
+        action: "Swap",
+        trigger: { kind: "always" },
+        asset: o.buy.contract,
+        maxAmount: o.amount,
+        maxFill: o.amount,
+        minRate: "1",
+        maxSlippageBps: TRAILING_SLIP_BPS,
+        cooldownLedgers: 12,
+        validUntil: o.validUntil,
+      },
+    ],
+  };
+}
+
 /** DCA: sell `fill` of `sell` for `buy` every `intervalSec` until `amount` is spent. Each run is
  *  floored on the pool oracle (max `SLIP_BPS` worse); the rule's cooldown enforces the interval. */
-export function dcaPlan(o: { pool: string; sell: { contract: string; code: string; decimals: number }; buy: { contract: string; code: string; decimals: number }; amount: string; fill: string; intervalSec: number }): Plan {
+export function dcaPlan(o: {
+  pool: string;
+  sell: { contract: string; code: string; decimals: number };
+  buy: { contract: string; code: string; decimals: number };
+  amount: string;
+  fill: string;
+  intervalSec: number;
+  minPrice?: number | null;
+  maxPrice?: number | null;
+  priceBase?: string;
+  priceQuote?: string;
+}): Plan {
+  const sellStable = STABLE_CODES.has(o.sell.code.toUpperCase());
+  const buyStable = STABLE_CODES.has(o.buy.code.toUpperCase());
+  const defaultBase = !sellStable && buyStable ? o.sell.contract : o.buy.contract;
+  const defaultQuote = !sellStable && buyStable ? o.buy.contract : o.sell.contract;
   return {
     kind: "dca",
     pool: o.pool,
@@ -380,6 +626,10 @@ export function dcaPlan(o: { pool: string; sell: { contract: string; code: strin
       maxAmount: o.amount,
       fill: o.fill,
       intervalSec: o.intervalSec,
+      ...(o.minPrice != null && o.minPrice > 0 ? { minPrice: o.minPrice } : {}),
+      ...(o.maxPrice != null && o.maxPrice > 0 ? { maxPrice: o.maxPrice } : {}),
+      priceBase: o.priceBase ?? defaultBase,
+      priceQuote: o.priceQuote ?? defaultQuote,
       maxSlippageBps: SLIP_BPS,
     },
     rules: [

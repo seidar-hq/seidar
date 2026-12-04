@@ -7,6 +7,7 @@ import Typography from "@mui/material/Typography";
 import { styled, useTheme } from "@mui/material/styles";
 
 export const SEGMENT_VARIANT = "segment";
+export const UNDERLINE_VARIANT = "underline";
 
 export type TabItem = {
   id: string;
@@ -18,18 +19,19 @@ export type TabItem = {
 };
 
 export const TabsTrack = styled(Box, {
-  shouldForwardProp: (p) => !["color", "fullWidth"].includes(String(p)),
-})<{ color?: string; fullWidth?: boolean }>(({ theme, color, fullWidth }) => {
+  shouldForwardProp: (p) => !["color", "fullWidth", "tabVariant"].includes(String(p)),
+})<{ color?: string; fullWidth?: boolean; tabVariant?: string }>(({ theme, color, fullWidth, tabVariant }) => {
   const dark = theme.palette.mode === "dark";
+  const underline = tabVariant === UNDERLINE_VARIANT;
   return {
     display: "flex",
     alignItems: "center",
     gap: "0.375rem",
-    padding: "0.375rem",
-    backgroundColor: color || (dark ? theme.palette.surfaceBg.softInset : theme.palette.border.main600),
+    padding: underline ? "0 0.375rem" : "0.375rem",
+    backgroundColor: underline ? "transparent" : color || (dark ? theme.palette.surfaceBg.softInset : theme.palette.border.main600),
     borderTop: "none",
-    borderBottom: "none",
-    borderRadius: "12.5rem",
+    borderBottom: underline ? `0.0625rem solid ${dark ? theme.palette.overlay.white08 : theme.palette.border.main600}` : "none",
+    borderRadius: underline ? 0 : "12.5rem",
     width: fullWidth ? "100%" : "fit-content",
     boxShadow: "none",
     position: "relative",
@@ -56,6 +58,7 @@ export const TabButton = styled(Box, {
     !["isActiveTab", "padding", "color", "minWidth", "height", "isDarkMode", "fullWidth", "tabVariant", "slid"].includes(String(p)),
 })<TabProps & { slid?: boolean }>(({ isActiveTab = false, padding, theme, color, minWidth, height, fullWidth = false, tabVariant, slid = false }) => {
   const segment = tabVariant === SEGMENT_VARIANT;
+  const underline = tabVariant === UNDERLINE_VARIANT;
   // Once the sliding pill is measured it paints the active background; the tab itself stays clear.
   const paint = isActiveTab && !slid;
   return {
@@ -67,9 +70,10 @@ export const TabButton = styled(Box, {
     minWidth: minWidth || "auto",
     position: "relative",
     zIndex: 1,
-    backgroundColor: segment ? "transparent" : paint ? color || theme.palette.sidebar.primary : "transparent",
-    borderRadius: isActiveTab ? "12.5rem" : "0.5rem",
-    border: segment ? "none" : `0.0625rem solid ${paint ? theme.palette.overlay.white40 : "transparent"}`,
+    backgroundColor: segment || underline ? "transparent" : paint ? color || theme.palette.sidebar.primary : "transparent",
+    borderRadius: underline ? 0 : isActiveTab ? "12.5rem" : "0.5rem",
+    border: segment || underline ? "none" : `0.0625rem solid ${paint ? theme.palette.overlay.white40 : "transparent"}`,
+    borderBottom: underline && paint ? `0.125rem solid ${color || theme.palette.sidebar.primary}` : undefined,
     cursor: "pointer",
     whiteSpace: "nowrap",
     ...(fullWidth ? { flex: 1 } : {}),
@@ -141,6 +145,7 @@ function Tabs({
   };
 
   const segment = variant === SEGMENT_VARIANT;
+  const underline = variant === UNDERLINE_VARIANT;
 
   // Sliding pill: measure the active tab; animate only after the first placement (no slide-in on load).
   const track = useRef<HTMLDivElement | null>(null);
@@ -171,27 +176,45 @@ function Tabs({
 
   return (
     <Box sx={{ mb: 0 }}>
-      <TabsTrack color={color} fullWidth={fullWidth} ref={track}>
+      <TabsTrack color={color} fullWidth={fullWidth} tabVariant={variant} ref={track}>
         {slid && (
           <Box
             aria-hidden
-            sx={(th) => ({
-              position: "absolute",
-              left: 0,
-              top: pill.top,
-              transform: `translateX(${pill.left}px)`,
-              willChange: "transform, width",
-              width: pill.width,
-              height: pill.height,
-              borderRadius: "12.5rem",
-              backgroundColor: color || th.palette.sidebar.primary,
-              border: `0.0625rem solid ${th.palette.overlay.white40}`,
-              boxSizing: "border-box",
-              transition: animate ? SLIDE : "none",
-              pointerEvents: "none",
-              zIndex: 0,
-              "@media (prefers-reduced-motion: reduce)": { transition: "none" },
-            })}
+            sx={(th) =>
+              underline
+                ? {
+                    position: "absolute",
+                    left: 0,
+                    bottom: "-0.0625rem",
+                    transform: `translateX(${pill.left}px)`,
+                    willChange: "transform, width",
+                    width: pill.width,
+                    height: "0.125rem",
+                    borderRadius: "999rem",
+                    backgroundColor: color || th.palette.sidebar.primary,
+                    transition: animate ? SLIDE : "none",
+                    pointerEvents: "none",
+                    zIndex: 0,
+                    "@media (prefers-reduced-motion: reduce)": { transition: "none" },
+                  }
+                : {
+                    position: "absolute",
+                    left: 0,
+                    top: pill.top,
+                    transform: `translateX(${pill.left}px)`,
+                    willChange: "transform, width",
+                    width: pill.width,
+                    height: pill.height,
+                    borderRadius: "12.5rem",
+                    backgroundColor: color || th.palette.sidebar.primary,
+                    border: `0.0625rem solid ${th.palette.overlay.white40}`,
+                    boxSizing: "border-box",
+                    transition: animate ? SLIDE : "none",
+                    pointerEvents: "none",
+                    zIndex: 0,
+                    "@media (prefers-reduced-motion: reduce)": { transition: "none" },
+                  }
+            }
           />
         )}
         {tabs.map((t) => (

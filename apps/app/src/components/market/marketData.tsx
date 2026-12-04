@@ -140,8 +140,8 @@ type AssetRef = { code: string; issuer: string | null; contract?: string | null 
 /** CODE:ISSUER for classic assets, CODE:CONTRACT for Soroban-only tokens, XLM for lumens. */
 export const assetParam = (a: AssetRef) => (a.contract ? `${a.code}:${a.contract}` : a.issuer ? `${a.code}:${a.issuer}` : "XLM");
 
-/** Asset detail page for a market row. */
-export const assetHref = (a: AssetRef) => `/asset?asset=${encodeURIComponent(assetParam(a))}`;
+/** Token detail page for a market row. */
+export const assetHref = (a: AssetRef) => `/token?token=${encodeURIComponent(assetParam(a))}`;
 
 /** Swap with this asset preselected as the token to buy. */
 export const swapHref = (a: AssetRef) => `/trade/dex?buy=${encodeURIComponent(assetParam(a))}`;

@@ -42,6 +42,9 @@ export type KeeperDeps = {
   xoxnoQuote?: typeof xoxnoQuote;
   xoxnoPriceDecimals?: (asset: string) => Promise<{ price: bigint; decimals: number }>;
   ruleMaxAmount?: (account: string, id: number) => Promise<bigint | null>;
+  usage?: (account: string, ruleId: number) => Promise<[bigint, boolean]>;
+  crossPrice?: (pool: string, base: string, quoteAsset: string) => Promise<number>;
+  tokenBalance?: (token: string, account: string) => Promise<bigint>;
 };
 
 /** Effective collateral amount to switch, clamped to both held balance (minus dust) and on-chain `max_amount`. */
@@ -84,11 +87,15 @@ export type Automation = {
   debt: string;
   config: Record<string, unknown>;
   rules: RuleRef[];
+  state?: Record<string, unknown>;
 };
 
 const log = (...a: unknown[]) => console.log(`[keeper ${new Date().toISOString()}]`, ...a);
 const num = (v: unknown) => Number(v);
 const ONE_SHOT: Kind[] = ["repay_price", "boost_price", "stop_loss", "take_profit", "switch", "lp_exit"];
+const SWAP_KINDS: Kind[] = ["limit", "limit_oco", "limit_buy_oco", "limit_trailing_sl", "dca"];
+const LIMIT_KINDS: Kind[] = ["limit", "limit_oco", "limit_buy_oco", "limit_trailing_sl"];
+const LIMIT_WAIT_MS = 65_000;
 const isX = (a: Automation) => a.config.protocol === "xoxno";
 const LP_KINDS: Kind[] = ["lp_compound", "lp_exit"];
 const compoundWaitMs = (a: Automation) => Number(a.config.cooldownLedgers ?? 17_280) * 5_000 + 5 * 60_000;
@@ -168,6 +175,7 @@ export type Built = {
   withdrawn: bigint;
   repaid: bigint;
   label: string;
+  doneNote?: string;
 };
 
 const short = (x: string) => `${x.slice(0, 4)}…${x.slice(-4)}`;
@@ -431,24 +439,64 @@ export async function sizeSwitch(a: Automation, p: Position, deps?: KeeperDeps):
   };
 }
 
-/** Hands-off limit order: sell what's left of the budget once the pool pays the limit. */
-async function sizeLimit(a: Automation): Promise<Built | null> {
+async function readUsage(account: string, ruleId: number, deps?: KeeperDeps): Promise<[bigint, boolean]> {
+  if (deps?.usage) return deps.usage(account, ruleId);
   const sdk = await import("@stellar/stellar-sdk");
   const cfg = automationConfig();
+  const [usedRaw, spent] = (await sorobanView(cfg.guard!, "usage", [
+    sdk.Address.fromString(account).toScVal(),
+    sdk.nativeToScVal(ruleId, { type: "u32" }),
+  ])) as [bigint, boolean];
+  return [BigInt(usedRaw ?? 0), Boolean(spent)];
+}
+
+async function readCrossPrice(pool: string, base: string, quoteAsset: string, deps?: KeeperDeps): Promise<number> {
+  return deps?.crossPrice ? deps.crossPrice(pool, base, quoteAsset) : crossPrice(pool, base, quoteAsset);
+}
+
+async function readTokenBalance(token: string, account: string, deps?: KeeperDeps): Promise<bigint> {
+  if (deps?.tokenBalance) return deps.tokenBalance(token, account);
+  const sdk = await import("@stellar/stellar-sdk");
+  const bal = await sorobanView(token, "balance", [sdk.Address.fromString(account).toScVal()]);
+  return BigInt(bal as bigint | number | string);
+}
+
+async function trySizeSwapLeg(
+  a: Automation,
+  id: number,
+  sell: string,
+  buy: string,
+  left: bigint,
+  rate: bigint,
+  makeLabel: (amount: bigint, minOut: bigint, q: AggQuote) => string,
+  makeDoneNote?: (amount: bigint, minOut: bigint, q: AggQuote) => string,
+  deps?: KeeperDeps,
+): Promise<Built | null> {
+  for (const part of [1n, 2n, 4n, 8n]) {
+    const amount = left / part;
+    if (amount <= 0n) break;
+    const minOut = (amount * rate + RATE_SCALE - 1n) / RATE_SCALE;
+    const q = await (deps?.quote ?? quote)(amount, [sell, buy]);
+    if (q.out < (minOut * 1002n) / 1000n) continue;
+    const built = await swapOp(a, id, sell, buy, amount, q, makeLabel(amount, minOut, q));
+    return amount >= left && makeDoneNote ? { ...built, doneNote: makeDoneNote(amount, minOut, q) } : built;
+  }
+  return null;
+}
+
+/** Hands-off limit order: sell what's left of the budget once the pool pays the limit. */
+async function sizeLimit(a: Automation, deps?: KeeperDeps): Promise<Built | null> {
   const sell = String(a.config.sell ?? "");
   const buy = String(a.config.buy ?? "");
   const id = rule(a, "swap");
-  const [usedRaw, spent] = (await sorobanView(cfg.guard!, "usage", [
-    sdk.Address.fromString(a.account).toScVal(),
-    sdk.nativeToScVal(id, { type: "u32" }),
-  ])) as [bigint, boolean];
+  const [usedRaw, spent] = await readUsage(a.account, id, deps);
   const expires = Number(a.config.expiresAt ?? 0);
   if (expires > 0 && Date.now() > expires) {
-    await done(a, BigInt(usedRaw) > 0n ? "Expired after a partial fill." : "Expired without filling.");
+    await done(a, usedRaw > 0n ? "Expired after a partial fill." : "Expired without filling.");
     return null;
   }
   const budget = BigInt(String(a.config.maxAmount ?? "0"));
-  const left = budget - BigInt(usedRaw);
+  const left = budget - usedRaw;
   if (spent || left <= 0n) {
     await done(a, "Filled.");
     return null;
@@ -458,24 +506,427 @@ async function sizeLimit(a: Automation): Promise<Built | null> {
   if (dir && level > 0) {
     const base = String(a.config.priceBase ?? sell);
     const quoteAsset = String(a.config.priceQuote ?? buy);
-    const oraclePx = await crossPrice(a.pool, base, quoteAsset);
+    const oraclePx = await readCrossPrice(a.pool, base, quoteAsset, deps);
     if (!priceTriggered(dir, level, oraclePx)) {
       await note(a, `Watching — price ${oraclePx.toPrecision(6)}`);
       return null;
     }
   }
   const rate = BigInt(String(a.config.minRate ?? "0"));
-  for (const part of [1n, 2n, 4n, 8n]) {
-    const amount = left / part;
-    if (amount <= 0n) break;
-    const minOut = (amount * rate + RATE_SCALE - 1n) / RATE_SCALE;
-    const q = await quote(amount, [sell, buy]);
-    const out = q.out;
-    if (out < (minOut * 1002n) / 1000n) continue;
-    return swapOp(a, id, sell, buy, amount, q, limitLabel(a, amount, minOut, q.via));
-  }
+  const built = await trySizeSwapLeg(
+    a,
+    id,
+    sell,
+    buy,
+    left,
+    rate,
+    (amount, minOut, q) => limitLabel(a, amount, minOut, q.via),
+    (amount, minOut, q) => `Filled — ${limitLabel(a, amount, minOut, q.via)}`,
+    deps,
+  );
+  if (built) return built;
   if (dir && level > 0) await note(a, "Triggered, waiting for swap rate to clear your limit.");
   return null; // price not there yet
+}
+
+/** OCO sell limit: take_profit (above) + stop_loss (below) sharing one sell budget; filling one cancels the other. */
+export async function sizeLimitOco(a: Automation, deps?: KeeperDeps): Promise<Built | null> {
+  const sell = String(a.config.sell ?? "");
+  const buy = String(a.config.buy ?? "");
+  const tpId = rule(a, "take_profit");
+  const slId = rule(a, "stop_loss");
+  const [[tpUsed, tpSpent], [slUsed, slSpent]] = await Promise.all([
+    readUsage(a.account, tpId, deps),
+    readUsage(a.account, slId, deps),
+  ]);
+  const totalUsed = tpUsed + slUsed;
+  const expires = Number(a.config.expiresAt ?? 0);
+  if (expires > 0 && Date.now() > expires) {
+    await done(a, totalUsed > 0n ? "OCO expired after a partial fill." : "OCO expired without filling.");
+    return null;
+  }
+  const budget = BigInt(String(a.config.maxAmount ?? "0"));
+  const totalLeft = budget > totalUsed ? budget - totalUsed : 0n;
+  if (tpSpent || (tpUsed > 0n && totalLeft <= 0n)) {
+    await done(a, "OCO filled via Take Profit — Stop Loss cancelled.");
+    return null;
+  }
+  if (slSpent || (slUsed > 0n && totalLeft <= 0n)) {
+    await done(a, "OCO filled via Stop Loss — Take Profit cancelled.");
+    return null;
+  }
+  if (totalLeft <= 0n) {
+    await done(a, "OCO filled.");
+    return null;
+  }
+  // Mutual exclusion: once a leg begins filling, lock to that leg so the sibling can never fire.
+  const locked = tpUsed > 0n ? "take_profit" : slUsed > 0n ? "stop_loss" : null;
+  const base = String(a.config.priceBase ?? sell);
+  const quoteAsset = String(a.config.priceQuote ?? buy);
+  const tpPrice = num(a.config.tpPrice ?? 0);
+  const slPrice = num(a.config.slPrice ?? 0);
+  const oraclePx = await readCrossPrice(a.pool, base, quoteAsset, deps);
+  const tpHit = (locked === "take_profit" || locked === null) && priceTriggered("over", tpPrice, oraclePx);
+  const slHit = (locked === "stop_loss" || locked === null) && priceTriggered("under", slPrice, oraclePx);
+
+  if (tpHit) {
+    const tpRate = BigInt(String(a.config.tpMinRate ?? "0"));
+    const built = await trySizeSwapLeg(
+      a,
+      tpId,
+      sell,
+      buy,
+      totalLeft,
+      tpRate,
+      (amt, minOut, q) =>
+        `OCO Take Profit: sold ${human(amt, a.config.sellDecimals)} ${a.config.sellCode ?? ""} for ≥ ${human(minOut, a.config.buyDecimals)} ${a.config.buyCode ?? ""} (via ${q.via})`,
+      (amt, _minOut, q) =>
+        `OCO filled via Take Profit (${human(amt, a.config.sellDecimals)} ${a.config.sellCode ?? ""} via ${q.via}) — Stop Loss cancelled.`,
+      deps,
+    );
+    if (built) return built;
+    await note(a, "Take Profit triggered, waiting for swap rate to clear your limit.");
+    return null;
+  }
+  if (slHit) {
+    const slRate = BigInt(String(a.config.slMinRate ?? "0"));
+    const built = await trySizeSwapLeg(
+      a,
+      slId,
+      sell,
+      buy,
+      totalLeft,
+      slRate,
+      (amt, minOut, q) =>
+        `OCO Stop Loss: sold ${human(amt, a.config.sellDecimals)} ${a.config.sellCode ?? ""} for ≥ ${human(minOut, a.config.buyDecimals)} ${a.config.buyCode ?? ""} (via ${q.via})`,
+      (amt, _minOut, q) =>
+        `OCO filled via Stop Loss (${human(amt, a.config.sellDecimals)} ${a.config.sellCode ?? ""} via ${q.via}) — Take Profit cancelled.`,
+      deps,
+    );
+    if (built) return built;
+    await note(a, "Stop Loss triggered, waiting for swap route.");
+    return null;
+  }
+  await note(
+    a,
+    locked === "take_profit"
+      ? `OCO finishing Take Profit — watching ${oraclePx.toPrecision(6)} (TP > ${tpPrice})`
+      : locked === "stop_loss"
+        ? `OCO finishing Stop Loss — watching ${oraclePx.toPrecision(6)} (SL < ${slPrice})`
+        : `OCO watching — price ${oraclePx.toPrecision(6)} (SL ${slPrice} · TP ${tpPrice})`,
+  );
+  return null;
+}
+
+/** Limit Buy -> OCO bracket: Phase 1 buys `base` with `quote` below `entryPrice`, Phase 2 runs OCO exits. */
+export async function sizeLimitBuyOco(a: Automation, deps?: KeeperDeps): Promise<Built | null> {
+  const entryId = rule(a, "entry");
+  const tpId = rule(a, "take_profit");
+  const slId = rule(a, "stop_loss");
+  const [[entryUsed, entrySpent], [tpUsed, tpSpent], [slUsed, slSpent]] = await Promise.all([
+    readUsage(a.account, entryId, deps),
+    readUsage(a.account, tpId, deps),
+    readUsage(a.account, slId, deps),
+  ]);
+  const exitUsed = tpUsed + slUsed;
+  const exitStarted = tpUsed > 0n || tpSpent || slUsed > 0n || slSpent;
+  const expires = Number(a.config.expiresAt ?? 0);
+  if (expires > 0 && Date.now() > expires) {
+    await done(
+      a,
+      exitStarted || entryUsed > 0n
+        ? "Bracket expired after partial execution."
+        : "Bracket expired without entering.",
+    );
+    return null;
+  }
+  const quoteAsset = String(a.config.quote ?? "");
+  const baseAsset = String(a.config.base ?? "");
+  const quoteCode = String(a.config.quoteCode ?? "");
+  const baseCode = String(a.config.baseCode ?? "");
+  const quoteDec = a.config.quoteDecimals;
+  const baseDec = a.config.baseDecimals;
+  const entryBudget = BigInt(String(a.config.entryAmount ?? "0"));
+  const exitCap = BigInt(String(a.config.exitMaxAmount ?? "0"));
+  const entryPrice = num(a.config.entryPrice ?? 0);
+  const tpPrice = num(a.config.tpPrice ?? 0);
+  const slPrice = num(a.config.slPrice ?? 0);
+  const entryRate = BigInt(String(a.config.entryMinRate ?? "0"));
+  const tpRate = BigInt(String(a.config.tpMinRate ?? "0"));
+  const slRate = BigInt(String(a.config.slMinRate ?? "0"));
+
+  const entryLeft = entrySpent ? 0n : entryBudget > entryUsed ? entryBudget - entryUsed : 0n;
+  const oraclePx = await readCrossPrice(a.pool, baseAsset, quoteAsset, deps);
+
+  const acquiredBase = async (): Promise<bigint> => {
+    const { rows } = await getPool().query<{ repaid: string | null }>(
+      "SELECT repaid FROM automation_runs WHERE automation_id = $1 AND status = 'executed' AND note LIKE 'Bracket entry:%'",
+      [a.id],
+    );
+    let bought = 0n;
+    for (const r of rows) {
+      if (r.repaid && /^\d+$/.test(String(r.repaid))) bought += BigInt(String(r.repaid));
+    }
+    if (bought <= 0n && entryUsed > 0n) bought = (entryUsed * entryRate) / RATE_SCALE;
+    return exitCap > 0n && bought > exitCap ? exitCap : bought;
+  };
+
+  const runExit = async (leg: "take_profit" | "stop_loss", left: bigint): Promise<Built | null> => {
+    const held = await readTokenBalance(baseAsset, a.account, deps);
+    const sellAmt = left < held ? left : held;
+    if (sellAmt <= 0n) {
+      await done(a, "Bracket exit skipped — no acquired balance left.");
+      return null;
+    }
+    const id = leg === "take_profit" ? tpId : slId;
+    const rate = leg === "take_profit" ? tpRate : slRate;
+    const legTitle = leg === "take_profit" ? "Take Profit" : "Stop Loss";
+    const otherTitle = leg === "take_profit" ? "Stop Loss" : "Take Profit";
+    const built = await trySizeSwapLeg(
+      a,
+      id,
+      baseAsset,
+      quoteAsset,
+      sellAmt,
+      rate,
+      (amt, minOut, q) =>
+        `Bracket ${legTitle}: sold ${human(amt, baseDec)} ${baseCode} for ≥ ${human(minOut, quoteDec)} ${quoteCode} (via ${q.via})`,
+      (amt, _minOut, q) =>
+        `Bracket closed via ${legTitle} (${human(amt, baseDec)} ${baseCode} via ${q.via}) — ${otherTitle} cancelled.`,
+      deps,
+    );
+    if (!built) {
+      await note(a, `${legTitle} triggered, waiting for swap route.`);
+      return null;
+    }
+    return built;
+  };
+
+  // Phase 2: entry completed (or exit already began) -> manage linked OCO exit legs.
+  if (exitStarted || entryLeft === 0n) {
+    const totalAcquired = await acquiredBase();
+    const exitLeft = totalAcquired > exitUsed ? totalAcquired - exitUsed : 0n;
+    if (tpSpent || (tpUsed > 0n && exitLeft <= 0n)) {
+      await done(a, "Bracket closed via Take Profit — Stop Loss cancelled.");
+      return null;
+    }
+    if (slSpent || (slUsed > 0n && exitLeft <= 0n)) {
+      await done(a, "Bracket closed via Stop Loss — Take Profit cancelled.");
+      return null;
+    }
+    if (exitLeft <= 0n) {
+      await done(a, "Bracket closed.");
+      return null;
+    }
+    const locked = tpUsed > 0n ? "take_profit" : slUsed > 0n ? "stop_loss" : null;
+    const tpHit = (locked === "take_profit" || locked === null) && priceTriggered("over", tpPrice, oraclePx);
+    const slHit = (locked === "stop_loss" || locked === null) && priceTriggered("under", slPrice, oraclePx);
+    if (tpHit) return runExit("take_profit", exitLeft);
+    if (slHit) return runExit("stop_loss", exitLeft);
+    await note(
+      a,
+      locked === "take_profit"
+        ? `Finishing bracket Take Profit — watching ${oraclePx.toPrecision(6)} (TP > ${tpPrice})`
+        : locked === "stop_loss"
+          ? `Finishing bracket Stop Loss — watching ${oraclePx.toPrecision(6)} (SL < ${slPrice})`
+          : `Entry filled — OCO watching ${oraclePx.toPrecision(6)} (SL ${slPrice} · TP ${tpPrice})`,
+    );
+    return null;
+  }
+
+  // Phase 1: entry still open. If a partial fill happened and TP/SL already hit, exit that partial position.
+  if (entryUsed > 0n && (priceTriggered("over", tpPrice, oraclePx) || priceTriggered("under", slPrice, oraclePx))) {
+    const totalAcquired = await acquiredBase();
+    const exitLeft = totalAcquired > exitUsed ? totalAcquired - exitUsed : 0n;
+    if (exitLeft > 0n) return runExit(priceTriggered("over", tpPrice, oraclePx) ? "take_profit" : "stop_loss", exitLeft);
+  }
+
+  // Safety guard: never initiate entry at or below the Stop Loss level.
+  if (entryUsed === 0n && oraclePx <= slPrice) {
+    await note(a, `Watching entry — price ${oraclePx.toPrecision(6)} is already at or below Stop Loss (${slPrice}), skipping buy`);
+    return null;
+  }
+
+  if (!priceTriggered("under", entryPrice, oraclePx)) {
+    await note(a, `Watching entry — price ${oraclePx.toPrecision(6)} (buy below ${entryPrice})`);
+    return null;
+  }
+
+  const built = await trySizeSwapLeg(
+    a,
+    entryId,
+    quoteAsset,
+    baseAsset,
+    entryLeft,
+    entryRate,
+    (amt, minOut, q) =>
+      `Bracket entry: bought ≥ ${human(minOut, baseDec)} ${baseCode} with ${human(amt, quoteDec)} ${quoteCode} (via ${q.via})`,
+    undefined,
+    deps,
+  );
+  if (built) return built;
+  await note(a, "Entry triggered, waiting for swap rate to clear your limit.");
+  return null;
+}
+
+/** Trailing Stop Loss: tracks live Blend oracle high-watermark in `automations.state` and triggers when price drops by `trailingBps` from peak. */
+export async function sizeTrailingStop(a: Automation, deps?: KeeperDeps): Promise<Built | null> {
+  const sell = String(a.config.sell ?? "");
+  const buy = String(a.config.buy ?? "");
+  const id = rule(a, "swap");
+  const [usedRaw, spent] = await readUsage(a.account, id, deps);
+  const expires = Number(a.config.expiresAt ?? 0);
+  if (expires > 0 && Date.now() > expires) {
+    await done(a, usedRaw > 0n ? "Trailing stop expired after a partial fill." : "Trailing stop expired without triggering.");
+    return null;
+  }
+  const budget = BigInt(String(a.config.maxAmount ?? "0"));
+  const left = budget > usedRaw ? budget - usedRaw : 0n;
+  if (spent || left <= 0n) {
+    await done(a, "Trailing stop filled.");
+    return null;
+  }
+  const oraclePx = await readCrossPrice(a.pool, sell, buy, deps);
+  if (!(oraclePx > 0) || !Number.isFinite(oraclePx)) return null;
+
+  const trailingBps = Math.round(num(a.config.trailingBps ?? 500));
+  const trailPctText = `${(trailingBps / 100).toFixed(trailingBps % 100 === 0 ? 0 : trailingBps % 10 === 0 ? 1 : 2)}%`;
+  const activationPrice = num(a.config.activationPrice ?? 0);
+  const st = asJson<Record<string, unknown>>(a.state, {});
+  const activated = Boolean(st.activated);
+  const highWatermark = Number(st.highWatermark) > 0 ? Number(st.highWatermark) : null;
+  const storedTrigger = Number(st.triggerPrice) > 0 ? Number(st.triggerPrice) : null;
+  const calcTrigger = (peak: number) => Math.round(peak * (1 - trailingBps / 10_000) * 1e7) / 1e7;
+  const fmtP = (v: number) => (v >= 100 ? v.toFixed(2) : v.toPrecision(6));
+
+  if (usedRaw === 0n) {
+    if (!activated && activationPrice > 0) {
+      if (Math.round(oraclePx * 1e7) < Math.round(activationPrice * 1e7)) {
+        await saveState(
+          a,
+          { ...st, activated: false, lastPrice: oraclePx, updatedAt: Date.now() },
+          `Waiting to activate — price ${fmtP(oraclePx)} (activates ≥ ${fmtP(activationPrice)}, ${trailPctText} trail)`,
+        );
+        return null;
+      }
+      const peak = oraclePx;
+      const trig = calcTrigger(peak);
+      await saveState(
+        a,
+        {
+          activated: true,
+          activatedAt: Date.now(),
+          highWatermark: peak,
+          triggerPrice: trig,
+          lastPrice: oraclePx,
+          triggered: false,
+          updatedAt: Date.now(),
+        },
+        `Trailing SL activated — peak ${fmtP(peak)} · trigger ${fmtP(trig)} (-${trailPctText})`,
+      );
+      return null;
+    }
+
+    if (highWatermark == null) {
+      const peak = oraclePx;
+      const trig = calcTrigger(peak);
+      await saveState(
+        a,
+        {
+          activated: true,
+          activatedAt: Date.now(),
+          highWatermark: peak,
+          triggerPrice: trig,
+          lastPrice: oraclePx,
+          triggered: false,
+          updatedAt: Date.now(),
+        },
+        `Trailing SL watching — peak ${fmtP(peak)} · trigger ${fmtP(trig)} (-${trailPctText})`,
+      );
+      return null;
+    }
+
+    if (oraclePx > highWatermark) {
+      const peak = oraclePx;
+      const trig = calcTrigger(peak);
+      await saveState(
+        a,
+        {
+          ...st,
+          activated: true,
+          highWatermark: peak,
+          triggerPrice: trig,
+          lastPrice: oraclePx,
+          triggered: false,
+          updatedAt: Date.now(),
+        },
+        `Trailing SL ratcheted ↑ — peak ${fmtP(peak)} · trigger ${fmtP(trig)} (-${trailPctText})`,
+      );
+      return null;
+    }
+
+    const trig = storedTrigger ?? calcTrigger(highWatermark);
+    const hit = Math.round(oraclePx * 1e7) <= Math.round(trig * 1e7);
+    if (!hit) {
+      await saveState(
+        a,
+        { ...st, activated: true, highWatermark, triggerPrice: trig, lastPrice: oraclePx, triggered: false, updatedAt: Date.now() },
+        `Trailing SL watching — price ${fmtP(oraclePx)} · peak ${fmtP(highWatermark)} · trigger ${fmtP(trig)} (-${trailPctText})`,
+      );
+      return null;
+    }
+
+    await saveState(a, {
+      ...st,
+      activated: true,
+      highWatermark,
+      triggerPrice: trig,
+      lastPrice: oraclePx,
+      triggered: true,
+      triggeredAt: st.triggeredAt ?? Date.now(),
+      updatedAt: Date.now(),
+    });
+  }
+
+  const peak = highWatermark ?? oraclePx;
+  const trig = storedTrigger ?? calcTrigger(peak);
+  const held = await readTokenBalance(sell, a.account, deps);
+  const sellAmt = left < held ? left : held;
+  if (sellAmt <= 0n) {
+    await note(a, `Trailing SL triggered at ${fmtP(oraclePx)}, but smart account holds 0 ${a.config.sellCode ?? ""}.`);
+    return null;
+  }
+
+  const slipBps = num(a.config.maxSlippageBps ?? 300);
+  const keepBps = Math.max(1, 10_000 - slipBps - FEES.automationBps + 20);
+  const floorPx = oraclePx * (keepBps / 10_000);
+  const sellDec = num(a.config.sellDecimals ?? 7);
+  const buyDec = num(a.config.buyDecimals ?? 7);
+  const oracleFloorRate =
+    (BigInt(Math.round(floorPx * 1e9)) * RATE_SCALE * 10n ** BigInt(buyDec)) / 10n ** BigInt(9 + sellDec);
+  const configMinRate = BigInt(String(a.config.minRate ?? "1"));
+  const effectiveRate = oracleFloorRate > configMinRate ? oracleFloorRate : configMinRate > 1n ? configMinRate : 1n;
+
+  const built = await trySizeSwapLeg(
+    a,
+    id,
+    sell,
+    buy,
+    sellAmt,
+    effectiveRate,
+    (amt, minOut, q) =>
+      `Trailing SL (${trailPctText} off ${fmtP(peak)} peak): sold ${human(amt, sellDec)} ${a.config.sellCode ?? ""} for ≥ ${human(minOut, buyDec)} ${a.config.buyCode ?? ""} (via ${q.via})`,
+    sellAmt >= left
+      ? (_amt, _minOut, q) => `Trailing SL filled at ${fmtP(oraclePx)} (${trailPctText} off ${fmtP(peak)} peak, via ${q.via}).`
+      : undefined,
+    deps,
+  );
+  if (built) return built;
+  await note(
+    a,
+    `Trailing SL triggered at ${fmtP(oraclePx)} (trigger ${fmtP(trig)}), waiting for swap liquidity within ${(slipBps / 100).toFixed(1)}% of oracle.`,
+  );
+  return null;
 }
 
 /** DCA: sell one slice now (per-run `fill`, capped at the remaining budget); the guard's oracle
@@ -504,6 +955,17 @@ async function sizeDca(a: Automation): Promise<Built | null> {
   const fill = BigInt(String(a.config.fill ?? a.config.maxFill ?? "0"));
   const amount = left < fill || fill <= 0n ? left : fill;
   if (amount <= 0n) return null;
+  const minPrice = num(a.config.minPrice ?? 0);
+  const maxPrice = num(a.config.maxPrice ?? 0);
+  if (minPrice > 0 || maxPrice > 0) {
+    const pxBase = String(a.config.priceBase ?? buy);
+    const pxQuote = String(a.config.priceQuote ?? sell);
+    const oraclePx = await readCrossPrice(a.pool, pxBase, pxQuote);
+    if ((minPrice > 0 && oraclePx < minPrice) || (maxPrice > 0 && oraclePx > maxPrice)) {
+      await note(a, `DCA paused — price ${oraclePx.toPrecision(6)} outside your range`);
+      return null;
+    }
+  }
   const q = await quote(amount, [sell, buy]);
   if (q.out <= 0n) throw new Skip("the route returned nothing for this slice");
   return swapOp(a, id, sell, buy, amount, q, dcaLabel(a, amount, q));
@@ -683,6 +1145,18 @@ async function priceHit(a: Automation, base: string, quoteAsset: string): Promis
 async function note(a: Automation, text: string) {
   await getPool().query("UPDATE automations SET last_note = $2 WHERE id = $1", [a.id, text.slice(0, 300)]);
 }
+async function saveState(a: Automation, next: Record<string, unknown>, text?: string) {
+  a.state = next;
+  if (text != null) {
+    await getPool().query("UPDATE automations SET state = $2, last_note = $3 WHERE id = $1", [
+      a.id,
+      JSON.stringify(next),
+      text.slice(0, 300),
+    ]);
+  } else {
+    await getPool().query("UPDATE automations SET state = $2 WHERE id = $1", [a.id, JSON.stringify(next)]);
+  }
+}
 async function done(a: Automation, text: string) {
   await getPool().query("UPDATE automations SET status = 'done', last_note = $2 WHERE id = $1", [a.id, text.slice(0, 300)]);
 }
@@ -752,7 +1226,13 @@ export async function decide(a: Automation, p: Position | null, deps?: KeeperDep
       return isX(a) ? sizeXSwitch(a, p as XoxnoPosition, deps) : sizeSwitch(a, p, deps);
     }
     case "limit":
-      return sizeLimit(a);
+      return sizeLimit(a, deps);
+    case "limit_oco":
+      return sizeLimitOco(a, deps);
+    case "limit_buy_oco":
+      return sizeLimitBuyOco(a, deps);
+    case "limit_trailing_sl":
+      return sizeTrailingStop(a, deps);
     case "dca":
       return sizeDca(a);
     case "lp_compound":
@@ -771,6 +1251,9 @@ const KIND_LABEL: Record<string, string> = {
   take_profit: "Take profit",
   switch: "Collateral switch",
   limit: "Limit order",
+  limit_oco: "OCO Limit",
+  limit_buy_oco: "Limit Buy → OCO",
+  limit_trailing_sl: "Trailing stop loss",
   dca: "DCA",
   lp_compound: "Auto-compound",
   lp_exit: "LP stop loss",
@@ -796,7 +1279,15 @@ async function lastRun(a: Automation): Promise<{ status: string; at: number } | 
 }
 
 const waitFor = (a: Automation) =>
-  a.kind === "lp_compound" ? compoundWaitMs(a) : a.kind === "dca" ? dcaWaitMs(a) : isUnwind(a) ? UNWIND_ROUND_MS : COOLDOWN_MS;
+  a.kind === "lp_compound"
+    ? compoundWaitMs(a)
+    : a.kind === "dca"
+      ? dcaWaitMs(a)
+      : LIMIT_KINDS.includes(a.kind)
+        ? LIMIT_WAIT_MS
+        : isUnwind(a)
+          ? UNWIND_ROUND_MS
+          : COOLDOWN_MS;
 
 /** The rule a one-shot automation spends. */
 const MAIN_ROLE: Partial<Record<Kind, string>> = {
@@ -843,7 +1334,7 @@ async function alreadySpent(a: Automation): Promise<boolean> {
 async function runOne(a: Automation, keeperSecret: string) {
   const sdk = await import("@stellar/stellar-sdk");
   const pool = getPool();
-  a = { ...a, config: asJson(a.config, {}), rules: asJson(a.rules, []) };
+  a = { ...a, config: asJson(a.config, {}), rules: asJson(a.rules, []), state: asJson(a.state, {}) };
   const last = await lastRun(a);
   if (last) {
     const wait = last.status !== "executed" ? RETRY_MS : waitFor(a);
@@ -853,7 +1344,7 @@ async function runOne(a: Automation, keeperSecret: string) {
   if (await alreadySpent(a)) return;
   // Blend flash-loan automations: a pool that stopped borrowing (on ice / frozen) would only
   // produce failed transactions, so wait it out.
-  if (a.kind !== "limit" && a.kind !== "dca" && !LP_KINDS.includes(a.kind) && !isX(a) && !isUnwind(a) && network() === "mainnet") {
+  if (!SWAP_KINDS.includes(a.kind) && !LP_KINDS.includes(a.kind) && !isX(a) && !isUnwind(a) && network() === "mainnet") {
     const { blendPoolsInfo, poolStatusNote } = await import("./pools.js");
     const info = (await blendPoolsInfo().catch(() => [])).find((x) => x.address === a.pool);
     const blocked = info ? poolStatusNote(info.status) : null;
@@ -863,7 +1354,7 @@ async function runOne(a: Automation, keeperSecret: string) {
     }
   }
   const p =
-    a.kind === "limit" || a.kind === "dca" || LP_KINDS.includes(a.kind)
+    SWAP_KINDS.includes(a.kind) || LP_KINDS.includes(a.kind)
       ? null
       : isX(a)
         ? await xoxnoPosition(Number(a.config.accountId), a.account)
@@ -891,7 +1382,7 @@ async function runOne(a: Automation, keeperSecret: string) {
     hash = r.hash;
     if (!r.ok) throw new Error(r.error);
     const after =
-      a.kind === "limit" || a.kind === "dca" || LP_KINDS.includes(a.kind)
+      SWAP_KINDS.includes(a.kind) || LP_KINDS.includes(a.kind)
         ? null
         : isX(a)
           ? (await xoxnoPosition(Number(a.config.accountId), a.account)).health
@@ -902,9 +1393,10 @@ async function runOne(a: Automation, keeperSecret: string) {
       [a.id, a.kind, p?.health ?? null, after, built.withdrawn.toString(), built.repaid.toString(), hash, built.label],
     );
     const finished =
-      ONE_SHOT.includes(a.kind) &&
-      (!isUnwind(a) || after == null || (!a.config.full && after >= num(a.config.targetHf)));
-    if (finished) await done(a, built.label);
+      Boolean(built.doneNote) ||
+      (ONE_SHOT.includes(a.kind) &&
+        (!isUnwind(a) || after == null || (!a.config.full && after >= num(a.config.targetHf))));
+    if (finished) await done(a, built.doneNote ?? built.label);
     else await note(a, built.label);
     await tell(a, `${built.label}${after != null && p?.health != null ? ` (safety ratio ${(p.health * 100).toFixed(0)}% -> ${(after * 100).toFixed(0)}%)` : ""}.`);
     log(`#${a.id} executed ${hash}`);

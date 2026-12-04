@@ -31,7 +31,7 @@ export function useSwapTokens(address: string | null) {
         issuer: t.issuer,
         balance: b?.amount ?? 0,
         usd: b?.usd ?? 0,
-        price: b?.price ?? mktPx,
+        price: b?.price ?? mktPx ?? (typeof t.price === "number" && t.price > 0 ? t.price : null),
       };
     });
     return out;

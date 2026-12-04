@@ -146,6 +146,7 @@ const EXACT_TOKEN_ICON: Record<string, string> = {
   USDT: "/assets/USDT.svg",
   USDT0: "/tokens/usdt0.png",
   "USD₮0": "/tokens/usdt0.png",
+  USDY: "https://assets.smold.app/api/token/1/0x96f6ef951840721adbf46ac996b59e0235cb985c/logo-128.png",
   XLM: "/tokens/xlm.png",
   WETH: "/assets/weth.png",
   ETH: `${TW}/ethereum/info/logo.png`,
@@ -288,7 +289,18 @@ export function TokenChip({ symbol, chain, contract, onClick, stellar }: { symbo
     >
       {stellar ? (
         <Box sx={{ position: "relative", width: "2rem", height: "2rem" }}>
-          <TokenLogo code={symbol} issuer={symbol === "USDC" ? "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN" : null} size="2rem" />
+          <TokenLogo
+            code={symbol}
+            issuer={
+              symbol === "USDC"
+                ? "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
+                : symbol === "USDY"
+                  ? "GAJMPX5NBOG6TQFPQGRABJEEB2YE7RFRLUKJDZAZGAD5GFX4J7TADAZ6"
+                  : null
+            }
+            src={symbol === "USDY" ? sourceTokenLogos("USDY", "ETH", "0x96F6eF951840721AdBF46Ac996b59E0235CB985C") : undefined}
+            size="2rem"
+          />
           <Box component="img" src={chainLogo("SRB")} alt="" sx={{ position: "absolute", right: "-0.2rem", bottom: "-0.2rem", width: "45%", height: "45%", borderRadius: "50%" }} />
         </Box>
       ) : (
@@ -324,7 +336,7 @@ export default function BridgeTokenDialog({
   }, [sources, q, chainFilter]);
 
   return (
-    <GlassDialog open={open} onClose={onClose} title="Select a token" subtitle="Any token below arrives on Stellar as USDC or XLM." actions={null}>
+    <GlassDialog open={open} onClose={onClose} title="Select a token" subtitle="Bridge onto Stellar via Allbridge Core (CCTP V2 & NEAR Intents) or LayerZero V2 OFT." actions={null}>
       <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem", height: "3rem", px: "1rem", borderRadius: "999rem", backgroundColor: MODAL.inset }}>
         <Box sx={{ color: MODAL.muted, display: "inline-flex" }}>
           <SearchIcon size="1.125rem" />

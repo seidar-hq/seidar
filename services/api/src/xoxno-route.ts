@@ -1,12 +1,7 @@
-// XOXNO's mainnet swap router (CCVENF...R7F3TR) was last updated on
-// 2026-10-12. Curve support (opcode 7) landed in the quote server and the
-// contract source on 2026-10-16, but the deployed router was never upgraded.
-// A quote with a Curve hop therefore decodes in the current SDK and then
-// panics InvalidRouteXdr (#13) on chain before any token moves.
-//
-// Until XOXNO redeploys the router, Seidar must not build a transaction from
-// a route that contains a Curve hop. Detect it from the quote bytes, not from
-// the quote's display fields (which can disagree with the packed program).
+// XOXNO's mainnet swap router (CCVENF...R7F3TR) was upgraded at ledger 65566338
+// (WASM 39cf2442...) with full Curve StableSwap (opcode 7) execution support, so
+// Seidar's swap and lending builders now accept Curve hops directly. This helper
+// remains available for route inspection and tests.
 
 /** True when the quote's packed program contains a Curve swap hop (opcode 7). */
 export async function routeUsesCurve(routeXdr: string): Promise<boolean> {

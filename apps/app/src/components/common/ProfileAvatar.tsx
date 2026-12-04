@@ -1,12 +1,12 @@
 "use client";
 
 // The shared profile/wallet picture: a saved image when there is one, otherwise the default
-// identicon from lib/avatar.ts, with a plain neutral disc as the last resort. Do not draw
+// identicon from lib/avatar.ts, with a deterministic tinted disc as the last resort. Do not draw
 // address-derived art anywhere else: change lib/avatar.ts to change the default everywhere.
 
 import { useEffect, useState } from "react";
 import Box from "@mui/material/Box";
-import { profileAvatarUrl } from "@/lib/avatar";
+import { avatarBackgroundColor, profileAvatarUrl } from "@/lib/avatar";
 
 export default function ProfileAvatar({
   address,
@@ -20,8 +20,10 @@ export default function ProfileAvatar({
   animated?: boolean;
 }) {
   // 0: the saved picture (or the default when there is none); 1: the default after a broken saved
-  // picture; 2: a plain disc when even the default can't load (offline or blocked).
+  // picture; 2: a plain deterministic disc when even the default can't load (offline or blocked).
   const [step, setStep] = useState<0 | 1 | 2>(0);
+  const defaultBg = avatarBackgroundColor(address);
+  const showingCustom = step === 0 && !!src;
 
   useEffect(() => setStep(0), [address, src]);
 
@@ -34,7 +36,7 @@ export default function ProfileAvatar({
           height: size,
           flexShrink: 0,
           borderRadius: "50%",
-          backgroundColor: "overlay.white08",
+          backgroundColor: defaultBg,
         }}
       />
     );
@@ -43,7 +45,7 @@ export default function ProfileAvatar({
   return (
     <Box
       component="img"
-      src={step === 0 && src ? src : profileAvatarUrl(address, animated)}
+      src={showingCustom ? src : profileAvatarUrl(address, animated)}
       alt=""
       loading="lazy"
       decoding="async"
@@ -55,7 +57,7 @@ export default function ProfileAvatar({
         objectFit: "cover",
         display: "block",
         flexShrink: 0,
-        backgroundColor: "overlay.white08",
+        backgroundColor: showingCustom ? "overlay.white08" : defaultBg,
       }}
     />
   );

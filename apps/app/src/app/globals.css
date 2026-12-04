@@ -41,17 +41,20 @@ body {
 html {
   font-size: 16px;
   max-width: 100vw;
-  overflow-x: hidden;
+  overflow-x: clip;
   /* `scroll`, not `auto`: MUI dialogs lock the page by hiding this scroll container, and that
      only works (without the navbar shifting) when the document itself owns the scrollbar. */
   overflow-y: scroll;
+  /* Prevent browser scroll anchoring from fighting Lenis RAF updates when live content resizes above the fold. */
+  overflow-anchor: none;
   background-color: var(--app-bg, #121212);
 }
 
 body {
   font-family: "Public Sans", sans-serif;
   max-width: 100vw;
-  overflow-x: hidden;
+  overflow-x: clip;
+  overflow-anchor: none;
   background-color: var(--app-bg, #121212);
   padding: 0 !important;
   margin: 0;
@@ -101,10 +104,4 @@ body::-webkit-scrollbar {
   display: none;
   width: 0;
   height: 0;
-}
-
-/* TradingView charts are same-origin iframes with dedicated wheel forwarding (PerpsChart.tsx);
-   keep pointer-events steady while Lenis glides so scrolling never flips iframe hit-testing mid-scroll. */
-.lenis.lenis-smooth .tv-wheel-ready iframe {
-  pointer-events: auto !important;
 }

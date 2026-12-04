@@ -160,7 +160,7 @@ export const bridgeLayout = (theme: Theme, dark = false) => {
     outputAmountContainer: { display: "flex", alignItems: "center", gap: "0.250rem", flexWrap: "wrap" as const },
     bridgeSectionCard: {
       backgroundColor: theme.palette.surfaceBg.section,
-      borderRadius: "1.500rem",
+      borderRadius: "0.875rem",
       border: `0.0625rem solid ${theme.palette.border.main1000}`,
       boxShadow: dark ? `0rem 0.25rem 2.5rem 0rem ${theme.palette.shadow.exchange}` : "none",
       padding: "1rem",
@@ -228,17 +228,14 @@ export const summaryStyles = (theme: Theme, dark = false) => ({
     width: "100%",
     height: "100%",
     backgroundColor: dark ? theme.palette.overlay.white05 : theme.palette.surfaceBg.section,
-    borderRadius: "1.25rem",
+    borderRadius: "0.875rem",
     boxShadow: dark ? `0rem 0.25rem 2.5rem 0rem ${theme.palette.shadow.exchange}` : "none",
     padding: "1rem",
     display: "flex",
     flexDirection: "column" as const,
     gap: "1.5rem",
     ...(dark && { backdropFilter: "blur(3.125rem)", WebkitBackdropFilter: "blur(3.125rem)" }),
-    border:
-      theme.palette.mode === "dark"
-        ? `0.0625rem solid ${theme.palette.overlay.white08}`
-        : `0.0625rem solid ${theme.palette.border.main1000}`,
+    border: `0.0625rem solid ${theme.palette.border.main1000}`,
   },
   lockedBody: {
     flex: 1,

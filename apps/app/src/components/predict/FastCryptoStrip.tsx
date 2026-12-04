@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Typography from "@mui/material/Typography";
@@ -28,18 +28,30 @@ export function FastCryptoStrip({
   rounds,
   loading,
   onSelectRound,
+  onRoundExpired,
 }: {
   rounds: FastRound[];
   loading: boolean;
   onSelectRound: (round: FastRound, outcomeIdx?: 0 | 1) => void;
+  onRoundExpired?: () => void;
 }) {
   const [filter, setFilter] = useState<"all" | "5m" | "15m">("all");
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  const lastExpiredRef = useRef<number>(0);
 
   useEffect(() => {
     const t = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
     return () => clearInterval(t);
   }, []);
+
+  useEffect(() => {
+    if (!onRoundExpired || rounds.length === 0) return;
+    const expiredEnd = rounds.reduce((max, r) => (r.endTime <= nowSec && r.endTime > max ? r.endTime : max), 0);
+    if (expiredEnd > 0 && expiredEnd > lastExpiredRef.current) {
+      lastExpiredRef.current = expiredEnd;
+      onRoundExpired();
+    }
+  }, [rounds, nowSec, onRoundExpired]);
 
   const visible = rounds.filter((r) => filter === "all" || r.intervalLabel === filter);
   if (!loading && rounds.length === 0) return null;
@@ -54,8 +66,6 @@ export function FastCryptoStrip({
               height: "1.625rem",
               borderRadius: "0.5rem",
               backgroundColor: "surfaceBg.section",
-              border: "0.0625rem solid",
-              borderColor: "border.main1000",
               display: "grid",
               placeItems: "center",
               color: "common.black",
@@ -106,8 +116,6 @@ export function FastCryptoStrip({
             p: "0.2rem",
             borderRadius: "999rem",
             backgroundColor: "surfaceBg.section",
-            border: "0.0625rem solid",
-            borderColor: "border.main1000",
           }}
         >
           {(["all", "5m", "15m"] as const).map((tab) => (
@@ -151,21 +159,19 @@ export function FastCryptoStrip({
                   onClick={() => onSelectRound(r)}
                   sx={{
                     position: "relative",
-                    borderRadius: "1rem",
+                    borderRadius: "0.875rem",
                     p: "0.9375rem",
                     backgroundColor: "surfaceBg.section",
-                    border: "0.0625rem solid",
-                    borderColor: "border.main1000",
                     cursor: "pointer",
                     overflow: "hidden",
                     display: "flex",
                     flexDirection: "column",
                     justifyContent: "space-between",
                     gap: "0.75rem",
-                    transition: "transform 200ms ease, border-color 200ms ease, box-shadow 200ms ease",
+                    transition: "transform 200ms ease, background-color 200ms ease, box-shadow 200ms ease",
                     "&:hover": {
                       transform: "translateY(-2px)",
-                      borderColor: "border.main700",
+                      backgroundColor: "surfaceBg.tableHeader",
                       boxShadow: "0 12px 28px rgba(0,0,0,0.35)",
                     },
                   }}
@@ -225,8 +231,6 @@ export function FastCryptoStrip({
                         py: "0.25rem",
                         borderRadius: "0.5rem",
                         backgroundColor: endingSoon ? "rgba(245,158,11,0.14)" : "surfaceBg.softInset",
-                        border: "0.0625rem solid",
-                        borderColor: endingSoon ? "rgba(245,158,11,0.4)" : "border.main1000",
                         fontVariantNumeric: "tabular-nums",
                       }}
                     >
@@ -237,7 +241,7 @@ export function FastCryptoStrip({
                           color: endingSoon ? "#FBBF24" : "common.black",
                         }}
                       >
-                        {formatCountdown(left)}
+                        {left === 0 ? "Rolling…" : formatCountdown(left)}
                       </Typography>
                     </Box>
                   </Box>

@@ -2,10 +2,10 @@
 
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
-import CircularProgress from "@mui/material/CircularProgress";
 import Typography from "@mui/material/Typography";
 import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
 import ShowChartRoundedIcon from "@mui/icons-material/ShowChartRounded";
+import Skeleton from "@/components/common/Skeleton";
 import { ConnectPill } from "@/components/trade/TradeLocked";
 import { formatAmount, formatUsd } from "@/lib/format";
 import { useWallet } from "@/wallet/WalletContext";
@@ -33,11 +33,9 @@ export function PredictPositionsCard({
     <Box
       sx={{
         height: { xs: "auto", lg: "23.5rem" },
-        borderRadius: "1.25rem",
+        borderRadius: "0.875rem",
         p: "1.25rem",
         backgroundColor: "surfaceBg.section",
-        border: "0.0625rem solid",
-        borderColor: "border.main1000",
         display: "flex",
         flexDirection: "column",
         justifyContent: "space-between",
@@ -86,8 +84,6 @@ export function PredictPositionsCard({
               height: "2.75rem",
               borderRadius: "0.875rem",
               backgroundColor: "surfaceBg.softInset",
-              border: "0.0625rem solid",
-              borderColor: "border.main1000",
               display: "grid",
               placeItems: "center",
               color: "grey.200",
@@ -113,8 +109,6 @@ export function PredictPositionsCard({
                 p: "0.75rem",
                 borderRadius: "0.75rem",
                 backgroundColor: "surfaceBg.softInset",
-                border: "0.0625rem solid",
-                borderColor: "surfaceBg.softInsetStrong",
               }}
             >
               <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>Open Value</Typography>
@@ -138,9 +132,7 @@ export function PredictPositionsCard({
               sx={{
                 p: "0.75rem",
                 borderRadius: "0.75rem",
-                backgroundColor: "surfaceBg.softInset",
-                border: "0.0625rem solid",
-                borderColor: portfolio.totals.claimableUsd > 0 ? "rgba(16,185,129,0.4)" : "surfaceBg.softInsetStrong",
+                backgroundColor: portfolio.totals.claimableUsd > 0 ? "rgba(16,185,129,0.08)" : "surfaceBg.softInset",
                 cursor: "pointer",
               }}
             >
@@ -172,8 +164,10 @@ export function PredictPositionsCard({
             }}
           >
             {loading && rows.length === 0 ? (
-              <Box sx={{ flex: 1, display: "grid", placeItems: "center" }}>
-                <CircularProgress size={20} />
+              <Box sx={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
+                <Skeleton variant="rounded" height="3.125rem" sx={{ borderRadius: "0.75rem" }} />
+                <Skeleton variant="rounded" height="3.125rem" sx={{ borderRadius: "0.75rem" }} />
+                <Skeleton variant="rounded" height="3.125rem" sx={{ borderRadius: "0.75rem" }} />
               </Box>
             ) : rows.length === 0 ? (
               <Box
@@ -203,8 +197,6 @@ export function PredictPositionsCard({
                     p: "0.625rem 0.75rem",
                     borderRadius: "0.75rem",
                     backgroundColor: "surfaceBg.softInset",
-                    border: "0.0625rem solid",
-                    borderColor: "surfaceBg.softInsetStrong",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",

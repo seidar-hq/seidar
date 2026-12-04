@@ -286,26 +286,34 @@ export default function ProfileHeader({
             />
           )}
           <Tooltip title="Share portfolio" arrow placement="top" open={shareTip && !sharing} onOpen={() => setShareTip(true)} onClose={() => setShareTip(false)}>
-            <IconButton
+            <ButtonBase
               onClick={() => {
                 setShareTip(false);
                 setSharing(true);
               }}
+              aria-label="Share portfolio"
               sx={{
-                width: "2.25rem",
                 height: "2.25rem",
+                px: "0.875rem",
+                gap: "0.375rem",
                 borderRadius: "0.75rem",
                 backgroundColor: "overlay.white08",
                 border: (th) => `0.0625rem solid ${th.palette.overlay.white16}`,
                 color: "common.black",
+                fontSize: "0.875rem",
+                fontWeight: 500,
+                transition: "background-color 160ms ease, border-color 160ms ease",
                 "&:hover": {
                   backgroundColor: "overlay.white16",
                   borderColor: "overlay.white20",
                 },
               }}
             >
-              <IosShareRoundedIcon sx={{ fontSize: "1.0625rem" }} />
-            </IconButton>
+              <IosShareRoundedIcon sx={{ fontSize: "1rem" }} />
+              <Typography component="span" sx={{ fontSize: "0.875rem", fontWeight: 500, lineHeight: 1 }}>
+                Share
+              </Typography>
+            </ButtonBase>
           </Tooltip>
           {canFollow && <FollowButton follow={follow} />}
         </Box>

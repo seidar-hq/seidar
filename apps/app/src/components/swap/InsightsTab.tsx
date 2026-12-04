@@ -12,9 +12,9 @@ import AccountBalanceOutlinedIcon from "@mui/icons-material/AccountBalanceOutlin
 import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import AutorenewRoundedIcon from "@mui/icons-material/AutorenewRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import CompareArrowsRoundedIcon from "@mui/icons-material/CompareArrowsRounded";
 import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
 import KeyboardArrowUpRoundedIcon from "@mui/icons-material/KeyboardArrowUpRounded";
+import OnlinePredictionRoundedIcon from "@mui/icons-material/OnlinePredictionRounded";
 import RedeemOutlinedIcon from "@mui/icons-material/RedeemOutlined";
 import ShieldOutlinedIcon from "@mui/icons-material/ShieldOutlined";
 import ShowChartRoundedIcon from "@mui/icons-material/ShowChartRounded";
@@ -26,10 +26,11 @@ import { riskColor } from "@/components/discover/risk";
 import { blndApr, marketHref, useBlndPrice, useLendMarkets } from "@/components/earn/lendData";
 import { poolHref, usePools, venueMeta } from "@/components/earn/poolData";
 import { useVaultList, vaultHref, vaultProtocol } from "@/components/earn/vaultData";
-import { assetHref, compactUsd, useMarketAssets, type MarketAsset } from "@/components/market/marketData";
+import { assetHref, compactUsd, priceText, useMarketAssets, type MarketAsset } from "@/components/market/marketData";
 import { fmtPx, usePerpsAccounts } from "@/components/trade/perps/usePerps";
 import { AUTOMATIONS_ENABLED } from "@/lib/features";
 import { formatAmount, formatUsd } from "@/lib/format";
+import { tokenWatchId, useTokenWatchlist } from "@/lib/tokenWatchlist";
 import { usePortfolio } from "@/portfolio/usePortfolio";
 import { usePriceChanges } from "@/portfolio/useSeries";
 import { useBalances } from "@/wallet/useBalances";
@@ -112,7 +113,9 @@ function InsightSection({
               borderRadius: "0.875rem",
               textAlign: "left",
               transition: "background-color 180ms ease",
-              "&:hover, &:focus-visible": { backgroundColor: "surfaceBg.softInset" },
+              "&:hover, &:focus-visible": {
+                backgroundColor: (t) => (t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : t.palette.surfaceBg.softInset),
+              },
               "&:hover .insight-row-note, &:focus-visible .insight-row-note": {
                 gridTemplateRows: "1fr",
                 opacity: 1,
@@ -239,6 +242,7 @@ export default function InsightsTab() {
   const balances = useBalances(portfolio.addresses);
   const { changes } = usePriceChanges(portfolio.exposures, "1d");
   const { assets: marketAssets } = useMarketAssets();
+  const { ids: watchlistIds } = useTokenWatchlist();
   const { markets, loading: lendLoading } = useLendMarkets();
   const blndPrice = useBlndPrice();
   const { rows: vaultRows, loading: vaultsLoading } = useVaultList();
@@ -495,7 +499,7 @@ export default function InsightsTab() {
       const up = m.change >= 0;
       const pct = fmtPctClean(m.change);
       const isBest = bestPositive?.e.key === m.e.key && orderedMovers.length > 1;
-      const href = m.mkt ? assetHref(m.mkt) : `/asset?code=${encodeURIComponent(m.e.code)}${m.e.issuer ? `&issuer=${encodeURIComponent(m.e.issuer)}` : ""}`;
+      const href = m.mkt ? assetHref(m.mkt) : assetHref({ code: m.e.code, issuer: m.e.issuer });
       out.push({
         id: `pos-move:${m.e.key}`,
         lead: isBest ? `${m.e.code} is your best today, ` : `${m.e.code} is `,
@@ -666,14 +670,14 @@ export default function InsightsTab() {
         icon: <ShowChartRoundedIcon />,
       },
       {
-        id: "int-bridge",
-        lead: "",
-        accent: "Bridge",
+        id: "int-predict",
+        lead: "Trade live ",
+        accent: "Prediction Markets",
         accentTone: "green",
-        tail: " funds into Stellar",
-        note: "Cross-chain · CCTP & Intents",
-        href: "/bridge",
-        icon: <CompareArrowsRoundedIcon />,
+        tail: "",
+        note: "Polymarket · Sports, Crypto & Politics",
+        href: "/trade/predict",
+        icon: <OnlinePredictionRoundedIcon />,
       },
       {
         id: "int-earn",
@@ -699,9 +703,131 @@ export default function InsightsTab() {
     [],
   );
 
+  // 6. Watchlist movers below "You May Be Interested In".
+  const watchlistItems = useMemo<InsightItem[]>(() => {
+    const out: InsightItem[] = [];
+    for (const id of watchlistIds.slice(0, 12)) {
+      const mkt =
+        marketAssets.find(
+          (a) => tokenWatchId(a) === id || a.id === id || (id === "XLM" && a.code === "XLM" && !a.issuer),
+        ) ?? null;
+      const [rawCode, rawSecond] = id.split(":");
+      const isContract = rawSecond && /^C[A-Z2-7]{55}$/.test(rawSecond);
+      const isSorobanOnly = /^C[A-Z2-7]{55}$/.test(id) && !rawSecond;
+      const code = mkt?.code ?? (isSorobanOnly ? "TOKEN" : rawCode || id);
+      const issuer = mkt?.issuer ?? (!isContract && !isSorobanOnly ? rawSecond || null : null);
+      const contract = mkt?.contract ?? (isContract ? rawSecond : isSorobanOnly ? id : null);
+      const fallbackByCode = mkt ?? marketByCode.get(code.toUpperCase()) ?? null;
+      const changeKey = id === "XLM" ? "native" : id;
+      const change = fallbackByCode?.change24h ?? changes[changeKey] ?? null;
+      const px = fallbackByCode?.price ?? null;
+      const href = fallbackByCode ? assetHref(fallbackByCode) : assetHref({ code, issuer, contract });
+      const icon = <TokenLogo code={code} issuer={issuer} contract={contract} src={fallbackByCode?.icon} size="1.75rem" />;
+
+      if (change != null && Math.abs(change) >= 0.05) {
+        const up = change >= 0;
+        out.push({
+          id: `watch:${id}`,
+          lead: `${code} is `,
+          accent: `${up ? "up" : "down"} ${fmtPctClean(change)}%`,
+          accentTone: up ? "green" : "red",
+          tail: " today",
+          note: px != null ? `${priceText(px)} · 24h change` : "24h change",
+          href,
+          icon,
+        });
+      } else if (change != null) {
+        out.push({
+          id: `watch:${id}`,
+          lead: `${code} is `,
+          accent: "steady",
+          accentTone: "primary",
+          tail: " today",
+          note: px != null ? `${priceText(px)} · 24h change` : "24h change",
+          href,
+          icon,
+        });
+      } else {
+        out.push({
+          id: `watch:${id}`,
+          lead: code,
+          accent: px != null ? ` · ${priceText(px)}` : "",
+          accentTone: "primary",
+          tail: "",
+          note: fallbackByCode?.name ?? "Watchlist",
+          href,
+          icon,
+        });
+      }
+    }
+    return out;
+  }, [watchlistIds, marketAssets, marketByCode, changes]);
+
   return (
-    <Box sx={{ height: "34.25rem", display: "flex", flexDirection: "column" }}>
-      <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", px: "1.125rem", pt: "1rem", pb: "0.625rem", flexShrink: 0 }}>
+    <Box sx={{ height: "34.25rem", display: "flex", flexDirection: "column", position: "relative", isolation: "isolate", overflow: "hidden" }}>
+      <Box
+        aria-hidden
+        sx={{
+          position: "absolute",
+          inset: 0,
+          zIndex: 0,
+          overflow: "hidden",
+          pointerEvents: "none",
+          userSelect: "none",
+        }}
+      >
+        {/* Localized green bloom = blurred, saturated copy of the coin (Deposit $50 position) */}
+        <Box
+          component="img"
+          src="/assets/insights-coin.svg"
+          alt=""
+          sx={{
+            position: "absolute",
+            top: "5.5rem",
+            right: "-3.25rem",
+            width: "13.5rem",
+            height: "13.5rem",
+            opacity: (t) => (t.palette.mode === "dark" ? 0.34 : 0.2),
+            filter: "blur(4rem) saturate(1.5)",
+            transform: "translateZ(0)",
+            pointerEvents: "none",
+            userSelect: "none",
+          }}
+        />
+        {/* Right-side glossy coin anchored at the Deposit $50 vertical position */}
+        <Box
+          sx={{
+            position: "absolute",
+            top: "9.25rem",
+            right: "0.75rem",
+            width: "4.75rem",
+            height: "4.75rem",
+            opacity: (t) => (t.palette.mode === "dark" ? 0.92 : 0.85),
+            pointerEvents: "none",
+            userSelect: "none",
+          }}
+        >
+          <Box
+            component="img"
+            src="/assets/insights-coin.svg"
+            alt=""
+            sx={{
+              display: "block",
+              width: "100%",
+              height: "100%",
+              filter: "drop-shadow(0 0.25rem 0.625rem rgba(0, 0, 0, 0.38))",
+              "@keyframes insightsCoinPop": {
+                "0%": { opacity: 0, transform: "scale(0.9) rotate(-6deg)" },
+                "100%": { opacity: 1, transform: "scale(1) rotate(0deg)" },
+              },
+              animation: "insightsCoinPop 480ms cubic-bezier(.22,.9,.3,1) both",
+              "@media (prefers-reduced-motion: reduce)": { animation: "none" },
+            }}
+          />
+        </Box>
+      </Box>
+
+      <Box sx={{ position: "relative", zIndex: 1, display: "flex", alignItems: "center", gap: "0.5rem", px: "1.125rem", pt: "1rem", pb: "0.625rem", flexShrink: 0 }}>
         <AutoAwesomeRoundedIcon sx={{ color: "common.black", fontSize: "1.125rem" }} />
         <Typography sx={{ fontSize: "1.0625rem", lineHeight: 1.4, fontWeight: 700, color: "common.black", flex: 1 }}>
           Insights
@@ -713,7 +839,7 @@ export default function InsightsTab() {
         )}
       </Box>
 
-      <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehaviorY: "contain", px: "0.625rem", pb: "1rem", scrollbarWidth: "thin" }}>
+      <Box sx={{ position: "relative", zIndex: 1, flex: 1, minHeight: 0, overflowY: "auto", overscrollBehaviorY: "contain", px: "0.625rem", pb: "1rem", scrollbarWidth: "thin" }}>
         {!activeWallet && (
           <Box sx={{ px: "0.375rem", mb: "1rem" }}>
             <Button variant="solid" fullWidth onClick={() => void openConnectModal()} sx={{ borderRadius: "999rem", height: "2.625rem" }}>
@@ -775,6 +901,8 @@ export default function InsightsTab() {
         )}
 
         <InsightSection title="You May Be Interested In" items={interestedItems} router={router} />
+
+        <InsightSection title="Watchlist" items={watchlistItems} router={router} collapsible />
       </Box>
     </Box>
   );

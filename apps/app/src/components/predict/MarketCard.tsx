@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Typography from "@mui/material/Typography";
 import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
 import ShowChartRoundedIcon from "@mui/icons-material/ShowChartRounded";
+import { StrikeArrowIcon, parseStrikeLabel } from "./RollingNumber";
 import { fmtCents, fmtCompactUsd, fmtPct, type PredictEvent } from "./usePredict";
 
 /** Animated semi-circular SVG probability arc for binary YES/NO markets. */
@@ -17,8 +18,8 @@ function ProbabilityGauge({ prob }: { prob: number }) {
   const color = clamped >= 0.5 ? "#22C55E" : "#EF4444";
 
   return (
-    <Box sx={{ position: "relative", width: "4.25rem", height: "2.5rem", flexShrink: 0, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-      <svg width="68" height="40" viewBox="0 0 68 40" fill="none" style={{ overflow: "visible" }}>
+    <Box sx={{ position: "relative", width: "4.5rem", height: "2.75rem", flexShrink: 0, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
+      <svg width="70" height="42" viewBox="0 0 68 40" fill="none" style={{ overflow: "visible" }}>
         <path
           d="M 8 34 A 26 26 0 0 1 60 34"
           stroke="rgba(255,255,255,0.1)"
@@ -32,14 +33,13 @@ function ProbabilityGauge({ prob }: { prob: number }) {
           strokeLinecap="round"
           strokeDasharray={arcLen}
           strokeDashoffset={dashOffset}
-          style={{ transition: "stroke-dashoffset 600ms cubic-bezier(0.22, 1, 0.36, 1), stroke 250ms ease" }}
         />
       </svg>
       <Typography
         sx={{
           position: "absolute",
           bottom: 0,
-          fontSize: "0.875rem",
+          fontSize: "0.96875rem",
           fontWeight: 800,
           color: "common.black",
           lineHeight: 1,
@@ -63,25 +63,27 @@ function formatEndLabel(endDate: string | null): string | null {
   return new Date(endDate).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-export function MarketCard({
+export const MarketCard = memo(function MarketCard({
   event,
   onSelect,
   onQuickOutcome,
 }: {
   event: PredictEvent;
-  onSelect: (slug: string, marketId?: string) => void;
+  onSelect: (slug: string, marketId?: string, outcomeIdx?: 0 | 1) => void;
   onQuickOutcome: (event: PredictEvent, outcomeIdx: 0 | 1) => void;
 }) {
   const [imgErr, setImgErr] = useState(false);
   const pm = event.primaryMarket;
   if (!pm) return null;
 
-  const isMulti = event.markets.length > 1;
-  const totalCount = event.marketCount ?? event.markets.length;
   const yesProb = pm.outcomePrices[0] ?? 0.5;
   const noProb = pm.outcomePrices[1] ?? 1 - yesProb;
   const yesLabel = pm.outcomes[0] ?? "Yes";
   const noLabel = pm.outcomes[1] ?? "No";
+  const isYesNoPrimary =
+    yesLabel.trim().toLowerCase() === "yes" && noLabel.trim().toLowerCase() === "no";
+  const isMulti = event.markets.length > 1 && isYesNoPrimary;
+  const totalCount = event.marketCount ?? event.markets.length;
   const endLabel = formatEndLabel(event.endDate ?? pm.endDate);
 
   return (
@@ -89,11 +91,9 @@ export function MarketCard({
       onClick={() => onSelect(event.slug)}
       sx={{
         position: "relative",
-        borderRadius: "1.125rem",
+        borderRadius: "0.875rem",
         p: "1rem",
         backgroundColor: "surfaceBg.section",
-        border: "0.0625rem solid",
-        borderColor: "border.main1000",
         display: "flex",
         flexDirection: "column",
         justifyContent: "space-between",
@@ -101,29 +101,22 @@ export function MarketCard({
         minHeight: "13.5rem",
         cursor: "pointer",
         overflow: "hidden",
-        transition: "transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease, box-shadow 220ms ease",
+        transition: "background-color 160ms ease",
         "&:hover": {
-          transform: "translateY(-3px)",
-          borderColor: "border.main700",
-          boxShadow: "0 16px 36px rgba(0,0,0,0.4)",
-        },
-        "&:hover .predict-card-thumb": {
-          transform: "scale(1.07)",
+          backgroundColor: "surfaceBg.tableHeader",
         },
       }}
     >
       {/* Top row: artwork + title + binary gauge */}
-      <Box sx={{ display: "flex", alignItems: "flex-start", gap: "0.75rem" }}>
+      <Box sx={{ display: "flex", alignItems: "flex-start", gap: "0.875rem" }}>
         <Box
           sx={{
-            width: "3rem",
-            height: "3rem",
+            width: "3.25rem",
+            height: "3.25rem",
             borderRadius: "0.75rem",
             overflow: "hidden",
             flexShrink: 0,
             backgroundColor: "surfaceBg.softInset",
-            border: "0.0625rem solid",
-            borderColor: "border.main1000",
             display: "grid",
             placeItems: "center",
           }}
@@ -143,17 +136,17 @@ export function MarketCard({
               }}
             />
           ) : (
-            <ShowChartRoundedIcon sx={{ color: "grey.200", fontSize: "1.375rem" }} />
+            <ShowChartRoundedIcon sx={{ color: "grey.200", fontSize: "1.5rem" }} />
           )}
         </Box>
 
-        <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Box sx={{ flex: 1, minWidth: 0, pt: "0.0625rem" }}>
           <Typography
             sx={{
-              fontSize: "0.9375rem",
+              fontSize: "1.0625rem",
               fontWeight: 700,
               color: "common.black",
-              lineHeight: 1.32,
+              lineHeight: 1.3,
               display: "-webkit-box",
               WebkitLineClamp: 2,
               WebkitBoxOrient: "vertical",
@@ -198,23 +191,23 @@ export function MarketCard({
                 onQuickOutcome(event, 0);
               }}
               sx={{
-                height: "2.5rem",
-                px: "0.75rem",
-                borderRadius: "0.75rem",
-                backgroundColor: "rgba(34,197,94,0.13)",
+                height: "2.6875rem",
+                px: "0.8125rem",
+                borderRadius: "0.6875rem",
+                backgroundColor: "rgba(34,197,94,0.14)",
                 border: "0.0625rem solid rgba(34,197,94,0.32)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
                 color: "#4ADE80",
                 transition: "background-color 160ms ease, transform 160ms ease",
-                "&:hover": { backgroundColor: "rgba(34,197,94,0.24)", transform: "translateY(-1px)" },
+                "&:hover": { backgroundColor: "rgba(34,197,94,0.25)", transform: "translateY(-1px)" },
               }}
             >
-              <Typography noWrap sx={{ fontSize: "0.8125rem", fontWeight: 700 }}>
+              <Typography noWrap sx={{ fontSize: "0.9375rem", fontWeight: 700 }}>
                 {yesLabel}
               </Typography>
-              <Typography sx={{ fontSize: "0.875rem", fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>
+              <Typography sx={{ fontSize: "0.9375rem", fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>
                 {fmtCents(yesProb)}
               </Typography>
             </ButtonBase>
@@ -225,99 +218,124 @@ export function MarketCard({
                 onQuickOutcome(event, 1);
               }}
               sx={{
-                height: "2.5rem",
-                px: "0.75rem",
-                borderRadius: "0.75rem",
-                backgroundColor: "rgba(239,68,68,0.13)",
+                height: "2.6875rem",
+                px: "0.8125rem",
+                borderRadius: "0.6875rem",
+                backgroundColor: "rgba(239,68,68,0.14)",
                 border: "0.0625rem solid rgba(239,68,68,0.32)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
                 color: "#F87171",
-                transition: "background-color 160ms ease, transform 160ms ease",
-                "&:hover": { backgroundColor: "rgba(239,68,68,0.24)", transform: "translateY(-1px)" },
+                transition: "background-color 160ms ease",
+                "&:hover": { backgroundColor: "rgba(239,68,68,0.25)" },
               }}
             >
-              <Typography noWrap sx={{ fontSize: "0.8125rem", fontWeight: 700 }}>
+              <Typography noWrap sx={{ fontSize: "0.9375rem", fontWeight: 700 }}>
                 {noLabel}
               </Typography>
-              <Typography sx={{ fontSize: "0.875rem", fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>
+              <Typography sx={{ fontSize: "0.9375rem", fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>
                 {fmtCents(noProb)}
               </Typography>
             </ButtonBase>
           </Box>
         </Box>
       ) : (
-        <Box sx={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
-          {event.markets.slice(0, 3).map((m) => {
+        <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+          {event.markets.slice(0, 2).map((m) => {
             const p = m.outcomePrices[0] ?? 0.5;
+            const strike = parseStrikeLabel(m.groupItemTitle || m.question, m.question, event.title);
             return (
               <Box
                 key={m.id}
                 onClick={(e) => {
                   e.stopPropagation();
-                  onSelect(event.slug, m.id);
+                  onSelect(event.slug, m.id, 0);
                 }}
                 sx={{
-                  position: "relative",
-                  px: "0.625rem",
-                  py: "0.375rem",
-                  borderRadius: "0.5rem",
-                  backgroundColor: "surfaceBg.softInset",
-                  overflow: "hidden",
+                  py: "0.25rem",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  gap: "0.5rem",
-                  "&:hover": { backgroundColor: "surfaceBg.pill" },
+                  gap: "0.625rem",
                 }}
               >
-                <Box
-                  sx={{
-                    position: "absolute",
-                    left: 0,
-                    top: 0,
-                    bottom: 0,
-                    width: `${Math.max(2, Math.min(100, p * 100))}%`,
-                    backgroundColor: "rgba(255,255,255,0.06)",
-                    pointerEvents: "none",
-                  }}
-                />
-                <Typography noWrap sx={{ position: "relative", fontSize: "0.78125rem", fontWeight: 600, color: "common.black" }}>
-                  {m.groupItemTitle || m.question}
-                </Typography>
-                <Typography sx={{ position: "relative", fontSize: "0.8125rem", fontWeight: 800, color: "#E5E5E5", fontVariantNumeric: "tabular-nums" }}>
-                  {fmtPct(p)}
-                </Typography>
+                <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem", flex: 1, minWidth: 0 }}>
+                  {strike.dir && <StrikeArrowIcon dir={strike.dir} />}
+                  <Typography noWrap sx={{ fontSize: "0.96875rem", fontWeight: 600, color: "common.black" }}>
+                    {strike.text}
+                  </Typography>
+                </Box>
+                <Box sx={{ display: "flex", alignItems: "center", gap: "0.4375rem", flexShrink: 0 }}>
+                  <Typography sx={{ fontSize: "1.0625rem", fontWeight: 800, color: "common.black", fontVariantNumeric: "tabular-nums", mr: "0.25rem" }}>
+                    {fmtPct(p)}
+                  </Typography>
+                  <ButtonBase
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelect(event.slug, m.id, 0);
+                    }}
+                    sx={{
+                      px: "0.6875rem",
+                      height: "1.9375rem",
+                      borderRadius: "0.4375rem",
+                      backgroundColor: "rgba(34,197,94,0.16)",
+                      color: "#4ADE80",
+                      fontSize: "0.84375rem",
+                      fontWeight: 700,
+                      "&:hover": { backgroundColor: "rgba(34,197,94,0.28)" },
+                    }}
+                  >
+                    Yes
+                  </ButtonBase>
+                  <ButtonBase
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelect(event.slug, m.id, 1);
+                    }}
+                    sx={{
+                      px: "0.6875rem",
+                      height: "1.9375rem",
+                      borderRadius: "0.4375rem",
+                      backgroundColor: "rgba(239,68,68,0.16)",
+                      color: "#F87171",
+                      fontSize: "0.84375rem",
+                      fontWeight: 700,
+                      "&:hover": { backgroundColor: "rgba(239,68,68,0.28)" },
+                    }}
+                  >
+                    No
+                  </ButtonBase>
+                </Box>
               </Box>
             );
           })}
-          {totalCount > 3 && (
-            <Typography sx={{ fontSize: "0.6875rem", color: "grey.200", px: "0.25rem" }}>
-              +{totalCount - 3} more outcomes
+          {totalCount > 2 && (
+            <Typography sx={{ fontSize: "0.8125rem", fontWeight: 600, color: "grey.200" }}>
+              +{totalCount - 2} more outcomes
             </Typography>
           )}
         </Box>
       )}
 
       {/* Footer metadata */}
-      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", pt: "0.5rem", borderTop: "0.0625rem solid", borderColor: "border.main1000" }}>
-        <Typography sx={{ fontSize: "0.75rem", fontWeight: 600, color: "grey.200" }}>
-          {fmtCompactUsd(event.volume24hr || event.volume)} Vol
+      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", pt: "0.5rem", borderTop: "0.0625rem solid rgba(255,255,255,0.05)" }}>
+        <Typography sx={{ fontSize: "0.8125rem", fontWeight: 600, color: "grey.200" }}>
+          {fmtCompactUsd(event.volume24hr || event.volume)} Vol.
         </Typography>
         <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
           {endLabel && (
             <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", color: "grey.200" }}>
-              <ScheduleRoundedIcon sx={{ fontSize: "0.85rem" }} />
-              <Typography sx={{ fontSize: "0.75rem", fontWeight: 500 }}>{endLabel}</Typography>
+              <ScheduleRoundedIcon sx={{ fontSize: "0.9rem" }} />
+              <Typography sx={{ fontSize: "0.8125rem", fontWeight: 500 }}>{endLabel}</Typography>
             </Box>
           )}
           <Typography
             sx={{
-              fontSize: "0.6875rem",
+              fontSize: "0.75rem",
               fontWeight: 600,
               color: "grey.200",
-              px: "0.45rem",
+              px: "0.5rem",
               py: "0.125rem",
               borderRadius: "0.375rem",
               backgroundColor: "surfaceBg.softInset",
@@ -329,4 +347,4 @@ export function MarketCard({
       </Box>
     </Box>
   );
-}
+});

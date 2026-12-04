@@ -41,15 +41,19 @@ import { useWallet } from "@/wallet/WalletContext";
 import { pinnedColumnAt, usePinnedColumn } from "@/components/earn/EarnUI";
 import AssetTrade from "./AssetTrade";
 import PriceChart from "./PriceChart";
+import type { TvOrderLine } from "@/components/trade/perps/PerpsChart";
 import { HoldersTab, MyOrdersTab, TradersTab, TradesTab, useAssetHolders, useDirectoryMap } from "./AssetActivity";
 import { WalletSummaryDrawer } from "./WalletSummaryDrawer";
 import { aggregateTraders, tradeActor, useTrades } from "./useTrades";
 
 type Chart = { ok?: boolean; error?: string; points?: { t: number; px: number }[]; change?: number | null; volumeUsd?: number | null };
 
-/** ?asset=CODE:ISSUER (classic), CODE:CONTRACT (Soroban-only token) or XLM. */
+/** ?token=CODE:ISSUER (or ?asset=), CODE:CONTRACT (Soroban-only token) or XLM. */
 function useAssetParam() {
-  const raw = useSearchParams().get("asset") ?? "XLM";
+  const sp = useSearchParams();
+  const codeQ = sp.get("code");
+  const issuerQ = sp.get("issuer") ?? sp.get("contract");
+  const raw = sp.get("token") ?? sp.get("asset") ?? (codeQ ? (issuerQ ? `${codeQ}:${issuerQ}` : codeQ) : "XLM");
   const [code, second] = raw.split(":");
   const isXlm = !second && code.toUpperCase() === "XLM";
   const contract = second && /^C[A-Z2-7]{55}$/.test(second) ? second : null;
@@ -659,7 +663,7 @@ const OverviewTab = memo(function OverviewTab({
 
 // ---------------------------------------------------------------- centre column
 
-const ChartCard = memo(function ChartCard({ code, chartKey, price, spark, trades }: { code: string; chartKey: string | null; price: number | null; spark?: number[]; trades: ReturnType<typeof useTrades> }) {
+const ChartCard = memo(function ChartCard({ code, chartKey, price, spark, trades, orderLines }: { code: string; chartKey: string | null; price: number | null; spark?: number[]; trades: ReturnType<typeof useTrades>; orderLines?: TvOrderLine[] }) {
   // Today's buyers (most recent first, distinct wallets) for the line under the chart card.
   const buyers = useMemo(() => {
     const seen = new Set<string>();
@@ -675,7 +679,7 @@ const ChartCard = memo(function ChartCard({ code, chartKey, price, spark, trades
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
       <Card sx={{ p: 0, overflow: "hidden", width: "100%" }}>
-        <PriceChart code={code} chartKey={chartKey} livePrice={price} spark={spark} />
+        <PriceChart code={code} chartKey={chartKey} livePrice={price} spark={spark} orderLines={orderLines} />
       </Card>
 
       {trades.supported && (
@@ -1110,6 +1114,7 @@ export default function Asset() {
   const [walletFilter, setWalletFilter] = useState<string | null>(null);
   const [selectedWallet, setSelectedWallet] = useState<string | null>(null);
   const [tradeJumpSeq, setTradeJumpSeq] = useState(0);
+  const [orderLines, setOrderLines] = useState<TvOrderLine[]>([]);
   const day = useChart(chartKey, "1d");
   const today = useMemo(
     () => (day.points.length >= 2 ? { low: Math.min(...day.points.map((p) => p.px)), high: Math.max(...day.points.map((p) => p.px)) } : null),
@@ -1180,7 +1185,7 @@ export default function Asset() {
         {/* Main column: scrolls naturally with the page (matching PortfolioColumns). */}
         <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem" }}>
           <TokenHead code={code} issuer={issuer} contract={contract} a={a} busy={busy} price={headPrice} ch24={ch24} liquidityUsd={liquidityUsd} vol24h={vol24h} />
-          <ChartCard code={code} chartKey={chartKey} price={headPrice} spark={a?.spark} trades={trades} />
+          <ChartCard code={code} chartKey={chartKey} price={headPrice} spark={a?.spark} trades={trades} orderLines={orderLines} />
           <AssetLowerSection
             id={id}
             code={code}
@@ -1218,7 +1223,7 @@ export default function Asset() {
         </Box>
         {/* Right column: buy / sell and news. */}
         <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem", ...pinnedColumnAt(TWO_COL) }} {...rightCol}>
-          <AssetTrade code={code} issuer={issuer} contract={contract} icon={a?.icon ?? null} />
+          <AssetTrade code={code} issuer={issuer} contract={contract} icon={a?.icon ?? null} onOrderLinesChange={setOrderLines} />
           <NewsCard code={code} name={a?.name ?? null} />
         </Box>
       </Box>

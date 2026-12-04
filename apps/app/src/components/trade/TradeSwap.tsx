@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { usePathname } from "next/navigation";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import SwapLockedWidget from "@/components/swap/SwapLockedWidget";
-import SwapWidget from "@/components/swap/SwapWidget";
+import SwapWidget, { type SwapChartOverlay } from "@/components/swap/SwapWidget";
 import type { SwapToken } from "@/components/swap/TokenSelectDialog";
 import ActivityTable from "@/components/transactions/ActivityTable";
 import { useActivity } from "@/components/transactions/useActivity";
@@ -23,7 +23,7 @@ function SwapHistory() {
     <Box
       sx={{
         p: "1.25rem",
-        borderRadius: "1.5rem",
+        borderRadius: "0.875rem",
         backgroundColor: "surfaceBg.section",
         border: (t) => `0.0625rem solid ${t.palette.border.main1000}`,
       }}
@@ -39,6 +39,14 @@ function SwapHistory() {
 function SwapTab() {
   const { isConnected } = useWallet();
   const [pair, setPair] = useState<{ from: SwapToken | null; to: SwapToken | null }>({ from: null, to: null });
+  const [chartOverlay, setChartOverlay] = useState<SwapChartOverlay>({ liveRate: null, orderLines: [] });
+  const handlePairChange = useCallback((from: SwapToken | null, to: SwapToken | null) => {
+    setPair({ from, to });
+  }, []);
+  const handleChartOverlayChange = useCallback((overlay: SwapChartOverlay) => {
+    setChartOverlay(overlay);
+  }, []);
+
   return (
     <Box
       sx={{
@@ -54,7 +62,12 @@ function SwapTab() {
       <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem" }}>
         {isConnected ? (
           <>
-            <PairChart base={pair.from} quote={pair.to} />
+            <PairChart
+              base={pair.from}
+              quote={pair.to}
+              liveRate={chartOverlay.liveRate}
+              orderLines={chartOverlay.orderLines}
+            />
             <SwapHistory />
           </>
         ) : (
@@ -62,7 +75,15 @@ function SwapTab() {
         )}
       </Box>
       <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem" }}>
-        {isConnected ? <SwapWidget showInsights={false} onPairChange={(from, to) => setPair({ from, to })} /> : <SwapLockedWidget />}
+        {isConnected ? (
+          <SwapWidget
+            showInsights={false}
+            onPairChange={handlePairChange}
+            onChartOverlayChange={handleChartOverlayChange}
+          />
+        ) : (
+          <SwapLockedWidget />
+        )}
       </Box>
     </Box>
   );
@@ -79,8 +100,7 @@ const tabOf = (path: string) =>
 
 export default function TradeSwap() {
   const pathname = usePathname();
-  const [active, setActive] = useState(() => tabOf(pathname));
-  useEffect(() => setActive(tabOf(pathname)), [pathname]);
+  const active = tabOf(pathname);
   return (
     <Box>{active === "predict" ? <Predict /> : active === "perps" ? <Perps /> : active === "bridge" ? <Bridge /> : <SwapTab />}</Box>
   );

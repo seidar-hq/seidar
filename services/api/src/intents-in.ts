@@ -42,16 +42,25 @@ export const IN_NETWORKS: { id: string; name: string; logo: string; evmChainId?:
   { id: "gnosis", name: "Gnosis", logo: "gnosis", evmChainId: "0x64" },
 ];
 
-type Token = { assetId: string; decimals: number; blockchain: string; symbol: string; price?: number; contractAddress?: string };
+export type OneClickToken = {
+  assetId: string;
+  decimals: number;
+  blockchain: string;
+  symbol: string;
+  price?: number;
+  contractAddress?: string;
+};
 
-async function tokens(): Promise<Token[]> {
+export async function fetchOneClickTokens(): Promise<OneClickToken[]> {
   const r = await withCache("intents:tokens", 10 * 60_000, async () => {
     const res = await fetch(`${ONECLICK}/tokens`, { signal: AbortSignal.timeout(15_000) });
     if (!res.ok) throw new Error(`NEAR Intents answered ${res.status}`);
-    return (await res.json()) as Token[];
+    return (await res.json()) as OneClickToken[];
   }, { swr: true });
   return r.value ?? [];
 }
+
+const tokens = fetchOneClickTokens;
 
 const RANK = ["USDC", "USDT", "ETH", "SOL", "BTC", "BNB", "POL", "AVAX", "XRP", "TRX", "TON", "DOGE", "LTC", "SUI", "APT", "NEAR", "xDAI"];
 const rank = (s: string) => {
@@ -187,6 +196,113 @@ export async function inStatus(depositAddress: string, memo?: string) {
   } catch (e) {
     return { ok: false, error: (e instanceof Error ? e.message : String(e)).slice(0, 160) };
   }
+}
+
+/** Pick the preferred destination token on a 1Click chain for outbound Stellar USDC sends. */
+const OUT_DEST_PREF = ["USDC", "USDT", "BTC", "ETH", "SOL", "BNB", "XRP", "TRX", "TON", "DOGE", "LTC", "SUI", "APT", "NEAR", "xDAI", "POL", "AVAX"];
+export function pickOneClickDestToken(all: OneClickToken[], chainId: string, preferredSym?: string): OneClickToken | null {
+  const onChain = all.filter((t) => t.blockchain === chainId && !/deprecated/i.test(t.symbol));
+  if (!onChain.length) return null;
+  if (preferredSym) {
+    const exact = onChain.find((t) => t.symbol.toUpperCase() === preferredSym.toUpperCase());
+    if (exact) return exact;
+  }
+  for (const sym of OUT_DEST_PREF) {
+    const found = onChain.find((t) => t.symbol.toUpperCase() === sym.toUpperCase());
+    if (found) return found;
+  }
+  return onChain[0];
+}
+
+const DRY_RECIPIENT_BY_CHAIN: Record<string, string> = {
+  eth: "0x1111111111111111111111111111111111111111",
+  base: "0x1111111111111111111111111111111111111111",
+  arb: "0x1111111111111111111111111111111111111111",
+  bsc: "0x1111111111111111111111111111111111111111",
+  pol: "0x1111111111111111111111111111111111111111",
+  op: "0x1111111111111111111111111111111111111111",
+  avax: "0x1111111111111111111111111111111111111111",
+  gnosis: "0x1111111111111111111111111111111111111111",
+  sol: "11111111111111111111111111111111",
+  btc: "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+  tron: "TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL",
+  xrp: "rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe",
+  ton: "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c",
+  doge: "D7Y55r6hNkcqDTvFW8G6zS7G2L4E3J9W1A",
+  ltc: "ltc1qw508d6qejxtdg4y5r3zarvary0c5xw7kgmn4n9",
+  sui: "0x0000000000000000000000000000000000000000000000000000000000000001",
+  aptos: "0x0000000000000000000000000000000000000000000000000000000000000001",
+  near: "intents.near",
+};
+
+const DRY_REFUND_INTENTS = "0000000000000000000000000000000000000000000000000000000000000001";
+
+/** Outbound quote from Stellar USDC to any 1Click destination chain using `depositMode: "MEMO"`. */
+export async function intentsOutQuote(b: {
+  intentsChain: string;
+  amount: string;
+  destSymbol?: string;
+  recipient?: string;
+  fromStellar?: string;
+  commit?: boolean;
+}) {
+  const all = await fetchOneClickTokens();
+  const origin = all.find((t) => t.blockchain === "stellar" && t.symbol === "USDC");
+  const dest = pickOneClickDestToken(all, b.intentsChain, b.destSymbol);
+  if (!origin || !dest) throw new Error("NEAR Intents doesn't support this destination right now.");
+  const amount = toBase(b.amount, origin.decimals);
+  if (!amount) throw new Error("Enter an amount.");
+
+  const commit = Boolean(b.commit);
+  const recipient = b.recipient?.trim() || (!commit ? DRY_RECIPIENT_BY_CHAIN[b.intentsChain] : "");
+  if (!recipient) throw new Error("Enter a recipient address.");
+  const refundTo =
+    b.fromStellar && /^G[A-Z2-7]{55}$/.test(b.fromStellar)
+      ? await intentsAccountOf(b.fromStellar)
+      : DRY_REFUND_INTENTS;
+
+  const body = {
+    dry: !commit,
+    depositMode: "MEMO",
+    swapType: "EXACT_INPUT",
+    slippageTolerance: SLIPPAGE_BPS,
+    originAsset: origin.assetId,
+    depositType: "ORIGIN_CHAIN",
+    destinationAsset: dest.assetId,
+    amount,
+    refundTo,
+    refundType: "INTENTS",
+    recipient,
+    recipientType: "DESTINATION_CHAIN",
+    deadline: new Date(Date.now() + DEADLINE_MS).toISOString(),
+  };
+
+  const res = await fetch(`${ONECLICK}/quote`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const j = (await res.json().catch(() => null)) as { quote?: Record<string, unknown>; message?: string } | null;
+  if (!res.ok || !j?.quote) {
+    throw new Error(friendlyInQuoteError(String(j?.message ?? `NEAR Intents answered ${res.status}`), dest.symbol));
+  }
+  const q = j.quote;
+  const amountOut = String(q.amountOutFormatted ?? "");
+  const minAmountOut =
+    q.minAmountOut != null ? (Number(q.minAmountOut) / 10 ** dest.decimals).toString() : amountOut;
+  return {
+    destSymbol: dest.symbol,
+    amountIn: String(q.amountInFormatted ?? b.amount),
+    amountInUsd: q.amountInUsd != null ? String(q.amountInUsd) : null,
+    amountOut,
+    amountOutUsd: q.amountOutUsd != null ? String(q.amountOutUsd) : null,
+    minAmountOut,
+    timeEstimate: Number(q.timeEstimate ?? 45) || 45,
+    depositAddress: (q.depositAddress as string | undefined) ?? null,
+    depositMemo: (q.depositMemo as string | undefined) ?? null,
+    deadline: (q.deadline as string | undefined) ?? null,
+  };
 }
 
 export async function inSubmit(b: { depositAddress?: string; txHash?: string; memo?: string }) {

@@ -17,7 +17,7 @@ import { useWallet } from "@/wallet/WalletContext";
 export const SwapAccordion = styled(Accordion)(({ theme }) => ({
   width: "100%",
   backgroundColor: theme.palette.surfaceBg.section,
-  border: `0.0625rem solid ${theme.palette.mode === "dark" ? theme.palette.overlay.white08 : theme.palette.border.main600}`,
+  border: `0.0625rem solid ${theme.palette.mode === "dark" ? theme.palette.border.main1000 : theme.palette.border.main600}`,
   borderRadius: "0.875rem !important",
   overflow: "hidden",
   "&:before": { display: "none" },
@@ -109,7 +109,7 @@ const WidgetRoot = styled(Box)(({ theme }) => ({
   display: "flex",
   flexDirection: "column",
   overflow: "hidden",
-  borderRadius: "1.5rem",
+  borderRadius: "0.875rem",
   backgroundColor: theme.palette.surfaceBg.section,
   "& > .MuiPaper-root": {
     flex: 1,
@@ -212,8 +212,7 @@ const SlippageInput = styled(Box)(({ theme }) => ({
 
 export const SWAP_TABS: TabItem[] = [
   { id: "swap", label: "Swap" },
-  { id: "send", label: "Send" },
-  { id: "receive", label: "Receive" },
+  { id: "transfer", label: "Transfer" },
 ];
 
 function GhostTokenPanel({ label }: { label: string }) {
