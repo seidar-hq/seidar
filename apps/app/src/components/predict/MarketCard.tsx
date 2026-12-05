@@ -91,7 +91,7 @@ export const MarketCard = memo(function MarketCard({
       onClick={() => onSelect(event.slug)}
       sx={{
         position: "relative",
-        borderRadius: "0.875rem",
+        borderRadius: "1.5rem",
         p: "1rem",
         backgroundColor: "surfaceBg.section",
         display: "flex",

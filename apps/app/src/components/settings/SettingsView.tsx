@@ -73,7 +73,7 @@ function PillSelect<T extends string>({
           px: "16px",
           gap: "6px",
           borderRadius: "999rem",
-          backgroundColor: dark ? "#262626" : theme.palette.grey[800],
+          backgroundColor: dark ? "#22201C" : theme.palette.grey[800],
           border: `0.0625rem solid ${dark ? "#333333" : theme.palette.border.main1000}`,
           color: dark ? "#F1F1F1" : theme.palette.common.black,
           fontSize: "14.5px",
@@ -139,7 +139,7 @@ function GeneralPane() {
   const dark = theme.palette.mode === "dark";
   const { prefs, setPref } = useAppPreferences();
 
-  const cardBg = dark ? "#171717" : theme.palette.surfaceBg.section;
+  const cardBg = dark ? "#11100E" : theme.palette.surfaceBg.section;
   const cardBorder = dark ? "#282828" : theme.palette.border.main1000;
   const dividerColor = dark ? "#252525" : theme.palette.border.main1000;
   const muted = dark ? "#9E9E9E" : theme.palette.grey[600];
@@ -311,7 +311,7 @@ function ProfilePane() {
           sx={{
             p: "24px",
             borderRadius: "14px",
-            backgroundColor: dark ? "#171717" : theme.palette.surfaceBg.section,
+            backgroundColor: dark ? "#11100E" : theme.palette.surfaceBg.section,
             border: `0.0625rem solid ${dark ? "#282828" : theme.palette.border.main1000}`,
             display: "flex",
             flexDirection: "column",
@@ -517,9 +517,9 @@ export default function SettingsView({
   const dark = theme.palette.mode === "dark";
   const [tab, setTab] = useState<SettingsTabId>("general");
 
-  const railBg = dark ? "#171717" : theme.palette.surfaceBg.section;
-  const paneBg = dark ? "#202020" : theme.palette.surfaceBg.main;
-  const railBorder = dark ? "#262626" : theme.palette.border.main1000;
+  const railBg = dark ? "#11100E" : theme.palette.surfaceBg.section;
+  const paneBg = dark ? "#191815" : theme.palette.surfaceBg.main;
+  const railBorder = dark ? "rgba(255, 255, 255, 0.08)" : theme.palette.border.main1000;
   const muted = dark ? "#9E9E9E" : theme.palette.grey[600];
 
   if (layout === "page") {
@@ -527,7 +527,7 @@ export default function SettingsView({
       <Box sx={{ minHeight: "100vh", pt: "0.5rem" }}>
         <Box
           sx={{
-            borderRadius: "16px",
+            borderRadius: "1.5rem",
             backgroundColor: dark ? "#11100E" : theme.palette.surfaceBg.section,
             border: `0.0625rem solid ${railBorder}`,
             overflow: "hidden",

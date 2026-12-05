@@ -22,7 +22,7 @@ import type { SwapToken } from "@/components/swap/TokenSelectDialog";
 const Card = styled(Box)(({ theme }) => ({
   display: "flex",
   flexDirection: "column",
-  borderRadius: "0.875rem",
+  borderRadius: "1.5rem",
   backgroundColor: theme.palette.surfaceBg.section,
   border: `0.0625rem solid ${theme.palette.border.main1000}`,
   overflow: "hidden",

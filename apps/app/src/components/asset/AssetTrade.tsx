@@ -138,7 +138,7 @@ function fmtDuration(totalSec: number): string {
 }
 
 const tradeBoxSx = {
-  borderRadius: "1rem",
+  borderRadius: "1.5rem",
   backgroundColor: "overlay.white04",
   border: (t: { palette: { overlay: { white08: string } } }) => `0.0625rem solid ${t.palette.overlay.white08}`,
   p: "0.75rem 1rem",

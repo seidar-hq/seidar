@@ -71,7 +71,7 @@ function Row({ a, active, starred, onOpen }: { a: MarketAsset; active: boolean; 
         alignItems: "center",
         px: "0.75rem",
         py: "0.625rem",
-        borderRadius: "0.875rem",
+        borderRadius: "1.5rem",
         textAlign: "left",
         backgroundColor: active ? "overlay.white08" : "transparent",
         "&:hover": { backgroundColor: "overlay.white08" },

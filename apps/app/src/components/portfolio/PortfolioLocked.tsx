@@ -19,7 +19,7 @@ import { useWallet } from "@/wallet/WalletContext";
 
 const Root = styled(SectionCard)(({ theme }) => ({
   ...fadedBorder(theme),
-  borderRadius: "0.875rem",
+  borderRadius: "1.5rem",
   height: "38.5rem",
   [theme.breakpoints.down("sm")]: { height: "auto" },
 }));
@@ -43,7 +43,7 @@ const TopBlock = styled(Box)({
   display: "flex",
   flexDirection: "column",
   gap: "0.625rem",
-  borderRadius: "0.875rem",
+  borderRadius: "1.5rem",
 });
 
 const TopRow = styled(Box)(({ theme }) => ({

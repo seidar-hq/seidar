@@ -428,7 +428,7 @@ export function CryptoSpotPriceChart({
       {/* Main Chart Card: labeled live price, taller SVG with horizontal/vertical crosshair labels, bottom-left ranges */}
       <Box
         sx={{
-          borderRadius: "0.875rem",
+          borderRadius: "1.5rem",
           p: { xs: "1.125rem 1rem 0.95rem", sm: "1.375rem 1.375rem 1rem" },
           backgroundColor: "surfaceBg.section",
           display: "flex",
@@ -651,7 +651,7 @@ export function CryptoSpotPriceChart({
                   width={timePillW}
                   height={17}
                   rx={4}
-                  fill="#262626"
+                  fill="#1E1D19"
                   stroke="rgba(255,255,255,0.16)"
                   strokeWidth={0.75}
                 />

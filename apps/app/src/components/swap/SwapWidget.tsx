@@ -58,7 +58,7 @@ const Root = styled(Box)(({ theme }) => ({
   minHeight: "38.5rem",
   display: "flex",
   flexDirection: "column",
-  borderRadius: "0.875rem",
+  borderRadius: "1.5rem",
   backgroundColor: theme.palette.surfaceBg.section,
   overflow: "hidden",
 }));

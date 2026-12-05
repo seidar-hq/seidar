@@ -9,7 +9,7 @@ export function SpotlightHeroSkeleton() {
     <Box sx={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
       <Box
         sx={{
-          borderRadius: "0.875rem",
+          borderRadius: "1.5rem",
           overflow: "hidden",
           height: { xs: "22rem", lg: "23.5rem" },
           backgroundColor: "surfaceBg.section",
@@ -63,7 +63,7 @@ export function FastCryptoCardSkeleton() {
     <Box
       sx={{
         height: "8.75rem",
-        borderRadius: "0.875rem",
+        borderRadius: "1.5rem",
         p: "0.9375rem",
         backgroundColor: "surfaceBg.section",
         display: "flex",
@@ -95,7 +95,7 @@ export function MarketCardSkeleton() {
   return (
     <Box
       sx={{
-        borderRadius: "0.875rem",
+        borderRadius: "1.5rem",
         p: "1rem",
         backgroundColor: "surfaceBg.section",
         minHeight: "13.5rem",
@@ -235,7 +235,7 @@ export function PredictPositionsCardSkeleton() {
     <Box
       sx={{
         height: { xs: "auto", lg: "23.5rem" },
-        borderRadius: "0.875rem",
+        borderRadius: "1.5rem",
         p: "1.25rem",
         backgroundColor: "surfaceBg.section",
         display: "flex",
@@ -287,7 +287,7 @@ export function MarketDetailSkeleton() {
           </Box>
           <Box
             sx={{
-              borderRadius: "0.875rem",
+              borderRadius: "1.5rem",
               p: { xs: "1rem", sm: "1.375rem" },
               backgroundColor: "surfaceBg.section",
               display: "flex",
@@ -306,7 +306,7 @@ export function MarketDetailSkeleton() {
           </Box>
           <Box
             sx={{
-              borderRadius: "0.875rem",
+              borderRadius: "1.5rem",
               p: "1rem 1.25rem",
               backgroundColor: "surfaceBg.section",
               display: "flex",
@@ -333,7 +333,7 @@ export function MarketDetailSkeleton() {
         </Box>
         <Box
           sx={{
-            borderRadius: "0.875rem",
+            borderRadius: "1.5rem",
             p: "1.25rem",
             backgroundColor: "surfaceBg.section",
             display: "flex",
@@ -341,14 +341,14 @@ export function MarketDetailSkeleton() {
             gap: "1rem",
           }}
         >
-          <Skeleton variant="rounded" height="2.875rem" sx={{ borderRadius: "0.875rem" }} />
+          <Skeleton variant="rounded" height="2.875rem" sx={{ borderRadius: "1.5rem" }} />
           <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.625rem" }}>
-            <Skeleton variant="rounded" height="4.25rem" sx={{ borderRadius: "0.875rem" }} />
-            <Skeleton variant="rounded" height="4.25rem" sx={{ borderRadius: "0.875rem" }} />
+            <Skeleton variant="rounded" height="4.25rem" sx={{ borderRadius: "1.5rem" }} />
+            <Skeleton variant="rounded" height="4.25rem" sx={{ borderRadius: "1.5rem" }} />
           </Box>
-          <Skeleton variant="rounded" height="8.5rem" sx={{ borderRadius: "0.875rem" }} />
-          <Skeleton variant="rounded" height="5.5rem" sx={{ borderRadius: "0.875rem" }} />
-          <Skeleton variant="rounded" height="3rem" sx={{ borderRadius: "0.875rem" }} />
+          <Skeleton variant="rounded" height="8.5rem" sx={{ borderRadius: "1.5rem" }} />
+          <Skeleton variant="rounded" height="5.5rem" sx={{ borderRadius: "1.5rem" }} />
+          <Skeleton variant="rounded" height="3rem" sx={{ borderRadius: "1.5rem" }} />
         </Box>
       </Box>
     </Box>

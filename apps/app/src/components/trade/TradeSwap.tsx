@@ -23,7 +23,7 @@ function SwapHistory() {
     <Box
       sx={{
         p: "1.25rem",
-        borderRadius: "0.875rem",
+        borderRadius: "1.5rem",
         backgroundColor: "surfaceBg.section",
         border: (t) => `0.0625rem solid ${t.palette.border.main1000}`,
       }}

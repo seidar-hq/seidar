@@ -453,7 +453,7 @@ export function FastCryptoLiveChart({
       {/* Main Chart Card starts directly from the Live Price Row */}
       <Box
         sx={{
-          borderRadius: "0.875rem",
+          borderRadius: "1.5rem",
           p: { xs: "1rem", sm: "1.375rem" },
           backgroundColor: "surfaceBg.section",
           display: "flex",
@@ -570,7 +570,7 @@ export function FastCryptoLiveChart({
                   width={PAD_R - 8}
                   height={20}
                   rx={5}
-                  fill="#262626"
+                  fill="#1E1D19"
                 />
                 <text
                   x={PAD_L + plotW + (PAD_R - 2) / 2}
@@ -615,7 +615,7 @@ export function FastCryptoLiveChart({
                   width={64}
                   height={18}
                   rx={4}
-                  fill="#262626"
+                  fill="#1E1D19"
                 />
                 <text
                   x={Math.max(PAD_L + 32, Math.min(PAD_L + plotW - 32, xOf(hoverPoint.t)))}

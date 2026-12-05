@@ -33,7 +33,7 @@ export function PredictPositionsCard({
     <Box
       sx={{
         height: { xs: "auto", lg: "23.5rem" },
-        borderRadius: "0.875rem",
+        borderRadius: "1.5rem",
         p: "1.25rem",
         backgroundColor: "surfaceBg.section",
         display: "flex",
@@ -82,7 +82,7 @@ export function PredictPositionsCard({
             sx={{
               width: "2.75rem",
               height: "2.75rem",
-              borderRadius: "0.875rem",
+              borderRadius: "1.5rem",
               backgroundColor: "surfaceBg.softInset",
               display: "grid",
               placeItems: "center",

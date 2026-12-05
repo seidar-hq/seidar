@@ -269,7 +269,7 @@ const EarnWith = memo(function EarnWith({ code, issuer, contract }: { code: stri
 // ---------------------------------------------------------------- layout pieces
 
 const Card = ({ children, sx }: { children: React.ReactNode; sx?: object }) => (
-  <Box sx={{ borderRadius: "0.875rem", backgroundColor: "surfaceBg.section", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`, p: "1.125rem", ...sx }}>{children}</Box>
+  <Box sx={{ borderRadius: "1.5rem", backgroundColor: "surfaceBg.section", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`, p: "1.125rem", ...sx }}>{children}</Box>
 );
 
 const UP = "#01BA64";
@@ -938,7 +938,7 @@ const AssetLowerSection = memo(function AssetLowerSection({
       <Box
         sx={{
           mt: "1.25rem",
-          borderRadius: "0.875rem",
+          borderRadius: "1.5rem",
           backgroundColor: "surfaceBg.section",
           border: (t) => `0.0625rem solid ${t.palette.border.main1000}`,
           minHeight: "28rem",

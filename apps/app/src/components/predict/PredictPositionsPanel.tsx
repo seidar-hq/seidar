@@ -50,7 +50,7 @@ export function PredictPositionsPanel({
     return (
       <Box
         sx={{
-          borderRadius: "0.875rem",
+          borderRadius: "1.5rem",
           p: "3rem 1.5rem",
           backgroundColor: "surfaceBg.section",
           display: "flex",
@@ -224,7 +224,7 @@ export function PredictPositionsPanel({
             key={k.label}
             sx={{
               p: "1rem 1.125rem",
-              borderRadius: "0.875rem",
+              borderRadius: "1.5rem",
               backgroundColor: "surfaceBg.section",
               display: "flex",
               flexDirection: "column",
@@ -244,7 +244,7 @@ export function PredictPositionsPanel({
       <Box
         sx={{
           p: "1rem 1.25rem",
-          borderRadius: "0.875rem",
+          borderRadius: "1.5rem",
           backgroundColor: "surfaceBg.section",
           display: "flex",
           alignItems: "center",
@@ -308,7 +308,7 @@ export function PredictPositionsPanel({
               key={it.id}
               sx={{
                 p: "0.875rem 1rem",
-                borderRadius: "0.875rem",
+                borderRadius: "1.5rem",
                 backgroundColor: "surfaceBg.section",
                 display: "flex",
                 alignItems: "center",
@@ -349,7 +349,7 @@ export function PredictPositionsPanel({
                 key={pos.tokenId}
                 sx={{
                   p: "1rem",
-                  borderRadius: "0.875rem",
+                  borderRadius: "1.5rem",
                   backgroundColor: "surfaceBg.section",
                   animation: `${glow} 2.6s ease-in-out infinite`,
                   "@media (prefers-reduced-motion: reduce)": { animation: "none" },
@@ -404,7 +404,7 @@ export function PredictPositionsPanel({
                 key={i}
                 sx={{
                   p: "1rem",
-                  borderRadius: "0.875rem",
+                  borderRadius: "1.5rem",
                   backgroundColor: "surfaceBg.section",
                   display: "flex",
                   flexDirection: "column",
@@ -421,7 +421,7 @@ export function PredictPositionsPanel({
           <Box
             sx={{
               p: "2rem",
-              borderRadius: "0.875rem",
+              borderRadius: "1.5rem",
               backgroundColor: "surfaceBg.section",
               textAlign: "center",
             }}
@@ -437,7 +437,7 @@ export function PredictPositionsPanel({
                 key={pos.tokenId}
                 sx={{
                   p: "1rem",
-                  borderRadius: "0.875rem",
+                  borderRadius: "1.5rem",
                   backgroundColor: "surfaceBg.section",
                   display: "flex",
                   flexDirection: "column",

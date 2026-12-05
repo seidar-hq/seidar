@@ -33,7 +33,7 @@ import { feeText, isConcentrated, poolTypeLabel, usePools, venueMeta, type Pool,
 
 const Main = styled(PlainCard)({ display: "flex", flexDirection: "column", gap: "1.5rem", padding: "1.5rem", minWidth: 0, marginTop: "0.4rem" });
 const Inset = styled(Box)(({ theme }) => ({
-  borderRadius: "1rem",
+  borderRadius: "1.5rem",
   backgroundColor: theme.palette.grey[400],
   border: `0.0625rem solid ${theme.palette.overlay.white08}`,
   padding: "1.25rem",

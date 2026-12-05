@@ -139,8 +139,8 @@ export const TV_CHART_OVERRIDES: Record<string, string | number | boolean> = {
   "paneProperties.backgroundType": "solid",
   "paneProperties.backgroundGradientStartColor": "#11100E",
   "paneProperties.backgroundGradientEndColor": "#11100E",
-  "paneProperties.vertGridProperties.color": "#242424",
-  "paneProperties.horzGridProperties.color": "#242424",
+  "paneProperties.vertGridProperties.color": "#1C1B18",
+  "paneProperties.horzGridProperties.color": "#1C1B18",
   "paneProperties.crossHairProperties.color": "#555555",
   "scalesProperties.backgroundColor": "#11100E",
   "scalesProperties.textColor": "#9E9E9E",
@@ -1208,7 +1208,7 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
                 width: "8.5rem",
                 height: "0.375rem",
                 borderRadius: "999px",
-                backgroundColor: "#262626",
+                backgroundColor: "#1E1D19",
               }}
             />
           )}
@@ -1603,7 +1603,7 @@ const PerpsChart = memo(function PerpsChart({ market }: { market: PerpsMarket | 
                   width: "100%",
                   minWidth: "7rem",
                   borderRadius: "999px",
-                  backgroundColor: "#262626",
+                  backgroundColor: "#1E1D19",
                   overflow: "hidden",
                   display: "flex",
                 }}
@@ -1671,7 +1671,7 @@ const PerpsChart = memo(function PerpsChart({ market }: { market: PerpsMarket | 
       {/* TradingView Advanced Chart Card */}
       <Box
         sx={{
-          borderRadius: "0.875rem",
+          borderRadius: "1.5rem",
           backgroundColor: "surfaceBg.section",
           border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
           overflow: "hidden",

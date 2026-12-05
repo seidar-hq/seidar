@@ -8,7 +8,7 @@ export const SectionCard = styled(Grid)(({ theme }) => ({
   width: "100%",
   backgroundColor: theme.palette.surfaceBg.section,
   border: `0.0625rem solid ${theme.palette.border.main1000}`,
-  borderRadius: "0.875rem",
+  borderRadius: "1.5rem",
   padding: "1rem",
   display: "flex",
   flexDirection: "column",
@@ -21,7 +21,7 @@ export const InsetCard = styled(Box)(({ theme }) => {
     backgroundColor: theme.palette.surfaceBg.softInset,
     border: `0.0625rem solid ${dark ? theme.palette.surfaceBg.softInsetStrong : theme.palette.border.main1000}`,
     padding: "1rem",
-    borderRadius: dark ? "0.75rem" : "0.5rem",
+    borderRadius: dark ? "1.125rem" : "0.75rem",
     ...(dark && { display: "flex", flexDirection: "column", gap: "1rem" }),
   };
 });
@@ -62,7 +62,7 @@ export const KpiCard = styled(Grid)(({ theme }) => {
     border: `0.0625rem solid ${dark ? theme.palette.surfaceBg.softInsetStrong : theme.palette.border.main1000}`,
     height: "8.875rem",
     padding: "1rem",
-    borderRadius: dark ? "0.75rem" : "0.5rem",
+    borderRadius: dark ? "1.125rem" : "0.75rem",
     display: "flex",
     flexDirection: "column",
     justifyContent: "space-between",
@@ -97,7 +97,7 @@ export const KpiFooterRow = styled(Box)({
 export const PlainCard = styled(Grid)(({ theme }) => ({
   backgroundColor: theme.palette.surfaceBg.section,
   border: `0.0625rem solid ${theme.palette.border.main1000}`,
-  borderRadius: "0.875rem",
+  borderRadius: "1.5rem",
 }));
 
 // Hairline border for the dashboard's portfolio cards (solid; it used to fade out towards the bottom).

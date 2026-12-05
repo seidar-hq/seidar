@@ -440,7 +440,7 @@ export function PredictProbabilityChart({
                 width={110}
                 height={18}
                 rx={5}
-                fill="#262626"
+                fill="#1E1D19"
               />
               <text
                 x={Math.max(PAD_L + 55, Math.min(PAD_L + plotW - 55, xOf(hoverMs)))}

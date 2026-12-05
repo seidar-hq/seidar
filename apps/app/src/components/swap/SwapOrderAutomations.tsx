@@ -57,7 +57,7 @@ const Panel = styled(Box)(({ theme }) => {
     gap: "0.75rem",
     width: "100%",
     padding: "1rem",
-    borderRadius: "0.875rem",
+    borderRadius: "1.125rem",
     backgroundColor: dark ? theme.palette.surfaceBg.softInset : theme.palette.grey[400],
     border: `0.0625rem solid ${dark ? theme.palette.surfaceBg.softInsetStrong : theme.palette.border.main600}`,
   };

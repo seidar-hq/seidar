@@ -6,7 +6,7 @@ import { pinnedColumn, usePinnedColumn } from "./EarnUI";
 
 const MainCard = styled(Box)(({ theme }) => ({
   backgroundColor: theme.palette.surfaceBg.section,
-  borderRadius: "0.875rem",
+  borderRadius: "1.5rem",
   padding: "1.25rem",
   overflow: "hidden",
   display: "flex",

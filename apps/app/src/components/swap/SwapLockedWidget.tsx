@@ -109,7 +109,7 @@ const WidgetRoot = styled(Box)(({ theme }) => ({
   display: "flex",
   flexDirection: "column",
   overflow: "hidden",
-  borderRadius: "0.875rem",
+  borderRadius: "1.5rem",
   backgroundColor: theme.palette.surfaceBg.section,
   "& > .MuiPaper-root": {
     flex: 1,

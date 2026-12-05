@@ -206,7 +206,7 @@ export default function FeedbackDialog({ open, onClose }: { open: boolean; onClo
               flexDirection: "column",
               gap: "0.375rem",
               py: "1.25rem",
-              borderRadius: "1rem",
+              borderRadius: "1.5rem",
               border: `0.0625rem dashed ${dragging ? "#5E93FF" : MODAL.border}`,
               backgroundColor: dragging ? MODAL.insetHover : MODAL.inset,
               "&:hover": { backgroundColor: MODAL.insetHover },

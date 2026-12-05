@@ -32,7 +32,7 @@ export const cardSx = {
   flexDirection: "column",
   gap: "1rem",
   p: "1.25rem",
-  borderRadius: "0.875rem",
+  borderRadius: "1.5rem",
   backgroundColor: "surfaceBg.section",
   border: (t: { palette: { overlay: { white08: string } } }) => `0.0625rem solid ${t.palette.overlay.white08}`,
 } as const;

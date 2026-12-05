@@ -318,7 +318,7 @@ export function StatCard({ label, icon, value, color, sub }: { label: string; ic
         minWidth: 0,
         backgroundColor: "grey.400",
         border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
-        borderRadius: "0.875rem",
+        borderRadius: "1.5rem",
         padding: "1.125rem 1.25rem",
         display: "flex",
         flexDirection: "column",

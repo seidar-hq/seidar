@@ -93,7 +93,7 @@ export function AmountBox({
   return (
     <Box
       sx={{
-        borderRadius: "1rem",
+        borderRadius: "1.5rem",
         border: (t) =>
           `0.0625rem solid ${over ? t.palette.error.main : t.palette.overlay.white08}`,
         backgroundColor: "overlay.white04",

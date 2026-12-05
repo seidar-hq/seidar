@@ -18,7 +18,7 @@ import type { TxStep } from "@/lib/tx";
 export const Panel = styled(Box)(({ theme }) => ({
   backgroundColor: theme.palette.surfaceBg.section,
   border: `0.0625rem solid ${theme.palette.border.main1000}`,
-  borderRadius: "0.875rem",
+  borderRadius: "1.5rem",
   padding: "1.25rem",
   display: "flex",
   flexDirection: "column",
@@ -29,7 +29,7 @@ export const Panel = styled(Box)(({ theme }) => ({
 export const Inset = styled(Box)(({ theme }) => ({
   backgroundColor: theme.palette.surfaceBg.softInset,
   border: `0.0625rem solid ${theme.palette.surfaceBg.softInsetStrong}`,
-  borderRadius: "0.875rem",
+  borderRadius: "1.5rem",
   padding: "0.875rem 1rem",
   display: "flex",
   flexDirection: "column",

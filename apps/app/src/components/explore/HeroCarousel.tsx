@@ -492,7 +492,7 @@ export default function HeroCarousel() {
       <Box
         sx={{
           position: "relative",
-          borderRadius: "0.875rem",
+          borderRadius: "1.5rem",
           overflow: "hidden",
           height: { xs: "13.75rem", md: "16rem" },
           bgcolor: "#111",

@@ -21,7 +21,7 @@ function SkeletonCard({ children, sx }: { children?: React.ReactNode; sx?: SxPro
           backgroundColor: "surfaceBg.section",
           border: "0.0625rem solid",
           borderColor: "border.main1000",
-          borderRadius: "0.875rem",
+          borderRadius: "1.5rem",
           p: "1.25rem",
           display: "flex",
           flexDirection: "column",
@@ -227,7 +227,7 @@ export function TradeBridgePageSkeleton() {
             width: "100%",
             maxWidth: "30rem",
             p: "1rem",
-            borderRadius: "0.875rem",
+            borderRadius: "1.5rem",
             border: "0.0625rem solid",
             borderColor: "border.main1000",
             display: "flex",
@@ -287,8 +287,8 @@ export function TradePerpsPageSkeleton() {
             <Skeleton variant="rounded" height="2.75rem" sx={{ borderRadius: "999rem" }} />
             <Skeleton variant="rounded" height="2.75rem" sx={{ borderRadius: "999rem" }} />
           </Box>
-          <Skeleton variant="rounded" height="5rem" sx={{ borderRadius: "0.875rem" }} />
-          <Skeleton variant="rounded" height="4rem" sx={{ borderRadius: "0.875rem" }} />
+          <Skeleton variant="rounded" height="5rem" sx={{ borderRadius: "1.5rem" }} />
+          <Skeleton variant="rounded" height="4rem" sx={{ borderRadius: "1.5rem" }} />
           <Skeleton variant="rounded" height="3rem" sx={{ borderRadius: "999rem" }} />
         </SkeletonCard>
         <SkeletonCard>
@@ -435,7 +435,7 @@ export function EarnDetailPageSkeleton() {
 
       <SkeletonCard>
         <Skeleton variant="rounded" height="2.75rem" sx={{ borderRadius: "999rem" }} />
-        <Skeleton variant="rounded" height="8rem" sx={{ borderRadius: "0.875rem" }} />
+        <Skeleton variant="rounded" height="8rem" sx={{ borderRadius: "1.5rem" }} />
         {[0, 1, 2].map((i) => (
           <Skeleton key={i} variant="rounded" height="1.5rem" />
         ))}
@@ -577,8 +577,8 @@ export function SettingsPageSkeleton() {
         <Skeleton variant="rounded" width="28rem" height="1rem" sx={{ maxWidth: "100%" }} />
         <Skeleton variant="rounded" width="6rem" height="2.25rem" sx={{ borderRadius: "999rem" }} />
         <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(18rem, 1fr))", gap: "1rem" }}>
-          <Skeleton variant="rounded" height="11rem" sx={{ borderRadius: "0.875rem" }} />
-          <Skeleton variant="rounded" height="11rem" sx={{ borderRadius: "0.875rem" }} />
+          <Skeleton variant="rounded" height="11rem" sx={{ borderRadius: "1.5rem" }} />
+          <Skeleton variant="rounded" height="11rem" sx={{ borderRadius: "1.5rem" }} />
         </Box>
       </SkeletonCard>
     </Box>
