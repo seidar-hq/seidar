@@ -59,9 +59,10 @@ const Root = styled(Box)(({ theme }) => ({
   minHeight: "38.5rem",
   display: "flex",
   flexDirection: "column",
-  borderRadius: "1.5rem",
+  borderRadius: "24px",
+  border: `1px solid ${theme.palette.border.main1000}`,
   backgroundColor: theme.palette.surfaceBg.section,
-  overflow: "hidden",
+  overflow: "clip",
 }));
 
 const Panel = styled(Box)(({ theme }) => {
@@ -72,7 +73,7 @@ const Panel = styled(Box)(({ theme }) => {
     gap: "0.875rem",
     width: "100%",
     padding: "1rem",
-    borderRadius: "1.125rem",
+    borderRadius: "18px",
     backgroundColor: dark ? theme.palette.surfaceBg.softInset : theme.palette.grey[400],
     border: `0.0625rem solid ${dark ? theme.palette.surfaceBg.softInsetStrong : theme.palette.border.main600}`,
   };

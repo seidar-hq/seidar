@@ -1269,7 +1269,7 @@ export default function SearchDialog({
           maxHeight: "82vh",
           p: 0,
           m: "1rem",
-          borderRadius: "1.5rem",
+          borderRadius: "24px",
           overflow: "hidden",
           backgroundColor: dark ? MODAL.bg : theme.palette.surfaceBg.section,
           backgroundImage: "none",

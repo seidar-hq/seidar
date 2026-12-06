@@ -149,18 +149,9 @@ body {
   -ms-overflow-style: none;
 }
 
-/* Portals-style squircle corners (progressive enhancement for Chromium superellipse) */
-@supports (corner-shape: superellipse(1.8)) {
-  .seidar-card,
-  .seidar-sticky-cap-frame,
-  .MuiDialog-paper {
-    corner-shape: superellipse(1.8);
-  }
-}
-
 /* Portals-style sticky top-border card scroll cap:
- * When a card scrolls up into the fixed header, its rounded top border stays pinned
- * right below the header while interior content scrolls smoothly underneath it,
+ * When a card scrolls up into the fixed header, its rounded top border (exact 24px, matching Portals --radii-lg)
+ * stays pinned right below the header while interior content scrolls smoothly underneath it,
  * until the bottom of the card reaches the cap and carries it off-screen. */
 @keyframes seidarStickyCapReveal {
   from {
@@ -173,6 +164,7 @@ body {
 
 .seidar-card {
   position: relative;
+  border-radius: 24px;
   overflow: clip;
   overflow-clip-margin: 1px;
   isolation: isolate;
@@ -194,7 +186,7 @@ body {
   position: absolute;
   top: -1px;
   inset-inline: -1px;
-  bottom: calc(1.5rem - 1px);
+  bottom: 23px;
   pointer-events: none;
   z-index: 4;
 }
@@ -202,7 +194,7 @@ body {
 .seidar-sticky-cap {
   position: sticky;
   top: 5.5rem;
-  height: 2.375rem;
+  height: 38px;
   pointer-events: none;
   opacity: 0;
 }
@@ -223,24 +215,21 @@ body {
   inset-inline: 1px;
   height: 100%;
   pointer-events: none;
-  backdrop-filter: blur(6px) saturate(0.4);
-  -webkit-backdrop-filter: blur(6px) saturate(0.4);
+  backdrop-filter: blur(6px) saturate(0.35);
+  -webkit-backdrop-filter: blur(6px) saturate(0.35);
   mask-image: linear-gradient(to bottom, #000 45%, transparent 100%);
   -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent 100%);
 }
 
 .seidar-sticky-cap-frame {
   position: absolute;
-  inset: 0;
+  inset: 0 0 -8px 0;
   pointer-events: none;
-  border-top: 1px solid var(--seidar-card-border, rgba(255, 255, 255, 0.08));
-  border-left: 1px solid var(--seidar-card-border, rgba(255, 255, 255, 0.08));
-  border-right: 1px solid var(--seidar-card-border, rgba(255, 255, 255, 0.08));
-  border-top-left-radius: 1.5rem;
-  border-top-right-radius: 1.5rem;
+  border-top-left-radius: 24px;
+  border-top-right-radius: 24px;
   background-color: var(--seidar-card-bg, #11100E);
-  box-shadow: 0 0 0 36px var(--app-bg, #0B0B09);
-  clip-path: inset(0);
+  box-shadow: inset 0 0 0 1px var(--seidar-card-border, rgba(255, 255, 255, 0.08)), 0 0 0 48px var(--app-bg, #0B0B09);
+  clip-path: inset(0 0 8px 0);
   mask-composite: no-clip;
   mask-image: linear-gradient(
     to bottom,

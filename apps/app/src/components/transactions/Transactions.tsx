@@ -10,6 +10,7 @@ import { useTheme } from "@mui/material/styles";
 import SaveAltIcon from "@mui/icons-material/SaveAlt";
 import { PortfolioPageSkeleton } from "@/components/layout/PageSkeletons";
 import { SpotLocked } from "@/components/trade/TradeLocked";
+import { StickyCardCap } from "@/components/common/SectionCard";
 import { useWallet } from "@/wallet/WalletContext";
 import ActivityTable from "./ActivityTable";
 import TransactionFilter from "./TransactionFilter";
@@ -102,17 +103,18 @@ export function HistoryCard({ height, addresses }: { height?: string; /** Wallet
 
   return (
     <Box
+      className="seidar-card"
       sx={{
         backgroundColor: theme.palette.surfaceBg.section,
-        border: (t) => `0.0625rem solid ${t.palette.border.main1000}`,
-        borderRadius: "0.875rem",
+        border: (t) => `1px solid ${t.palette.border.main1000}`,
+        borderRadius: "24px",
         ...(fill ? { height, display: "flex", flexDirection: "column" } : {}),
       }}
-      overflow="hidden"
       padding="1rem"
       width="100%"
       mt="1rem"
     >
+      <StickyCardCap />
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem", mb: "1rem", flexShrink: 0 }}>
         <Typography sx={{ fontSize: "1.125rem", fontWeight: 600, color: "common.black" }}>Transactions</Typography>
         {viewable && (

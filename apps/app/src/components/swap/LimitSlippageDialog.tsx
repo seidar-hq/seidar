@@ -128,7 +128,7 @@ export default function LimitSlippageDialog({
           width: "100%",
           maxWidth: "28.5rem",
           p: "1.5rem",
-          borderRadius: "1.5rem",
+          borderRadius: "24px",
           backgroundColor: t.palette.mode === "dark" ? "#11100E" : t.palette.surfaceBg.section,
           backgroundImage: "none",
           border: `0.0625rem solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
@@ -291,7 +291,7 @@ export default function LimitSlippageDialog({
       <Box
         sx={(t) => ({
           p: "1.125rem",
-          borderRadius: "1.125rem",
+          borderRadius: "18px",
           backgroundColor: t.palette.mode === "dark" ? "#191815" : t.palette.grey[400],
           border: `0.0625rem solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.08)" : t.palette.border.main1000}`,
           display: "flex",

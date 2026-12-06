@@ -27,8 +27,8 @@ const SAMPLE_NEWS: NewsItem[] = Array.from({ length: 7 }, (_, i) => ({
 const NewsAccordion = styled(Accordion)(({ theme }) => ({
   width: "100%",
   backgroundColor: theme.palette.surfaceBg.section,
-  border: `0.0625rem solid ${theme.palette.border.main1000}`,
-  borderRadius: "0.875rem !important",
+  border: `1px solid ${theme.palette.border.main1000}`,
+  borderRadius: "24px !important",
   overflow: "hidden",
   "&:before": { display: "none" },
 }));

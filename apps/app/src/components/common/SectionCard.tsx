@@ -24,8 +24,8 @@ export function StickyCardCap() {
 const SectionCardRoot = styled(Grid)(({ theme }) => ({
   width: "100%",
   backgroundColor: theme.palette.surfaceBg.section,
-  border: `0.0625rem solid ${theme.palette.border.main1000}`,
-  borderRadius: "1.5rem",
+  border: `1px solid ${theme.palette.border.main1000}`,
+  borderRadius: "24px",
   padding: "1rem",
   display: "flex",
   flexDirection: "column",
@@ -50,7 +50,7 @@ export const InsetCard = styled(Box)(({ theme }) => {
     backgroundColor: theme.palette.surfaceBg.softInset,
     border: `0.0625rem solid ${dark ? theme.palette.surfaceBg.softInsetStrong : theme.palette.border.main1000}`,
     padding: "1rem",
-    borderRadius: dark ? "1.125rem" : "0.75rem",
+    borderRadius: dark ? "18px" : "12px",
     ...(dark && { display: "flex", flexDirection: "column", gap: "1rem" }),
   };
 });
@@ -91,7 +91,7 @@ export const KpiCard = styled(Grid)(({ theme }) => {
     border: `0.0625rem solid ${dark ? theme.palette.surfaceBg.softInsetStrong : theme.palette.border.main1000}`,
     height: "8.875rem",
     padding: "1rem",
-    borderRadius: dark ? "1.125rem" : "0.75rem",
+    borderRadius: dark ? "18px" : "12px",
     display: "flex",
     flexDirection: "column",
     justifyContent: "space-between",
@@ -125,8 +125,8 @@ export const KpiFooterRow = styled(Box)({
 // Plain bordered card (dashboard wallet table, etc.).
 const PlainCardRoot = styled(Grid)(({ theme }) => ({
   backgroundColor: theme.palette.surfaceBg.section,
-  border: `0.0625rem solid ${theme.palette.border.main1000}`,
-  borderRadius: "1.5rem",
+  border: `1px solid ${theme.palette.border.main1000}`,
+  borderRadius: "24px",
 }));
 
 export const PlainCard = forwardRef<HTMLDivElement, GridProps>(function PlainCard(

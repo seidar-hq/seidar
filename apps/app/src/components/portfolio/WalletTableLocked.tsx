@@ -17,7 +17,7 @@ import {
 import { useThemeMode } from "@/theme/ThemeModeContext";
 import { useWallet } from "@/wallet/WalletContext";
 
-const Root = styled(PlainCard)({ position: "relative", borderRadius: "1.5rem" });
+const Root = styled(PlainCard)({ position: "relative", borderRadius: "24px" });
 
 const Content = styled(Box)({ position: "relative", zIndex: 1, width: "100%" });
 

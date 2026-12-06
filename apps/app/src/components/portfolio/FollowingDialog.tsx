@@ -28,7 +28,7 @@ const FollowingPaper = styled(Dialog)(({ theme }) => ({
     padding: 0,
     display: "flex",
     flexDirection: "column",
-    borderRadius: "1.5rem",
+    borderRadius: "24px",
     border: `0.0625rem solid ${MODAL.border}`,
     backgroundColor: MODAL.bg,
     backgroundImage: "none",

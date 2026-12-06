@@ -141,7 +141,7 @@ function Timeline({
   return (
     <Box>
       <Box sx={{ position: "relative" }}>
-        <MeasuredBlock loading={busy} height="18rem">
+        <MeasuredBlock loading={busy} height="24.5rem">
           {body}
         </MeasuredBlock>
         {!dataLoading && loading && series.length > 0 && (

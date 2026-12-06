@@ -17,8 +17,8 @@ import { useWallet } from "@/wallet/WalletContext";
 export const SwapAccordion = styled(Accordion)(({ theme }) => ({
   width: "100%",
   backgroundColor: theme.palette.surfaceBg.section,
-  border: `0.0625rem solid ${theme.palette.mode === "dark" ? theme.palette.border.main1000 : theme.palette.border.main600}`,
-  borderRadius: "0.875rem !important",
+  border: `1px solid ${theme.palette.mode === "dark" ? theme.palette.border.main1000 : theme.palette.border.main600}`,
+  borderRadius: "24px !important",
   overflow: "hidden",
   "&:before": { display: "none" },
 }));
@@ -108,8 +108,9 @@ const WidgetRoot = styled(Box)(({ theme }) => ({
   height: "38.5rem",
   display: "flex",
   flexDirection: "column",
-  overflow: "hidden",
-  borderRadius: "1.5rem",
+  overflow: "clip",
+  borderRadius: "24px",
+  border: `1px solid ${theme.palette.border.main1000}`,
   backgroundColor: theme.palette.surfaceBg.section,
   "& > .MuiPaper-root": {
     flex: 1,

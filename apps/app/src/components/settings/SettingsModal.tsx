@@ -14,7 +14,7 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
         sx: (theme) => ({
           width: "min(960px, 94vw)",
           maxWidth: "960px",
-          borderRadius: "1.5rem",
+          borderRadius: "24px",
           p: 0,
           m: "1rem",
           overflow: "hidden",

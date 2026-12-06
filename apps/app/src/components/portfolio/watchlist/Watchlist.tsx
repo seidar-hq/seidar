@@ -540,10 +540,10 @@ export default function Watchlist({ height }: { /** Fixed section height; the ta
           sx={{
             display: newsOn ? "none" : "block",
             "@container (min-width: 56rem)": { display: "block" },
-            borderRadius: "0.875rem",
+            borderRadius: "24px",
             p: "0.5rem",
             backgroundColor: "surfaceBg.section",
-            border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
+            border: (t) => `1px solid ${t.palette.border.main1000}`,
             minWidth: 0,
             ...(height ? { minHeight: 0, overflow: "hidden" } : {}),
           }}
@@ -554,10 +554,10 @@ export default function Watchlist({ height }: { /** Fixed section height; the ta
           <Box
             sx={{
               height: height ? "100%" : "36rem",
-              borderRadius: "0.875rem",
+              borderRadius: "24px",
               overflow: "hidden",
               backgroundColor: "surfaceBg.section",
-              border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
+              border: (t) => `1px solid ${t.palette.border.main1000}`,
               "@keyframes wlNewsIn": { from: { opacity: 0, transform: "translateX(0.75rem)" }, to: { opacity: 1, transform: "none" } },
               animation: "wlNewsIn 260ms ease-out",
             }}

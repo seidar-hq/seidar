@@ -527,7 +527,7 @@ export default function SettingsView({
       <Box sx={{ minHeight: "100vh", pt: "0.5rem" }}>
         <Box
           sx={{
-            borderRadius: "1.5rem",
+            borderRadius: "24px",
             backgroundColor: dark ? "#11100E" : theme.palette.surfaceBg.section,
             border: `0.0625rem solid ${railBorder}`,
             overflow: "hidden",
