@@ -56,7 +56,7 @@ function WordColumn({ list, side, color, drift, seconds, active }: { list: strin
           flexDirection: "column",
           alignItems: side === "left" ? "flex-start" : "flex-end",
           px: "0.75rem",
-          fontSize: { xs: "3rem", sm: "4.5rem", md: "6.5rem" },
+          fontSize: { xs: "2.5rem", sm: "3.75rem", md: "4.75rem" },
           lineHeight: 0.79,
           letterSpacing: "-0.06em",
           fontWeight: 600,
@@ -284,7 +284,7 @@ function SlideView({ s, active }: { s: Slide; active: boolean }) {
           // third of each one below the bottom edge.
           <Box
             sx={{
-              "--orb": { xs: "3.6rem", sm: "6rem", md: "8.4rem" },
+              "--orb": { xs: "3.2rem", sm: "5rem", md: "6.25rem" },
               position: "absolute",
               left: "50%",
               bottom: "calc(var(--orb) * -0.35)",
@@ -401,9 +401,9 @@ export default function HeroCarousel() {
       bg: "linear-gradient(0deg, #e9e3cf 0%, #6f6a58 52%, #2a2822 100%)",
       wordColor: "rgba(255,255,255,0.09)",
       spheres: [
-        { src: "/protocols/blend.png", color: "#1d1d1d", size: "9.5rem", left: "21%", top: "-2.5rem" },
-        { src: "/protocols/aqua.png", color: "#3b2ad1", size: "7.5rem", right: "17%", bottom: "-2.5rem" },
-        { src: "/protocols/soroswap.png", color: "#5b2bd8", size: "5rem", right: "30%", top: "-1.25rem" },
+        { src: "/protocols/blend.png", color: "#1d1d1d", size: "7.5rem", left: "6%", top: "-2rem" },
+        { src: "/protocols/aqua.png", color: "#3b2ad1", size: "6.5rem", right: "6%", bottom: "-2rem" },
+        { src: "/protocols/soroswap.png", color: "#5b2bd8", size: "4.5rem", right: "18%", top: "-1.25rem" },
       ],
     },
     {
@@ -450,8 +450,8 @@ export default function HeroCarousel() {
       bg: "linear-gradient(180deg, #1b2230 0%, #2c3a52 55%, #c9d3e0 100%)",
       wordColor: "rgba(255,255,255,0.08)",
       spheres: [
-        { src: "/protocols/zenex.png", color: "#101010", size: "8rem", left: "18%", bottom: "-2rem" },
-        { src: "/tokens/xlm.png", color: "#d9e3ef", size: "5.5rem", right: "19%", top: "-1.5rem" },
+        { src: "/protocols/zenex.png", color: "#101010", size: "6.75rem", left: "6%", bottom: "-1.75rem" },
+        { src: "/tokens/xlm.png", color: "#d9e3ef", size: "4.75rem", right: "7%", top: "-1.25rem" },
       ],
     },
   ];
@@ -492,9 +492,9 @@ export default function HeroCarousel() {
       <Box
         sx={{
           position: "relative",
-          borderRadius: "1.5rem",
+          borderRadius: "1.25rem",
           overflow: "hidden",
-          height: { xs: "13.75rem", md: "16rem" },
+          height: { xs: "13rem", md: "14.75rem" },
           bgcolor: "#111",
           border: "0.0625rem solid",
           borderColor: "border.main1000",

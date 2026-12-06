@@ -119,36 +119,66 @@ export function PortfolioPageSkeleton() {
   );
 }
 
-/** Matches Explore layout (ticker + hero carousel + protocols + curators + theme tiles). */
+/** Matches Explore layout (ticker up top + 2-column hero/ranked highlights | Stellar Pulse + News). */
 export function ExplorePageSkeleton() {
   return (
-    <Box aria-label="Loading explore" sx={{ maxWidth: "90rem", mx: "auto", pb: "2rem", display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+    <Box aria-label="Loading explore" sx={{ width: "100%", pb: "3rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
       <Box sx={{ display: "flex", gap: "0.75rem", overflow: "hidden" }}>
         {[0, 1, 2, 3, 4, 5].map((i) => (
-          <Skeleton key={i} variant="rounded" width="9.5rem" height="2.75rem" sx={{ borderRadius: "999rem", flexShrink: 0 }} />
+          <Skeleton key={i} variant="rounded" width="9.5rem" height="2.75rem" sx={{ borderRadius: "1rem", flexShrink: 0 }} />
         ))}
       </Box>
-      <SkeletonCard sx={{ height: { xs: "13.75rem", md: "16rem" }, justifyContent: "center", alignItems: "center" }}>
-        <Skeleton variant="rounded" width="22rem" height="2.25rem" />
-        <Skeleton variant="rounded" width="16rem" height="1rem" />
-      </SkeletonCard>
-      <Skeleton variant="rounded" width="18rem" height="1.75rem" />
-      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(16rem, 1fr))", gap: "1rem" }}>
-        {[0, 1, 2, 3].map((i) => (
-          <SkeletonCard key={i} sx={{ height: "14.3rem", justifyContent: "space-between" }}>
-            <Skeleton variant="rounded" width="70%" height="2.5rem" />
-            <Skeleton variant="rounded" width="45%" height="1.25rem" />
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: "minmax(12.5rem, 1fr) 25rem",
+          gap: "1rem",
+          alignItems: "start",
+          "@media (max-width: 54.25rem)": { gridTemplateColumns: "1fr" },
+        }}
+      >
+        <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "2rem" }}>
+          <SkeletonCard sx={{ height: { xs: "13rem", md: "14.75rem" }, justifyContent: "center", alignItems: "center" }}>
+            <Skeleton variant="rounded" width="20rem" height="2.25rem" sx={{ maxWidth: "85%" }} />
+            <Skeleton variant="rounded" width="14rem" height="1rem" sx={{ maxWidth: "70%" }} />
           </SkeletonCard>
-        ))}
-      </Box>
-      <Skeleton variant="rounded" width="16rem" height="1.75rem" />
-      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(16rem, 1fr))", gap: "1rem" }}>
-        {[0, 1, 2, 3].map((i) => (
-          <SkeletonCard key={i} sx={{ height: "10rem", justifyContent: "space-between" }}>
-            <Skeleton variant="rounded" width="60%" height="1.5rem" />
-            <Skeleton variant="rounded" width="40%" height="1rem" />
+          <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem" }}>
+            <Skeleton variant="rounded" width="7rem" height="1.5rem" />
+            <Box sx={{ display: "flex", gap: "0.5rem", overflow: "hidden" }}>
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <Skeleton key={i} variant="rounded" width="4.5rem" height="2rem" sx={{ borderRadius: "999rem", flexShrink: 0 }} />
+              ))}
+            </Box>
+            {[0, 1, 2, 3, 4].map((i) => (
+              <Box key={i} sx={{ display: "flex", alignItems: "center", gap: "1rem", py: "0.65rem" }}>
+                <Skeleton variant="text" width="1rem" height="1.25rem" />
+                <Skeleton variant="rounded" width="2.75rem" height="2.75rem" sx={{ borderRadius: "0.625rem", flexShrink: 0 }} />
+                <Box sx={{ flex: 1, display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+                  <Skeleton variant="rounded" width="55%" height="1.1rem" />
+                  <Skeleton variant="rounded" width="35%" height="1.2rem" />
+                </Box>
+              </Box>
+            ))}
+          </Box>
+        </Box>
+
+        <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+          <SkeletonCard sx={{ gap: "1rem" }}>
+            <Skeleton variant="rounded" width="8rem" height="1.25rem" />
+            <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
+              {[0, 1, 2, 3].map((i) => (
+                <Skeleton key={i} variant="rounded" height="3.75rem" sx={{ borderRadius: "0.75rem" }} />
+              ))}
+            </Box>
+            <Skeleton variant="rounded" height="2.75rem" sx={{ borderRadius: "0.75rem" }} />
           </SkeletonCard>
-        ))}
+          <Box sx={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
+            <Skeleton variant="rounded" width="9rem" height="1.25rem" />
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} variant="rounded" height="4.25rem" sx={{ borderRadius: "0.875rem" }} />
+            ))}
+          </Box>
+        </Box>
       </Box>
     </Box>
   );

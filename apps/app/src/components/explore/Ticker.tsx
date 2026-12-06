@@ -32,17 +32,19 @@ function Pill({ a }: { a: MarketAsset }) {
         flexShrink: 0,
         display: "flex",
         alignItems: "center",
-        gap: "0.75rem",
-        borderRadius: "1.25rem",
-        bgcolor: C.pill,
-        px: "1.25rem",
-        py: "1rem",
+        gap: "0.625rem",
+        borderRadius: "1rem",
+        bgcolor: "surfaceBg.section",
+        border: "0.0625rem solid",
+        borderColor: "border.main1000",
+        px: "1rem",
+        py: "0.625rem",
         textDecoration: "none",
         color: C.text,
-        fontSize: "0.875rem",
+        fontSize: "0.8125rem",
         lineHeight: "1.25rem",
-        transition: "background-color .2s",
-        "&:hover": { bgcolor: "#303030" },
+        transition: "background-color .2s, border-color .2s",
+        "&:hover": { bgcolor: "surfaceBg.softInset", borderColor: "border.main900" },
       }}
     >
       <TokenLogo code={a.code} issuer={a.issuer} contract={a.contract} src={a.icon} size="1.5rem" />
@@ -126,8 +128,8 @@ export default function Ticker() {
         sx={{
           overflow: "hidden",
           contain: "layout paint",
-          maskImage: "linear-gradient(90deg, transparent 0, #000 3rem, #000 calc(100% - 3rem), transparent 100%)",
-          WebkitMaskImage: "linear-gradient(90deg, transparent 0, #000 3rem, #000 calc(100% - 3rem), transparent 100%)",
+          maskImage: "linear-gradient(90deg, transparent 0, #000 1rem, #000 calc(100% - 1rem), transparent 100%)",
+          WebkitMaskImage: "linear-gradient(90deg, transparent 0, #000 1rem, #000 calc(100% - 1rem), transparent 100%)",
         }}
       >
         <Box
