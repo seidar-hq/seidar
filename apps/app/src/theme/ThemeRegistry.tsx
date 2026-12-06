@@ -15,6 +15,8 @@ function ThemeLayer({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     document.documentElement.style.setProperty("--app-bg", theme.palette.surfaceBg.main);
+    document.documentElement.style.setProperty("--seidar-card-bg", theme.palette.surfaceBg.section);
+    document.documentElement.style.setProperty("--seidar-card-border", theme.palette.border.main1000);
     document.documentElement.style.setProperty("--scrollbar-thumb", theme.palette.scrollbar.thumb);
   }, [theme]);
 

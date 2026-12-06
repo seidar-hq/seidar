@@ -31,6 +31,7 @@ import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
 import { SWAP_TABS, SwapAccordion, SwapDetails, SwapSummary } from "./SwapLockedWidget";
 import TokenSelectDialog, { type SwapToken } from "./TokenSelectDialog";
+import LimitSlippageDialog, { SlippageInlineTrigger } from "./LimitSlippageDialog";
 import { useSwapTokens } from "./useSwapTokens";
 import { ReceiveFlow, SendFlow } from "./TransferFlows";
 import InsightsTab from "./InsightsTab";
@@ -71,7 +72,7 @@ const Panel = styled(Box)(({ theme }) => {
     gap: "0.875rem",
     width: "100%",
     padding: "1rem",
-    borderRadius: "0.75rem",
+    borderRadius: "1.125rem",
     backgroundColor: dark ? theme.palette.surfaceBg.softInset : theme.palette.grey[400],
     border: `0.0625rem solid ${dark ? theme.palette.surfaceBg.softInsetStrong : theme.palette.border.main600}`,
   };
@@ -133,18 +134,7 @@ function WalletGlyph() {
 const spendableMax = (t: SwapToken | null) =>
   !t ? 0 : Math.max(0, Number((t.balance - (t.code === "XLM" && !t.issuer ? 2 : 0)).toFixed(7)));
 
-const SlippageBox = styled(Box)(({ theme }) => ({
-  display: "flex",
-  alignItems: "center",
-  gap: "0.25rem",
-  width: "6rem",
-  flexShrink: 1,
-  minWidth: "4.5rem",
-  height: "2.5rem",
-  padding: "0.5rem 0.75rem",
-  borderRadius: "6.25rem",
-  backgroundColor: theme.palette.grey[400],
-}));
+const MARKET_STABLES = new Set(["USDC", "EURC", "PYUSD", "USDT0", "USDGLO"]);
 
 const MainButton = styled(Button)({ height: "3rem", borderRadius: "999rem" });
 
@@ -281,7 +271,9 @@ function SwapPanel({
   const [inputDenom, setInputDenom] = useState<"token" | "usd">("token");
   const [pctAnchor, setPctAnchor] = useState<HTMLElement | null>(null);
   const [customPct, setCustomPct] = useState("");
-  const [slippage, setSlippage] = useState("0.5");
+  const [slipMode, setSlipMode] = useState<"auto" | "custom">("auto");
+  const [customSlip, setCustomSlip] = useState("");
+  const [slipDialogOpen, setSlipDialogOpen] = useState(false);
   const [picker, setPicker] = useState<"from" | "to" | null>(null);
   const [details, setDetails] = useState(false);
   const [addingTrust, setAddingTrust] = useState(false);
@@ -308,6 +300,10 @@ function SwapPanel({
     onPairChange?.(cp.base, cp.quote);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isControlled, from?.contract, to?.contract]);
+  const isStablePair =
+    !!from && !!to && MARKET_STABLES.has(from.code.toUpperCase()) && MARKET_STABLES.has(to.code.toUpperCase());
+  const autoSlipPct = isStablePair ? 0.1 : 0.5;
+  const slippage = slipMode === "auto" ? String(autoSlipPct) : customSlip || String(autoSlipPct);
   const slipNum = Number(slippage);
   const slipBad = !(slipNum > 0 && slipNum < 100);
   const pxIn = from ? (prices[from.code] ?? prices[from.code.toUpperCase()] ?? from.price) : null;
@@ -658,32 +654,16 @@ function SwapPanel({
         </Panel>
       </Box>
 
-      <SpaceRow>
-        <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem", flexShrink: 0 }}>
-          <Typography variant="subtitle3" color="sidebar.heading" sx={{ whiteSpace: "nowrap" }}>
-            Max Slippage
-          </Typography>
-          <Tooltip title="The swap reverts if the price moves against you by more than this percentage." arrow placement="top">
-            <InfoOutlinedIcon sx={{ fontSize: "1rem", color: "primary.main" }} />
-          </Tooltip>
-        </Box>
-        <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
-          {["0.1", "0.5", "1"].map((v) => (
-            <SmallPill key={v} onClick={() => setSlippage(v)} sx={slippage === v ? { color: "common.black", backgroundColor: "overlay.white20" } : undefined}>
-              {v}%
-            </SmallPill>
-          ))}
-          <SlippageBox>
-            <InputBase
-              value={slippage}
-              onChange={(e) => /^\d*\.?\d*$/.test(e.target.value) && Number(e.target.value || 0) <= 50 && setSlippage(e.target.value)}
-              sx={{ flex: 1, fontSize: "0.875rem", color: "common.black", "& input": { textAlign: "right", p: 0 } }}
-            />
-            <Typography variant="subtitle3" color="sidebar.heading">
-              %
-            </Typography>
-          </SlippageBox>
-        </Box>
+      <SpaceRow sx={{ pt: "0.125rem" }}>
+        <SlippageInlineTrigger
+          size="md"
+          mode={slipMode}
+          customValue={customSlip}
+          onClick={() => setSlipDialogOpen(true)}
+        />
+        <Typography variant="subtitle3" color="grey.200" sx={{ fontVariantNumeric: "tabular-nums" }}>
+          {slipMode === "auto" ? `${autoSlipPct}%` : `${slippage}%`}
+        </Typography>
       </SpaceRow>
       {(slipBad || slipNum > 5) && (
         <Typography variant="subtitle3" color={slipBad ? "error.main" : "warning.main"} sx={{ textAlign: "right", mt: "-0.5rem" }}>
@@ -854,6 +834,23 @@ function SwapPanel({
           </Button>
         </Box>
       </Popover>
+
+      <LimitSlippageDialog
+        open={slipDialogOpen}
+        onClose={() => setSlipDialogOpen(false)}
+        variant="market"
+        mode={slipMode}
+        customValue={customSlip}
+        autoPct={autoSlipPct}
+        onSelectAuto={() => {
+          setSlipMode("auto");
+          setCustomSlip("");
+        }}
+        onSelectCustom={(val) => {
+          setSlipMode("custom");
+          setCustomSlip(val);
+        }}
+      />
 
       <TokenSelectDialog
         open={picker !== null}

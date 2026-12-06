@@ -38,10 +38,10 @@ const WalletPill = styled(ButtonBase)(({ theme }) => {
     padding: "0 0.5rem 0 0.375rem",
     maxWidth: "100%",
     borderRadius: "999rem",
-    backgroundColor: theme.palette.mode === "dark" ? theme.palette.overlay.white08 : theme.palette.grey[800],
+    backgroundColor: theme.palette.mode === "dark" ? theme.palette.surfaceBg.section : theme.palette.grey[800],
     borderTop: `0.0625rem solid ${line}`,
     borderBottom: `0.0625rem solid ${line}`,
-    "&:hover": { backgroundColor: theme.palette.mode === "dark" ? theme.palette.overlay.white20 : theme.palette.grey[300] },
+    "&:hover": { backgroundColor: theme.palette.mode === "dark" ? theme.palette.surfaceBg.softInset : theme.palette.grey[300] },
   };
 });
 

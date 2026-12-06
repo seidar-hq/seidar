@@ -16,7 +16,7 @@ import ProfileHeader from "./ProfileHeader";
 import ProfileTabs, { PANEL_HEIGHT, type ProfileTab } from "./ProfileTabs";
 import { HistoryCard } from "@/components/transactions/Transactions";
 
-const ProfileCard = styled(SectionCard)(({ theme }) => ({ ...fadedBorder(theme), minHeight: "28rem", borderRadius: "0.875rem" }));
+const ProfileCard = styled(SectionCard)(({ theme }) => ({ ...fadedBorder(theme), minHeight: PANEL_HEIGHT }));
 
 const TAB_IN = {
   "@keyframes seidarPublicTabIn": { from: { opacity: 0, transform: "translateY(8px)" }, to: { opacity: 1, transform: "none" } },

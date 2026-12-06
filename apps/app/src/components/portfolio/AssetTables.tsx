@@ -510,7 +510,7 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
     (portfolio.assetsLoading || portfolio.positionsLoading || portfolio.lendingLoading || portfolio.vaultsLoading || perps.loading || predict.loading);
 
   return (
-    <Root overflow="hidden" padding={2} mt="1rem" width="100%" sx={{ borderRadius: "0.875rem", ...(height ? { height, display: "flex", flexDirection: "column", flexWrap: "nowrap" } : {}) }}>
+    <Root padding={2} mt="1rem" width="100%" sx={{ ...(height ? { height, display: "flex", flexDirection: "column", flexWrap: "nowrap" } : {}) }}>
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", justifyContent: "space-between", alignItems: "center", mb: "1rem", flexShrink: 0 }}>
         <Tabs tabs={TABS} activeTab={tab} setActiveTab={setTab} isPathProvided={false} />
         {portfolio.healthFactor != null && (tab === "borrowed" || (tab === "all" && portfolio.borrowed.length > 0)) && (

@@ -410,7 +410,14 @@ export const getComponents = (d: AppColors, g: PaletteMode): Components<Omit<The
             textTransform: "uppercase",
             height: "3rem",
             boxShadow: "none",
-            "&:disabled": { background: d.border.main600, color: d.grey[200] },
+            "&:disabled":
+              g === "dark"
+                ? {
+                    background: d.surfaceBg.softInsetStrong,
+                    color: "rgba(255, 255, 255, 0.42)",
+                    border: "0.0625rem solid rgba(255, 255, 255, 0.08)",
+                  }
+                : { background: d.border.main600, color: d.grey[200] },
           },
         },
         {

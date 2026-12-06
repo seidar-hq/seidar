@@ -148,6 +148,136 @@ body {
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
+
+/* Portals-style squircle corners (progressive enhancement for Chromium superellipse) */
+@supports (corner-shape: superellipse(1.8)) {
+  .seidar-card,
+  .seidar-sticky-cap-frame,
+  .MuiDialog-paper {
+    corner-shape: superellipse(1.8);
+  }
+}
+
+/* Portals-style sticky top-border card scroll cap:
+ * When a card scrolls up into the fixed header, its rounded top border stays pinned
+ * right below the header while interior content scrolls smoothly underneath it,
+ * until the bottom of the card reaches the cap and carries it off-screen. */
+@keyframes seidarStickyCapReveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.seidar-card {
+  position: relative;
+  overflow: clip;
+  overflow-clip-margin: 1px;
+  isolation: isolate;
+  timeline-scope: --seidar-card-top;
+}
+
+.seidar-sticky-sentinel {
+  position: absolute;
+  inset-inline: 0;
+  top: -1px;
+  height: 0;
+  pointer-events: none;
+  view-timeline-name: --seidar-card-top;
+  view-timeline-axis: block;
+  view-timeline-inset: 5.5rem auto;
+}
+
+.seidar-sticky-cap-track {
+  position: absolute;
+  top: -1px;
+  inset-inline: -1px;
+  bottom: calc(1.5rem - 1px);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.seidar-sticky-cap {
+  position: sticky;
+  top: 5.5rem;
+  height: 2.375rem;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.seidar-sticky-cap::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: -6rem;
+  bottom: 100%;
+  background-color: var(--app-bg, #0B0B09);
+  pointer-events: none;
+}
+
+.seidar-sticky-cap-blur {
+  position: absolute;
+  top: 0;
+  inset-inline: 1px;
+  height: 100%;
+  pointer-events: none;
+  backdrop-filter: blur(6px) saturate(0.4);
+  -webkit-backdrop-filter: blur(6px) saturate(0.4);
+  mask-image: linear-gradient(to bottom, #000 45%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent 100%);
+}
+
+.seidar-sticky-cap-frame {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-top: 1px solid var(--seidar-card-border, rgba(255, 255, 255, 0.08));
+  border-left: 1px solid var(--seidar-card-border, rgba(255, 255, 255, 0.08));
+  border-right: 1px solid var(--seidar-card-border, rgba(255, 255, 255, 0.08));
+  border-top-left-radius: 1.5rem;
+  border-top-right-radius: 1.5rem;
+  background-color: var(--seidar-card-bg, #11100E);
+  box-shadow: 0 0 0 36px var(--app-bg, #0B0B09);
+  clip-path: inset(0);
+  mask-composite: no-clip;
+  mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.96) 14%,
+    rgba(0, 0, 0, 0.82) 32%,
+    rgba(0, 0, 0, 0.5) 56%,
+    rgba(0, 0, 0, 0.16) 80%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.96) 14%,
+    rgba(0, 0, 0, 0.82) 32%,
+    rgba(0, 0, 0, 0.5) 56%,
+    rgba(0, 0, 0, 0.16) 80%,
+    transparent 100%
+  );
+}
+
+@supports (animation-timeline: view()) {
+  .seidar-sticky-cap {
+    animation: seidarStickyCapReveal linear both;
+    animation-timeline: --seidar-card-top;
+    animation-range: cover calc(100% - 16px) cover calc(100% + 12px);
+  }
+}
+
+@media (max-width: 600px) {
+  .seidar-sticky-sentinel {
+    view-timeline-inset: 5rem auto;
+  }
+  .seidar-sticky-cap {
+    top: 5rem;
+  }
+}
 html::-webkit-scrollbar,
 body::-webkit-scrollbar {
   display: none;

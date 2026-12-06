@@ -39,7 +39,7 @@ import { useShared } from "@/lib/useShared";
 import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
 import TokenSelectDialog, { type SwapToken } from "./TokenSelectDialog";
-import LimitSlippageDialog, { SlippagePersonIcon } from "./LimitSlippageDialog";
+import LimitSlippageDialog, { SlippageInlineTrigger } from "./LimitSlippageDialog";
 import { fromBase, useSwapQuote } from "./useSwapQuote";
 import type { ChartOverlayListener, PairListener } from "./SwapWidget";
 import type { TvOrderLine } from "@/components/trade/perps/PerpsChart";
@@ -907,6 +907,11 @@ export default function SwapOrderAutomations({
       const validUntil = cfg.ledger + Math.max(60, Math.round(expirySeconds / 5));
       const expiresAt = Date.now() + expirySeconds * 1000;
 
+      const customSlipBps =
+        limitSlipMode === "custom"
+          ? Math.round(Math.min(50, Math.max(0.1, Number(limitCustomSlip) || 0.5)) * 100)
+          : undefined;
+
       if (limitStrategy === "oco") {
         const plan = limitOcoPlan({
           pool,
@@ -915,6 +920,7 @@ export default function SwapOrderAutomations({
           amount: amountBase,
           tpPrice: tpNum,
           slPrice: slNum,
+          slippageBps: customSlipBps,
           validUntil,
           expiresAt,
         });
@@ -931,6 +937,7 @@ export default function SwapOrderAutomations({
           entryPrice: triggerNum,
           tpPrice: tpNum,
           slPrice: slNum,
+          slippageBps: customSlipBps,
           validUntil,
           expiresAt,
         });
@@ -954,10 +961,6 @@ export default function SwapOrderAutomations({
       }
 
       const dir: "below" | "above" = limitStrategy === "take_profit" || limitStrategy === "buy_pump" ? "above" : "below";
-      const customSlipBps =
-        limitSlipMode === "custom"
-          ? Math.round(Math.min(50, Math.max(0, Number(limitCustomSlip) || 0)) * 100)
-          : undefined;
       const plan = limitPlan({
         pool,
         sell: sellTok,
@@ -1173,15 +1176,6 @@ export default function SwapOrderAutomations({
               </Box>
               <TokenButton token={from} onClick={() => setPicker("from")} />
             </SpaceRow>
-
-            {from?.code === "XLM" && !from.issuer && from.balance < 2 && (
-              <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem", pt: "0.125rem" }}>
-                <InfoOutlinedIcon sx={{ fontSize: "0.9375rem", color: "grey.200", flexShrink: 0 }} />
-                <Typography sx={{ fontSize: "0.75rem", color: "common.black", fontWeight: 500 }}>
-                  We recommend keeping at least 2 XLM for Stellar network reserves.
-                </Typography>
-              </Box>
-            )}
           </Panel>
 
           {/* 2. Compact Single-Row Receive Strip */}
@@ -1208,58 +1202,53 @@ export default function SwapOrderAutomations({
             </SpaceRow>
           </Panel>
 
-          {/* 2b. Compact Single-Row Stop Loss Mode Strip (Fixed / Trailing) */}
+          {/* 2b. Full-Card Fixed / Trailing Switcher Pill (Stop Loss only) */}
           {limitStrategy === "stop_loss" && (
-            <Panel sx={{ py: "0.75rem", px: "1rem" }}>
-              <SpaceRow>
-                <Typography variant="subtitle1" color="grey.200" sx={{ flexShrink: 0 }}>
-                  Stop Type
-                </Typography>
-                <Box
-                  sx={(t) => ({
-                    display: "inline-flex",
-                    alignItems: "center",
-                    p: "0.1875rem",
-                    borderRadius: "999rem",
-                    backgroundColor: t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.05)" : t.palette.overlay.white08,
-                    border: `0.0625rem solid ${t.palette.overlay.white08}`,
-                    flexShrink: 0,
-                  })}
-                >
-                  {(["fixed", "trailing"] as const).map((m) => {
-                    const active = stopLossMode === m;
-                    return (
-                      <ButtonBase
-                        key={m}
-                        onClick={() => setStopLossMode(m)}
-                        sx={{
-                          px: "0.625rem",
-                          py: "0.25rem",
-                          borderRadius: "999rem",
-                          fontSize: "0.75rem",
-                          fontWeight: active ? 700 : 600,
-                          color: active ? "common.black" : "grey.200",
-                          backgroundColor: active ? "overlay.white20" : "transparent",
-                          transition: "all 140ms ease",
-                          "&:hover": { color: "common.black" },
-                        }}
-                      >
-                        {m === "fixed" ? "Fixed" : "Trailing"}
-                      </ButtonBase>
-                    );
-                  })}
-                </Box>
-              </SpaceRow>
+            <Panel
+              sx={{
+                p: "0.25rem",
+                flexDirection: "row",
+                alignItems: "center",
+                gap: "0.25rem",
+                borderRadius: "999rem",
+              }}
+            >
+              {(["fixed", "trailing"] as const).map((m) => {
+                const active = stopLossMode === m;
+                return (
+                  <ButtonBase
+                    key={m}
+                    onClick={() => setStopLossMode(m)}
+                    sx={(t) => ({
+                      flex: 1,
+                      height: "2.375rem",
+                      borderRadius: "999rem",
+                      fontSize: "0.875rem",
+                      fontWeight: active ? 700 : 600,
+                      color: active ? "common.black" : "grey.200",
+                      backgroundColor: active
+                        ? t.palette.mode === "dark"
+                          ? "rgba(255, 255, 255, 0.12)"
+                          : t.palette.background.paper
+                        : "transparent",
+                      transition: "all 150ms ease",
+                      "&:hover": { color: "common.black" },
+                    })}
+                  >
+                    {m === "fixed" ? "Fixed" : "Trailing"}
+                  </ButtonBase>
+                );
+              })}
             </Panel>
           )}
 
           {/* 3. Trigger Card(s) */}
           {!isOco && !isBracket && (
-            <Panel sx={{ py: "0.9375rem", gap: "0.625rem" }}>
+            <Panel sx={{ py: "0.9375rem", gap: "0.75rem" }}>
               <SpaceRow sx={{ alignItems: "center", flexWrap: "wrap" }}>
                 <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem", flexWrap: "wrap", minWidth: 0 }}>
                   <Typography variant="subtitle2" color="grey.200">
-                    {isTrailingStop ? "Sell 1" : isBuyStrategy ? "Buy when 1" : "Sell when 1"}
+                    {isTrailingStop ? "Sell" : isBuyStrategy ? "Buy when" : "Sell when"}
                   </Typography>
                   {baseTok && <TokenLogo code={baseTok.code} issuer={baseTok.issuer} size="1.125rem" />}
                   <Typography variant="subtitle2" color="common.black" sx={{ fontWeight: 600 }}>
@@ -1375,7 +1364,7 @@ export default function SwapOrderAutomations({
                         })}
                       >
                         <Typography sx={{ fontSize: "0.75rem", color: "grey.200", flexShrink: 0 }}>
-                          Activate once 1 {baseCode} ≥
+                          Activate once {baseCode} ≥
                         </Typography>
                         <Box sx={{ flex: 1, minWidth: 0, display: "flex", alignItems: "baseline", gap: "0.125rem", justifyContent: "flex-end" }}>
                           {isUsdQuote && <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black" }}>$</Typography>}
@@ -1437,7 +1426,7 @@ export default function SwapOrderAutomations({
                     )}
                   </SpaceRow>
 
-                  <Box sx={{ display: "flex", flexDirection: "column", gap: "0.75rem", pt: "0.25rem" }}>
+                  <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", pt: "0.125rem" }}>
                     <Box sx={{ display: "flex", alignItems: "center", gap: "0.3125rem", flexWrap: "wrap" }}>
                       {SINGLE_PRESETS[singleStrat].map((p) => (
                         <PresetPill
@@ -1449,7 +1438,7 @@ export default function SwapOrderAutomations({
                         </PresetPill>
                       ))}
                     </Box>
-                    <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem", flexWrap: "wrap" }}>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
                       <ButtonBase
                         onClick={() => applyOffset(0, "trigger")}
                         sx={{ fontSize: "0.75rem", color: "grey.200", "&:hover": { color: "common.black" } }}
@@ -1457,31 +1446,11 @@ export default function SwapOrderAutomations({
                         Market {livePrice != null && livePrice > 0 ? `${isUsdQuote ? "$" : ""}${fmtPxInput(livePrice)}` : "—"}
                         {!isUsdQuote && livePrice != null ? ` ${quoteCode}` : ""}
                       </ButtonBase>
-                      <ButtonBase
+                      <SlippageInlineTrigger
+                        mode={limitSlipMode}
+                        customValue={limitCustomSlip}
                         onClick={() => setSlipDialogOpen(true)}
-                        aria-label="Edit slippage tolerance"
-                        sx={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "0.25rem",
-                          fontSize: "0.75rem",
-                          fontWeight: 500,
-                          color: "grey.200",
-                          "&:hover": { color: "common.black" },
-                        }}
-                      >
-                        <SlippagePersonIcon size={13} />
-                        <Box
-                          component="span"
-                          sx={{
-                            borderBottom: "1px dotted currentColor",
-                            lineHeight: 1.2,
-                            pb: "1px",
-                          }}
-                        >
-                          {limitSlipMode === "auto" ? "Auto" : `${limitCustomSlip || "0"}%`}
-                        </Box>
-                      </ButtonBase>
+                      />
                     </Box>
                   </Box>
                 </>
@@ -1495,7 +1464,7 @@ export default function SwapOrderAutomations({
                 <SpaceRow sx={{ flexWrap: "wrap" }}>
                   <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
                     <Typography variant="subtitle3" color="grey.200">
-                      Take Profit when 1
+                      Take Profit when
                     </Typography>
                     {baseTok && <TokenLogo code={baseTok.code} issuer={baseTok.issuer} size="1rem" />}
                     <Typography variant="subtitle3" color="common.black" sx={{ fontWeight: 600 }}>
@@ -1551,7 +1520,7 @@ export default function SwapOrderAutomations({
                 <SpaceRow sx={{ flexWrap: "wrap" }}>
                   <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
                     <Typography variant="subtitle3" color="grey.200">
-                      Stop Loss when 1
+                      Stop Loss when
                     </Typography>
                     {baseTok && <TokenLogo code={baseTok.code} issuer={baseTok.issuer} size="1rem" />}
                     <Typography variant="subtitle3" color="common.black" sx={{ fontWeight: 600 }}>
@@ -1591,13 +1560,20 @@ export default function SwapOrderAutomations({
                     </Typography>
                   )}
                 </SpaceRow>
-                <SpaceRow>
-                  <Typography sx={{ fontSize: "0.75rem", color: "#F87171", fontWeight: 500 }}>
-                    {fmtDeltaPct(slNum, livePrice) ? `${fmtDeltaPct(slNum, livePrice)} vs market · 1.5% buffer` : "1.5% fill buffer"}
-                  </Typography>
+                <SpaceRow sx={{ flexWrap: "wrap" }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem", flexWrap: "wrap" }}>
+                    <Typography sx={{ fontSize: "0.75rem", color: "#F87171", fontWeight: 500 }}>
+                      {fmtDeltaPct(slNum, livePrice) ? `${fmtDeltaPct(slNum, livePrice)} vs market` : "Triggers below target"}
+                    </Typography>
+                    <SlippageInlineTrigger
+                      mode={limitSlipMode}
+                      customValue={limitCustomSlip}
+                      onClick={() => setSlipDialogOpen(true)}
+                    />
+                  </Box>
                   {fromAmtNum > 0 && slNum > 0 && to && (
                     <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>
-                      Receive ≈ {formatAmount(fromAmtNum * slNum, 4)} {to.code}
+                      Receive {formatAmount(fromAmtNum * slNum, 4)} {to.code}
                     </Typography>
                   )}
                 </SpaceRow>
@@ -1611,7 +1587,7 @@ export default function SwapOrderAutomations({
                 <SpaceRow sx={{ flexWrap: "wrap" }}>
                   <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
                     <Typography variant="subtitle3" color="grey.200">
-                      1. Buy when 1
+                      1. Buy when
                     </Typography>
                     {baseTok && <TokenLogo code={baseTok.code} issuer={baseTok.issuer} size="1rem" />}
                     <Typography variant="subtitle3" color="common.black" sx={{ fontWeight: 600 }}>
@@ -1651,15 +1627,22 @@ export default function SwapOrderAutomations({
                     </Typography>
                   )}
                 </SpaceRow>
-                <SpaceRow>
-                  <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>
-                    {livePrice != null && livePrice > 0
-                      ? `Market ${isUsdQuote ? "$" : ""}${fmtPxInput(livePrice)}`
-                      : `Buys ${baseCode} below entry price`}
-                  </Typography>
+                <SpaceRow sx={{ flexWrap: "wrap" }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem", flexWrap: "wrap" }}>
+                    <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>
+                      {livePrice != null && livePrice > 0
+                        ? `Market ${isUsdQuote ? "$" : ""}${fmtPxInput(livePrice)}`
+                        : `Buys ${baseCode} below entry price`}
+                    </Typography>
+                    <SlippageInlineTrigger
+                      mode={limitSlipMode}
+                      customValue={limitCustomSlip}
+                      onClick={() => setSlipDialogOpen(true)}
+                    />
+                  </Box>
                   {bracketBuyQty > 0 && (
                     <Typography sx={{ fontSize: "0.75rem", color: "#A3F063", fontWeight: 600 }}>
-                      ≈ {formatAmount(bracketBuyQty, 4)} {baseCode}
+                      {formatAmount(bracketBuyQty, 4)} {baseCode}
                     </Typography>
                   )}
                 </SpaceRow>
@@ -2324,7 +2307,13 @@ export default function SwapOrderAutomations({
         onClose={() => setSlipDialogOpen(false)}
         mode={limitSlipMode}
         customValue={limitCustomSlip}
-        autoPct={needsSlipBuffer ? 1.5 : 0}
+        autoPct={
+          from && to && STABLES.has(from.code.toUpperCase()) && STABLES.has(to.code.toUpperCase())
+            ? 0.1
+            : needsSlipBuffer || isOco || isBracket
+              ? 1.5
+              : 0.5
+        }
         onSelectAuto={() => {
           setLimitSlipMode("auto");
           setLimitCustomSlip("");

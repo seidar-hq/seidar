@@ -1,10 +1,27 @@
+import { forwardRef } from "react";
 import Box from "@mui/material/Box";
-import Grid from "@mui/material/Grid";
+import Grid, { type GridProps } from "@mui/material/Grid";
 import { styled } from "@mui/material/styles";
+
+/** Portals-style sticky rounded top-border cap: sits inside a `.seidar-card` container and pins the
+ *  card's top border under the fixed header while interior content scrolls underneath. */
+export function StickyCardCap() {
+  return (
+    <>
+      <span aria-hidden="true" className="seidar-sticky-sentinel" />
+      <span aria-hidden="true" className="seidar-sticky-cap-track">
+        <span className="seidar-sticky-cap">
+          <span className="seidar-sticky-cap-blur" />
+          <span className="seidar-sticky-cap-frame" />
+        </span>
+      </span>
+    </>
+  );
+}
 
 // Shared card shells used by the dashboard widgets.
 
-export const SectionCard = styled(Grid)(({ theme }) => ({
+const SectionCardRoot = styled(Grid)(({ theme }) => ({
   width: "100%",
   backgroundColor: theme.palette.surfaceBg.section,
   border: `0.0625rem solid ${theme.palette.border.main1000}`,
@@ -14,6 +31,18 @@ export const SectionCard = styled(Grid)(({ theme }) => ({
   flexDirection: "column",
   gap: "1rem",
 }));
+
+export const SectionCard = forwardRef<HTMLDivElement, GridProps>(function SectionCard(
+  { className, children, ...props },
+  ref,
+) {
+  return (
+    <SectionCardRoot ref={ref} className={className ? `seidar-card ${className}` : "seidar-card"} {...props}>
+      <StickyCardCap />
+      {children}
+    </SectionCardRoot>
+  );
+});
 
 export const InsetCard = styled(Box)(({ theme }) => {
   const dark = theme.palette.mode === "dark";
@@ -94,11 +123,23 @@ export const KpiFooterRow = styled(Box)({
 });
 
 // Plain bordered card (dashboard wallet table, etc.).
-export const PlainCard = styled(Grid)(({ theme }) => ({
+const PlainCardRoot = styled(Grid)(({ theme }) => ({
   backgroundColor: theme.palette.surfaceBg.section,
   border: `0.0625rem solid ${theme.palette.border.main1000}`,
   borderRadius: "1.5rem",
 }));
+
+export const PlainCard = forwardRef<HTMLDivElement, GridProps>(function PlainCard(
+  { className, children, ...props },
+  ref,
+) {
+  return (
+    <PlainCardRoot ref={ref} className={className ? `seidar-card ${className}` : "seidar-card"} {...props}>
+      <StickyCardCap />
+      {children}
+    </PlainCardRoot>
+  );
+});
 
 // Hairline border for the dashboard's portfolio cards (solid; it used to fade out towards the bottom).
 export const fadedBorder = (theme: import("@mui/material/styles").Theme) => ({

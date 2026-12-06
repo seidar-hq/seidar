@@ -16,7 +16,7 @@ import Watchlist from "./watchlist/Watchlist";
 import { HistoryCard } from "@/components/transactions/Transactions";
 import WalletTableLocked from "./WalletTableLocked";
 
-const PortfolioCard = styled(SectionCard)(({ theme }) => ({ ...fadedBorder(theme), minHeight: "28rem", borderRadius: "0.875rem" }));
+const PortfolioCard = styled(SectionCard)(({ theme }) => ({ ...fadedBorder(theme), minHeight: PANEL_HEIGHT }));
 
 const TAB_IN = {
   "@keyframes seidarTabIn": { from: { opacity: 0, transform: "translateY(8px)" }, to: { opacity: 1, transform: "none" } },

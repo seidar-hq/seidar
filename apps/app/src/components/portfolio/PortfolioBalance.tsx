@@ -75,7 +75,7 @@ const RANGE_LABEL: Record<Range, string> = {
 // Sits straight on the outer portfolio card (no inner card of its own).
 const Panel = styled(Box)({ position: "relative", zIndex: 1, flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: "1rem" });
 
-const Empty = ({ text, minHeight = "19.75rem" }: { text: string; minHeight?: string }) => (
+const Empty = ({ text, minHeight = "24.5rem" }: { text: string; minHeight?: string }) => (
   <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight, mt: "1rem" }}>
     <Typography variant="subtitle2" color="grey.200">
       {text}
@@ -127,7 +127,7 @@ function Timeline({
   else
     body = (
       <ZoomChart
-        height="18rem"
+        height="24.5rem"
         scales="shared"
         fixed
         fadeAfterCrosshair

@@ -104,12 +104,12 @@ export default function NotificationButton() {
           width: "2.75rem",
           height: "2.75rem",
           padding: "0.625rem",
-          backgroundColor: "overlay.white08",
+          backgroundColor: theme.palette.mode === "dark" ? "surfaceBg.section" : "grey.800",
           borderRadius: "50%",
           borderTop: `0.0625rem solid ${line}`,
           borderBottom: `0.0625rem solid ${line}`,
           flexShrink: 0,
-          "&:hover": { backgroundColor: "overlay.white20" },
+          "&:hover": { backgroundColor: theme.palette.mode === "dark" ? "surfaceBg.softInset" : "grey.300" },
         }}
       >
         <Badge

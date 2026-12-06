@@ -308,14 +308,14 @@ function computeLimitRate(
 ): { rate: string; slippageBps: number } {
   const over = triggerDir === "above";
   const buyPerSell = priceBase === "buy" ? 1 / price : price;
-  // Buying dips (buy-in-sell below) and taking profit (sell-in-buy above) both clear at least the
-  // trigger rate; breakout buys / stop-limit sells allow SLIP_BPS below it so execution can fill.
+  // Buying dips (buy-in-sell below) and taking profit (sell-in-buy above) use a tight 0.5% auto floor;
+  // breakout buys / stop-limit sells allow SLIP_BPS (1.5%) below trigger so execution can fill reliably.
   const favorable = (priceBase === "buy" && !over) || (priceBase === "sell" && over);
   const bps =
     typeof slippageOverrideBps === "number" && Number.isFinite(slippageOverrideBps)
-      ? Math.max(0, Math.min(5000, Math.round(slippageOverrideBps)))
+      ? Math.max(10, Math.min(5000, Math.round(slippageOverrideBps)))
       : favorable
-        ? 0
+        ? 50
         : SLIP_BPS;
   const effective = bps > 0 ? buyPerSell * (1 - bps / 10_000) : buyPerSell;
   const rawRate = minRate(effective, sellDecimals, buyDecimals);
@@ -403,11 +403,12 @@ export function limitOcoPlan(o: {
   amount: string;
   tpPrice: number;
   slPrice: number;
+  slippageBps?: number;
   validUntil: number | null;
   expiresAt: number | null;
 }): Plan {
-  const tp = computeLimitRate(o.sell.decimals, o.buy.decimals, o.tpPrice, "sell", "above");
-  const sl = computeLimitRate(o.sell.decimals, o.buy.decimals, o.slPrice, "sell", "below");
+  const tp = computeLimitRate(o.sell.decimals, o.buy.decimals, o.tpPrice, "sell", "above", o.slippageBps);
+  const sl = computeLimitRate(o.sell.decimals, o.buy.decimals, o.slPrice, "sell", "below", o.slippageBps);
   return {
     kind: "limit_oco",
     pool: o.pool,
@@ -472,12 +473,13 @@ export function limitBuyOcoPlan(o: {
   entryPrice: number;
   tpPrice: number;
   slPrice: number;
+  slippageBps?: number;
   validUntil: number | null;
   expiresAt: number | null;
 }): Plan {
-  const entry = computeLimitRate(o.quote.decimals, o.base.decimals, o.entryPrice, "buy", "below");
-  const tp = computeLimitRate(o.base.decimals, o.quote.decimals, o.tpPrice, "sell", "above");
-  const sl = computeLimitRate(o.base.decimals, o.quote.decimals, o.slPrice, "sell", "below");
+  const entry = computeLimitRate(o.quote.decimals, o.base.decimals, o.entryPrice, "buy", "below", o.slippageBps);
+  const tp = computeLimitRate(o.base.decimals, o.quote.decimals, o.tpPrice, "sell", "above", o.slippageBps);
+  const sl = computeLimitRate(o.base.decimals, o.quote.decimals, o.slPrice, "sell", "below", o.slippageBps);
   const RATE = BigInt(10) ** BigInt(18);
   const estBase = (BigInt(o.amount) * BigInt(entry.rate)) / RATE;
   // Allow 5% headroom so favorable entry execution still exits the entire acquired balance.

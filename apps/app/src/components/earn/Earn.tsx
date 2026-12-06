@@ -209,13 +209,20 @@ export default function Earn() {
   const current = (TABS.some((t) => t.id === tab) ? tab : "lending&borrow") as EarnTab;
   const { isConnected } = useWallet();
 
+  if (current === "vaults") {
+    return (
+      <Box sx={{ minHeight: "100vh" }}>
+        <Vaults />
+      </Box>
+    );
+  }
+
   if (isConnected) {
     const tabs = <Tabs tabs={TABS} activeTab={current} setActiveTab={setTab} />;
     return (
       <Box sx={{ minHeight: "100vh" }}>
         {current === "lending&borrow" && <LendBorrow tabs={tabs} />}
         {current === "pools" && <Pools tabs={tabs} />}
-        {current === "vaults" && <Vaults tabs={tabs} />}
       </Box>
     );
   }

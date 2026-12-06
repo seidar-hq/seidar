@@ -137,8 +137,8 @@ const RightCluster = styled(Box)(({ theme }) => ({
 const CircleIconButton = styled(IconButton, { shouldForwardProp: (p) => p !== "bordered" })<{ bordered?: boolean }>(
   ({ theme, bordered }) => {
     const dark = theme.palette.mode === "dark";
-    const bg = dark ? theme.palette.overlay.white08 : theme.palette.grey[800];
-    const hover = dark ? theme.palette.overlay.white20 : theme.palette.grey[300];
+    const bg = dark ? theme.palette.surfaceBg.section : theme.palette.grey[800];
+    const hover = dark ? theme.palette.surfaceBg.softInset : theme.palette.grey[300];
     const line = dark ? theme.palette.overlay.white08 : theme.palette.border.main600;
     return {
       width: "2.75rem",
@@ -157,8 +157,8 @@ const CircleIconButton = styled(IconButton, { shouldForwardProp: (p) => p !== "b
 
 const SearchTrigger = styled(ButtonBase)(({ theme }) => {
   const dark = theme.palette.mode === "dark";
-  const bg = dark ? theme.palette.overlay.white08 : theme.palette.grey[800];
-  const hover = dark ? theme.palette.overlay.white20 : theme.palette.grey[300];
+  const bg = dark ? theme.palette.surfaceBg.section : theme.palette.grey[800];
+  const hover = dark ? theme.palette.surfaceBg.softInset : theme.palette.grey[300];
   const line = dark ? theme.palette.overlay.white08 : theme.palette.border.main600;
   return {
     display: "inline-flex",

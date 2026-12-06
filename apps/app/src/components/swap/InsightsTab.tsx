@@ -9,7 +9,6 @@ import CircularProgress from "@mui/material/CircularProgress";
 import Typography from "@mui/material/Typography";
 import { alpha } from "@mui/material/styles";
 import AccountBalanceOutlinedIcon from "@mui/icons-material/AccountBalanceOutlined";
-import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import AutorenewRoundedIcon from "@mui/icons-material/AutorenewRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
@@ -263,12 +262,6 @@ export default function InsightsTab() {
   }, [marketAssets]);
 
   const anyBalanceLoading = portfolio.addresses.some((a) => balances.byAddress[a]?.loading);
-  const balanceError =
-    portfolio.addresses.length > 0 &&
-    portfolio.addresses.every((a) => {
-      const b = balances.byAddress[a];
-      return !!b?.error && !b.loading;
-    });
   const busy = hasAccount && (portfolio.assetsLoading || portfolio.positionsLoading || anyBalanceLoading || balances.refreshing);
 
   // 1. Claimable rewards (Blend BLND + Aquarius LP rewards + Zenex claimable USDC + future native rewards slot).
@@ -827,19 +820,7 @@ export default function InsightsTab() {
         </Box>
       </Box>
 
-      <Box sx={{ position: "relative", zIndex: 1, display: "flex", alignItems: "center", gap: "0.5rem", px: "1.125rem", pt: "1rem", pb: "0.625rem", flexShrink: 0 }}>
-        <AutoAwesomeRoundedIcon sx={{ color: "common.black", fontSize: "1.125rem" }} />
-        <Typography sx={{ fontSize: "1.0625rem", lineHeight: 1.4, fontWeight: 700, color: "common.black", flex: 1 }}>
-          Insights
-        </Typography>
-        {activeWallet && (
-          <Typography sx={{ maxWidth: "9rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "0.75rem", color: "grey.200" }}>
-            {activeWallet.name}
-          </Typography>
-        )}
-      </Box>
-
-      <Box sx={{ position: "relative", zIndex: 1, flex: 1, minHeight: 0, overflowY: "auto", overscrollBehaviorY: "contain", px: "0.625rem", pb: "1rem", scrollbarWidth: "thin" }}>
+      <Box sx={{ position: "relative", zIndex: 1, flex: 1, minHeight: 0, overflowY: "auto", overscrollBehaviorY: "contain", px: "0.625rem", pt: "0.75rem", pb: "1rem", scrollbarWidth: "thin" }}>
         {!activeWallet && (
           <Box sx={{ px: "0.375rem", mb: "1rem" }}>
             <Button variant="solid" fullWidth onClick={() => void openConnectModal()} sx={{ borderRadius: "999rem", height: "2.625rem" }}>
@@ -853,12 +834,6 @@ export default function InsightsTab() {
             <CircularProgress size={14} sx={{ color: "green.main" }} />
             <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>Reading wallet balances &amp; positions…</Typography>
           </Box>
-        )}
-
-        {balanceError && (
-          <Typography sx={{ px: "0.625rem", pb: "0.625rem", fontSize: "0.75rem", color: "grey.200" }}>
-            Wallet balance service unreachable right now — showing live market recommendations.
-          </Typography>
         )}
 
         {!busy && <InsightSection title="Claim" items={claimItems} router={router} />}
