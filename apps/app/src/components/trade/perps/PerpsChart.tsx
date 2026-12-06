@@ -135,14 +135,14 @@ const TV_TIME_FRAMES = [
 ];
 
 export const TV_CHART_OVERRIDES: Record<string, string | number | boolean> = {
-  "paneProperties.background": "#11100E",
+  "paneProperties.background": "#0F0F0F",
   "paneProperties.backgroundType": "solid",
-  "paneProperties.backgroundGradientStartColor": "#11100E",
-  "paneProperties.backgroundGradientEndColor": "#11100E",
-  "paneProperties.vertGridProperties.color": "#1C1B18",
-  "paneProperties.horzGridProperties.color": "#1C1B18",
+  "paneProperties.backgroundGradientStartColor": "#0F0F0F",
+  "paneProperties.backgroundGradientEndColor": "#0F0F0F",
+  "paneProperties.vertGridProperties.color": "#1C1C1C",
+  "paneProperties.horzGridProperties.color": "#1C1C1C",
   "paneProperties.crossHairProperties.color": "#555555",
-  "scalesProperties.backgroundColor": "#11100E",
+  "scalesProperties.backgroundColor": "#0F0F0F",
   "scalesProperties.textColor": "#9E9E9E",
   "scalesProperties.lineColor": "rgba(91, 91, 91, 0.28)",
   "mainSeriesProperties.candleStyle.upColor": "#01BA64",
@@ -768,7 +768,7 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
       loadTradingViewLibrary()
         .then(() => {
           if (disposed || !holderRef.current || !window.TradingView?.widget) return;
-          // Keep paneProperties.background 100% opaque (#11100E) so TradingView's 2D canvases
+          // Keep paneProperties.background 100% opaque (#0F0F0F) so TradingView's 2D canvases
           // never incur full-frame alpha-blending compositing lag on crosshair movement.
           const chartOverrides = { ...TV_CHART_OVERRIDES };
           widget = new window.TradingView.widget({
@@ -802,7 +802,7 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
               "display_market_status",
             ],
             loading_screen: {
-              backgroundColor: "#11100E",
+              backgroundColor: "#0F0F0F",
               foregroundColor: "#AEBFFF",
             },
             overrides: chartOverrides,
@@ -1118,7 +1118,7 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
             .setLineWidth(1.5)
             .setLineLength(25)
             .setExtendLeft(true)
-            .setBodyBackgroundColor("#11100E")
+            .setBodyBackgroundColor("#0F0F0F")
             .setBodyBorderColor(latest.color)
             .setBodyTextColor(latest.color)
             .setQuantityBackgroundColor(latest.color)
@@ -1178,7 +1178,7 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
         position: "relative",
         width: "100%",
         height,
-        backgroundColor: "#11100E",
+        backgroundColor: "#0F0F0F",
         overflow: "hidden",
       }}
     >
@@ -1196,7 +1196,7 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: "#11100E",
+            backgroundColor: "#0F0F0F",
             pointerEvents: loadErr ? "auto" : "none",
           }}
         >
@@ -1208,7 +1208,7 @@ export const TradingViewCanvas = memo(function TradingViewCanvas({
                 width: "8.5rem",
                 height: "0.375rem",
                 borderRadius: "999px",
-                backgroundColor: "#1E1D19",
+                backgroundColor: "#1C1C1C",
               }}
             />
           )}
@@ -1603,7 +1603,7 @@ const PerpsChart = memo(function PerpsChart({ market }: { market: PerpsMarket | 
                   width: "100%",
                   minWidth: "7rem",
                   borderRadius: "999px",
-                  backgroundColor: "#1E1D19",
+                  backgroundColor: "#1C1C1C",
                   overflow: "hidden",
                   display: "flex",
                 }}

@@ -129,7 +129,7 @@ export default function LimitSlippageDialog({
           maxWidth: "28.5rem",
           p: "1.5rem",
           borderRadius: "24px",
-          backgroundColor: t.palette.mode === "dark" ? "#11100E" : t.palette.surfaceBg.section,
+          backgroundColor: t.palette.mode === "dark" ? "#0F0F0F" : t.palette.surfaceBg.section,
           backgroundImage: "none",
           border: `0.0625rem solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
           boxShadow: "0 1.25rem 3.5rem rgba(0, 0, 0, 0.55)",
@@ -185,7 +185,7 @@ export default function LimitSlippageDialog({
             gap: "0.25rem",
             p: "0.25rem",
             borderRadius: "999rem",
-            backgroundColor: t.palette.mode === "dark" ? "#191815" : t.palette.grey[400],
+            backgroundColor: t.palette.mode === "dark" ? "#171717" : t.palette.grey[400],
             border: `0.0625rem solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.08)" : t.palette.border.main1000}`,
           })}
         >
@@ -245,7 +245,7 @@ export default function LimitSlippageDialog({
               backgroundColor: isCustomEntered
                 ? "rgba(74, 222, 128, 0.12)"
                 : t.palette.mode === "dark"
-                  ? "#22201C"
+                  ? "#202020"
                   : t.palette.background.paper,
               border: isCustomEntered
                 ? "0.0625rem solid rgba(74, 222, 128, 0.35)"
@@ -292,7 +292,7 @@ export default function LimitSlippageDialog({
         sx={(t) => ({
           p: "1.125rem",
           borderRadius: "18px",
-          backgroundColor: t.palette.mode === "dark" ? "#191815" : t.palette.grey[400],
+          backgroundColor: t.palette.mode === "dark" ? "#171717" : t.palette.grey[400],
           border: `0.0625rem solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.08)" : t.palette.border.main1000}`,
           display: "flex",
           flexDirection: "column",

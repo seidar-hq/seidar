@@ -298,15 +298,15 @@ export const lightColors = {
 
 export const darkColors = {
     surfaceBg: {
-      // Portals dark sandstone surfaces: main (#0B0B09) < card (#11100E) < inset/modal (#191815) < pill (#1E1D19).
-      main: "#0B0B09",
-      section: "#11100E",
-      tableHeader: "#151412",
-      softInset: "#191815",
-      softInsetStrong: "#22201C",
-      wallet: "#191815",
-      pill: "#1E1D19",
-      analysis: "#262420",
+      // Portals neutral obsidian dark surfaces: main (#0A0A0A) < card (#0F0F0F) < inset/modal (#171717) < strong (#202020).
+      main: "#0A0A0A",
+      section: "#0F0F0F",
+      tableHeader: "#141414",
+      softInset: "#171717",
+      softInsetStrong: "#202020",
+      wallet: "#171717",
+      pill: "#1C1C1C",
+      analysis: "#252525",
       radioIdle: "rgba(255, 255, 255, 0.2)",
     },
     sidebar: {
@@ -385,7 +385,7 @@ export const darkColors = {
       main1100: "#E4E7EC",
       main1200: "rgba(91, 91, 91, 0.80)",
       main1300: "rgba(91, 91, 91, 0.10)",
-      row: "#11100E",
+      row: "#0F0F0F",
       field: "#4C4C4C",
       table: "rgba(255, 255, 255, 0.06)",
       tableStrong: "rgba(255, 255, 255, 0.10)",
@@ -474,16 +474,16 @@ export const darkColors = {
       gradient: { start: "#2C5EFF", end: "#23a1ff" },
     },
     tradingView: {
-      bg: "#11100E",
+      bg: "#0F0F0F",
       text: "#D9D9D9",
       textDim: "#787B86",
       border: "rgba(255, 255, 255, 0.08)",
-      grid: "#1C1B18",
+      grid: "#1C1C1C",
       crosshair: "#555555",
       labelBg: "#4C525E",
       volumeUp: "rgba(38, 166, 154, 0.3)",
       volumeDown: "rgba(239, 83, 80, 0.3)",
-      widgetBg: "rgba(17, 16, 14, 1)",
+      widgetBg: "rgba(15, 15, 15, 1)",
     },
     shadow: {
       light: "rgba(0, 0, 0, 0.04)",
@@ -508,7 +508,7 @@ export const darkColors = {
       white02: "rgba(255, 255, 255, 0.02)",
       white04: "rgba(255, 255, 255, 0.04)",
       white05: "rgba(255, 255, 255, 0.05)",
-      white05Solid: "#151412",
+      white05Solid: "#141414",
       white08: "rgba(255, 255, 255, 0.08)",
       white10: "rgba(255, 255, 255, 0.10)",
       white15: "rgba(255, 255, 255, 0.15)",
@@ -527,10 +527,10 @@ export const darkColors = {
       dark04: "rgba(2, 9, 23, 0.04)",
       dark16: "rgba(2, 9, 23, 0.16)",
       dark06: "rgba(2, 9, 23, 0.06)",
-      darkBg86: "rgba(11, 11, 9, 0.86)",
-      darkBg72: "rgba(11, 11, 9, 0.72)",
-      darkBg88: "rgba(17, 16, 14, 0.88)",
-      darkBg78: "rgba(17, 16, 14, 0.78)",
+      darkBg86: "rgba(10, 10, 10, 0.86)",
+      darkBg72: "rgba(10, 10, 10, 0.72)",
+      darkBg88: "rgba(15, 15, 15, 0.88)",
+      darkBg78: "rgba(15, 15, 15, 0.78)",
       black06: "rgba(0, 0, 0, 0.06)",
       black08: "rgba(0, 0, 0, 0.08)",
       black12: "rgba(0, 0, 0, 0.12)",
@@ -591,7 +591,7 @@ export const darkColors = {
         "radial-gradient(85% 120% at 50% 100%, rgba(52, 108, 255, 0.42) 0%, rgba(52, 108, 255, 0) 78%)",
       kpiCardLocked: "linear-gradient(180deg, #111215 0%, #1D2539 100%)",
     },
-    scrollbar: { track: "#0B0B09", thumb: "#2E2C27" },
+    scrollbar: { track: "#0A0A0A", thumb: "#2E2E2E" },
   };
 
 export type AppColors = typeof darkColors;

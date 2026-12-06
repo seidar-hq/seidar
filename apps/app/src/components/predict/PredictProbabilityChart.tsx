@@ -425,7 +425,7 @@ export function PredictProbabilityChart({
                     x={PAD_L + plotW + 4 + (RIGHT_LANE - 6) / 2}
                     y={Math.max(PAD_T + 2, Math.min(PAD_T + plotH - 18, calloutEntries[0].dotY - 9)) + 12.5}
                     textAnchor="middle"
-                    fill="#0B0B09"
+                    fill="#0A0A0A"
                     fontSize="10"
                     fontWeight={800}
                     style={{ fontVariantNumeric: "tabular-nums" }}
@@ -440,7 +440,7 @@ export function PredictProbabilityChart({
                 width={110}
                 height={18}
                 rx={5}
-                fill="#1E1D19"
+                fill="#1C1C1C"
               />
               <text
                 x={Math.max(PAD_L + 55, Math.min(PAD_L + plotW - 55, xOf(hoverMs)))}

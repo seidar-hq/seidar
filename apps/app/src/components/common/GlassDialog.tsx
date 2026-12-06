@@ -9,12 +9,12 @@ import Typography from "@mui/material/Typography";
 import { styled } from "@mui/material/styles";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 
-// Modal surface (Portals dark sandstone highlight): solid #191815 card, hairline white-10 border, round corners.
+// Modal surface (Portals neutral obsidian highlight): solid #171717 card, hairline white-10 border, 24px corners.
 export const MODAL = {
-  bg: "#191815",
+  bg: "#171717",
   border: "rgba(255, 255, 255, 0.10)",
-  inset: "#22201C",
-  insetHover: "#2B2924",
+  inset: "#202020",
+  insetHover: "#2A2A2A",
   muted: "#8A8A8A",
   dangerBg: "#402522",
   danger: "#C74430",

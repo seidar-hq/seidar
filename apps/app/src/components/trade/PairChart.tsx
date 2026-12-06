@@ -420,7 +420,7 @@ export default memo(function PairChart({
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: "#11100E",
+            backgroundColor: "#0F0F0F",
           }}
         >
           <Typography variant="subtitle2" color="grey.200">

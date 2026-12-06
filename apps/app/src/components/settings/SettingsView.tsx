@@ -73,7 +73,7 @@ function PillSelect<T extends string>({
           px: "16px",
           gap: "6px",
           borderRadius: "999rem",
-          backgroundColor: dark ? "#22201C" : theme.palette.grey[800],
+          backgroundColor: dark ? "#202020" : theme.palette.grey[800],
           border: `0.0625rem solid ${dark ? "#333333" : theme.palette.border.main1000}`,
           color: dark ? "#F1F1F1" : theme.palette.common.black,
           fontSize: "14.5px",
@@ -100,7 +100,7 @@ function PillSelect<T extends string>({
               mt: "0.375rem",
               minWidth: "9.5rem",
               borderRadius: "0.875rem",
-              backgroundColor: dark ? "#191815" : theme.palette.surfaceBg.section,
+              backgroundColor: dark ? "#171717" : theme.palette.surfaceBg.section,
               backgroundImage: "none",
               border: `0.0625rem solid ${dark ? "#323232" : theme.palette.border.main1000}`,
               boxShadow: `0 0.75rem 2rem ${theme.palette.shadow.heavy}`,
@@ -139,7 +139,7 @@ function GeneralPane() {
   const dark = theme.palette.mode === "dark";
   const { prefs, setPref } = useAppPreferences();
 
-  const cardBg = dark ? "#11100E" : theme.palette.surfaceBg.section;
+  const cardBg = dark ? "#0F0F0F" : theme.palette.surfaceBg.section;
   const cardBorder = dark ? "#282828" : theme.palette.border.main1000;
   const dividerColor = dark ? "#252525" : theme.palette.border.main1000;
   const muted = dark ? "#9E9E9E" : theme.palette.grey[600];
@@ -311,7 +311,7 @@ function ProfilePane() {
           sx={{
             p: "24px",
             borderRadius: "14px",
-            backgroundColor: dark ? "#11100E" : theme.palette.surfaceBg.section,
+            backgroundColor: dark ? "#0F0F0F" : theme.palette.surfaceBg.section,
             border: `0.0625rem solid ${dark ? "#282828" : theme.palette.border.main1000}`,
             display: "flex",
             flexDirection: "column",
@@ -517,8 +517,8 @@ export default function SettingsView({
   const dark = theme.palette.mode === "dark";
   const [tab, setTab] = useState<SettingsTabId>("general");
 
-  const railBg = dark ? "#11100E" : theme.palette.surfaceBg.section;
-  const paneBg = dark ? "#191815" : theme.palette.surfaceBg.main;
+  const railBg = dark ? "#0F0F0F" : theme.palette.surfaceBg.section;
+  const paneBg = dark ? "#171717" : theme.palette.surfaceBg.main;
   const railBorder = dark ? "rgba(255, 255, 255, 0.08)" : theme.palette.border.main1000;
   const muted = dark ? "#9E9E9E" : theme.palette.grey[600];
 
@@ -528,7 +528,7 @@ export default function SettingsView({
         <Box
           sx={{
             borderRadius: "24px",
-            backgroundColor: dark ? "#11100E" : theme.palette.surfaceBg.section,
+            backgroundColor: dark ? "#0F0F0F" : theme.palette.surfaceBg.section,
             border: `0.0625rem solid ${railBorder}`,
             overflow: "hidden",
             display: "flex",

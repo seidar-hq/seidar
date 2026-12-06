@@ -637,7 +637,7 @@ export function CryptoSpotPriceChart({
                   x={PAD_L + plotW + 3 + pillW / 2}
                   y={clampedPillY + 3.5}
                   textAnchor="middle"
-                  fill="#0B0B09"
+                  fill="#0A0A0A"
                   fontSize={10}
                   fontWeight={800}
                   style={{ fontVariantNumeric: "tabular-nums" }}
@@ -651,7 +651,7 @@ export function CryptoSpotPriceChart({
                   width={timePillW}
                   height={17}
                   rx={4}
-                  fill="#1E1D19"
+                  fill="#1C1C1C"
                   stroke="rgba(255,255,255,0.16)"
                   strokeWidth={0.75}
                 />

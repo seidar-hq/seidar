@@ -154,7 +154,7 @@ function TrackedTvlTile({ rows, totalTvl, loading }: { rows: VaultListRow[]; tot
         minHeight: "10.5rem",
         borderRadius: "24px",
         overflow: "hidden",
-        backgroundColor: t.palette.mode === "dark" ? "#191815" : t.palette.surfaceBg.softInset,
+        backgroundColor: t.palette.mode === "dark" ? "#171717" : t.palette.surfaceBg.softInset,
         border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
       })}
     >
@@ -221,7 +221,7 @@ function TrackedTvlTile({ rows, totalTvl, loading }: { rows: VaultListRow[]; tot
                   strokeDasharray="3 3"
                   vectorEffect="non-scaling-stroke"
                 />
-                <circle cx={activePt.x} cy={activePt.y} r="4" fill="#37AE7F" stroke="#191815" strokeWidth="2" />
+                <circle cx={activePt.x} cy={activePt.y} r="4" fill="#37AE7F" stroke="#171717" strokeWidth="2" />
               </>
             )}
           </svg>
@@ -285,7 +285,7 @@ function WeightedApyTile({
         p: "14px 16px",
         borderRadius: "24px",
         overflow: "hidden",
-        backgroundColor: t.palette.mode === "dark" ? "#191815" : t.palette.surfaceBg.softInset,
+        backgroundColor: t.palette.mode === "dark" ? "#171717" : t.palette.surfaceBg.softInset,
         border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
       })}
     >
@@ -585,7 +585,7 @@ export default function Vaults() {
                   sx={(t) => ({
                     height: "3.125rem",
                     borderRadius: "14px",
-                    backgroundColor: t.palette.mode === "dark" ? "#191815" : t.palette.surfaceBg.softInset,
+                    backgroundColor: t.palette.mode === "dark" ? "#171717" : t.palette.surfaceBg.softInset,
                   })}
                 />
               ))
@@ -610,11 +610,11 @@ export default function Vaults() {
                       py: "9px",
                       borderRadius: "14px",
                       textAlign: "left",
-                      backgroundColor: t.palette.mode === "dark" ? "#191815" : t.palette.surfaceBg.softInset,
+                      backgroundColor: t.palette.mode === "dark" ? "#171717" : t.palette.surfaceBg.softInset,
                       border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : t.palette.border.main1000}`,
                       transition: "background-color 140ms ease, border-color 140ms ease",
                       "&:hover": {
-                        backgroundColor: t.palette.mode === "dark" ? "#22201C" : t.palette.grey[800],
+                        backgroundColor: t.palette.mode === "dark" ? "#202020" : t.palette.grey[800],
                         borderColor: t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.14)" : t.palette.border.main600,
                       },
                     })}

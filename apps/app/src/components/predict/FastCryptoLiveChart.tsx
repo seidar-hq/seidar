@@ -570,7 +570,7 @@ export function FastCryptoLiveChart({
                   width={PAD_R - 8}
                   height={20}
                   rx={5}
-                  fill="#1E1D19"
+                  fill="#1C1C1C"
                 />
                 <text
                   x={PAD_L + plotW + (PAD_R - 2) / 2}
@@ -615,7 +615,7 @@ export function FastCryptoLiveChart({
                   width={64}
                   height={18}
                   rx={4}
-                  fill="#1E1D19"
+                  fill="#1C1C1C"
                 />
                 <text
                   x={Math.max(PAD_L + 32, Math.min(PAD_L + plotW - 32, xOf(hoverPoint.t)))}
