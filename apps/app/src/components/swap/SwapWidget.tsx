@@ -63,6 +63,15 @@ const Root = styled(Box)(({ theme }) => ({
   border: `1px solid ${theme.palette.border.main1000}`,
   backgroundColor: theme.palette.surfaceBg.section,
   overflow: "clip",
+  "& > .MuiPaper-root": {
+    flex: 1,
+    display: "flex",
+    flexDirection: "column",
+    backgroundColor: "transparent",
+    backgroundImage: "none",
+    border: "none",
+    borderRadius: "0 !important",
+  },
 }));
 
 const Panel = styled(Box)(({ theme }) => {
