@@ -12,7 +12,7 @@ import Shimmer from "@/components/common/Shimmer";
 import { formatAmount, formatUsd } from "@/lib/format";
 import { usePortfolio, useTokenCatalogue, type VaultRow } from "@/portfolio/usePortfolio";
 import { useWallet, walletLabel } from "@/wallet/WalletContext";
-import { LabeledSwitch, ProtocolChips, RowAction, SearchBox } from "./EarnUI";
+import { RowAction } from "./EarnUI";
 import { compactUsd } from "./lendData";
 import {
   VAULT_PROTOCOLS,
@@ -24,8 +24,31 @@ import {
   type VaultListRow,
 } from "./vaultData";
 
+// Portals type/vaults.html typography tokens (exact sizes & medium 500 weight).
+const TYPE_TITLE_XS = {
+  fontSize: "24px",
+  lineHeight: 1,
+  fontWeight: 500,
+  letterSpacing: "-0.03em",
+  fontVariantNumeric: "tabular-nums",
+} as const;
+
+const TYPE_BODY_S = {
+  fontSize: "15px",
+  lineHeight: "20px",
+  fontWeight: 500,
+  letterSpacing: "0.011em",
+} as const;
+
+const TYPE_BODY_XS = {
+  fontSize: "13px",
+  lineHeight: "18px",
+  fontWeight: 500,
+  letterSpacing: 0,
+} as const;
+
 const Num = ({ children, color = "black.main100" }: { children: React.ReactNode; color?: string }) => (
-  <Typography variant="body1" sx={{ color, fontSize: "1rem", fontVariantNumeric: "tabular-nums" }}>
+  <Typography variant="body1" sx={{ ...TYPE_BODY_S, color, fontVariantNumeric: "tabular-nums" }}>
     {children}
   </Typography>
 );
@@ -45,12 +68,11 @@ function VaultCell({
 }) {
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-      <TokenLogo code={code} issuer={issuer} contract={contract} size="2.375rem" />
+      <TokenLogo code={code} issuer={issuer} contract={contract} size="2.25rem" />
       <Box sx={{ minWidth: 0 }}>
         <Typography
           sx={{
-            fontSize: "0.9375rem",
-            fontWeight: 500,
+            ...TYPE_BODY_S,
             color: "common.black",
             maxWidth: "16rem",
             overflow: "hidden",
@@ -60,7 +82,7 @@ function VaultCell({
         >
           {title}
         </Typography>
-        <Typography sx={{ fontSize: "0.75rem", color: "grey.200", textTransform: "uppercase" }} noWrap>
+        <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }} noWrap>
           {sub}
         </Typography>
       </Box>
@@ -73,21 +95,20 @@ function ProtocolCell({ id }: { id: string }) {
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
       {meta.logo && (
-        <Box component="img" src={meta.logo} alt="" sx={{ width: "1.375rem", height: "1.375rem", borderRadius: "50%", objectFit: "cover" }} />
+        <Box component="img" src={meta.logo} alt="" sx={{ width: "1.25rem", height: "1.25rem", borderRadius: "50%", objectFit: "cover" }} />
       )}
-      <Typography sx={{ fontSize: "0.9375rem", color: "common.black", whiteSpace: "nowrap" }}>{meta.name}</Typography>
+      <Typography sx={{ ...TYPE_BODY_S, color: "common.black", whiteSpace: "nowrap" }}>{meta.name}</Typography>
     </Box>
   );
 }
 
-const PROTOCOL_IDS = Object.keys(VAULT_PROTOCOLS);
+const PROTOCOL_COUNT = Object.keys(VAULT_PROTOCOLS).length;
 const MIN_TVL = 1_000;
 
 /** Portals-style Tracked TVL tile: headline TVL + smooth bottom area curve built from live vault TVL rankings. */
 function TrackedTvlTile({ rows, totalTvl, loading }: { rows: VaultListRow[]; totalTvl: number; loading: boolean }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  // Build cumulative TVL curve across the top live vaults (smallest → largest) for a clean ascending profile.
   const points = useMemo(() => {
     const active = rows.filter((r) => r.tvlUsd > 0).sort((a, b) => a.tvlUsd - b.tvlUsd);
     if (!active.length) return [];
@@ -134,26 +155,14 @@ function TrackedTvlTile({ rows, totalTvl, loading }: { rows: VaultListRow[]; tot
         borderRadius: "24px",
         overflow: "hidden",
         backgroundColor: t.palette.mode === "dark" ? "#191815" : t.palette.surfaceBg.softInset,
-        border: `0.0625rem solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
+        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
       })}
     >
-      <Box sx={{ p: "1rem 1rem 0.25rem", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "0.5rem" }}>
-        <Box sx={{ minWidth: 0 }}>
-          <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200", lineHeight: 1.3 }}>
-            Tracked TVL
-          </Typography>
-          <Typography
-            sx={{
-              mt: "0.1875rem",
-              fontSize: "1.625rem",
-              fontWeight: 600,
-              letterSpacing: "-0.03em",
-              lineHeight: 1.15,
-              color: "common.black",
-              fontVariantNumeric: "tabular-nums",
-            }}
-          >
-            <Shimmer on={loading} width="6.5rem" height="1.75rem">
+      <Box sx={{ p: "14px 16px 4px", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "0.5rem" }}>
+        <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "4px" }}>
+          <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>Tracked TVL</Typography>
+          <Typography sx={{ ...TYPE_TITLE_XS, color: "common.black" }}>
+            <Shimmer on={loading} width="6.5rem" height="1.5rem">
               {activePt ? compactUsd(activePt.cumulative) : compactUsd(totalTvl)}
             </Shimmer>
           </Typography>
@@ -161,14 +170,14 @@ function TrackedTvlTile({ rows, totalTvl, loading }: { rows: VaultListRow[]; tot
         {activePt && (
           <Typography
             sx={{
-              fontSize: "0.75rem",
+              ...TYPE_BODY_XS,
               color: "grey.200",
               textAlign: "right",
               maxWidth: "10rem",
               overflow: "hidden",
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
-              pt: "0.125rem",
+              pt: "2px",
             }}
           >
             {activePt.label}
@@ -273,28 +282,19 @@ function WeightedApyTile({
         justifyContent: "space-between",
         minWidth: 0,
         minHeight: "10.5rem",
-        p: "1rem",
+        p: "14px 16px",
         borderRadius: "24px",
         overflow: "hidden",
         backgroundColor: t.palette.mode === "dark" ? "#191815" : t.palette.surfaceBg.softInset,
-        border: `0.0625rem solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
+        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
       })}
     >
-      <Box sx={{ display: "flex", flexDirection: "column", gap: "0.1875rem" }}>
-        <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200", lineHeight: 1.3 }}>
+      <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+        <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
           {hovered ? `${hovered.min.toFixed(0)}–${hovered.max.toFixed(0)}% APY` : "Weighted APY"}
         </Typography>
-        <Typography
-          sx={{
-            fontSize: "1.625rem",
-            fontWeight: 600,
-            letterSpacing: "-0.03em",
-            lineHeight: 1.15,
-            color: hovered ? "common.black" : "#37AE7F",
-            fontVariantNumeric: "tabular-nums",
-          }}
-        >
-          <Shimmer on={loading} width="5rem" height="1.75rem">
+        <Typography sx={{ ...TYPE_TITLE_XS, color: hovered ? "common.black" : "#37AE7F" }}>
+          <Shimmer on={loading} width="5rem" height="1.5rem">
             {hovered
               ? `${hovered.count} vault${hovered.count === 1 ? "" : "s"}`
               : weightedApy != null
@@ -337,7 +337,7 @@ function WeightedApyTile({
                 sx={{
                   width: "100%",
                   height: `${b.heightPct}%`,
-                  borderRadius: "0.25rem",
+                  borderRadius: "3px",
                   backgroundImage: `linear-gradient(to bottom, ${barColor} 24%, color-mix(in srgb, ${barColor} 46%, transparent) 62%, color-mix(in srgb, ${barColor} 18%, transparent) 100%)`,
                   opacity: isHovering && !isActive ? 0.35 : 1,
                   filter: isHovering && !isActive ? "grayscale(0.65)" : "none",
@@ -359,11 +359,7 @@ export default function Vaults() {
   const portfolio = usePortfolio();
   const { byContract } = useTokenCatalogue();
   const posBusy = portfolio.vaultsRefreshing;
-  const [proto, setProto] = useState<string>("all");
-  const [q, setQ] = useState("");
-  const [hideSmall, setHideSmall] = useState(true);
   const multi = portfolioWallets.length > 1 && portfolioAddresses.length > 1;
-  const query = q.trim().toLowerCase();
   const issuer = (contract: string) => byContract.get(contract)?.issuer ?? null;
   const open = (address: string, mode: "deposit" | "withdraw" = "deposit") => router.push(vaultHref(address, mode));
   const listed = (v: VaultRow) => rows.find((r) => r.address === v.vault);
@@ -391,7 +387,7 @@ export default function Vaults() {
       cell: (r) => (
         <Typography
           variant="body1"
-          sx={{ fontSize: "1rem", fontWeight: 600, color: "#37AE7F", fontVariantNumeric: "tabular-nums" }}
+          sx={{ ...TYPE_BODY_S, color: "#37AE7F", fontVariantNumeric: "tabular-nums" }}
           title={r.apySource === "advertised" ? "Advertised by the vault curator" : "Measured from on-chain share price"}
         >
           {apyText(r)}
@@ -436,7 +432,7 @@ export default function Vaults() {
               {v.underlying.map((u) => `${formatAmount(u.amount, 4)} ${u.code}`).join(" + ")}
             </Shimmer>
           </Num>
-          <Typography variant="caption" color="grey.200">
+          <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
             <Shimmer on={posBusy} width="3.5rem" height="0.75rem">
               {formatUsd(v.usd)}
             </Shimmer>
@@ -449,14 +445,8 @@ export default function Vaults() {
     { id: "action", header: "Action", align: "center", cell: (v) => <RowAction label="Withdraw" onClick={() => open(v.vault, "withdraw")} /> },
   ];
 
-  const inProto = (id: string) => proto === "all" || proto === id;
-  const list = rows.filter(
-    (r) =>
-      inProto(r.protocol) &&
-      (!query || `${r.name} ${r.assetCode} ${r.curator ?? ""}`.toLowerCase().includes(query)) &&
-      (!hideSmall || r.tvlUsd >= MIN_TVL),
-  );
-  const mine = portfolio.vaults.filter((v) => inProto(v.protocol) && (!query || v.name.toLowerCase().includes(query)));
+  const list = useMemo(() => rows.filter((r) => r.tvlUsd >= MIN_TVL), [rows]);
+  const mine = portfolio.vaults;
 
   const top = useMemo(
     () =>
@@ -481,41 +471,41 @@ export default function Vaults() {
   const myDepositsUsd = portfolio.vaults.reduce((sum, v) => sum + v.usd, 0);
 
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.75rem", width: "100%", pb: "2rem" }}>
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "12px", width: "100%", pb: "2rem" }}>
       {/* Top Row (Portals type/vaults.html structure): Left Summary Card + Right Card side-by-side */}
       <Box
         sx={{
           display: "grid",
           gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1fr) 23.5rem" },
-          gap: "0.75rem",
+          gap: "12px",
           alignItems: "stretch",
         }}
       >
-        {/* Left Main Card: Description + Tracked TVL & Weighted APY tiles + Key Metrics (no Vaults icon/title, no subtypes, no networks) */}
+        {/* Left Main Card: Description + Tracked TVL & Weighted APY tiles + Key Metrics */}
         <Box
           className="seidar-card"
           sx={(t) => ({
             display: "flex",
             flexDirection: "column",
-            gap: "1rem",
-            p: "1.25rem",
+            gap: "16px",
+            p: "16px",
             borderRadius: "24px",
             backgroundColor: t.palette.surfaceBg.section,
-            border: `0.0625rem solid ${t.palette.border.main1000}`,
+            border: `1px solid ${t.palette.border.main1000}`,
           })}
         >
           <StickyCardCap />
 
-          <Typography sx={{ fontSize: "0.9375rem", color: "grey.200", lineHeight: 1.5, maxWidth: "46rem" }}>
+          <Typography sx={{ ...TYPE_BODY_S, color: "grey.200", maxWidth: "46rem" }}>
             The vault moves your money into other yield sources: markets, pools, or a strategy it runs.
           </Typography>
 
-          {/* Tracked TVL (3fr) + Weighted APY (1fr) tiles */}
+          {/* Tracked TVL + Weighted APY tiles */}
           <Box
             sx={{
               display: "grid",
               gridTemplateColumns: { xs: "1fr", sm: "minmax(0, 2.35fr) minmax(13.5rem, 1fr)" },
-              gap: "0.75rem",
+              gap: "8px",
             }}
           >
             <TrackedTvlTile rows={rows} totalTvl={totalTvl} loading={loading} />
@@ -526,38 +516,38 @@ export default function Vaults() {
           <Box
             sx={(t) => ({
               mt: "auto",
-              pt: "0.875rem",
-              borderTop: `0.0625rem solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : t.palette.border.main1000}`,
+              pt: "12px",
+              borderTop: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : t.palette.border.main1000}`,
               display: "grid",
               gridTemplateColumns: {
                 xs: "repeat(2, minmax(0, 1fr))",
                 sm: portfolio.addresses.length > 0 ? "repeat(4, minmax(0, 1fr))" : "repeat(3, minmax(0, 1fr))",
               },
-              gap: "0.75rem",
+              gap: "12px",
             })}
           >
-            <Box>
-              <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>Tracked Vaults</Typography>
-              <Typography sx={{ fontSize: "1.0625rem", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+            <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+              <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>Tracked Vaults</Typography>
+              <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
                 <Shimmer on={loading} width="3rem" height="1.25rem">{formatAmount(rows.length, 0)}</Shimmer>
               </Typography>
             </Box>
-            <Box>
-              <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>Best APY</Typography>
-              <Typography sx={{ fontSize: "1.0625rem", fontWeight: 600, color: "#37AE7F", fontVariantNumeric: "tabular-nums" }}>
+            <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+              <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>Best APY</Typography>
+              <Typography sx={{ ...TYPE_BODY_S, color: "#37AE7F", fontVariantNumeric: "tabular-nums" }}>
                 <Shimmer on={loading} width="4rem" height="1.25rem">{top[0] ? apyText(top[0]) : "—"}</Shimmer>
               </Typography>
             </Box>
-            <Box>
-              <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>Protocols</Typography>
-              <Typography sx={{ fontSize: "1.0625rem", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
-                {PROTOCOL_IDS.length}
+            <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+              <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>Protocols</Typography>
+              <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+                {PROTOCOL_COUNT}
               </Typography>
             </Box>
             {portfolio.addresses.length > 0 && (
-              <Box>
-                <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>Your Deposits</Typography>
-                <Typography sx={{ fontSize: "1.0625rem", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+              <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>Your Deposits</Typography>
+                <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
                   <Shimmer on={portfolio.vaultsLoading || posBusy} width="4.5rem" height="1.25rem">
                     {formatUsd(myDepositsUsd)}
                   </Shimmer>
@@ -573,35 +563,35 @@ export default function Vaults() {
           sx={(t) => ({
             display: "flex",
             flexDirection: "column",
-            gap: "0.75rem",
-            p: "1.25rem",
+            gap: "10px",
+            p: "16px",
             borderRadius: "24px",
             backgroundColor: t.palette.surfaceBg.section,
-            border: `0.0625rem solid ${t.palette.border.main1000}`,
+            border: `1px solid ${t.palette.border.main1000}`,
           })}
         >
           <StickyCardCap />
 
           <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <Typography sx={{ fontSize: "1rem", fontWeight: 600, color: "common.black" }}>Top Vaults</Typography>
-            <Typography sx={{ fontSize: "0.75rem", fontWeight: 500, color: "grey.200" }}>APY</Typography>
+            <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>Top Vaults</Typography>
+            <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>APY</Typography>
           </Box>
 
-          <Box sx={{ display: "flex", flexDirection: "column", gap: "0.375rem", flex: 1 }}>
+          <Box sx={{ display: "flex", flexDirection: "column", gap: "6px", flex: 1 }}>
             {loading && !top.length ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <Box
                   key={i}
                   sx={(t) => ({
                     height: "3.125rem",
-                    borderRadius: "0.875rem",
+                    borderRadius: "14px",
                     backgroundColor: t.palette.mode === "dark" ? "#191815" : t.palette.surfaceBg.softInset,
                   })}
                 />
               ))
             ) : !top.length ? (
               <Box sx={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", py: "2rem" }}>
-                <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }}>No vault qualifies right now.</Typography>
+                <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>No vault qualifies right now.</Typography>
               </Box>
             ) : (
               top.map((r) => {
@@ -614,14 +604,14 @@ export default function Vaults() {
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "space-between",
-                      gap: "0.625rem",
+                      gap: "10px",
                       width: "100%",
-                      px: "0.75rem",
-                      py: "0.5625rem",
-                      borderRadius: "0.875rem",
+                      px: "12px",
+                      py: "9px",
+                      borderRadius: "14px",
                       textAlign: "left",
                       backgroundColor: t.palette.mode === "dark" ? "#191815" : t.palette.surfaceBg.softInset,
-                      border: `0.0625rem solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : t.palette.border.main1000}`,
+                      border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : t.palette.border.main1000}`,
                       transition: "background-color 140ms ease, border-color 140ms ease",
                       "&:hover": {
                         backgroundColor: t.palette.mode === "dark" ? "#22201C" : t.palette.grey[800],
@@ -629,21 +619,20 @@ export default function Vaults() {
                       },
                     })}
                   >
-                    <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem", minWidth: 0 }}>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
                       <TokenLogo code={r.assetCode} issuer={issuer(r.asset)} contract={r.asset} size="2rem" />
                       <Box sx={{ minWidth: 0 }}>
-                        <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: "common.black" }} noWrap>
+                        <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }} noWrap>
                           {r.name}
                         </Typography>
-                        <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }} noWrap>
+                        <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }} noWrap>
                           {meta.name} · {compactUsd(r.tvlUsd)}
                         </Typography>
                       </Box>
                     </Box>
                     <Typography
                       sx={{
-                        fontSize: "0.9375rem",
-                        fontWeight: 600,
+                        ...TYPE_BODY_S,
                         color: "#37AE7F",
                         flexShrink: 0,
                         fontVariantNumeric: "tabular-nums",
@@ -659,55 +648,31 @@ export default function Vaults() {
         </Box>
       </Box>
 
-      {/* Bottom Full-Width Opportunities Card (underneath both top cards, matching Portals type-opportunities) */}
+      {/* Bottom Full-Width Vaults Table Card — flat directly on the main card (no nested inset box) */}
       <Box
         className="seidar-card"
         sx={(t) => ({
           display: "flex",
           flexDirection: "column",
-          gap: "1rem",
-          p: "1.25rem",
+          gap: "16px",
+          p: "16px",
           borderRadius: "24px",
           backgroundColor: t.palette.surfaceBg.section,
-          border: `0.0625rem solid ${t.palette.border.main1000}`,
+          border: `1px solid ${t.palette.border.main1000}`,
+          "& th": {
+            fontSize: "13px !important",
+            lineHeight: "18px !important",
+            fontWeight: "500 !important",
+            color: `${t.palette.grey[200]} !important`,
+          },
         })}
       >
         <StickyCardCap />
 
-        {/* Filter & Search Toolbar */}
-        <Box
-          sx={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-            gap: "0.75rem",
-          }}
-        >
-          <ProtocolChips
-            items={PROTOCOL_IDS.map((id) => ({
-              id,
-              label: VAULT_PROTOCOLS[id].name,
-              logo: VAULT_PROTOCOLS[id].logo,
-            }))}
-            value={proto}
-            onChange={setProto}
-          />
-          <Box sx={{ display: "flex", alignItems: "center", gap: "0.875rem", flexWrap: "wrap" }}>
-            <LabeledSwitch
-              label="Hide small vaults"
-              tip={`Hide vaults under ${compactUsd(MIN_TVL)} TVL`}
-              checked={hideSmall}
-              onChange={setHideSmall}
-            />
-            <SearchBox value={q} onChange={setQ} placeholder="Search vault or asset" />
-          </Box>
-        </Box>
-
         {/* Your Deposits table (when connected with vault balances) */}
         {(mine.length > 0 || (portfolio.vaultsLoading && portfolio.addresses.length > 0)) && (
           <DataTable
-            variant="inset"
+            from="portfolio"
             title="Your Deposits"
             columns={posColumns}
             rows={mine}
@@ -720,11 +685,11 @@ export default function Vaults() {
 
         {/* All Tracked Vaults Table */}
         <DataTable
-          variant="inset"
+          from="portfolio"
           columns={columns}
           rows={list}
           isLoading={loading}
-          emptyDataText="No vaults match your filters"
+          emptyDataText="No vaults available right now"
           emptyMinHeight="12rem"
           getRowId={(r) => r.address}
           onRowClick={(r) => open(r.address)}
