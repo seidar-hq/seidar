@@ -10,7 +10,7 @@
 import { baseToTokens, type VaultRow } from "@seidar/vaults";
 import { cacheGet, cacheSet, withCache, KEYS } from "@seidar/cache";
 import { UPSHIFT_VAULTS } from "./vaults.js";
-import { ensureSchema, getPool } from "./db.js";
+import { ensureSchema, getPool, isoAgo } from "./db.js";
 import { livePrices } from "./prices.js";
 import { sorobanView } from "./rpc.js";
 import { defindexCatalog, type DfVault } from "./defindex-catalog.js";
@@ -131,11 +131,91 @@ async function snapshotRows(rows: VaultRow[]): Promise<void> {
   }
 }
 
+async function aggregateVaultTvlHistory(
+  currentRows: VaultRow[],
+  now: number,
+  protocol?: VaultProtocolFilter,
+): Promise<{ tvlHistory: { t: number; v: number }[]; tvlChange1dPct: number | null }> {
+  const currentTotal = currentRows.reduce((sum, r) => sum + (Number.isFinite(r.tvlUsd) ? r.tvlUsd : 0), 0);
+  if (currentTotal <= 0) return { tvlHistory: [], tvlChange1dPct: null };
+  try {
+    await ensureSchema();
+    const params: unknown[] = [isoAgo(7 * 86400_000)];
+    const whereProto = protocol ? "AND protocol = $2" : "";
+    if (protocol) params.push(protocol);
+    const { rows } = await getPool().query<{
+      protocol: string;
+      vault_address: string;
+      tvl_usd: number;
+      created_at: string;
+    }>(
+      `SELECT protocol, vault_address, tvl_usd, created_at
+       FROM vault_snapshots
+       WHERE created_at > $1 ${whereProto}
+       ORDER BY id ASC
+       LIMIT 6000`,
+      params,
+    );
+    if (!rows.length) return { tvlHistory: [], tvlChange1dPct: null };
+
+    const BUCKET_MS = 4 * 3600_000;
+    const latestByVault = new Map<string, number>();
+    const bucketTotals = new Map<number, number>();
+    for (const r of rows) {
+      const t = new Date(r.created_at).getTime();
+      if (!Number.isFinite(t) || typeof r.tvl_usd !== "number" || !Number.isFinite(r.tvl_usd)) continue;
+      latestByVault.set(`${r.protocol}:${r.vault_address}`, r.tvl_usd);
+      const bucket = Math.floor(t / BUCKET_MS) * BUCKET_MS;
+      let sum = 0;
+      for (const v of latestByVault.values()) sum += v;
+      bucketTotals.set(bucket, sum);
+    }
+
+    const series = [...bucketTotals.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([t, v]) => ({ t, v }));
+    if (!series.length) return { tvlHistory: [], tvlChange1dPct: null };
+
+    // Append current live total so the trailing point always matches the headline TVL.
+    if (now - series[series.length - 1].t > 15 * 60_000) {
+      series.push({ t: now, v: currentTotal });
+    } else {
+      series[series.length - 1] = { t: now, v: currentTotal };
+    }
+
+    // Find the point closest to 24h ago (requiring at least 12h of elapsed history for a meaningful 1d delta).
+    const target24h = now - 86400_000;
+    let ref: { t: number; v: number } | null = null;
+    let bestDiff = Infinity;
+    for (const p of series) {
+      const age = now - p.t;
+      if (age < 12 * 3600_000 || age > 36 * 3600_000) continue;
+      const diff = Math.abs(p.t - target24h);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        ref = p;
+      }
+    }
+    const tvlChange1dPct =
+      ref && ref.v > 0 ? ((currentTotal - ref.v) / ref.v) * 100 : null;
+
+    return { tvlHistory: series, tvlChange1dPct };
+  } catch {
+    return { tvlHistory: [], tvlChange1dPct: null };
+  }
+}
+
 let lastSnapshotAt = 0;
 
 export type VaultProtocolFilter = "defindex" | "upshift" | "untangled" | "sentora";
 
-async function fetchVaults(): Promise<{ rows: VaultRow[]; sources: Record<string, string>; updatedAt: number }> {
+async function fetchVaults(): Promise<{
+  rows: VaultRow[];
+  sources: Record<string, string>;
+  updatedAt: number;
+  tvlHistory: { t: number; v: number }[];
+  tvlChange1dPct: number | null;
+}> {
   const rows: VaultRow[] = [];
   const sources: Record<string, string> = {};
   const now = Date.now();
@@ -235,7 +315,8 @@ async function fetchVaults(): Promise<{ rows: VaultRow[]; sources: Record<string
     lastSnapshotAt = Date.now();
     await snapshotRows(rows);
   }
-  return { rows, sources, updatedAt: now };
+  const { tvlHistory, tvlChange1dPct } = await aggregateVaultTvlHistory(rows, now);
+  return { rows, sources, updatedAt: now, tvlHistory, tvlChange1dPct };
 }
 
 export async function getVaults(fresh = false, protocol?: VaultProtocolFilter) {
@@ -244,11 +325,21 @@ export async function getVaults(fresh = false, protocol?: VaultProtocolFilter) {
     const v = await fetchVaults();
     await cacheSet(KEYS.vaultsRows, v, TTL_MS).catch(() => {});
     const rows = protocol ? v.rows.filter((r) => r.protocol === protocol) : v.rows;
-    return { rows, sources: v.sources, updatedAt: v.updatedAt, cached: false, stale: undefined };
+    const hist = protocol ? await aggregateVaultTvlHistory(rows, v.updatedAt, protocol) : { tvlHistory: v.tvlHistory, tvlChange1dPct: v.tvlChange1dPct };
+    return { rows, sources: v.sources, updatedAt: v.updatedAt, ...hist, cached: false, stale: undefined };
   }
   const out = await withCache(KEYS.vaultsRows, TTL_MS, () => fetchVaults(), { swr: true });
-  const v = out.value as { rows: VaultRow[]; sources: Record<string, string>; updatedAt: number } | null;
-  if (!v) return { rows: [], sources: {}, updatedAt: Date.now(), cached: out.cached, stale: true };
+  const v = out.value as {
+    rows: VaultRow[];
+    sources: Record<string, string>;
+    updatedAt: number;
+    tvlHistory?: { t: number; v: number }[];
+    tvlChange1dPct?: number | null;
+  } | null;
+  if (!v) return { rows: [], sources: {}, updatedAt: Date.now(), tvlHistory: [], tvlChange1dPct: null, cached: out.cached, stale: true };
   const rows = protocol ? v.rows.filter((r) => r.protocol === protocol) : v.rows;
-  return { rows, sources: v.sources, updatedAt: v.updatedAt, cached: out.cached, stale: out.stale || undefined };
+  const hist = protocol
+    ? await aggregateVaultTvlHistory(rows, v.updatedAt, protocol)
+    : { tvlHistory: v.tvlHistory ?? [], tvlChange1dPct: v.tvlChange1dPct ?? null };
+  return { rows, sources: v.sources, updatedAt: v.updatedAt, ...hist, cached: out.cached, stale: out.stale || undefined };
 }

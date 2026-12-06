@@ -63,9 +63,20 @@ export const VAULT_PROTOCOLS: Record<string, { name: string; logo: string; about
 
 export const vaultProtocol = (id: string) => VAULT_PROTOCOLS[id] ?? { name: id, logo: "", about: "" };
 
+export type VaultTvlPoint = { t: number; v: number };
+
 export function useVaultList() {
-  const { value, loading } = useShared<{ rows?: VaultListRow[] } | null>("vaults:list", () => apiJson("/api/vaults", undefined, 180_000), 300_000);
-  return { rows: value?.rows ?? [], loading: loading && !value };
+  const { value, loading } = useShared<{
+    rows?: VaultListRow[];
+    tvlHistory?: VaultTvlPoint[];
+    tvlChange1dPct?: number | null;
+  } | null>("vaults:list", () => apiJson("/api/vaults", undefined, 180_000), 300_000);
+  return {
+    rows: value?.rows ?? [],
+    tvlHistory: value?.tvlHistory ?? [],
+    tvlChange1dPct: value?.tvlChange1dPct ?? null,
+    loading: loading && !value,
+  };
 }
 
 export const apyText = (r: Pick<VaultListRow, "apyPct">) => (r.apyPct == null ? "—" : `${r.apyPct.toFixed(2)}%`);
