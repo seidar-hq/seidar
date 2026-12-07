@@ -4,12 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import CircularProgress from "@mui/material/CircularProgress";
-import IconButton from "@mui/material/IconButton";
+import Collapse from "@mui/material/Collapse";
 import InputBase from "@mui/material/InputBase";
 import Typography from "@mui/material/Typography";
 import { styled } from "@mui/material/styles";
 import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
-import SwapVertRoundedIcon from "@mui/icons-material/SwapVertRounded";
 import Shimmer from "@/components/common/Shimmer";
 import TokenLogo from "@/components/common/TokenLogo";
 import { pushNote } from "@/components/layout/NotificationButton";
@@ -146,6 +145,7 @@ export default function VaultActionPanel({
   const [payContract, setPayContract] = useState<string>(vault.asset);
   const [receiveContract, setReceiveContract] = useState<string>(vault.asset);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [tx, setTx] = useState<{ open: boolean; title: string; steps: TxStep[]; error: string | null }>({
     open: false,
@@ -154,9 +154,10 @@ export default function VaultActionPanel({
     error: null,
   });
 
-  // Reset input and default selected token when switching vault or tab
+  // Reset input and collapse details when switching vault or tab
   useEffect(() => {
     setAmount("");
+    setDetailsOpen(false);
   }, [tab, vault.address]);
 
   useEffect(() => {
@@ -202,33 +203,49 @@ export default function VaultActionPanel({
   const needsSwap = needsDepositSwap || needsWithdrawSwap;
 
   const n = Number(amount || 0);
-  const payDecimals = tab === "deposit" ? payToken.decimals : vault.assetDecimals;
-  const inputBase = useMemo(() => (n > 0 ? toBase(amount, payDecimals) : null), [amount, n, payDecimals]);
+  const sharePrice = detail?.sharePrice ?? vault.sharePrice ?? null;
+  const flatShares = detail?.rewardsPaidSeparately === true;
+  const effectiveSharePrice = sharePrice && sharePrice > 0 && !flatShares ? sharePrice : 1;
+  const vaultDisplayLabel = vault.symbol || detail?.symbol || vault.name;
+  const shareSymbol = vaultDisplayLabel;
+
+  // User's vault share balance (denominated in share tokens, matching the vault token pill)
+  const userShares = deposited > 0 ? deposited / effectiveSharePrice : 0;
+  // Underlying vault asset equivalent when withdrawing `n` vault shares
+  const withdrawUnderlying = tab === "withdraw" && n > 0 ? n * effectiveSharePrice : 0;
+
+  const quoteInputBase = useMemo(() => {
+    if (!(n > 0)) return null;
+    if (needsDepositSwap) return toBase(amount, payToken.decimals);
+    if (needsWithdrawSwap && withdrawUnderlying > 0) return toBase(withdrawUnderlying, vault.assetDecimals);
+    return null;
+  }, [amount, n, needsDepositSwap, needsWithdrawSwap, payToken.decimals, withdrawUnderlying, vault.assetDecimals]);
 
   // Live swap quote when paying with a non-vault token (Deposit) or receiving a non-vault token (Withdraw)
   const quoteFrom = needsDepositSwap ? payToken : needsWithdrawSwap ? vaultToken : null;
   const quoteTo = needsDepositSwap ? vaultToken : needsWithdrawSwap ? receiveToken : null;
-  const { quote, quoteError, quoting } = useSwapQuote(quoteFrom, quoteTo, needsSwap ? inputBase : null, SLIPPAGE_PCT);
+  const { quote, quoteError, quoting } = useSwapQuote(quoteFrom, quoteTo, needsSwap ? quoteInputBase : null, SLIPPAGE_PCT);
 
   // Trustline check for the token the user will receive from a swap
   const trustTarget = needsDepositSwap ? vaultToken : needsWithdrawSwap ? receiveToken : null;
   const { trust } = useTrustline(me, trustTarget);
 
-  const sharePrice = detail?.sharePrice ?? vault.sharePrice ?? null;
-  const flatShares = detail?.rewardsPaidSeparately === true;
-  const shareSymbol = detail?.symbol || vault.assetCode;
-
   // Compute live spendable balance for the top input
-  const payBalance = tab === "deposit" ? (payToken.contract === vaultToken.contract ? walletBal : payToken.balance) : deposited;
+  const payBalance = tab === "deposit" ? (payToken.contract === vaultToken.contract ? walletBal : payToken.balance) : userShares;
   const spendableMax =
     tab === "deposit" && payToken.code === "XLM" && !payToken.issuer
       ? Math.max(0, Number((payBalance - 2).toFixed(7)))
       : payBalance;
-  const atMaxWithdraw = tab === "withdraw" && n > 0 && Math.abs(n - deposited) < 1e-9;
+  const atMaxWithdraw = tab === "withdraw" && n > 0 && userShares > 0 && Math.abs(n - userShares) < 1e-6;
 
   // Input USD value directly below the input number
   const inputPrice = tab === "deposit" ? (payToken.price ?? (payToken.contract === vaultToken.contract ? vaultPrice : null)) : vaultPrice;
-  const inputUsd = quote?.amountInUsd != null && needsSwap ? quote.amountInUsd : inputPrice != null ? n * inputPrice : null;
+  const inputUsd =
+    quote?.amountInUsd != null && needsSwap
+      ? quote.amountInUsd
+      : inputPrice != null
+        ? (tab === "withdraw" ? withdrawUnderlying : n) * inputPrice
+        : null;
 
   // Quoted output amount & USD value for "You receive"
   const quotedVaultUnderlying = useMemo(() => {
@@ -239,15 +256,14 @@ export default function VaultActionPanel({
 
   const depositSharesOut = useMemo(() => {
     if (!(quotedVaultUnderlying > 0)) return 0;
-    if (sharePrice && sharePrice > 0 && !flatShares) return quotedVaultUnderlying / sharePrice;
-    return quotedVaultUnderlying;
-  }, [quotedVaultUnderlying, sharePrice, flatShares]);
+    return quotedVaultUnderlying / effectiveSharePrice;
+  }, [quotedVaultUnderlying, effectiveSharePrice]);
 
   const withdrawOut = useMemo(() => {
     if (tab !== "withdraw" || !(n > 0)) return 0;
-    if (!needsWithdrawSwap) return n;
+    if (!needsWithdrawSwap) return withdrawUnderlying;
     return quote ? fromBase(quote.amountOut, receiveToken.decimals) : 0;
-  }, [tab, n, needsWithdrawSwap, quote, receiveToken.decimals]);
+  }, [tab, n, needsWithdrawSwap, withdrawUnderlying, quote, receiveToken.decimals]);
 
   const receiveDisplayAmt = tab === "deposit" ? depositSharesOut : withdrawOut;
   const receiveUsd = useMemo(() => {
@@ -261,7 +277,7 @@ export default function VaultActionPanel({
     return rxPx != null ? withdrawOut * rxPx : inputUsd ?? 0;
   }, [tab, n, needsDepositSwap, needsWithdrawSwap, quote, vaultPrice, quotedVaultUnderlying, inputUsd, receiveToken, vaultToken.contract, withdrawOut]);
 
-  const over = isConnected && n > 0 && n > spendableMax + 1e-9;
+  const over = isConnected && n > 0 && n > spendableMax + 1e-6;
   const perfFeeBps = detail?.feesBps?.performanceFee ?? detail?.feesBps?.vaultFee;
 
   const blocker = (() => {
@@ -271,8 +287,8 @@ export default function VaultActionPanel({
     if (tab === "deposit" && balLoading) return "Loading your balance…";
     if (tab === "withdraw" && deposited <= 0) return "Nothing deposited";
     if (!(n > 0)) return "Enter an amount";
-    if (tab === "deposit" && n > spendableMax + 1e-9) return `Insufficient ${payToken.code} balance`;
-    if (tab === "withdraw" && n > deposited + 1e-9) return "More than deposited";
+    if (tab === "deposit" && n > spendableMax + 1e-6) return `Insufficient ${payToken.code} balance`;
+    if (tab === "withdraw" && n > userShares + 1e-6) return `Insufficient ${vaultDisplayLabel} balance`;
     if (needsSwap && quoting && !quote) return "Finding best route…";
     if (needsSwap && quoteError && !quote) return quoteError;
     if (needsSwap && !quote) return "No swap route found";
@@ -292,8 +308,13 @@ export default function VaultActionPanel({
             ? vault.protocol === "sentora"
               ? { ...baseVaultReq, action: "withdraw", shares: "max" }
               : { ...baseVaultReq, action: "withdraw-shares", shares: mineShares ?? "0" }
-            : { ...baseVaultReq, action: tab, amounts: [toBase(amount, vault.assetDecimals) ?? "0"] };
-        const label = `${tab === "deposit" ? "Deposit" : "Withdraw"} ${atMaxWithdraw ? "all" : amount} ${vault.assetCode} · ${vault.name}`;
+            : tab === "withdraw"
+              ? { ...baseVaultReq, action: "withdraw", amounts: [toBase(withdrawUnderlying, vault.assetDecimals) ?? "0"] }
+              : { ...baseVaultReq, action: "deposit", amounts: [toBase(amount, vault.assetDecimals) ?? "0"] };
+        const label =
+          tab === "deposit"
+            ? `Deposit ${amount} ${vault.assetCode} · ${vault.name}`
+            : `Withdraw ${atMaxWithdraw ? "all" : formatAmount(withdrawUnderlying, 4)} ${vault.assetCode} · ${vault.name}`;
         setTx({ open: true, title: `${meta.name} · ${vault.name}`, steps: [{ key: "s0", label, status: "building" }], error: null });
         const r = await runBuilt("/api/vaults/build", body, activeWallet, (steps) => setTx((t) => ({ ...t, steps })));
         if (!r.unsigned) setAmount("");
@@ -423,7 +444,11 @@ export default function VaultActionPanel({
           !!receiveToken.issuer &&
           (trust === false || (trust === null && (await hasTrustline(activeWallet.address, receiveToken.code, receiveToken.issuer)) === false));
 
-        steps.push({ key: "withdraw", label: `Withdraw ${atMaxWithdraw ? "all" : amount} ${vault.assetCode} from ${vault.name}`, status: "queued" });
+        steps.push({
+          key: "withdraw",
+          label: `Withdraw ${atMaxWithdraw ? "all" : formatAmount(withdrawUnderlying, 4)} ${vault.assetCode} from ${vault.name}`,
+          status: "queued",
+        });
         if (needRxTrust) {
           steps.push({ key: "trust", label: `Add ${receiveToken.code} trustline`, status: "queued" });
         }
@@ -456,7 +481,7 @@ export default function VaultActionPanel({
               ? vault.protocol === "sentora"
                 ? { ...baseVaultReq, action: "withdraw", shares: "max" }
                 : { ...baseVaultReq, action: "withdraw-shares", shares: mineShares ?? "0" }
-              : { ...baseVaultReq, action: "withdraw", amounts: [toBase(amount, vault.assetDecimals) ?? "0"] };
+              : { ...baseVaultReq, action: "withdraw", amounts: [toBase(withdrawUnderlying, vault.assetDecimals) ?? "0"] };
 
           const wStep = steps.find((s) => s.key === "withdraw")!;
           await runOne(
@@ -485,7 +510,7 @@ export default function VaultActionPanel({
             );
           }
 
-          const swapAmt = receivedVaultAmt != null && receivedVaultAmt > 0 ? receivedVaultAmt : n;
+          const swapAmt = receivedVaultAmt != null && receivedVaultAmt > 0 ? receivedVaultAmt : withdrawUnderlying;
           const swapBase = toBase(swapAmt, vault.assetDecimals);
           if (!swapBase) throw new Error(`Could not determine withdrawn ${vault.assetCode} amount for swap.`);
 
@@ -578,6 +603,40 @@ export default function VaultActionPanel({
         ? `Withdraw to ${receiveToken.code}`
         : "Withdraw";
 
+  const receiveBalance = receiveToken.contract === vaultToken.contract ? walletBal : receiveToken.balance;
+
+  const detailsDropdown =
+    n > 0 ? (
+      <Box>
+        <ButtonBase
+          onClick={() => setDetailsOpen((d) => !d)}
+          sx={{ width: "100%", justifyContent: "space-between", py: "0.25rem" }}
+        >
+          <Typography variant="subtitle3" color="common.black">
+            Details
+          </Typography>
+          <Box sx={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
+            <Typography variant="subtitle3" color="grey.200" sx={{ fontVariantNumeric: "tabular-nums" }}>
+              {apyText(vault)} APY
+            </Typography>
+            <KeyboardArrowDownRoundedIcon
+              sx={{
+                fontSize: "1.125rem",
+                color: "grey.200",
+                transition: "transform .2s",
+                transform: detailsOpen ? "rotate(180deg)" : "none",
+              }}
+            />
+          </Box>
+        </ButtonBase>
+        <Collapse in={detailsOpen}>
+          <Box sx={{ pt: "0.625rem" }}>
+            <DetailRows rows={detailRows} />
+          </Box>
+        </Collapse>
+      </Box>
+    ) : null;
+
   return (
     <>
       <ActionCard
@@ -592,20 +651,21 @@ export default function VaultActionPanel({
         blocker={isConnected ? blocker : null}
         busy={busy}
         onSubmit={() => (isConnected ? void submit() : void openConnectModal())}
+        footer={detailsDropdown}
       >
-        <Box sx={{ position: "relative", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-          {/* TOP INPUT PANEL: You pay (Deposit) / Withdraw (Withdraw) */}
+        <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+          {/* TOP INPUT PANEL: always "You pay" */}
           <InputPanel sx={over ? { borderColor: "error.main" } : undefined}>
             <SpaceRow>
               <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200" }}>
-                {tab === "deposit" ? "You pay" : "Withdraw"}
+                You pay
               </Typography>
-              {/* Swap-style Balance readout (without MAX or % buttons) */}
+              {/* Swap-style icon + amount only (no "Balance:" text, no MAX or %) */}
               <Box
                 sx={{
                   display: "inline-flex",
                   alignItems: "center",
-                  gap: "0.3rem",
+                  gap: "0.25rem",
                   height: "1.375rem",
                   color: over ? "error.main" : "grey.200",
                 }}
@@ -619,11 +679,9 @@ export default function VaultActionPanel({
                     lineHeight: 1,
                     display: "inline-flex",
                     alignItems: "center",
-                    gap: "0.25rem",
                     fontVariantNumeric: "tabular-nums",
                   }}
                 >
-                  Balance:
                   <Shimmer on={isConnected && (tab === "deposit" ? balLoading : posLoading)} width="3rem" height="0.875rem">
                     {isConnected ? formatAmount(payBalance, payBalance > 0 && payBalance < 1 ? 4 : 2) : "0"}
                   </Shimmer>
@@ -640,7 +698,7 @@ export default function VaultActionPanel({
                     const v = sanitizeAmount(e.target.value);
                     if (v != null) setAmount(v);
                   }}
-                  inputProps={{ inputMode: "decimal", "aria-label": tab === "deposit" ? "Amount to pay" : "Amount to withdraw" }}
+                  inputProps={{ inputMode: "decimal", "aria-label": "Amount to pay" }}
                   sx={{
                     flex: 1,
                     minWidth: 0,
@@ -697,32 +755,13 @@ export default function VaultActionPanel({
                       />
                     )}
                   </Box>
-                  <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black", pr: "0.2rem" }}>
-                    {vault.assetCode}
+                  <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black", pr: "0.2rem", maxWidth: "8.5rem" }} noWrap>
+                    {vaultDisplayLabel}
                   </Typography>
                 </TokenPill>
               )}
             </SpaceRow>
           </InputPanel>
-
-          {/* CENTER DIRECTION FLIP BUTTON (toggles Deposit <-> Withdraw) */}
-          <Box sx={{ position: "relative", height: 0, display: "flex", justifyContent: "center", alignItems: "center", my: "-0.25rem" }}>
-            <IconButton
-              onClick={() => onTab(tab === "deposit" ? "withdraw" : "deposit")}
-              aria-label="Switch between Deposit and Withdraw"
-              sx={(t) => ({
-                width: "2.25rem",
-                height: "2.25rem",
-                zIndex: 1,
-                color: "common.black",
-                backgroundColor: t.palette.surfaceBg.softInset,
-                border: `3px solid ${t.palette.surfaceBg.section}`,
-                "&:hover": { backgroundColor: t.palette.surfaceBg.softInsetStrong },
-              })}
-            >
-              <SwapVertRoundedIcon sx={{ fontSize: "1.125rem" }} />
-            </IconButton>
-          </Box>
 
           {/* BOTTOM PANEL: You receive */}
           <InputPanel>
@@ -730,7 +769,7 @@ export default function VaultActionPanel({
               <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200" }}>
                 You receive
               </Typography>
-              <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", height: "1.375rem", color: "grey.200" }}>
+              <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", height: "1.375rem", color: "grey.200" }}>
                 <WalletGlyph />
                 <Box
                   component="span"
@@ -740,19 +779,14 @@ export default function VaultActionPanel({
                     lineHeight: 1,
                     display: "inline-flex",
                     alignItems: "center",
-                    gap: "0.25rem",
                     fontVariantNumeric: "tabular-nums",
                   }}
                 >
-                  Balance:
                   <Shimmer on={isConnected && (tab === "deposit" ? posLoading : balLoading)} width="3rem" height="0.875rem">
                     {isConnected
                       ? tab === "deposit"
-                        ? formatAmount(deposited, deposited > 0 && deposited < 1 ? 4 : 2)
-                        : formatAmount(
-                            receiveToken.contract === vaultToken.contract ? walletBal : receiveToken.balance,
-                            receiveToken.balance > 0 && receiveToken.balance < 1 ? 4 : 2,
-                          )
+                        ? formatAmount(userShares, userShares > 0 && userShares < 1 ? 4 : 2)
+                        : formatAmount(receiveBalance, receiveBalance > 0 && receiveBalance < 1 ? 4 : 2)
                       : "0"}
                   </Shimmer>
                 </Box>
@@ -811,8 +845,8 @@ export default function VaultActionPanel({
                       />
                     )}
                   </Box>
-                  <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black", pr: "0.2rem" }} noWrap>
-                    {shareSymbol}
+                  <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black", pr: "0.2rem", maxWidth: "8.5rem" }} noWrap>
+                    {vaultDisplayLabel}
                   </Typography>
                 </TokenPill>
               ) : (
@@ -827,8 +861,6 @@ export default function VaultActionPanel({
             </SpaceRow>
           </InputPanel>
         </Box>
-
-        <DetailRows rows={detailRows} />
       </ActionCard>
 
       <TokenSelectDialog

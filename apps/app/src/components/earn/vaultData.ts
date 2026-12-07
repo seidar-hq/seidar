@@ -9,6 +9,7 @@ export type VaultListRow = {
   protocol: string;
   address: string;
   name: string;
+  symbol?: string;
   asset: string;
   assetCode: string;
   assetDecimals: number;

@@ -46,8 +46,8 @@ const ORANGE = "#D48655";
 
 const Layout = styled(Box)({
   display: "grid",
-  gap: "8px",
-  gridTemplateColumns: "minmax(0, 1fr) 23.5rem",
+  gap: "1rem",
+  gridTemplateColumns: "minmax(0, 1fr) 25rem",
   alignItems: "start",
   marginTop: "0.25rem",
   paddingBottom: "3rem",

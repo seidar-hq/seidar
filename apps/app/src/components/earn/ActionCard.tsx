@@ -264,6 +264,7 @@ export default function ActionCard({
   busy,
   openSignal,
   portalsStyle,
+  footer,
 }: {
   tabs: ActionTab[];
   active: string;
@@ -278,6 +279,8 @@ export default function ActionCard({
   openSignal?: number;
   /** Portals-matched 24px obsidian card chrome (used by VaultDetail). */
   portalsStyle?: boolean;
+  /** Optional content rendered below the primary button (e.g. collapsible Details). */
+  footer?: React.ReactNode;
 }) {
   const docked = useMediaQuery(DOCK_MEDIA, { noSsr: true });
   const [sheet, setSheet] = useState(false);
@@ -381,6 +384,7 @@ export default function ActionCard({
           {reason}
         </Typography>
       )}
+      {footer}
     </Box>
   );
   if (!docked) return card;
