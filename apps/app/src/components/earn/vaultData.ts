@@ -19,6 +19,10 @@ export type VaultListRow = {
   withdrawalDays?: number | null;
   paused?: boolean;
   sharePrice?: number | null;
+  tvlChange1dPct?: number | null;
+  flow1dUsd?: number | null;
+  tvlChange7dPct?: number | null;
+  apyChange1dPp?: number | null;
 };
 
 export type VaultDetailInfo = {

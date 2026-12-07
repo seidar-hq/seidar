@@ -47,6 +47,14 @@ export interface VaultRow {
   feeSplitBps?: { vaultFee: number; protocolFee: number } | null;
   /** Underlying per whole share (single-asset vaults). */
   sharePrice?: number | null;
+  /** Live 24h TVL percentage delta from vault_snapshots. */
+  tvlChange1dPct?: number | null;
+  /** Live 24h net USD TVL flow from vault_snapshots. */
+  flow1dUsd?: number | null;
+  /** Live 7d TVL percentage delta from vault_snapshots. */
+  tvlChange7dPct?: number | null;
+  /** Live 24h APY percentage-point change from vault_snapshots. */
+  apyChange1dPp?: number | null;
 }
 
 export interface VaultDetail extends VaultRow {

@@ -23,10 +23,10 @@ import {
   useVaultList,
   vaultHref,
   vaultProtocol,
-  withdrawalText,
   type VaultListRow,
   type VaultTvlPoint,
 } from "./vaultData";
+import VaultsDirectory from "./VaultsDirectory";
 
 // Portals type/vaults.html typography tokens (exact sizes & medium 500 weight).
 const TYPE_TITLE_XS = {
@@ -749,47 +749,6 @@ export default function Vaults() {
   const open = (address: string, mode: "deposit" | "withdraw" = "deposit") => router.push(vaultHref(address, mode));
   const listed = (v: VaultRow) => rows.find((r) => r.address === v.vault);
 
-  const columns: Column<VaultListRow>[] = [
-    {
-      id: "vault",
-      header: "Vault",
-      cell: (r) => (
-        <VaultCell
-          code={r.assetCode}
-          issuer={issuer(r.asset)}
-          contract={r.asset}
-          title={r.name}
-          sub={r.curator && r.curator !== vaultProtocol(r.protocol).name ? r.curator : r.assetCode}
-        />
-      ),
-      sortValue: (r) => r.name,
-    },
-    { id: "protocol", header: "Protocol", cell: (r) => <ProtocolCell id={r.protocol} />, sortValue: (r) => vaultProtocol(r.protocol).name },
-    { id: "tvl", header: "TVL", cell: (r) => <Num>{compactUsd(r.tvlUsd)}</Num>, sortValue: (r) => r.tvlUsd },
-    {
-      id: "apy",
-      header: "APY",
-      cell: (r) => (
-        <Typography
-          variant="body1"
-          sx={{ ...TYPE_BODY_S, color: "#37AE7F", fontVariantNumeric: "tabular-nums" }}
-          title={r.apySource === "advertised" ? "Advertised by the vault curator" : "Measured from on-chain share price"}
-        >
-          {apyText(r)}
-        </Typography>
-      ),
-      sortValue: (r) => r.apyPct ?? -1,
-    },
-    { id: "asset", header: "Asset", cell: (r) => <Num>{r.assetCode}</Num> },
-    { id: "withdrawals", header: "Withdrawals", cell: (r) => <Num>{r.paused ? "Paused" : withdrawalText(r)}</Num> },
-    {
-      id: "action",
-      header: "Action",
-      align: "center",
-      cell: (r) => <RowAction label="Deposit" disabled={!!r.paused} tip={r.paused ? "This vault is paused" : null} onClick={() => open(r.address)} />,
-    },
-  ];
-
   const posColumns: Column<VaultRow>[] = [
     {
       id: "vault",
@@ -1038,14 +997,12 @@ export default function Vaults() {
         </Box>
       </Box>
 
-      {/* Bottom Full-Width Vaults Table Card — flat directly on the main card (no nested inset box) */}
+      {/* Bottom Full-Width Vaults Directory Card — Portals filters, Grid/List switcher, animated sort headers & 3-col hairline grid */}
       <Box
         className="seidar-card"
         sx={(t) => ({
           display: "flex",
           flexDirection: "column",
-          gap: "16px",
-          p: "16px",
           borderRadius: "24px",
           backgroundColor: t.palette.surfaceBg.section,
           border: `1px solid ${t.palette.border.main1000}`,
@@ -1061,30 +1018,27 @@ export default function Vaults() {
 
         {/* Your Deposits table (when connected with vault balances) */}
         {(mine.length > 0 || (portfolio.vaultsLoading && portfolio.addresses.length > 0)) && (
-          <DataTable
-            from="portfolio"
-            title="Your Deposits"
-            columns={posColumns}
-            rows={mine}
-            isLoading={portfolio.vaultsLoading && mine.length === 0}
-            getRowId={(v) => `${v.wallet}:${v.vault}`}
-            onRowClick={(v) => open(v.vault, "withdraw")}
-            defaultSort={{ id: "amount", dir: "desc" }}
-          />
+          <Box sx={{ p: "16px 16px 12px", borderBottom: "1px solid rgba(255, 255, 255, 0.08)" }}>
+            <DataTable
+              from="portfolio"
+              title="Your Deposits"
+              columns={posColumns}
+              rows={mine}
+              isLoading={portfolio.vaultsLoading && mine.length === 0}
+              getRowId={(v) => `${v.wallet}:${v.vault}`}
+              onRowClick={(v) => open(v.vault, "withdraw")}
+              defaultSort={{ id: "amount", dir: "desc" }}
+            />
+          </Box>
         )}
 
-        {/* All Tracked Vaults Table */}
-        <DataTable
-          from="portfolio"
-          columns={columns}
+        {/* All Tracked Vaults (Portals List Table + 3-Col Hairline Card Grid) */}
+        <VaultsDirectory
           rows={list}
-          isLoading={loading}
-          emptyDataText="No vaults available right now"
-          emptyMinHeight="12rem"
-          getRowId={(r) => r.address}
-          onRowClick={(r) => open(r.address)}
-          pageSize={15}
-          defaultSort={{ id: "tvl", dir: "desc" }}
+          assets={assets}
+          loading={loading}
+          issuerOf={issuer}
+          onOpenVault={(address) => open(address)}
         />
       </Box>
     </Box>

@@ -140,16 +140,17 @@ async function aggregateVaultTvlHistory(
   if (currentTotal <= 0) return { tvlHistory: [], tvlChange1dPct: null };
   try {
     await ensureSchema();
-    const params: unknown[] = [isoAgo(7 * 86400_000)];
+    const params: unknown[] = [isoAgo(8 * 86400_000)];
     const whereProto = protocol ? "AND protocol = $2" : "";
     if (protocol) params.push(protocol);
     const { rows } = await getPool().query<{
       protocol: string;
       vault_address: string;
       tvl_usd: number;
+      apy_pct: number | null;
       created_at: string;
     }>(
-      `SELECT protocol, vault_address, tvl_usd, created_at
+      `SELECT protocol, vault_address, tvl_usd, apy_pct, created_at
        FROM vault_snapshots
        WHERE created_at > $1 ${whereProto}
        ORDER BY id ASC
@@ -161,14 +162,57 @@ async function aggregateVaultTvlHistory(
     const BUCKET_MS = 4 * 3600_000;
     const latestByVault = new Map<string, number>();
     const bucketTotals = new Map<number, number>();
+    const target24h = now - 86400_000;
+    const target7d = now - 7 * 86400_000;
+    const ref1dByVault = new Map<string, { diff: number; tvl: number; apy: number | null }>();
+    const ref7dByVault = new Map<string, { diff: number; tvl: number }>();
+
     for (const r of rows) {
       const t = new Date(r.created_at).getTime();
       if (!Number.isFinite(t) || typeof r.tvl_usd !== "number" || !Number.isFinite(r.tvl_usd)) continue;
-      latestByVault.set(`${r.protocol}:${r.vault_address}`, r.tvl_usd);
+      const key = `${r.protocol}:${r.vault_address}`;
+      latestByVault.set(key, r.tvl_usd);
       const bucket = Math.floor(t / BUCKET_MS) * BUCKET_MS;
       let sum = 0;
       for (const v of latestByVault.values()) sum += v;
       bucketTotals.set(bucket, sum);
+
+      const age = now - t;
+      if (age >= 12 * 3600_000 && age <= 36 * 3600_000) {
+        const diff = Math.abs(t - target24h);
+        const prev = ref1dByVault.get(key);
+        if (!prev || diff < prev.diff) {
+          ref1dByVault.set(key, {
+            diff,
+            tvl: r.tvl_usd,
+            apy: typeof r.apy_pct === "number" && Number.isFinite(r.apy_pct) ? r.apy_pct : null,
+          });
+        }
+      }
+      if (age >= 4 * 86400_000 && age <= 8.5 * 86400_000) {
+        const diff = Math.abs(t - target7d);
+        const prev = ref7dByVault.get(key);
+        if (!prev || diff < prev.diff) {
+          ref7dByVault.set(key, { diff, tvl: r.tvl_usd });
+        }
+      }
+    }
+
+    // Attach real per-vault 1D/7D TVL deltas, 1D USD flow, and 1D APY delta onto each live row.
+    for (const row of currentRows) {
+      const key = `${row.protocol}:${row.address}`;
+      const r1 = ref1dByVault.get(key);
+      if (r1 && r1.tvl > 0) {
+        row.tvlChange1dPct = ((row.tvlUsd - r1.tvl) / r1.tvl) * 100;
+        row.flow1dUsd = row.tvlUsd - r1.tvl;
+        if (row.apyPct != null && r1.apy != null) {
+          row.apyChange1dPp = row.apyPct - r1.apy;
+        }
+      }
+      const r7 = ref7dByVault.get(key);
+      if (r7 && r7.tvl > 0) {
+        row.tvlChange7dPct = ((row.tvlUsd - r7.tvl) / r7.tvl) * 100;
+      }
     }
 
     const series = [...bucketTotals.entries()]
@@ -184,7 +228,6 @@ async function aggregateVaultTvlHistory(
     }
 
     // Find the point closest to 24h ago (requiring at least 12h of elapsed history for a meaningful 1d delta).
-    const target24h = now - 86400_000;
     let ref: { t: number; v: number } | null = null;
     let bestDiff = Infinity;
     for (const p of series) {
