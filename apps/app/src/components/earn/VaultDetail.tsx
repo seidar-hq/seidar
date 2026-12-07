@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import Box from "@mui/material/Box";
@@ -27,18 +27,16 @@ import TokenLogo from "@/components/common/TokenLogo";
 import { assetHref, useMarketAssets } from "@/components/market/marketData";
 import ActivityTable from "@/components/transactions/ActivityTable";
 import { useActivity } from "@/components/transactions/useActivity";
-import TxDialog from "@/components/tx/TxDialog";
 import { apiJson } from "@/lib/api";
-import { formatAmount, formatUsd, floorAmount } from "@/lib/format";
-import { runBuilt, toBase, type TxStep } from "@/lib/tx";
+import { formatAmount, formatUsd } from "@/lib/format";
 import { useShared } from "@/lib/useShared";
 import { usePortfolio, useTokenCatalogue } from "@/portfolio/usePortfolio";
 import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
-import ActionCard, { AmountBox, DetailRows, type DetailRow } from "./ActionCard";
 import { Breadcrumbs, ContractRow, pinnedColumn, usePinnedColumn } from "./EarnUI";
 import { compactUsd, pct } from "./lendData";
 import { apyText, useVaultList, vaultProtocol, withdrawalText, type VaultDetailInfo } from "./vaultData";
+import VaultActionPanel, { type VaultActionMode } from "./VaultActionPanel";
 import VaultChartCard, { type ChartPoint, type VaultChartMetric } from "./VaultChartCard";
 import VaultProjection from "./VaultProjection";
 
@@ -101,7 +99,6 @@ const BENTO_VALUE_SX = {
   fontVariantNumeric: "tabular-nums",
 } as const;
 
-type Mode = "deposit" | "withdraw";
 type SectionKey = "potential" | "liquidity" | "position" | "about";
 
 type SnapshotsResp = {
@@ -262,20 +259,16 @@ export default function VaultDetail() {
   const router = useRouter();
   const alerts = useAlerts();
   const address = params.get("address") ?? "";
-  const { activeWallet, isConnected, openConnectModal } = useWallet();
+  const { activeWallet, isConnected } = useWallet();
   const me = activeWallet?.address ?? null;
   const { rows, loading } = useVaultList();
   const { assets: marketAssets } = useMarketAssets();
   const { byContract } = useTokenCatalogue();
   const vault = rows.find((r) => r.address === address);
-  const [tab, setTab] = useState<Mode>(params.get("mode") === "withdraw" ? "withdraw" : "deposit");
-  const [amount, setAmount] = useState("");
+  const [tab, setTab] = useState<VaultActionMode>(params.get("mode") === "withdraw" ? "withdraw" : "deposit");
   const [activeSection, setActiveSection] = useState<SectionKey>("potential");
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
-  const [tx, setTx] = useState<{ open: boolean; steps: TxStep[]; error: string | null }>({ open: false, steps: [], error: null });
-
-  useEffect(() => setAmount(""), [tab]);
 
   const detailResp = useShared<{ ok?: boolean; detail?: VaultDetailInfo } | null>(
     vault ? `vaultdetail:${vault.protocol}:${address}` : null,
@@ -367,7 +360,7 @@ export default function VaultDetail() {
       }
     }
 
-    // 5. User position USD trajectory derived from live current position × historical share-price ratio
+    // 5. User deposit USD trajectory: real share-price ratio when available, or live APY accrual curve for flat-share deposit vaults
     const posUsd = mine?.usd ?? 0;
     const positionSeries: ChartPoint[] = [];
     if (posUsd > 0 && priceSeries.length >= 2) {
@@ -376,6 +369,14 @@ export default function VaultDetail() {
         for (const p of priceSeries) {
           positionSeries.push({ t: p.t, v: posUsd * (p.v / lastPps) });
         }
+      }
+    } else if (posUsd > 0 && vault.apyPct != null && vault.apyPct > 0) {
+      const now = Date.now();
+      const rate = vault.apyPct / 100;
+      for (let d = 30; d >= 0; d--) {
+        const t = now - d * 86_400_000;
+        const v = posUsd / Math.pow(1 + rate, d / 365);
+        positionSeries.push({ t, v });
       }
     }
 
@@ -396,9 +397,6 @@ export default function VaultDetail() {
   const meta = vaultProtocol(vault.protocol);
   const deposited = mine?.underlying[0]?.amount ?? 0;
   const walletBal = held?.amount ?? 0;
-  const n = Number(amount || 0);
-  const available = tab === "deposit" ? walletBal : deposited;
-  const atMax = n > 0 && Math.abs(n - available) < 1e-9;
   const yearly = vault.apyPct != null ? ((mine?.usd ?? 0) * vault.apyPct) / 100 : null;
   const sharePct = vault.tvlUsd > 0 ? ((mine?.usd ?? 0) / vault.tvlUsd) * 100 : 0;
   const flatShares = detail?.rewardsPaidSeparately === true;
@@ -424,37 +422,6 @@ export default function VaultDetail() {
     return { lo, hi, ratio };
   })();
 
-  const blocker = (() => {
-    if (!isConnected) return null;
-    if (tab === "deposit" && vault.paused) return "Vault paused";
-    if (tab === "withdraw" && posLoading) return "Loading your position…";
-    if (tab === "deposit" && balLoading) return "Loading your balance…";
-    if (tab === "withdraw" && deposited <= 0) return "Nothing deposited";
-    if (!(n > 0)) return "Enter an amount";
-    if (tab === "deposit" && n > walletBal + 1e-9) return `Insufficient ${vault.assetCode} balance`;
-    if (tab === "withdraw" && n > deposited + 1e-9) return "More than deposited";
-    return null;
-  })();
-
-  const submit = async () => {
-    if (!activeWallet) return;
-    const base = { protocol: vault.protocol, vault: vault.address, caller: activeWallet.address, slippageBps: 50 };
-    const body =
-      tab === "withdraw" && atMax
-        ? vault.protocol === "sentora"
-          ? { ...base, action: "withdraw", shares: "max" }
-          : { ...base, action: "withdraw-shares", shares: mine?.shares ?? "0" }
-        : { ...base, action: tab, amounts: [toBase(amount, vault.assetDecimals) ?? "0"] };
-    const label = `${tab === "deposit" ? "Deposit" : "Withdraw"} ${atMax && tab === "withdraw" ? "all" : amount} ${vault.assetCode} · ${vault.name}`;
-    setTx({ open: true, steps: [{ key: "s0", label, status: "building" }], error: null });
-    try {
-      const r = await runBuilt("/api/vaults/build", body, activeWallet, (steps) => setTx((t) => ({ ...t, steps })));
-      if (!r.unsigned) setAmount("");
-    } catch (e) {
-      setTx((t) => ({ ...t, error: e instanceof Error ? e.message : String(e) }));
-    }
-  };
-
   const copyText = (text: string, which: "addr" | "url") => {
     navigator.clipboard?.writeText(text).then(
       () => {
@@ -477,23 +444,6 @@ export default function VaultDetail() {
     const el = document.getElementById(`vault-sec-${key}`);
     el?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
-
-  const details: DetailRow[] = [
-    { label: "APY", value: apyText(vault), color: GREEN },
-    { label: "Withdrawals", value: withdrawalText(vault) },
-  ];
-  if (tab === "deposit" && n > 0 && vault.apyPct != null && price != null) {
-    details.push({ label: "Est. yearly earnings", value: formatUsd((n * price * vault.apyPct) / 100) });
-  }
-  if (perfFeeBps != null) {
-    details.push({ label: "Performance fee", value: `${(perfFeeBps / 100).toFixed(1)}%` });
-  }
-  if (mine || posLoading) {
-    details.push({
-      label: "Your deposit",
-      value: <Shimmer on={posLoading} width="4.5rem">{`${formatAmount(deposited, 4)} ${vault.assetCode}`}</Shimmer>,
-    });
-  }
 
   const sectionTabs: { id: SectionKey; label: string; icon: React.ReactNode }[] = [
     { id: "potential", label: "Potential", icon: <PercentRoundedIcon sx={{ fontSize: "15px" }} /> },
@@ -1091,40 +1041,26 @@ export default function VaultDetail() {
           </PortalsCard>
         </Box>
 
-        {/* RIGHT STICKY DEPOSIT / WITHDRAW COLUMN */}
+        {/* RIGHT STICKY DEPOSIT / WITHDRAW ZAP COLUMN */}
         <Box sx={{ display: "flex", flexDirection: "column", gap: "8px", ...pinnedColumn }} {...pinnedColumnProps}>
-          <ActionCard
-            portalsStyle
-            tabs={[
-              { id: "deposit", label: "Deposit", blocked: vault.paused ? "Vault paused" : null },
-              { id: "withdraw", label: "Withdraw" },
-            ]}
-            active={tab}
-            onTab={(id) => {
-              setTab(id as Mode);
-              router.replace(`/earn/vaults/view?address=${address}&mode=${id}`, { scroll: false });
+          <VaultActionPanel
+            vault={vault}
+            detail={detail}
+            issuer={issuer}
+            tab={tab}
+            onTab={(mode) => {
+              setTab(mode);
+              router.replace(`/earn/vaults/view?address=${address}&mode=${mode}`, { scroll: false });
             }}
-            cta={isConnected ? (tab === "deposit" ? "Deposit" : "Withdraw") : "Connect Wallet"}
-            blocker={isConnected ? blocker : null}
-            onSubmit={() => (isConnected ? void submit() : void openConnectModal())}
-          >
-            <AmountBox
-              label={`${tab === "deposit" ? "Deposit" : "Withdraw"} ${vault.assetCode}`}
-              token={{ code: vault.assetCode, issuer, contract: vault.asset }}
-              amount={amount}
-              onAmount={setAmount}
-              balance={isConnected ? available : null}
-              balanceLabel={tab === "deposit" ? "Wallet" : "Deposited"}
-              balanceLoading={isConnected && (tab === "deposit" ? balLoading : posLoading)}
-              price={price}
-              onMax={available ? () => setAmount(floorAmount(available, vault.assetDecimals)) : undefined}
-            />
-            <DetailRows rows={details} />
-          </ActionCard>
+            deposited={deposited}
+            mineShares={mine?.shares ?? null}
+            walletBal={walletBal}
+            vaultPrice={price}
+            posLoading={posLoading}
+            balLoading={balLoading}
+          />
         </Box>
       </Layout>
-
-      <TxDialog open={tx.open} title={`${meta.name} · ${vault.name}`} steps={tx.steps} error={tx.error} onClose={() => setTx((t) => ({ ...t, open: false }))} />
     </Box>
   );
 }

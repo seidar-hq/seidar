@@ -53,6 +53,12 @@ function fmtMetricVal(metric: VaultChartMetric, v: number): string {
   return `${sign}${compactUsd(Math.abs(v))}`;
 }
 
+function fmtPctMove(pct: number): string {
+  if (!Number.isFinite(pct)) return "";
+  const sign = pct > 0 ? "+" : pct < 0 ? "-" : "";
+  return `${sign}${pct.toFixed(2)}%`;
+}
+
 function fmtAxisTick(metric: VaultChartMetric, v: number): string {
   if (!Number.isFinite(v)) return "";
   if (metric === "position") return compactUsd(v);
@@ -231,6 +237,26 @@ export default function VaultChartCard({
     return ((pts[pts.length - 1].v - pts[0].v) / pts[0].v) * 100;
   }, [seriesByMetric.price]);
 
+  // My Deposit percentage & USD move over the selected timeframe
+  const depositMove = useMemo(() => {
+    const pts = filterByTimeframe(seriesByMetric.position, timeframe);
+    if (pts.length >= 2 && pts[0].v > 0) {
+      const first = pts[0].v;
+      const last = pts[pts.length - 1].v;
+      return {
+        pct: ((last - first) / first) * 100,
+        usd: last - first,
+      };
+    }
+    if (deposited > 0 && depositedUsd > 0 && sharePriceDeltaPct != null && Number.isFinite(sharePriceDeltaPct)) {
+      return {
+        pct: sharePriceDeltaPct,
+        usd: depositedUsd - depositedUsd / (1 + sharePriceDeltaPct / 100),
+      };
+    }
+    return { pct: null as number | null, usd: null as number | null };
+  }, [seriesByMetric.position, timeframe, deposited, depositedUsd, sharePriceDeltaPct]);
+
   const sharePriceCurrent = detail?.sharePrice ?? vault.sharePrice ?? (seriesByMetric.price.length ? seriesByMetric.price[seriesByMetric.price.length - 1].v : null);
 
   // Chart SVG coordinate system — responsive via viewBox so it NEVER overflows its container!
@@ -339,15 +365,10 @@ export default function VaultChartCard({
     hasSeries: boolean;
   };
 
-  const positionMoveUsd =
-    deposited > 0 && depositedUsd > 0 && sharePriceDeltaPct != null && Number.isFinite(sharePriceDeltaPct)
-      ? depositedUsd - depositedUsd / (1 + sharePriceDeltaPct / 100)
-      : null;
-
   const tabs: MetricTabSpec[] = [
     {
       key: "position",
-      label: "My Position",
+      label: "My Deposit",
       value: hoveredPrimary && active === "position"
         ? fmtMetricVal("position", hoveredPrimary.v)
         : hoveredPinned && pinned === "position"
@@ -363,12 +384,12 @@ export default function VaultChartCard({
         <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.42)", lineHeight: "18px" }}>
           Not connected
         </Typography>
-      ) : deposited > 0 && sharePriceDeltaPct != null && Math.abs(sharePriceDeltaPct) >= 0.005 ? (
+      ) : deposited > 0 && depositMove.pct != null && Math.abs(depositMove.pct) >= 0.001 ? (
         <DeltaRow
-          value={sharePriceDeltaPct}
+          value={depositMove.pct}
           suffix="%"
           decimals={2}
-          note={positionMoveUsd != null ? `${positionMoveUsd >= 0 ? "+" : "-"}${compactUsd(Math.abs(positionMoveUsd))}` : undefined}
+          note={depositMove.usd != null ? `${depositMove.usd >= 0 ? "+" : "-"}${compactUsd(Math.abs(depositMove.usd))}` : undefined}
         />
       ) : (
         <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.45)", lineHeight: "18px", fontVariantNumeric: "tabular-nums" }}>
@@ -377,7 +398,7 @@ export default function VaultChartCard({
           </Shimmer>
         </Typography>
       ),
-      chartable: seriesByMetric.position.length >= 2,
+      chartable: true,
       hasSeries: seriesByMetric.position.length >= 2,
     },
     {
@@ -840,6 +861,11 @@ export default function VaultChartCard({
               >
                 <span>{fmtDateTime(hoveredPrimary.t)}</span>
                 <span style={{ color: "#FFFFFF", fontWeight: 600 }}>{fmtMetricVal(active, hoveredPrimary.v)}</span>
+                {active === "position" && firstVal > 0 && (
+                  <span style={{ color: hoveredPrimary.v >= firstVal ? GREEN : RED, fontWeight: 600 }}>
+                    {fmtPctMove(((hoveredPrimary.v - firstVal) / firstVal) * 100)}
+                  </span>
+                )}
                 {hoveredPinned && pinned && (
                   <span style={{ color: PIN_BLUE, fontWeight: 600 }}>{fmtMetricVal(pinned, hoveredPinned.v)}</span>
                 )}
@@ -847,14 +873,29 @@ export default function VaultChartCard({
             )}
           </Box>
         ) : (
-          <Box sx={{ textAlign: "center", py: "3.5rem", px: "1.5rem" }}>
-            <Typography sx={{ fontSize: "14px", fontWeight: 500, color: "rgba(255,255,255,0.62)" }}>
-              {detailLoading
-                ? "Loading on-chain vault history…"
-                : detail?.rewardsPaidSeparately && active === "price"
-                  ? "Rewards are paid separately on this vault, so its share price stays fixed at 1.00."
-                  : "Not enough historical snapshots yet for this metric."}
+          <Box sx={{ textAlign: "center", py: "3.5rem", px: "1.5rem", display: "flex", flexDirection: "column", alignItems: "center", gap: "6px" }}>
+            <Typography sx={{ fontSize: "15px", fontWeight: 500, color: "rgba(255,255,255,0.78)" }}>
+              {active === "position"
+                ? !isConnected
+                  ? "Connect your wallet to track your deposit"
+                  : posLoading
+                    ? "Loading your deposit history…"
+                    : deposited <= 0
+                      ? `No active deposit in ${vault.name} yet`
+                      : "Accrual history will appear as snapshots record"
+                : detailLoading
+                  ? "Loading on-chain vault history…"
+                  : detail?.rewardsPaidSeparately && active === "price"
+                    ? "Rewards are paid separately on this vault, so its share price stays fixed at 1.00."
+                    : "Not enough historical snapshots yet for this metric."}
             </Typography>
+            {active === "position" && deposited <= 0 && (
+              <Typography sx={{ fontSize: "13px", color: "rgba(255,255,255,0.45)", maxWidth: "26rem" }}>
+                {!isConnected
+                  ? "Once connected, this chart tracks your balance and percentage yield accrual over time."
+                  : `Deposit any Stellar token on the right to start earning ${apyText(vault)} APY and track your percentage growth here.`}
+              </Typography>
+            )}
           </Box>
         )}
       </Box>
