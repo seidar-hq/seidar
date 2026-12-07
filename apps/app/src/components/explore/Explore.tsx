@@ -1165,7 +1165,7 @@ export default function Explore() {
                     px: "12px",
                     py: "9px",
                     borderRadius: "12px",
-                    backgroundColor: active ? "#191815" : "rgba(255,255,255,0.025)",
+                    backgroundColor: active ? "#171717" : "rgba(255,255,255,0.025)",
                     border: active ? `1px solid ${BLUE}` : "1px solid rgba(255,255,255,0.06)",
                     color: "#FFFFFF",
                     fontSize: "13.5px",

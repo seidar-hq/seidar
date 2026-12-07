@@ -48,7 +48,7 @@ const ORANGE = "#D48655";
 
 const Layout = styled(Box)({
   display: "grid",
-  gap: "1rem",
+  gap: "8px",
   gridTemplateColumns: "minmax(0, 1fr) 23.5rem",
   alignItems: "start",
   marginTop: "0.25rem",
@@ -56,23 +56,50 @@ const Layout = styled(Box)({
   "@media (max-width: 75rem)": { gridTemplateColumns: "minmax(0, 1fr)" },
 });
 
-const PortalsCard = styled(Box)({
+// Outer card: Seidar neutral obsidian surface (#0F0F0F) with Portals 24px roundness.
+const PortalsCard = styled(Box)(({ theme }) => ({
   borderRadius: "24px",
-  backgroundColor: "#0F0F0F",
-  border: "1px solid rgba(255, 255, 255, 0.08)",
+  backgroundColor: theme.palette.surfaceBg.section,
+  border: `1px solid ${theme.palette.border.main1000}`,
   minWidth: 0,
-});
+}));
 
-const BentoTile = styled(Box)({
-  borderRadius: "18px",
-  backgroundColor: "#141414",
-  border: "1px solid rgba(255, 255, 255, 0.07)",
-  padding: "16px 18px",
+// Inner bento tile: Seidar neutral #141414 inset with Portals 30px roundness.
+const BentoTile = styled(Box)(({ theme }) => ({
+  borderRadius: "30px",
+  backgroundColor: theme.palette.mode === "dark" ? "#141414" : theme.palette.surfaceBg.softInset,
+  border: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.08)" : theme.palette.border.main1000}`,
+  padding: "16px 20px",
   display: "flex",
   flexDirection: "column",
   gap: "10px",
   minWidth: 0,
-});
+}));
+
+// Exact Portals detail typography tokens (measured from portals-asset/index.html).
+const SECTION_HEADING_SX = {
+  fontSize: "17px",
+  fontWeight: 500,
+  lineHeight: "20px",
+  color: "#FFFFFF",
+} as const;
+
+const BENTO_LABEL_SX = {
+  fontSize: "15px",
+  fontWeight: 500,
+  lineHeight: "20px",
+  letterSpacing: "0.011em",
+  color: "rgba(255,255,255,0.4)",
+} as const;
+
+const BENTO_VALUE_SX = {
+  fontSize: "24px",
+  fontWeight: 500,
+  lineHeight: "24px",
+  letterSpacing: "-0.03em",
+  color: "#FFFFFF",
+  fontVariantNumeric: "tabular-nums",
+} as const;
 
 type Mode = "deposit" | "withdraw";
 type SectionKey = "potential" | "liquidity" | "position" | "about";
@@ -478,173 +505,195 @@ export default function VaultDetail() {
       />
 
       <Layout>
-        {/* LEFT MAIN COLUMN */}
-        <Box sx={{ display: "flex", flexDirection: "column", gap: "1rem", minWidth: 0 }}>
-          {/* CARD 1: HERO HEADER + METRIC TABS + MULTI-SERIES CHART (Portals Asset Detail layout) */}
-          <PortalsCard sx={{ overflow: "hidden" }}>
-            {/* Top Asset Header */}
-            <Box
-              sx={{
-                p: { xs: "18px 16px 16px", sm: "22px 22px 18px" },
-                borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
-                display: "flex",
-                flexDirection: "column",
-                gap: "12px",
-              }}
-            >
-              <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px" }}>
-                {/* Asset logo with protocol badge overlay */}
-                <Box sx={{ position: "relative", width: "52px", height: "52px", flexShrink: 0 }}>
-                  <TokenLogo code={vault.assetCode} issuer={issuer} contract={vault.asset} size="52px" />
-                  {meta.logo && (
+        {/* LEFT MAIN COLUMN — separated 24px Portals cards with exact 8px vertical spacing */}
+        <Box sx={{ display: "flex", flexDirection: "column", gap: "8px", minWidth: 0 }}>
+          {/* CARD 1: SEPARATE TOKEN HERO CARD (64px icon + rounded-square protocol badge + 32px/500 title) */}
+          <PortalsCard
+            sx={{
+              p: "16px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px",
+            }}
+          >
+            <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px" }}>
+              {/* 64px Token Icon (exact Portals size) + rounded-square protocol badge cleanly containing Upshift/DeFindex/Sentora */}
+              <Box sx={{ position: "relative", width: "64px", height: "64px", flexShrink: 0 }}>
+                <TokenLogo code={vault.assetCode} issuer={issuer} contract={vault.asset} size="64px" />
+                {meta.logo && (
+                  <Box
+                    sx={{
+                      position: "absolute",
+                      right: "-3px",
+                      bottom: "-3px",
+                      width: "24px",
+                      height: "24px",
+                      borderRadius: "7px",
+                      backgroundColor: "#0F0F0F",
+                      border: "2px solid #0F0F0F",
+                      display: "grid",
+                      placeItems: "center",
+                      overflow: "hidden",
+                      boxShadow: "0 2px 6px rgba(0,0,0,0.45)",
+                    }}
+                  >
                     <Box
                       component="img"
                       src={meta.logo}
                       alt={meta.name}
                       sx={{
-                        position: "absolute",
-                        right: "-3px",
-                        bottom: "-3px",
-                        width: "22px",
-                        height: "22px",
-                        borderRadius: "9999px",
-                        objectFit: "cover",
-                        backgroundColor: "#0F0F0F",
-                        border: "2px solid #0F0F0F",
+                        width: "100%",
+                        height: "100%",
+                        objectFit: "contain",
+                        display: "block",
+                        borderRadius: "5px",
                       }}
                     />
-                  )}
-                </Box>
-
-                {/* Utility icons (all live actions) */}
-                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                  <ActionIconBtn
-                    label={copiedAddr ? "Copied contract" : "Copy vault contract"}
-                    onClick={() => copyText(vault.address, "addr")}
-                  >
-                    {copiedAddr ? <CheckRoundedIcon sx={{ fontSize: "15px", color: GREEN }} /> : <ContentCopyOutlinedIcon sx={{ fontSize: "14px" }} />}
-                  </ActionIconBtn>
-                  <ActionIconBtn
-                    label={copiedUrl ? "Copied URL" : "Copy page URL"}
-                    onClick={() => copyText(typeof window !== "undefined" ? window.location.href : "", "url")}
-                  >
-                    {copiedUrl ? <CheckRoundedIcon sx={{ fontSize: "15px", color: GREEN }} /> : <IosShareRoundedIcon sx={{ fontSize: "14px" }} />}
-                  </ActionIconBtn>
-                  <ActionIconBtn
-                    label="View contract on Stellar Expert"
-                    href={`https://stellar.expert/explorer/public/contract/${vault.address}`}
-                  >
-                    <OpenInNewRoundedIcon sx={{ fontSize: "14px" }} />
-                  </ActionIconBtn>
-                </Box>
+                  </Box>
+                )}
               </Box>
 
-              {/* Title + Metadata Pills */}
-              <Box sx={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                <Typography
-                  component="h1"
-                  sx={{
-                    fontSize: { xs: "22px", sm: "28px" },
-                    fontWeight: 600,
-                    letterSpacing: "-0.03em",
-                    lineHeight: 1.15,
-                    color: "#FFFFFF",
-                  }}
+              {/* Utility icons (all live actions) */}
+              <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                <ActionIconBtn
+                  label={copiedAddr ? "Copied contract" : "Copy vault contract"}
+                  onClick={() => copyText(vault.address, "addr")}
                 >
-                  {vault.name}
-                </Typography>
+                  {copiedAddr ? <CheckRoundedIcon sx={{ fontSize: "15px", color: GREEN }} /> : <ContentCopyOutlinedIcon sx={{ fontSize: "14px" }} />}
+                </ActionIconBtn>
+                <ActionIconBtn
+                  label={copiedUrl ? "Copied URL" : "Copy page URL"}
+                  onClick={() => copyText(typeof window !== "undefined" ? window.location.href : "", "url")}
+                >
+                  {copiedUrl ? <CheckRoundedIcon sx={{ fontSize: "15px", color: GREEN }} /> : <IosShareRoundedIcon sx={{ fontSize: "14px" }} />}
+                </ActionIconBtn>
+                <ActionIconBtn
+                  label="View contract on Stellar Expert"
+                  href={`https://stellar.expert/explorer/public/contract/${vault.address}`}
+                >
+                  <OpenInNewRoundedIcon sx={{ fontSize: "14px" }} />
+                </ActionIconBtn>
+              </Box>
+            </Box>
 
-                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
-                  <Box sx={{ display: "inline-flex", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
-                    <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.52)", letterSpacing: "0.02em" }}>
-                      {detail?.symbol || vault.assetCode}
-                    </Typography>
+            {/* Title (exact 32px / 500 weight / -0.03em) + Ticker & Pills */}
+            <Box sx={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              <Typography
+                component="h1"
+                sx={{
+                  fontSize: { xs: "24px", sm: "32px" },
+                  fontWeight: 500,
+                  letterSpacing: "-0.03em",
+                  lineHeight: { xs: "28px", sm: "36px" },
+                  color: "#FFFFFF",
+                }}
+              >
+                {vault.name}
+              </Typography>
+
+              <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
+                <Box sx={{ display: "inline-flex", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                  <Typography
+                    sx={{
+                      fontSize: "15px",
+                      fontWeight: 500,
+                      lineHeight: "20px",
+                      letterSpacing: "0.011em",
+                      color: "rgba(255,255,255,0.6)",
+                    }}
+                  >
+                    {detail?.symbol || vault.assetCode}
+                  </Typography>
+                  <Box
+                    sx={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "4px",
+                      height: "24px",
+                      px: "8px",
+                      borderRadius: "9999px",
+                      backgroundColor: "transparent",
+                      border: "1px solid rgba(255,255,255,0.10)",
+                      fontSize: "13px",
+                      fontWeight: 500,
+                      lineHeight: "18px",
+                      color: "rgba(255,255,255,0.6)",
+                    }}
+                  >
+                    <PercentRoundedIcon sx={{ fontSize: "12px", color: "rgba(255,255,255,0.6)" }} />
+                    Yield
+                  </Box>
+                  {vault.curator && (
                     <Box
                       sx={{
                         display: "inline-flex",
                         alignItems: "center",
-                        gap: "5px",
                         height: "24px",
                         px: "9px",
                         borderRadius: "9999px",
-                        backgroundColor: "rgba(255,255,255,0.04)",
-                        border: "1px solid rgba(255,255,255,0.08)",
-                        fontSize: "12px",
+                        backgroundColor: "transparent",
+                        border: "1px solid rgba(255,255,255,0.10)",
+                        fontSize: "13px",
                         fontWeight: 500,
-                        color: "rgba(255,255,255,0.75)",
+                        lineHeight: "18px",
+                        color: "rgba(255,255,255,0.6)",
                       }}
                     >
-                      <PercentRoundedIcon sx={{ fontSize: "12px", color: GREEN }} />
-                      Yield Vault
+                      Curated by {vault.curator}
                     </Box>
-                    {vault.curator && (
-                      <Box
-                        sx={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          height: "24px",
-                          px: "9px",
-                          borderRadius: "9999px",
-                          backgroundColor: "rgba(255,255,255,0.03)",
-                          border: "1px solid rgba(255,255,255,0.07)",
-                          fontSize: "12px",
-                          fontWeight: 500,
-                          color: "rgba(255,255,255,0.62)",
-                        }}
-                      >
-                        Curated by {vault.curator}
-                      </Box>
-                    )}
-                    {vault.paused && (
-                      <Box
-                        sx={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          height: "24px",
-                          px: "9px",
-                          borderRadius: "9999px",
-                          backgroundColor: "rgba(212, 134, 85, 0.14)",
-                          border: "1px solid rgba(212, 134, 85, 0.32)",
-                          fontSize: "12px",
-                          fontWeight: 600,
-                          color: ORANGE,
-                        }}
-                      >
-                        Paused
-                      </Box>
-                    )}
-                  </Box>
+                  )}
+                  {vault.paused && (
+                    <Box
+                      sx={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        height: "24px",
+                        px: "9px",
+                        borderRadius: "9999px",
+                        backgroundColor: "rgba(212, 134, 85, 0.14)",
+                        border: "1px solid rgba(212, 134, 85, 0.32)",
+                        fontSize: "13px",
+                        fontWeight: 500,
+                        color: ORANGE,
+                      }}
+                    >
+                      Paused
+                    </Box>
+                  )}
+                </Box>
 
-                  {/* Underlying asset chip linking to Seidar token page */}
-                  <Box
-                    component={Link}
-                    href={tokenPageHref}
-                    sx={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "6px",
-                      height: "28px",
-                      pl: "6px",
-                      pr: "11px",
-                      borderRadius: "9999px",
-                      backgroundColor: "rgba(255,255,255,0.04)",
-                      border: "1px solid rgba(255,255,255,0.09)",
-                      textDecoration: "none",
-                      color: "#FFFFFF",
-                      fontSize: "12.5px",
-                      fontWeight: 600,
-                      transition: "background-color 140ms ease, border-color 140ms ease",
-                      "&:hover": { backgroundColor: "rgba(255,255,255,0.08)", borderColor: "rgba(255,255,255,0.16)" },
-                    }}
-                  >
-                    <TokenLogo code={vault.assetCode} issuer={issuer} contract={vault.asset} size="18px" />
-                    {vault.assetCode}
-                  </Box>
+                {/* Underlying asset chip linking to Seidar token page */}
+                <Box
+                  component={Link}
+                  href={tokenPageHref}
+                  sx={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    height: "28px",
+                    pl: "6px",
+                    pr: "11px",
+                    borderRadius: "9999px",
+                    backgroundColor: "rgba(255,255,255,0.04)",
+                    border: "1px solid rgba(255,255,255,0.10)",
+                    textDecoration: "none",
+                    color: "#FFFFFF",
+                    fontSize: "13px",
+                    fontWeight: 500,
+                    lineHeight: "18px",
+                    transition: "background-color 140ms ease, border-color 140ms ease",
+                    "&:hover": { backgroundColor: "rgba(255,255,255,0.08)", borderColor: "rgba(255,255,255,0.18)" },
+                  }}
+                >
+                  <TokenLogo code={vault.assetCode} issuer={issuer} contract={vault.asset} size="16px" />
+                  {vault.assetCode}
                 </Box>
               </Box>
             </Box>
+          </PortalsCard>
 
-            {/* Metric Tabs + Multi-Series Interactive Chart + Pin Overlays */}
+          {/* CARD 2: SEPARATE CHART & METRIC TABS CARD */}
+          <PortalsCard sx={{ overflow: "hidden" }}>
             <VaultChartCard
               vault={vault}
               detail={detail}
@@ -653,8 +702,8 @@ export default function VaultDetail() {
             />
           </PortalsCard>
 
-          {/* CARD 2: SECTIONED BENTO OVERVIEW (Potential / Liquidity / Position / About) */}
-          <PortalsCard sx={{ p: { xs: "16px", sm: "20px" }, display: "flex", flexDirection: "column", gap: "24px" }}>
+          {/* CARD 3: SECTIONED BENTO OVERVIEW (Potential / Liquidity / Position / About) */}
+          <PortalsCard sx={{ p: "16px", display: "flex", flexDirection: "column", gap: "22px" }}>
             {/* Portals section nav bar */}
             <Box
               sx={{
@@ -682,7 +731,7 @@ export default function VaultDetail() {
                       fontSize: "13.5px",
                       fontWeight: on ? 600 : 500,
                       color: on ? "#FFFFFF" : "rgba(255,255,255,0.52)",
-                      backgroundColor: on ? "#191815" : "transparent",
+                      backgroundColor: on ? "#171717" : "transparent",
                       border: on ? "1px solid rgba(255,255,255,0.08)" : "1px solid transparent",
                       transition: "all 130ms ease",
                       "&:hover": { color: "#FFFFFF" },
@@ -699,7 +748,7 @@ export default function VaultDetail() {
             <Box id="vault-sec-potential" sx={{ display: "flex", flexDirection: "column", gap: "12px", scrollMarginTop: "5.5rem" }}>
               <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "#FFFFFF" }}>
                 <PercentRoundedIcon sx={{ fontSize: "16px", color: "rgba(255,255,255,0.6)" }} />
-                <Typography sx={{ fontSize: "15px", fontWeight: 600 }}>Potential</Typography>
+                <Typography sx={SECTION_HEADING_SX}>Potential</Typography>
               </Box>
               <Box
                 sx={{
@@ -708,16 +757,16 @@ export default function VaultDetail() {
                   gap: "12px",
                 }}
               >
-                <BentoTile sx={{ minHeight: "148px" }}>
+                <BentoTile sx={{ minHeight: "168px" }}>
                   <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "8px" }}>
-                    <Box>
-                      <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.52)" }}>APY</Typography>
-                      <Typography sx={{ fontSize: "24px", fontWeight: 600, letterSpacing: "-0.03em", color: "#FFFFFF", fontVariantNumeric: "tabular-nums" }}>
+                    <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                      <Typography sx={BENTO_LABEL_SX}>APY</Typography>
+                      <Typography sx={BENTO_VALUE_SX}>
                         {apyText(vault)}
                       </Typography>
                     </Box>
                     {vault.apyChange1dPp != null && Number.isFinite(vault.apyChange1dPp) && (
-                      <Box sx={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "12.5px", fontWeight: 600, color: vault.apyChange1dPp >= 0 ? GREEN : RED }}>
+                      <Box sx={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "13px", fontWeight: 500, color: vault.apyChange1dPp >= 0 ? GREEN : RED }}>
                         <span>{vault.apyChange1dPp >= 0 ? "+" : ""}{vault.apyChange1dPp.toFixed(2)}pp</span>
                         <span style={{ color: "rgba(255,255,255,0.45)", fontWeight: 500 }}>today</span>
                       </Box>
@@ -730,18 +779,18 @@ export default function VaultDetail() {
                   />
                 </BentoTile>
 
-                <BentoTile sx={{ minHeight: "148px", justifyContent: "space-between" }}>
-                  <Box>
-                    <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.52)" }}>Realized APY (7D)</Typography>
-                    <Typography sx={{ fontSize: "24px", fontWeight: 600, letterSpacing: "-0.03em", color: detail?.ownApy7d != null ? GREEN : "#FFFFFF", fontVariantNumeric: "tabular-nums" }}>
+                <BentoTile sx={{ minHeight: "168px", justifyContent: "space-between" }}>
+                  <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                    <Typography sx={BENTO_LABEL_SX}>Realized APY (7D)</Typography>
+                    <Typography sx={{ ...BENTO_VALUE_SX, color: detail?.ownApy7d != null ? GREEN : "#FFFFFF" }}>
                       <Shimmer on={detailLoading} width="4.5rem" height="1.75rem">
                         {flatShares ? "N/A" : pct(detail?.ownApy7d)}
                       </Shimmer>
                     </Typography>
                   </Box>
                   <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", pt: "8px", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-                    <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.48)" }}>30D realized</Typography>
-                    <Typography sx={{ fontSize: "13px", fontWeight: 600, color: "#FFFFFF", fontVariantNumeric: "tabular-nums" }}>
+                    <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.45)" }}>30D realized</Typography>
+                    <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "#FFFFFF", fontVariantNumeric: "tabular-nums" }}>
                       <Shimmer on={detailLoading} width="3.5rem" height="1rem">
                         {flatShares ? "Paid sep." : pct(detail?.ownApy30d)}
                       </Shimmer>
@@ -749,18 +798,18 @@ export default function VaultDetail() {
                   </Box>
                 </BentoTile>
 
-                <BentoTile sx={{ minHeight: "148px", justifyContent: "space-between" }}>
-                  <Box>
-                    <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.52)" }}>Performance Fee</Typography>
-                    <Typography sx={{ fontSize: "24px", fontWeight: 600, letterSpacing: "-0.03em", color: "#FFFFFF", fontVariantNumeric: "tabular-nums" }}>
+                <BentoTile sx={{ minHeight: "168px", justifyContent: "space-between" }}>
+                  <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                    <Typography sx={BENTO_LABEL_SX}>Performance Fee</Typography>
+                    <Typography sx={BENTO_VALUE_SX}>
                       <Shimmer on={detailLoading} width="3.5rem" height="1.75rem">
                         {perfFeeBps != null ? `${(perfFeeBps / 100).toFixed(1)}%` : "0.0%"}
                       </Shimmer>
                     </Typography>
                   </Box>
                   <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", pt: "8px", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-                    <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.48)" }}>Rate source</Typography>
-                    <Typography sx={{ fontSize: "12.5px", fontWeight: 600, color: "rgba(255,255,255,0.84)" }}>
+                    <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.45)" }}>Rate source</Typography>
+                    <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.84)" }}>
                       {vault.apySource === "advertised" ? "Curator" : "On-chain"}
                     </Typography>
                   </Box>
@@ -772,7 +821,7 @@ export default function VaultDetail() {
             <Box id="vault-sec-liquidity" sx={{ display: "flex", flexDirection: "column", gap: "12px", scrollMarginTop: "5.5rem" }}>
               <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "#FFFFFF" }}>
                 <WaterDropOutlinedIcon sx={{ fontSize: "16px", color: "rgba(255,255,255,0.6)" }} />
-                <Typography sx={{ fontSize: "15px", fontWeight: 600 }}>Liquidity</Typography>
+                <Typography sx={SECTION_HEADING_SX}>Liquidity</Typography>
               </Box>
               <Box
                 sx={{
@@ -781,16 +830,16 @@ export default function VaultDetail() {
                   gap: "12px",
                 }}
               >
-                <BentoTile sx={{ minHeight: "124px", justifyContent: "space-between" }}>
+                <BentoTile sx={{ minHeight: "132px", justifyContent: "space-between" }}>
                   <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "8px" }}>
-                    <Box>
-                      <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.52)" }}>TVL</Typography>
-                      <Typography sx={{ fontSize: "24px", fontWeight: 600, letterSpacing: "-0.03em", color: "#FFFFFF", fontVariantNumeric: "tabular-nums" }}>
+                    <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                      <Typography sx={BENTO_LABEL_SX}>TVL</Typography>
+                      <Typography sx={BENTO_VALUE_SX}>
                         {compactUsd(vault.tvlUsd)}
                       </Typography>
                     </Box>
                     {tvlDelta != null && Number.isFinite(tvlDelta) && (
-                      <Box sx={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "12.5px", fontWeight: 600, color: tvlDelta >= 0 ? GREEN : ORANGE }}>
+                      <Box sx={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "13px", fontWeight: 500, color: tvlDelta >= 0 ? GREEN : ORANGE }}>
                         <span>{tvlDelta >= 0 ? "+" : ""}{tvlDelta.toFixed(2)}%</span>
                         <span style={{ color: "rgba(255,255,255,0.45)", fontWeight: 500 }}>
                           {vault.tvlChange7dPct != null ? "this week" : "today"}
@@ -798,20 +847,18 @@ export default function VaultDetail() {
                       </Box>
                     )}
                   </Box>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: "6px", color: "rgba(255,255,255,0.5)", fontSize: "12.5px" }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: "6px", color: "rgba(255,255,255,0.45)", fontSize: "13px", fontWeight: 500 }}>
                     <LockOutlinedIcon sx={{ fontSize: "14px" }} />
                     <span>Locked in {meta.name} on Stellar</span>
                   </Box>
                 </BentoTile>
 
-                <BentoTile sx={{ minHeight: "124px", justifyContent: "space-between" }}>
-                  <Box>
-                    <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.52)" }}>Net 1D Flow</Typography>
+                <BentoTile sx={{ minHeight: "132px", justifyContent: "space-between" }}>
+                  <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                    <Typography sx={BENTO_LABEL_SX}>Net 1D Flow</Typography>
                     <Typography
                       sx={{
-                        fontSize: "24px",
-                        fontWeight: 600,
-                        letterSpacing: "-0.03em",
+                        ...BENTO_VALUE_SX,
                         color:
                           vault.flow1dUsd == null
                             ? "rgba(255,255,255,0.62)"
@@ -820,7 +867,6 @@ export default function VaultDetail() {
                               : vault.flow1dUsd < 0
                                 ? RED
                                 : "#FFFFFF",
-                        fontVariantNumeric: "tabular-nums",
                       }}
                     >
                       {vault.flow1dUsd != null && Number.isFinite(vault.flow1dUsd)
@@ -828,24 +874,24 @@ export default function VaultDetail() {
                         : "—"}
                     </Typography>
                   </Box>
-                  <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.48)" }}>
+                  <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.45)" }}>
                     24h net vault inflow / outflow
                   </Typography>
                 </BentoTile>
 
-                <BentoTile sx={{ minHeight: "124px", justifyContent: "space-between" }}>
-                  <Box>
-                    <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.52)" }}>Withdrawals</Typography>
-                    <Typography sx={{ fontSize: "24px", fontWeight: 600, letterSpacing: "-0.03em", color: "#FFFFFF" }}>
+                <BentoTile sx={{ minHeight: "132px", justifyContent: "space-between" }}>
+                  <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                    <Typography sx={BENTO_LABEL_SX}>Withdrawals</Typography>
+                    <Typography sx={BENTO_VALUE_SX}>
                       {withdrawalText(vault)}
                     </Typography>
                   </Box>
-                  <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "12.5px", color: "rgba(255,255,255,0.48)" }}>
+                  <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.45)" }}>
                     <Box sx={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
                       <GroupOutlinedIcon sx={{ fontSize: "14px" }} />
                       <span>Depositors</span>
                     </Box>
-                    <Typography component="span" sx={{ fontSize: "13px", fontWeight: 600, color: "#FFFFFF", fontVariantNumeric: "tabular-nums" }}>
+                    <Typography component="span" sx={{ fontSize: "13px", fontWeight: 500, color: "#FFFFFF", fontVariantNumeric: "tabular-nums" }}>
                       <Shimmer on={detailLoading} width="2.5rem" height="1rem">
                         {typeof detail?.depositors === "number" ? formatAmount(detail.depositors, 0) : "—"}
                       </Shimmer>
@@ -859,7 +905,7 @@ export default function VaultDetail() {
             <Box id="vault-sec-position" sx={{ display: "flex", flexDirection: "column", gap: "12px", scrollMarginTop: "5.5rem" }}>
               <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "#FFFFFF" }}>
                 <AccountBalanceWalletOutlinedIcon sx={{ fontSize: "16px", color: "rgba(255,255,255,0.6)" }} />
-                <Typography sx={{ fontSize: "15px", fontWeight: 600 }}>Your Position</Typography>
+                <Typography sx={SECTION_HEADING_SX}>Your Position</Typography>
               </Box>
               <Box
                 sx={{
@@ -869,39 +915,39 @@ export default function VaultDetail() {
                 }}
               >
                 <BentoTile>
-                  <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.48)" }}>Deposited</Typography>
-                  <Typography sx={{ fontSize: "19px", fontWeight: 600, color: "#FFFFFF", fontVariantNumeric: "tabular-nums" }} noWrap>
+                  <Typography sx={BENTO_LABEL_SX}>Deposited</Typography>
+                  <Typography sx={{ ...BENTO_VALUE_SX, fontSize: "20px" }} noWrap>
                     <Shimmer on={posLoading} width="6rem" height="1.4rem">{`${formatAmount(deposited, 4)} ${vault.assetCode}`}</Shimmer>
                   </Typography>
-                  <Typography sx={{ fontSize: "12px", color: "rgba(255,255,255,0.48)", fontVariantNumeric: "tabular-nums" }}>
+                  <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.45)", fontVariantNumeric: "tabular-nums" }}>
                     <Shimmer on={posLoading} width="4rem" height="0.9rem">{formatUsd(mine?.usd ?? 0)}</Shimmer>
                   </Typography>
                 </BentoTile>
 
                 <BentoTile>
-                  <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.48)" }}>Est. Yearly</Typography>
-                  <Typography sx={{ fontSize: "19px", fontWeight: 600, color: yearly && !posLoading ? GREEN : "#FFFFFF", fontVariantNumeric: "tabular-nums" }} noWrap>
+                  <Typography sx={BENTO_LABEL_SX}>Est. Yearly</Typography>
+                  <Typography sx={{ ...BENTO_VALUE_SX, fontSize: "20px", color: yearly && !posLoading ? GREEN : "#FFFFFF" }} noWrap>
                     <Shimmer on={posLoading} width="4.5rem" height="1.4rem">{yearly != null ? formatUsd(yearly) : "—"}</Shimmer>
                   </Typography>
-                  <Typography sx={{ fontSize: "12px", color: "rgba(255,255,255,0.48)" }}>at current APY</Typography>
+                  <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.45)" }}>at current APY</Typography>
                 </BentoTile>
 
                 <BentoTile>
-                  <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.48)" }}>Share of Vault</Typography>
-                  <Typography sx={{ fontSize: "19px", fontWeight: 600, color: "#FFFFFF", fontVariantNumeric: "tabular-nums" }} noWrap>
+                  <Typography sx={BENTO_LABEL_SX}>Share of Vault</Typography>
+                  <Typography sx={{ ...BENTO_VALUE_SX, fontSize: "20px" }} noWrap>
                     <Shimmer on={posLoading} width="3.5rem" height="1.4rem">{pct(sharePct, sharePct > 0 && sharePct < 0.01 ? 4 : 2)}</Shimmer>
                   </Typography>
-                  <Typography sx={{ fontSize: "12px", color: "rgba(255,255,255,0.48)" }}>of total TVL</Typography>
+                  <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.45)" }}>of total TVL</Typography>
                 </BentoTile>
 
                 <BentoTile>
-                  <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.48)" }}>Share Price</Typography>
-                  <Typography sx={{ fontSize: "19px", fontWeight: 600, color: "#FFFFFF", fontVariantNumeric: "tabular-nums" }} noWrap>
+                  <Typography sx={BENTO_LABEL_SX}>Share Price</Typography>
+                  <Typography sx={{ ...BENTO_VALUE_SX, fontSize: "20px" }} noWrap>
                     <Shimmer on={detailLoading && vault.sharePrice == null} width="5rem" height="1.4rem">
                       {detail?.sharePrice != null ? detail.sharePrice.toFixed(6) : vault.sharePrice != null ? vault.sharePrice.toFixed(6) : "—"}
                     </Shimmer>
                   </Typography>
-                  <Typography sx={{ fontSize: "12px", color: "rgba(255,255,255,0.48)" }}>in {vault.assetCode}</Typography>
+                  <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.45)" }}>in {vault.assetCode}</Typography>
                 </BentoTile>
               </Box>
 
@@ -909,7 +955,7 @@ export default function VaultDetail() {
                 <BentoTile sx={{ gap: "14px", mt: "2px" }}>
                   <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "#FFFFFF" }}>
                     <CalculateOutlinedIcon sx={{ fontSize: "16px", color: "rgba(255,255,255,0.58)" }} />
-                    <Typography sx={{ fontSize: "14px", fontWeight: 600 }}>Yield Projection</Typography>
+                    <Typography sx={SECTION_HEADING_SX}>Yield Projection</Typography>
                   </Box>
                   <VaultProjection apyPct={vault.apyPct} startUsd={mine?.usd} />
                 </BentoTile>
@@ -920,20 +966,20 @@ export default function VaultDetail() {
             <Box id="vault-sec-about" sx={{ display: "flex", flexDirection: "column", gap: "12px", scrollMarginTop: "5.5rem" }}>
               <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "#FFFFFF" }}>
                 <InfoOutlinedIcon sx={{ fontSize: "16px", color: "rgba(255,255,255,0.6)" }} />
-                <Typography sx={{ fontSize: "15px", fontWeight: 600 }}>About</Typography>
+                <Typography sx={SECTION_HEADING_SX}>About</Typography>
               </Box>
               <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1.35fr 1fr" }, gap: "12px" }}>
                 <BentoTile sx={{ justifyContent: "space-between", gap: "14px" }}>
                   <Box sx={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                     <Box sx={{ display: "flex", alignItems: "center", gap: "8px" }}>
                       {meta.logo && (
-                        <Box component="img" src={meta.logo} alt={meta.name} sx={{ width: "20px", height: "20px", borderRadius: "50%", objectFit: "cover" }} />
+                        <Box component="img" src={meta.logo} alt={meta.name} sx={{ width: "20px", height: "20px", borderRadius: "5px", objectFit: "contain" }} />
                       )}
-                      <Typography sx={{ fontSize: "13px", fontWeight: 600, color: "rgba(255,255,255,0.88)" }}>
+                      <Typography sx={{ fontSize: "15px", fontWeight: 500, color: "rgba(255,255,255,0.88)" }}>
                         {meta.name} Revenue Model
                       </Typography>
                     </Box>
-                    <Typography sx={{ fontSize: "14px", color: "rgba(255,255,255,0.74)", lineHeight: 1.6 }}>
+                    <Typography sx={{ fontSize: "15px", fontWeight: 500, color: "rgba(255,255,255,0.72)", lineHeight: 1.55 }}>
                       {meta.about}
                     </Typography>
                   </Box>
@@ -982,11 +1028,11 @@ export default function VaultDetail() {
                 </BentoTile>
 
                 <BentoTile sx={{ gap: "12px" }}>
-                  <Typography sx={{ fontSize: "13px", fontWeight: 600, color: "rgba(255,255,255,0.88)" }}>
+                  <Typography sx={{ fontSize: "15px", fontWeight: 500, color: "rgba(255,255,255,0.88)" }}>
                     Contracts
                   </Typography>
                   <ContractRow
-                    icon={meta.logo ? <Box component="img" src={meta.logo} alt="" sx={{ width: "1.375rem", height: "1.375rem", borderRadius: "50%" }} /> : undefined}
+                    icon={meta.logo ? <Box component="img" src={meta.logo} alt="" sx={{ width: "1.375rem", height: "1.375rem", borderRadius: "5px", objectFit: "contain" }} /> : undefined}
                     label="Vault"
                     address={vault.address}
                   />
@@ -1001,8 +1047,8 @@ export default function VaultDetail() {
             </Box>
           </PortalsCard>
 
-          {/* CARD 3: BOTTOM ACTIVITY TABLE */}
-          <PortalsCard sx={{ p: { xs: "16px", sm: "20px" }, display: "flex", flexDirection: "column", gap: "12px" }}>
+          {/* CARD 4: BOTTOM ACTIVITY TABLE */}
+          <PortalsCard sx={{ p: "16px", display: "flex", flexDirection: "column", gap: "12px" }}>
             <Box sx={{ display: "flex", alignItems: "center", gap: "8px" }}>
               <Box
                 sx={{
@@ -1012,10 +1058,10 @@ export default function VaultDetail() {
                   height: "34px",
                   px: "13px",
                   borderRadius: "10px",
-                  backgroundColor: "#191815",
+                  backgroundColor: "#171717",
                   border: "1px solid rgba(255,255,255,0.08)",
                   fontSize: "13.5px",
-                  fontWeight: 600,
+                  fontWeight: 500,
                   color: "#FFFFFF",
                 }}
               >
@@ -1028,8 +1074,9 @@ export default function VaultDetail() {
         </Box>
 
         {/* RIGHT STICKY DEPOSIT / WITHDRAW COLUMN */}
-        <Box sx={{ display: "flex", flexDirection: "column", gap: "1rem", ...pinnedColumn }} {...pinnedColumnProps}>
+        <Box sx={{ display: "flex", flexDirection: "column", gap: "8px", ...pinnedColumn }} {...pinnedColumnProps}>
           <ActionCard
+            portalsStyle
             tabs={[
               { id: "deposit", label: "Deposit", blocked: vault.paused ? "Vault paused" : null },
               { id: "withdraw", label: "Withdraw" },

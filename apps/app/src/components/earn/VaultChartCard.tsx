@@ -150,11 +150,11 @@ function DeltaRow({
           display: "inline-flex",
           alignItems: "center",
           gap: "2px",
-          fontSize: "12.5px",
-          fontWeight: 600,
+          fontSize: "13px",
+          fontWeight: 700,
           color,
           fontVariantNumeric: "tabular-nums",
-          lineHeight: 1.3,
+          lineHeight: "18px",
           whiteSpace: "nowrap",
         }}
       >
@@ -166,7 +166,7 @@ function DeltaRow({
         <Typography
           component="span"
           noWrap
-          sx={{ fontSize: "12px", fontWeight: 500, color: "rgba(255,255,255,0.44)", lineHeight: 1.3 }}
+          sx={{ fontSize: "13px", fontWeight: 700, color: "rgba(255,255,255,0.4)", lineHeight: "18px" }}
         >
           {note}
         </Typography>
@@ -494,7 +494,7 @@ export default function VaultChartCard({
                   px: "14px",
                   py: "10px",
                   borderRadius: "12px",
-                  backgroundColor: isActive ? "#191815" : "transparent",
+                  backgroundColor: isActive ? "#171717" : "transparent",
                   border: isActive ? "1px solid rgba(255, 255, 255, 0.07)" : "1px solid transparent",
                   boxShadow: isActive ? "0 2px 8px rgba(0, 0, 0, 0.16)" : "none",
                   cursor: t.chartable ? "pointer" : "default",
@@ -505,10 +505,10 @@ export default function VaultChartCard({
                 <Typography
                   noWrap
                   sx={{
-                    fontSize: "12.5px",
+                    fontSize: "13px",
                     fontWeight: 500,
-                    color: isActive ? "rgba(255,255,255,0.68)" : "rgba(255,255,255,0.48)",
-                    lineHeight: 1.25,
+                    color: "rgba(255,255,255,0.6)",
+                    lineHeight: "18px",
                     pr: t.chartable && !isActive ? "20px" : 0,
                   }}
                 >
@@ -519,10 +519,10 @@ export default function VaultChartCard({
                   sx={{
                     fontSize: "20px",
                     fontWeight: 600,
-                    letterSpacing: "-0.025em",
-                    lineHeight: 1.2,
+                    letterSpacing: "normal",
+                    lineHeight: "24px",
                     fontVariantNumeric: "tabular-nums",
-                    color: isActive ? "#FFFFFF" : "rgba(255,255,255,0.82)",
+                    color: isActive ? "#FFFFFF" : "rgba(255,255,255,0.85)",
                     maxWidth: "100%",
                   }}
                 >
@@ -782,7 +782,7 @@ export default function VaultChartCard({
                   px: "10px",
                   py: "4px",
                   borderRadius: "9999px",
-                  backgroundColor: "rgba(25, 24, 21, 0.92)",
+                  backgroundColor: "rgba(23, 23, 23, 0.92)",
                   border: "1px solid rgba(255,255,255,0.10)",
                   fontSize: "12px",
                   fontWeight: 500,
@@ -892,7 +892,7 @@ export default function VaultChartCard({
                   fontSize: "12px",
                   fontWeight: on ? 600 : 500,
                   color: on ? "#FFFFFF" : "rgba(255,255,255,0.52)",
-                  backgroundColor: on ? "#1F1E1B" : "transparent",
+                  backgroundColor: on ? "#1C1C1C" : "transparent",
                   border: on ? "1px solid rgba(255,255,255,0.10)" : "1px solid transparent",
                   transition: "background-color 130ms ease, color 130ms ease",
                   "&:hover": { color: "#FFFFFF" },

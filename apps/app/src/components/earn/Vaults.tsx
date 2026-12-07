@@ -99,7 +99,7 @@ function ProtocolCell({ id }: { id: string }) {
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
       {meta.logo && (
-        <Box component="img" src={meta.logo} alt="" sx={{ width: "1.25rem", height: "1.25rem", borderRadius: "50%", objectFit: "cover" }} />
+        <Box component="img" src={meta.logo} alt="" sx={{ width: "1.25rem", height: "1.25rem", borderRadius: "5px", objectFit: "contain" }} />
       )}
       <Typography sx={{ ...TYPE_BODY_S, color: "common.black", whiteSpace: "nowrap" }}>{meta.name}</Typography>
     </Box>
@@ -416,7 +416,7 @@ function TrackedTvlTile({
         justifyContent: "space-between",
         minWidth: 0,
         minHeight: "15rem",
-        borderRadius: "24px",
+        borderRadius: "30px",
         overflow: "hidden",
         backgroundColor: t.palette.mode === "dark" ? "#141414" : t.palette.surfaceBg.softInset,
         border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
@@ -637,7 +637,7 @@ function WeightedApyTile({
         minWidth: 0,
         minHeight: "15rem",
         p: "16px 18px 14px",
-        borderRadius: "24px",
+        borderRadius: "30px",
         overflow: "hidden",
         backgroundColor: t.palette.mode === "dark" ? "#141414" : t.palette.surfaceBg.softInset,
         border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,

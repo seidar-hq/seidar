@@ -705,7 +705,7 @@ function VaultGridCard({
               component="img"
               src={meta.logo}
               alt=""
-              sx={{ width: "13px", height: "13px", borderRadius: "50%", objectFit: "cover" }}
+              sx={{ width: "14px", height: "14px", borderRadius: "4px", objectFit: "contain" }}
             />
           )}
           <Typography component="span" sx={{ fontSize: "12px", lineHeight: "16px", fontWeight: 500, color: "common.black" }}>
@@ -1269,12 +1269,12 @@ export default function VaultsDirectory({
                               position: "absolute",
                               right: "-3px",
                               bottom: "-3px",
-                              width: "16px",
-                              height: "16px",
-                              borderRadius: "50%",
+                              width: "18px",
+                              height: "18px",
+                              borderRadius: "5px",
                               backgroundColor: "#0F0F0F",
-                              border: "1px solid rgba(255, 255, 255, 0.18)",
-                              objectFit: "cover",
+                              border: "1.5px solid #0F0F0F",
+                              objectFit: "contain",
                             }}
                           />
                         )}
@@ -1401,7 +1401,7 @@ export default function VaultsDirectory({
               >
                 <Box sx={{ display: "flex", alignItems: "center", gap: "8px" }}>
                   {meta.logo && (
-                    <Box component="img" src={meta.logo} alt="" sx={{ width: "16px", height: "16px", borderRadius: "50%", objectFit: "cover" }} />
+                    <Box component="img" src={meta.logo} alt="" sx={{ width: "16px", height: "16px", borderRadius: "4px", objectFit: "contain" }} />
                   )}
                   <Typography sx={TYPE_BODY_XS}>{meta.name}</Typography>
                 </Box>

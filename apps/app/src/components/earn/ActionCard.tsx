@@ -263,6 +263,7 @@ export default function ActionCard({
   onSubmit,
   busy,
   openSignal,
+  portalsStyle,
 }: {
   tabs: ActionTab[];
   active: string;
@@ -275,6 +276,8 @@ export default function ActionCard({
   busy?: boolean;
   /** Changing this number opens the phone sheet (e.g. a table row's Supply / Borrow button). */
   openSignal?: number;
+  /** Portals-matched 24px obsidian card chrome (used by VaultDetail). */
+  portalsStyle?: boolean;
 }) {
   const docked = useMediaQuery(DOCK_MEDIA, { noSsr: true });
   const [sheet, setSheet] = useState(false);
@@ -306,12 +309,19 @@ export default function ActionCard({
         gap: "1rem",
         ...(docked
           ? { px: "1.25rem", pb: "calc(1.25rem + env(safe-area-inset-bottom))" }
-          : {
-              borderRadius: "0.875rem",
-              border: (t) => `0.0625rem solid ${t.palette.border.main1000}`,
-              backgroundColor: "surfaceBg.section",
-              padding: "1.25rem",
-            }),
+          : portalsStyle
+            ? {
+                borderRadius: "24px",
+                border: (t) => `1px solid ${t.palette.border.main1000}`,
+                backgroundColor: "surfaceBg.section",
+                padding: "16px",
+              }
+            : {
+                borderRadius: "0.875rem",
+                border: (t) => `0.0625rem solid ${t.palette.border.main1000}`,
+                backgroundColor: "surfaceBg.section",
+                padding: "1.25rem",
+              }),
       }}
     >
       {tabs.length > 1 && (
