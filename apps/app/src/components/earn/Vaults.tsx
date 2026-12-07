@@ -108,7 +108,7 @@ function ProtocolCell({ id }: { id: string }) {
 
 const PROTOCOL_COUNT = Object.keys(VAULT_PROTOCOLS).length;
 const MIN_TVL = 1_000;
-const DELTA_DOWN = "#E8925C";
+const DELTA_DOWN = "#E85B5B";
 const DELTA_UP = "#37AE7F";
 const PIE_COLORS = ["#5C84FF", "#37AE7F", "#E8925C", "#9B7BFF"];
 
@@ -362,38 +362,51 @@ function TrackedTvlTile({
   const W = 520;
   const H = 136;
   const values = points.map((p) => p.value);
-  const minVal = values.length ? Math.min(...values) : 0;
-  const maxVal = values.length ? Math.max(...values) : 1;
-  // Add gentle vertical headroom so flat or subtle daily moves sit cleanly above the dotted baseline.
+  const startValue = values.length ? values[0] : totalTvl;
+  const minVal = values.length ? Math.min(...values, startValue) : 0;
+  const maxVal = values.length ? Math.max(...values, startValue) : 1;
+  // Add gentle vertical headroom so flat or subtle moves sit cleanly around the starting-value baseline.
   const rawSpan = maxVal - minVal;
   const padSpan = rawSpan > 0 ? rawSpan : Math.max(maxVal * 0.02, 1);
-  const yLow = minVal - padSpan * 0.18;
-  const yHigh = maxVal + padSpan * 0.25;
+  const yLow = minVal - padSpan * 0.2;
+  const yHigh = maxVal + padSpan * 0.22;
   const denom = Math.max(1e-6, yHigh - yLow);
 
-  const baselineY = H - 22;
+  const bottomY = H - 16;
   const topY = 14;
-  const plotH = baselineY - topY;
+  const plotH = bottomY - topY;
+  const yOf = (val: number) => bottomY - Math.max(0, Math.min(1, (val - yLow) / denom)) * plotH;
+  const baselineY = yOf(startValue);
 
   const coords = points.map((p, i) => {
     const x = points.length <= 1 ? W : (i / (points.length - 1)) * W;
-    const norm = (p.value - yLow) / denom;
-    const y = baselineY - Math.max(0, Math.min(1, norm)) * plotH;
-    return { x, y, ...p };
+    return { x, y: yOf(p.value), ...p };
   });
 
   const linePath = coords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
-  const areaPath = coords.length ? `${linePath} L${W},${H} L0,${H} Z` : "";
+  const baselineAreaPath = coords.length ? `${linePath} L${W},${baselineY.toFixed(1)} L0,${baselineY.toFixed(1)} Z` : "";
   const activePt = hoverIdx != null && coords[hoverIdx] ? coords[hoverIdx] : null;
   const lastPt = coords.length ? coords[coords.length - 1] : null;
 
-  const isDown = changePct != null && changePct < -0.004;
-  const isUp = changePct != null && changePct > 0.004;
+  // When hovering a point on the chart, show its % move from the starting baseline right in front of the date;
+  // otherwise show the daily % move in front of "today".
+  const displayDeltaPct = activePt
+    ? startValue > 0
+      ? ((activePt.value - startValue) / startValue) * 100
+      : 0
+    : changePct;
+  const displayLabel = activePt ? activePt.label : changeLabel;
+
+  const isDown = displayDeltaPct != null && displayDeltaPct < -0.004;
+  const isUp = displayDeltaPct != null && displayDeltaPct > 0.004;
   const deltaColor = isDown ? DELTA_DOWN : isUp ? DELTA_UP : "rgba(255,255,255,0.55)";
   const deltaText =
-    changePct == null || !Number.isFinite(changePct)
+    displayDeltaPct == null || !Number.isFinite(displayDeltaPct)
       ? null
-      : `${Math.abs(changePct).toFixed(2)}%`;
+      : `${Math.abs(displayDeltaPct).toFixed(2)}%`;
+
+  const lastBelow = lastPt != null && lastPt.value < startValue - 1e-6;
+  const activeBelow = activePt != null && activePt.value < startValue - 1e-6;
 
   return (
     <Box
@@ -413,7 +426,7 @@ function TrackedTvlTile({
         <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "5px" }}>
           <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
             <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>Tracked TVL</Typography>
-            <Tooltip title="Total value deposited across Stellar vaults tracked on Seidar." arrow placement="top">
+            <Tooltip title="Total value deposited across Stellar vaults tracked on Seidar. Dotted line marks the starting TVL." arrow placement="top">
               <InfoOutlinedIcon sx={{ fontSize: "13px", color: "rgba(255,255,255,0.4)", cursor: "help" }} />
             </Tooltip>
           </Box>
@@ -424,65 +437,50 @@ function TrackedTvlTile({
           </Typography>
         </Box>
 
-        {activePt ? (
-          <Typography
+        {!loading && deltaText != null && (
+          <Box
             sx={{
-              ...TYPE_BODY_XS,
-              color: "grey.200",
-              textAlign: "right",
-              pt: "3px",
-              whiteSpace: "nowrap",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              pt: "2px",
+              flexShrink: 0,
             }}
           >
-            {activePt.label}
-          </Typography>
-        ) : (
-          !loading &&
-          deltaText != null && (
             <Box
+              component="span"
+              aria-hidden
               sx={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "6px",
-                pt: "2px",
-                flexShrink: 0,
+                width: "16px",
+                height: "16px",
+                borderRadius: "50%",
+                backgroundColor: deltaColor,
+                color: "#141414",
+                display: "grid",
+                placeItems: "center",
+                fontSize: "12px",
+                fontWeight: 800,
+                lineHeight: 1,
               }}
             >
-              <Box
-                component="span"
-                aria-hidden
-                sx={{
-                  width: "16px",
-                  height: "16px",
-                  borderRadius: "50%",
-                  backgroundColor: deltaColor,
-                  color: "#141414",
-                  display: "grid",
-                  placeItems: "center",
-                  fontSize: "12px",
-                  fontWeight: 800,
-                  lineHeight: 1,
-                }}
-              >
-                {isDown ? "−" : isUp ? "+" : "•"}
-              </Box>
-              <Typography
-                component="span"
-                sx={{
-                  fontSize: "15px",
-                  fontWeight: 600,
-                  color: deltaColor,
-                  fontVariantNumeric: "tabular-nums",
-                  lineHeight: 1.2,
-                }}
-              >
-                {deltaText}
-              </Typography>
-              <Typography component="span" sx={{ fontSize: "14px", fontWeight: 500, color: "grey.200", lineHeight: 1.2 }}>
-                {changeLabel}
-              </Typography>
+              {isDown ? "−" : isUp ? "+" : "•"}
             </Box>
-          )
+            <Typography
+              component="span"
+              sx={{
+                fontSize: "15px",
+                fontWeight: 600,
+                color: deltaColor,
+                fontVariantNumeric: "tabular-nums",
+                lineHeight: 1.2,
+              }}
+            >
+              {deltaText}
+            </Typography>
+            <Typography component="span" sx={{ fontSize: "14px", fontWeight: 500, color: "grey.200", lineHeight: 1.2, whiteSpace: "nowrap" }}>
+              {displayLabel}
+            </Typography>
+          </Box>
         )}
       </Box>
 
@@ -504,25 +502,48 @@ function TrackedTvlTile({
             }}
           >
             <defs>
-              <linearGradient id="seidarVaultTvlGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#37AE7F" stopOpacity="0.28" />
-                <stop offset="100%" stopColor="#37AE7F" stopOpacity="0.01" />
+              <linearGradient id="seidarVaultTvlGradUp" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={DELTA_UP} stopOpacity="0.30" />
+                <stop offset="100%" stopColor={DELTA_UP} stopOpacity="0.02" />
               </linearGradient>
+              <linearGradient id="seidarVaultTvlGradDown" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={DELTA_DOWN} stopOpacity="0.02" />
+                <stop offset="100%" stopColor={DELTA_DOWN} stopOpacity="0.30" />
+              </linearGradient>
+              <clipPath id="seidarVaultTvlClipAbove">
+                <rect x="0" y="0" width={W} height={Math.max(0, baselineY)} />
+              </clipPath>
+              <clipPath id="seidarVaultTvlClipBelow">
+                <rect x="0" y={baselineY} width={W} height={Math.max(0, H - baselineY)} />
+              </clipPath>
             </defs>
+
+            {/* Starting-value dotted reference baseline */}
             <line
               x1={0}
               x2={W}
               y1={baselineY}
               y2={baselineY}
-              stroke="rgba(255,255,255,0.22)"
+              stroke="rgba(255,255,255,0.24)"
               strokeWidth="1"
               strokeDasharray="3 5"
               vectorEffect="non-scaling-stroke"
             />
-            <path d={areaPath} fill="url(#seidarVaultTvlGrad)" />
-            <path d={linePath} fill="none" stroke="#37AE7F" strokeWidth="2.2" vectorEffect="non-scaling-stroke" />
+
+            {/* Above-baseline green region */}
+            <g clipPath="url(#seidarVaultTvlClipAbove)">
+              <path d={baselineAreaPath} fill="url(#seidarVaultTvlGradUp)" />
+              <path d={linePath} fill="none" stroke={DELTA_UP} strokeWidth="2.2" vectorEffect="non-scaling-stroke" />
+            </g>
+
+            {/* Below-baseline red region */}
+            <g clipPath="url(#seidarVaultTvlClipBelow)">
+              <path d={baselineAreaPath} fill="url(#seidarVaultTvlGradDown)" />
+              <path d={linePath} fill="none" stroke={DELTA_DOWN} strokeWidth="2.2" vectorEffect="non-scaling-stroke" />
+            </g>
+
             {lastPt && !activePt && (
-              <circle cx={lastPt.x - 2} cy={lastPt.y} r="3" fill={isDown ? DELTA_DOWN : DELTA_UP} />
+              <circle cx={lastPt.x - 2} cy={lastPt.y} r="3" fill={lastBelow ? DELTA_DOWN : DELTA_UP} />
             )}
             {activePt && (
               <>
@@ -535,7 +556,14 @@ function TrackedTvlTile({
                   strokeDasharray="3 3"
                   vectorEffect="non-scaling-stroke"
                 />
-                <circle cx={activePt.x} cy={activePt.y} r="4" fill="#37AE7F" stroke="#141414" strokeWidth="2" />
+                <circle
+                  cx={activePt.x}
+                  cy={activePt.y}
+                  r="4"
+                  fill={activeBelow ? DELTA_DOWN : DELTA_UP}
+                  stroke="#141414"
+                  strokeWidth="2"
+                />
               </>
             )}
           </svg>

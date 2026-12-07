@@ -37,7 +37,7 @@ const TYPE_BODY_XS = {
 } as const;
 
 const UP = "#37AE7F";
-const DOWN = "#E87A5D";
+const DOWN = "#E85B5B";
 const VIEW_STORAGE_KEY = "seidar:vaults:view";
 
 export type VaultSortKey = "apy" | "tvl" | "tvl1d" | "flow1d" | "name";
@@ -561,7 +561,7 @@ function VaultGridCard({
         display: "flex",
         flexDirection: "column",
         gap: "14px",
-        p: "18px 20px",
+        p: "16px",
         minWidth: 0,
         cursor: "pointer",
         boxShadow: "1px 1px 0 0 rgba(255, 255, 255, 0.08)",
@@ -582,18 +582,18 @@ function VaultGridCard({
         },
       }}
     >
-      {/* Top Row: Token logo + L-branch protocol connector + Vault title + Rank/Signal meter */}
+      {/* Top Row: Bigger 44px token logo + L-branch connector + Vault title + Rank/Signal meter */}
       <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "10px" }}>
-        <Box sx={{ display: "flex", alignItems: "flex-start", gap: "10px", minWidth: 0, flex: 1 }}>
+        <Box sx={{ display: "flex", alignItems: "flex-start", gap: "11px", minWidth: 0, flex: 1 }}>
           <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", flexShrink: 0, pt: "1px" }}>
-            <TokenLogo code={row.assetCode} issuer={issuer} contract={row.asset} size="2.125rem" />
+            <TokenLogo code={row.assetCode} issuer={issuer} contract={row.asset} size="44px" />
             <Box
               aria-hidden
               sx={{
-                width: "12px",
+                width: "14px",
                 height: "14px",
-                mt: "2px",
-                ml: "6px",
+                mt: "3px",
+                ml: "8px",
                 borderLeft: "1px solid rgba(255, 255, 255, 0.16)",
                 borderBottom: "1px solid rgba(255, 255, 255, 0.16)",
                 borderBottomLeftRadius: "6px",
@@ -968,7 +968,7 @@ export default function VaultsDirectory({
           gap: "10px",
           px: "16px",
           py: "12px",
-          borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
+          borderBottom: view === "grid" ? "1px solid rgba(255, 255, 255, 0.08)" : "none",
         }}
       >
         {/* Left: Vault count + Grid sort dropdown */}
@@ -1078,19 +1078,24 @@ export default function VaultsDirectory({
         </Box>
       </Box>
 
-      {/* BODY: LIST VIEW (Portals 6-column table) OR GRID VIEW (3-column hairline grid + trending cards) */}
+      {/* BODY: LIST VIEW (Portals 6-column table) OR GRID VIEW (4-column hairline grid + trending cards) */}
       {loading && !rows.length ? (
         view === "grid" ? (
           <Box
             sx={{
               display: "grid",
-              gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" },
+              gridTemplateColumns: {
+                xs: "1fr",
+                sm: "repeat(2, minmax(0, 1fr))",
+                md: "repeat(3, minmax(0, 1fr))",
+                lg: "repeat(4, minmax(0, 1fr))",
+              },
             }}
           >
-            {Array.from({ length: 6 }).map((_, i) => (
-              <Box key={i} sx={{ p: "18px 20px", boxShadow: "1px 1px 0 0 rgba(255,255,255,0.08)", display: "flex", flexDirection: "column", gap: "12px" }}>
-                <Box sx={{ display: "flex", gap: "10px", alignItems: "center" }}>
-                  <Skeleton variant="circular" width={34} height={34} />
+            {Array.from({ length: 8 }).map((_, i) => (
+              <Box key={i} sx={{ p: "16px", boxShadow: "1px 1px 0 0 rgba(255,255,255,0.08)", display: "flex", flexDirection: "column", gap: "12px" }}>
+                <Box sx={{ display: "flex", gap: "11px", alignItems: "center" }}>
+                  <Skeleton variant="circular" width={44} height={44} />
                   <Box sx={{ flex: 1 }}>
                     <Skeleton variant="rounded" width="70%" height={18} />
                     <Skeleton variant="rounded" width="42%" height={14} sx={{ mt: "6px" }} />
@@ -1133,7 +1138,12 @@ export default function VaultsDirectory({
         <Box
           sx={{
             display: "grid",
-            gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", lg: "repeat(3, minmax(0, 1fr))" },
+            gridTemplateColumns: {
+              xs: "1fr",
+              sm: "repeat(2, minmax(0, 1fr))",
+              md: "repeat(3, minmax(0, 1fr))",
+              lg: "repeat(4, minmax(0, 1fr))",
+            },
             width: "100%",
           }}
         >
@@ -1151,15 +1161,15 @@ export default function VaultsDirectory({
       ) : (
         <Box sx={{ width: "100%", overflowX: "auto" }}>
           <Box role="table" sx={{ minWidth: "820px", width: "100%" }}>
-            {/* Portals Table Header Row */}
+            {/* Portals Table Header Row — no bottom line under column headings (matching vaults.html) */}
             <Box
               role="rowgroup"
               sx={{
                 display: "grid",
                 gridTemplateColumns: GRID_COLUMNS_DESKTOP,
-                borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
                 px: "4px",
-                py: "4px",
+                pt: "6px",
+                pb: "2px",
               }}
             >
               <PortalsHeadCell
@@ -1235,7 +1245,7 @@ export default function VaultsDirectory({
                       display: "grid",
                       gridTemplateColumns: GRID_COLUMNS_DESKTOP,
                       alignItems: "center",
-                      minHeight: "74px",
+                      minHeight: "82px",
                       px: "4px",
                       cursor: "pointer",
                       borderBottom: last ? "none" : "1px solid rgba(255, 255, 255, 0.06)",
@@ -1246,10 +1256,10 @@ export default function VaultsDirectory({
                       },
                     }}
                   >
-                    {/* 1. Opportunity */}
-                    <Box role="cell" sx={{ px: "14px", py: "12px", display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
+                    {/* 1. Opportunity (Portals avatar__avatarContainer--size_xl = 40px) */}
+                    <Box role="cell" sx={{ px: "14px", py: "14px", display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
                       <Box sx={{ position: "relative", flexShrink: 0 }}>
-                        <TokenLogo code={r.assetCode} issuer={issuerOf(r.asset)} contract={r.asset} size="2.25rem" />
+                        <TokenLogo code={r.assetCode} issuer={issuerOf(r.asset)} contract={r.asset} size="40px" />
                         {meta.logo && (
                           <Box
                             component="img"
@@ -1281,21 +1291,21 @@ export default function VaultsDirectory({
                       </Box>
                     </Box>
 
-                    {/* 2. Underlying tokens */}
-                    <Box role="cell" sx={{ px: "14px", py: "12px", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    {/* 2. Underlying tokens (Portals avatar__avatarContainer--size_md = 24px) */}
+                    <Box role="cell" sx={{ px: "14px", py: "14px", display: "flex", alignItems: "center", justifyContent: "center" }}>
                       <Box
                         sx={{
                           display: "inline-flex",
                           alignItems: "center",
-                          gap: "6px",
-                          px: "9px",
+                          gap: "7px",
+                          px: "10px",
                           py: "4px",
                           borderRadius: "9999px",
                           backgroundColor: "rgba(255, 255, 255, 0.04)",
                           border: "1px solid rgba(255, 255, 255, 0.08)",
                         }}
                       >
-                        <TokenLogo code={r.assetCode} issuer={issuerOf(r.asset)} contract={r.asset} size="1.125rem" />
+                        <TokenLogo code={r.assetCode} issuer={issuerOf(r.asset)} contract={r.asset} size="24px" />
                         <Typography component="span" sx={{ ...TYPE_BODY_XS, color: "common.black" }}>
                           {r.assetCode}
                         </Typography>
