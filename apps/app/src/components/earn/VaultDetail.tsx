@@ -318,7 +318,7 @@ export default function VaultDetail() {
 
   // Build real multi-metric chart series (100% live data: snapshots + detail history + underlying live spark)
   const seriesByMetric = useMemo<Record<VaultChartMetric, ChartPoint[]>>(() => {
-    if (!vault) return { apy: [], tvl: [], price: [], flow: [] };
+    if (!vault) return { position: [], apy: [], tvl: [], price: [], flow: [] };
     const snap = snapResp.value?.ok ? snapResp.value : null;
 
     // 1. Share price series
@@ -367,8 +367,20 @@ export default function VaultDetail() {
       }
     }
 
-    return { apy: apySeries, tvl: tvlSeries, price: priceSeries, flow: flowSeries };
-  }, [vault, detail, snapResp.value, underlyingMarket]);
+    // 5. User position USD trajectory derived from live current position × historical share-price ratio
+    const posUsd = mine?.usd ?? 0;
+    const positionSeries: ChartPoint[] = [];
+    if (posUsd > 0 && priceSeries.length >= 2) {
+      const lastPps = priceSeries[priceSeries.length - 1].v;
+      if (lastPps > 0) {
+        for (const p of priceSeries) {
+          positionSeries.push({ t: p.t, v: posUsd * (p.v / lastPps) });
+        }
+      }
+    }
+
+    return { position: positionSeries, apy: apySeries, tvl: tvlSeries, price: priceSeries, flow: flowSeries };
+  }, [vault, detail, snapResp.value, underlyingMarket, mine?.usd]);
 
   if (!vault) {
     return (
@@ -505,12 +517,14 @@ export default function VaultDetail() {
       />
 
       <Layout>
-        {/* LEFT MAIN COLUMN — separated 24px Portals cards with exact 8px vertical spacing */}
+        {/* LEFT MAIN COLUMN — open hero header directly above 24px Portals cards */}
         <Box sx={{ display: "flex", flexDirection: "column", gap: "8px", minWidth: 0 }}>
-          {/* CARD 1: SEPARATE TOKEN HERO CARD (64px icon + rounded-square protocol badge + 32px/500 title) */}
-          <PortalsCard
+          {/* OPEN TOKEN HERO HEADER (no card background/border behind logo and name) */}
+          <Box
             sx={{
-              p: "16px",
+              px: "6px",
+              pt: "4px",
+              pb: "12px",
               display: "flex",
               flexDirection: "column",
               gap: "12px",
@@ -529,8 +543,8 @@ export default function VaultDetail() {
                       width: "24px",
                       height: "24px",
                       borderRadius: "7px",
-                      backgroundColor: "#0F0F0F",
-                      border: "2px solid #0F0F0F",
+                      backgroundColor: "#0A0A0A",
+                      border: "2px solid #0A0A0A",
                       display: "grid",
                       placeItems: "center",
                       overflow: "hidden",
@@ -690,15 +704,19 @@ export default function VaultDetail() {
                 </Box>
               </Box>
             </Box>
-          </PortalsCard>
+          </Box>
 
-          {/* CARD 2: SEPARATE CHART & METRIC TABS CARD */}
+          {/* CARD 1: CHART & METRIC TABS CARD */}
           <PortalsCard sx={{ overflow: "hidden" }}>
             <VaultChartCard
               vault={vault}
               detail={detail}
               detailLoading={detailLoading}
               seriesByMetric={seriesByMetric}
+              isConnected={isConnected}
+              deposited={deposited}
+              depositedUsd={mine?.usd ?? 0}
+              posLoading={posLoading}
             />
           </PortalsCard>
 

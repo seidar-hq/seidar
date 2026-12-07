@@ -8,10 +8,11 @@ import Typography from "@mui/material/Typography";
 import NorthEastRoundedIcon from "@mui/icons-material/NorthEastRounded";
 import SouthEastRoundedIcon from "@mui/icons-material/SouthEastRounded";
 import Shimmer from "@/components/common/Shimmer";
+import { formatAmount, formatUsd } from "@/lib/format";
 import { compactUsd } from "./lendData";
 import { apyText, type VaultDetailInfo, type VaultListRow } from "./vaultData";
 
-export type VaultChartMetric = "apy" | "tvl" | "price" | "flow";
+export type VaultChartMetric = "position" | "apy" | "tvl" | "price" | "flow";
 type Timeframe = "1D" | "7D" | "1M" | "3M" | "ALL";
 
 export type ChartPoint = { t: number; v: number };
@@ -44,6 +45,7 @@ function fmtDateTime(ts: number): string {
 
 function fmtMetricVal(metric: VaultChartMetric, v: number): string {
   if (!Number.isFinite(v)) return "—";
+  if (metric === "position") return formatUsd(v);
   if (metric === "apy") return `${v.toFixed(2)}%`;
   if (metric === "tvl") return compactUsd(v);
   if (metric === "price") return v >= 10 ? v.toFixed(4) : v.toFixed(5);
@@ -53,6 +55,7 @@ function fmtMetricVal(metric: VaultChartMetric, v: number): string {
 
 function fmtAxisTick(metric: VaultChartMetric, v: number): string {
   if (!Number.isFinite(v)) return "";
+  if (metric === "position") return compactUsd(v);
   if (metric === "apy") return `${v.toFixed(2)}%`;
   if (metric === "tvl") return compactUsd(v);
   if (metric === "price") return v >= 10 ? v.toFixed(3) : v.toFixed(4);
@@ -143,7 +146,7 @@ function DeltaRow({
   const mag = Math.abs(value);
   const formatted = mag >= 100 ? mag.toFixed(0) : mag.toFixed(decimals);
   return (
-    <Box sx={{ display: "inline-flex", alignItems: "center", gap: "4px", minWidth: 0, flexWrap: "nowrap" }}>
+    <Box sx={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "4px", minWidth: 0, flexWrap: "nowrap" }}>
       <Box
         component="span"
         sx={{
@@ -180,11 +183,19 @@ export default function VaultChartCard({
   detail,
   detailLoading,
   seriesByMetric,
+  isConnected,
+  deposited,
+  depositedUsd,
+  posLoading,
 }: {
   vault: VaultListRow;
   detail?: VaultDetailInfo;
   detailLoading: boolean;
   seriesByMetric: Record<VaultChartMetric, ChartPoint[]>;
+  isConnected: boolean;
+  deposited: number;
+  depositedUsd: number;
+  posLoading: boolean;
 }) {
   const uid = useId().replace(/:/g, "");
   const [active, setActive] = useState<VaultChartMetric>(() =>
@@ -246,7 +257,7 @@ export default function VaultChartCard({
     const pad = span > 0 ? span * 0.14 : Math.max(Math.abs(hi) * 0.05, 0.01);
     lo -= pad;
     hi += pad;
-    if (active === "apy" || active === "tvl" || active === "price") {
+    if (active === "position" || active === "apy" || active === "tvl" || active === "price") {
       lo = Math.max(0, lo);
     }
     const ticks = Array.from({ length: 5 }, (_, i) => hi - (i / 4) * (hi - lo));
@@ -262,7 +273,7 @@ export default function VaultChartCard({
     const pad = span > 0 ? span * 0.14 : Math.max(Math.abs(hi) * 0.05, 0.01);
     lo -= pad;
     hi += pad;
-    if (pinned === "apy" || pinned === "tvl" || pinned === "price") {
+    if (pinned === "position" || pinned === "apy" || pinned === "tvl" || pinned === "price") {
       lo = Math.max(0, lo);
     }
     const ticks = Array.from({ length: 5 }, (_, i) => hi - (i / 4) * (hi - lo));
@@ -328,7 +339,47 @@ export default function VaultChartCard({
     hasSeries: boolean;
   };
 
+  const positionMoveUsd =
+    deposited > 0 && depositedUsd > 0 && sharePriceDeltaPct != null && Number.isFinite(sharePriceDeltaPct)
+      ? depositedUsd - depositedUsd / (1 + sharePriceDeltaPct / 100)
+      : null;
+
   const tabs: MetricTabSpec[] = [
+    {
+      key: "position",
+      label: "My Position",
+      value: hoveredPrimary && active === "position"
+        ? fmtMetricVal("position", hoveredPrimary.v)
+        : hoveredPinned && pinned === "position"
+          ? fmtMetricVal("position", hoveredPinned.v)
+          : !isConnected
+            ? "—"
+            : (
+              <Shimmer on={posLoading} width="4.75rem" height="1.35rem">
+                {`${formatAmount(deposited, deposited >= 100 ? 2 : 4)} ${vault.assetCode}`}
+              </Shimmer>
+            ),
+      delta: !isConnected ? (
+        <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.42)", lineHeight: "18px" }}>
+          Not connected
+        </Typography>
+      ) : deposited > 0 && sharePriceDeltaPct != null && Math.abs(sharePriceDeltaPct) >= 0.005 ? (
+        <DeltaRow
+          value={sharePriceDeltaPct}
+          suffix="%"
+          decimals={2}
+          note={positionMoveUsd != null ? `${positionMoveUsd >= 0 ? "+" : "-"}${compactUsd(Math.abs(positionMoveUsd))}` : undefined}
+        />
+      ) : (
+        <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.45)", lineHeight: "18px", fontVariantNumeric: "tabular-nums" }}>
+          <Shimmer on={posLoading} width="3.5rem" height="1rem">
+            {formatUsd(depositedUsd)}
+          </Shimmer>
+        </Typography>
+      ),
+      chartable: seriesByMetric.position.length >= 2,
+      hasSeries: seriesByMetric.position.length >= 2,
+    },
     {
       key: "apy",
       label: "APY",
@@ -435,7 +486,7 @@ export default function VaultChartCard({
           gridTemplateColumns: {
             xs: "repeat(2, minmax(0, 1fr))",
             sm: "repeat(3, minmax(0, 1fr))",
-            md: "repeat(5, minmax(0, 1fr))",
+            md: "repeat(6, minmax(0, 1fr))",
           },
           px: "16px",
           pt: "14px",
@@ -487,12 +538,12 @@ export default function VaultChartCard({
                   height: "100%",
                   display: "flex",
                   flexDirection: "column",
-                  alignItems: "flex-start",
-                  justifyContent: "flex-start",
-                  textAlign: "left",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  textAlign: "center",
                   gap: "3px",
-                  px: "14px",
-                  py: "10px",
+                  px: "12px",
+                  py: "12px",
                   borderRadius: "12px",
                   backgroundColor: isActive ? "#171717" : "transparent",
                   border: isActive ? "1px solid rgba(255, 255, 255, 0.07)" : "1px solid transparent",
@@ -509,7 +560,6 @@ export default function VaultChartCard({
                     fontWeight: 500,
                     color: "rgba(255,255,255,0.6)",
                     lineHeight: "18px",
-                    pr: t.chartable && !isActive ? "20px" : 0,
                   }}
                 >
                   {t.label}
@@ -608,9 +658,6 @@ export default function VaultChartCard({
               }}
             >
               <defs>
-                <pattern id={`${uid}-dots`} width="16" height="16" patternUnits="userSpaceOnUse">
-                  <circle cx="2" cy="2" r="0.9" fill="rgba(255,255,255,0.09)" />
-                </pattern>
                 <linearGradient id={`${uid}-grad-pos`} x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor={strokeMain} stopOpacity="0.28" />
                   <stop offset="100%" stopColor={strokeMain} stopOpacity="0.01" />
@@ -630,9 +677,6 @@ export default function VaultChartCard({
                   </>
                 )}
               </defs>
-
-              {/* Portals dotted grid background */}
-              <rect x={padLeft} y={padTop} width={plotW} height={plotH} fill={`url(#${uid}-dots)`} />
 
               {/* Subtle dashed baseline */}
               <line
