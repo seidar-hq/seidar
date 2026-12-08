@@ -38,6 +38,7 @@ const TYPE_BODY_XS = {
 } as const;
 
 const UP = "#37AE7F";
+const DOWN = "#E85B5B";
 const VIEW_STORAGE_KEY = "seidar:pools:view";
 
 export type PoolSortKey = "apy" | "tvl" | "vol24h" | "fee" | "name";
@@ -335,9 +336,80 @@ function FilterPill({
   );
 }
 
-function PoolGridCard({ pool, onClick }: { pool: Pool; onClick: () => void }) {
+/** Compact pill badge inside Grid cards matching VaultGridCard (`CardDeltaPill`). */
+function CardDeltaPill({
+  tag,
+  value,
+  text,
+}: {
+  tag: string;
+  value: number | null;
+  text: string;
+}) {
+  const up = value != null && value > 0.004;
+  const down = value != null && value < -0.004;
+  const color = up ? UP : down ? DOWN : "grey.200";
+  return (
+    <Box
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "5px",
+        px: "8px",
+        py: "3px",
+        borderRadius: "9999px",
+        backgroundColor: "rgba(255, 255, 255, 0.04)",
+        border: "1px solid rgba(255, 255, 255, 0.07)",
+        whiteSpace: "nowrap",
+        flexShrink: 0,
+      }}
+    >
+      <Typography component="span" sx={{ fontSize: "12px", lineHeight: "16px", fontWeight: 500, color: "grey.200" }}>
+        {tag}
+      </Typography>
+      <Box
+        component="span"
+        sx={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "2px",
+          fontSize: "12px",
+          lineHeight: "16px",
+          fontWeight: 500,
+          color,
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        {(up || down) && (
+          <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            {up ? <path d="M2.5 7.5 6 4l3.5 3.5" /> : <path d="M2.5 4.5 6 8l3.5-3.5" />}
+          </svg>
+        )}
+        {text}
+      </Box>
+    </Box>
+  );
+}
+
+function PoolGridCard({
+  pool,
+  rank,
+  maxApy,
+  totalTvl,
+  onClick,
+}: {
+  pool: Pool;
+  rank: number;
+  maxApy: number;
+  totalTvl: number;
+  onClick: () => void;
+}) {
   const meta = venueMeta(pool.protocol);
   const vol24 = pool.volume24hUsd ?? (pool.volume7dUsd != null ? pool.volume7dUsd / 7 : null);
+  const ratio = pool.apyPct != null && maxApy > 0 ? pool.apyPct / maxApy : 0;
+  const activeBars = pool.apyPct == null || pool.apyPct <= 0 ? 0 : ratio >= 0.65 ? 3 : ratio >= 0.3 ? 2 : 1;
+  const tvlSharePct = totalTvl > 0 && (pool.tvlUsd ?? 0) > 0 ? ((pool.tvlUsd ?? 0) / totalTvl) * 100 : 0;
+  const volToTvlPct = vol24 != null && (pool.tvlUsd ?? 0) > 0 ? (vol24 / (pool.tvlUsd ?? 1)) * 100 : null;
 
   return (
     <Box
@@ -351,46 +423,116 @@ function PoolGridCard({ pool, onClick }: { pool: Pool; onClick: () => void }) {
         }
       }}
       sx={{
+        position: "relative",
+        isolation: "isolate",
         display: "flex",
         flexDirection: "column",
-        gap: "12px",
-        p: "16px 14px 14px",
+        gap: "14px",
+        p: "16px",
+        minWidth: 0,
         cursor: "pointer",
-        backgroundColor: "transparent",
-        transition: "background-color 140ms ease",
-        "&:hover": {
-          backgroundColor: "rgba(255, 255, 255, 0.03)",
+        boxShadow: "1px 1px 0 0 rgba(255, 255, 255, 0.08)",
+        outline: "none",
+        "&::before": {
+          content: '""',
+          position: "absolute",
+          inset: "6px",
+          zIndex: -1,
+          borderRadius: "16px",
+          backgroundColor: "rgba(255, 255, 255, 0.032)",
+          opacity: 0,
+          transition: "opacity 140ms ease",
+          pointerEvents: "none",
         },
-        "&:focus-visible": {
-          outline: "1.5px solid rgba(92, 132, 255, 0.65)",
-          outlineOffset: "-2px",
+        "&:hover::before, &:focus-visible::before": {
+          opacity: 1,
         },
       }}
     >
-      {/* Top: Pair icons + pair name + pool type */}
-      <Box sx={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
-        <PairLogos legs={pool.legs} size="2.25rem" />
-        <Box sx={{ minWidth: 0, flex: 1 }}>
-          <Typography
+      {/* Top Row: Pair icons + L-branch connector + Pair title + 3-bar yield strength + #rank pill */}
+      <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "10px" }}>
+        <Box sx={{ display: "flex", alignItems: "flex-start", gap: "11px", minWidth: 0, flex: 1 }}>
+          <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", flexShrink: 0, pt: "1px" }}>
+            <PairLogos legs={pool.legs} size="2.4rem" />
+            <Box
+              aria-hidden
+              sx={{
+                width: "14px",
+                height: "14px",
+                mt: "3px",
+                ml: "8px",
+                borderLeft: "1px solid rgba(255, 255, 255, 0.16)",
+                borderBottom: "1px solid rgba(255, 255, 255, 0.16)",
+                borderBottomLeftRadius: "6px",
+              }}
+            />
+          </Box>
+
+          <Box sx={{ minWidth: 0, flex: 1, display: "flex", flexDirection: "column", gap: "6px" }}>
+            <Typography
+              sx={{
+                ...TYPE_BODY_S,
+                color: "common.black",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                display: "-webkit-box",
+                WebkitLineClamp: 2,
+                WebkitBoxOrient: "vertical",
+                minHeight: "40px",
+              }}
+            >
+              {pool.pair}
+            </Typography>
+            <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }} noWrap>
+              {poolTypeLabel(pool.poolType)}
+              {isConcentrated(pool) ? " CL" : ""} · {feeText(pool.feeBps)}
+            </Typography>
+          </Box>
+        </Box>
+
+        {/* Top-right compact yield signal bars + rank pill (matching VaultGridCard) */}
+        <Box
+          sx={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "5px",
+            flexShrink: 0,
+            pt: "2px",
+          }}
+        >
+          <Box sx={{ display: "inline-flex", alignItems: "center", gap: "2px", height: "14px" }} aria-hidden>
+            {[0, 1, 2].map((b) => (
+              <Box
+                key={b}
+                sx={{
+                  width: "2px",
+                  height: "12px",
+                  borderRadius: "2px",
+                  backgroundColor: b < activeBars ? UP : "rgba(255, 255, 255, 0.16)",
+                }}
+              />
+            ))}
+          </Box>
+          <Box
             sx={{
-              fontSize: "15px",
-              lineHeight: "20px",
-              fontWeight: 500,
-              color: "common.black",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
+              px: "6px",
+              py: "2px",
+              borderRadius: "6px",
+              backgroundColor: "rgba(55, 174, 127, 0.16)",
+              border: "1px solid rgba(55, 174, 127, 0.28)",
+              fontSize: "12px",
+              lineHeight: "14px",
+              fontWeight: 600,
+              color: "#7DE0B4",
+              fontVariantNumeric: "tabular-nums",
             }}
           >
-            {pool.pair}
-          </Typography>
-          <Typography sx={{ fontSize: "12px", lineHeight: "16px", fontWeight: 500, color: "grey.200" }} noWrap>
-            {poolTypeLabel(pool.poolType)} · {feeText(pool.feeBps)}
-          </Typography>
+            #{rank}
+          </Box>
         </Box>
       </Box>
 
-      {/* Center protocol divider badge */}
+      {/* Center protocol divider pill */}
       <Box
         sx={{
           position: "relative",
@@ -437,49 +579,56 @@ function PoolGridCard({ pool, onClick }: { pool: Pool; onClick: () => void }) {
         </Box>
       </Box>
 
-      {/* 3 Stacked Live Metric Rows (APY, TVL, 24h Volume) */}
+      {/* 3 Stacked Live Metric Rows (APY, TVL, 24h Volume) matching VaultGridCard */}
       <Box sx={{ display: "flex", flexDirection: "column", gap: "10px" }}>
         <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
           <Typography sx={{ fontSize: "12px", lineHeight: "16px", fontWeight: 500, color: "grey.200" }}>APY</Typography>
           <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-            <Typography sx={{ fontSize: "17px", lineHeight: "22px", fontWeight: 500, color: pool.apyPct != null ? UP : "common.black", fontVariantNumeric: "tabular-nums" }}>
+            <Typography sx={{ fontSize: "17px", lineHeight: "22px", fontWeight: 500, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
               {pct(pool.apyPct)}
             </Typography>
-            <Box
-              component="span"
-              sx={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "4px",
-                px: "6px",
-                py: "2px",
-                borderRadius: "6px",
-                backgroundColor: "rgba(255, 255, 255, 0.04)",
-                border: "1px solid rgba(255, 255, 255, 0.07)",
-                fontSize: "11px",
-                lineHeight: "14px",
-                fontWeight: 500,
-                color: "rgba(255,255,255,0.6)",
-                fontVariantNumeric: "tabular-nums",
-              }}
-            >
-              Fee {feeText(pool.feeBps)}
-            </Box>
+            {pool.rewardsApyPct != null && pool.rewardsApyPct > 0 ? (
+              <CardDeltaPill
+                tag="Rew"
+                value={1}
+                text={`+${pool.rewardsApyPct.toFixed(1)}%`}
+              />
+            ) : (
+              <CardDeltaPill
+                tag="Fee"
+                value={pool.apyPct != null && pool.apyPct > 0 ? 1 : null}
+                text={feeText(pool.feeBps)}
+              />
+            )}
           </Box>
         </Box>
 
         <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
           <Typography sx={{ fontSize: "12px", lineHeight: "16px", fontWeight: 500, color: "grey.200" }}>TVL</Typography>
-          <Typography sx={{ fontSize: "17px", lineHeight: "22px", fontWeight: 500, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
-            {compactUsd(pool.tvlUsd)}
-          </Typography>
+          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+            <Typography sx={{ fontSize: "17px", lineHeight: "22px", fontWeight: 500, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+              {compactUsd(pool.tvlUsd)}
+            </Typography>
+            <CardDeltaPill
+              tag="Share"
+              value={null}
+              text={tvlSharePct >= 0.1 ? `${tvlSharePct.toFixed(1)}%` : tvlSharePct > 0 ? "<0.1%" : "—"}
+            />
+          </Box>
         </Box>
 
         <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
           <Typography sx={{ fontSize: "12px", lineHeight: "16px", fontWeight: 500, color: "grey.200" }}>24h Volume</Typography>
-          <Typography sx={{ fontSize: "17px", lineHeight: "22px", fontWeight: 500, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
-            {vol24 != null ? compactUsd(vol24) : "—"}
-          </Typography>
+          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+            <Typography sx={{ fontSize: "17px", lineHeight: "22px", fontWeight: 500, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+              {vol24 != null ? compactUsd(vol24) : "—"}
+            </Typography>
+            <CardDeltaPill
+              tag="Vol/TVL"
+              value={volToTvlPct != null && volToTvlPct >= 10 ? 1 : null}
+              text={volToTvlPct != null ? `${volToTvlPct >= 100 ? volToTvlPct.toFixed(0) : volToTvlPct.toFixed(1)}%` : "—"}
+            />
+          </Box>
         </Box>
       </Box>
     </Box>
@@ -598,6 +747,22 @@ export default function PoolsDirectory({
   const pageCount = Math.max(1, Math.ceil(sorted.length / pageSize));
   const safePage = Math.min(page, pageCount - 1);
   const visible = sorted.slice(safePage * pageSize, (safePage + 1) * pageSize);
+
+  const maxApy = useMemo(() => {
+    let m = 0;
+    for (const r of rows) {
+      if (r.apyPct != null && Number.isFinite(r.apyPct) && r.apyPct > m) m = r.apyPct;
+    }
+    return m;
+  }, [rows]);
+
+  const totalTvl = useMemo(() => {
+    let sum = 0;
+    for (const r of rows) {
+      if (r.tvlUsd != null && Number.isFinite(r.tvlUsd) && r.tvlUsd > 0) sum += r.tvlUsd;
+    }
+    return sum;
+  }, [rows]);
 
   const cycleSort = (id: PoolSortKey) => {
     setJustClicked(id);
@@ -758,61 +923,80 @@ export default function PoolsDirectory({
             role="group"
             aria-label="Pool directory view mode"
             sx={{
-              display: "inline-flex",
+              position: "relative",
+              display: "inline-grid",
+              gridTemplateColumns: "1fr 1fr",
               alignItems: "center",
-              p: "3px",
+              height: "30px",
+              width: "66px",
+              p: "2px",
               borderRadius: "9999px",
-              backgroundColor: "#161616",
-              border: "1px solid rgba(255, 255, 255, 0.08)",
-              gap: "2px",
+              backgroundColor: "#141414",
+              border: "1px solid rgba(255, 255, 255, 0.10)",
+              flexShrink: 0,
             }}
           >
-            <Tooltip title="List view" arrow placement="top">
+            <Box
+              aria-hidden
+              sx={{
+                position: "absolute",
+                top: "2px",
+                bottom: "2px",
+                left: "2px",
+                width: "calc(50% - 2px)",
+                borderRadius: "9999px",
+                backgroundColor: "#262626",
+                border: "1px solid rgba(255, 255, 255, 0.08)",
+                transform: view === "grid" ? "translateX(0%)" : "translateX(100%)",
+                transition: "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)",
+                pointerEvents: "none",
+              }}
+            />
+            <Tooltip title="Card grid" arrow placement="top">
               <ButtonBase
-                aria-label="List view"
-                aria-pressed={view === "list"}
-                onClick={() => changeView("list")}
-                sx={{
-                  width: "30px",
-                  height: "26px",
-                  borderRadius: "9999px",
-                  color: view === "list" ? "common.black" : "grey.200",
-                  backgroundColor: view === "list" ? "rgba(255, 255, 255, 0.12)" : "transparent",
-                  transition: "background-color 140ms ease, color 140ms ease",
-                  "&:hover": { color: "common.black" },
-                }}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                  <line x1="8" y1="6" x2="21" y2="6" />
-                  <line x1="8" y1="12" x2="21" y2="12" />
-                  <line x1="8" y1="18" x2="21" y2="18" />
-                  <circle cx="4" cy="6" r="1" fill="currentColor" />
-                  <circle cx="4" cy="12" r="1" fill="currentColor" />
-                  <circle cx="4" cy="18" r="1" fill="currentColor" />
-                </svg>
-              </ButtonBase>
-            </Tooltip>
-
-            <Tooltip title="Grid view" arrow placement="top">
-              <ButtonBase
-                aria-label="Grid view"
+                aria-label="Card grid view"
                 aria-pressed={view === "grid"}
                 onClick={() => changeView("grid")}
                 sx={{
-                  width: "30px",
-                  height: "26px",
+                  position: "relative",
+                  zIndex: 1,
+                  height: "100%",
                   borderRadius: "9999px",
                   color: view === "grid" ? "common.black" : "grey.200",
-                  backgroundColor: view === "grid" ? "rgba(255, 255, 255, 0.12)" : "transparent",
-                  transition: "background-color 140ms ease, color 140ms ease",
+                  transition: "color 140ms ease",
                   "&:hover": { color: "common.black" },
                 }}
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="3" y="3" width="7" height="7" rx="1.5" />
-                  <rect x="14" y="3" width="7" height="7" rx="1.5" />
-                  <rect x="3" y="14" width="7" height="7" rx="1.5" />
-                  <rect x="14" y="14" width="7" height="7" rx="1.5" />
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <rect x="2" y="2" width="4.5" height="4.5" rx="1" />
+                  <rect x="9.5" y="2" width="4.5" height="4.5" rx="1" />
+                  <rect x="2" y="9.5" width="4.5" height="4.5" rx="1" />
+                  <rect x="9.5" y="9.5" width="4.5" height="4.5" rx="1" />
+                </svg>
+              </ButtonBase>
+            </Tooltip>
+            <Tooltip title="Table list" arrow placement="top">
+              <ButtonBase
+                aria-label="Table list view"
+                aria-pressed={view === "list"}
+                onClick={() => changeView("list")}
+                sx={{
+                  position: "relative",
+                  zIndex: 1,
+                  height: "100%",
+                  borderRadius: "9999px",
+                  color: view === "list" ? "common.black" : "grey.200",
+                  transition: "color 140ms ease",
+                  "&:hover": { color: "common.black" },
+                }}
+              >
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <circle cx="2.75" cy="4" r="0.85" fill="currentColor" stroke="none" />
+                  <circle cx="2.75" cy="8" r="0.85" fill="currentColor" stroke="none" />
+                  <circle cx="2.75" cy="12" r="0.85" fill="currentColor" stroke="none" />
+                  <line x1="5.5" y1="4" x2="13.5" y2="4" />
+                  <line x1="5.5" y1="8" x2="13.5" y2="8" />
+                  <line x1="5.5" y1="12" x2="13.5" y2="12" />
                 </svg>
               </ButtonBase>
             </Tooltip>
@@ -1221,8 +1405,16 @@ export default function PoolsDirectory({
           </Box>
         </Box>
       ) : (
-        /* VIEW 2: Portals 4-Column Hairline Card Grid */
-        <Box sx={{ width: "100%", borderTop: "1px solid rgba(255, 255, 255, 0.08)" }}>
+        /* VIEW 2: Portals 4-Column Seamless Hairline Card Grid (matching VaultsDirectory) */
+        <Box
+          sx={{
+            width: "100%",
+            borderTop: "1px solid rgba(255, 255, 255, 0.08)",
+            overflow: "hidden",
+            borderBottomLeftRadius: pageCount > 1 ? 0 : "24px",
+            borderBottomRightRadius: pageCount > 1 ? 0 : "24px",
+          }}
+        >
           {loading && rows.length === 0 ? (
             <Box
               sx={{
@@ -1233,21 +1425,28 @@ export default function PoolsDirectory({
                   md: "repeat(3, minmax(0, 1fr))",
                   lg: "repeat(4, minmax(0, 1fr))",
                 },
-                gap: "1px",
-                backgroundColor: "rgba(255, 255, 255, 0.08)",
-                "& > *": { backgroundColor: "#0F0F0F" },
+                width: "100%",
               }}
             >
               {Array.from({ length: 8 }).map((_, i) => (
-                <Box key={i} sx={{ p: "16px 14px 14px", display: "flex", flexDirection: "column", gap: "14px" }}>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                    <Skeleton variant="circular" width={36} height={36} sx={{ bgcolor: "rgba(255,255,255,0.06)" }} />
+                <Box
+                  key={i}
+                  sx={{
+                    p: "16px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "14px",
+                    boxShadow: "1px 1px 0 0 rgba(255, 255, 255, 0.08)",
+                  }}
+                >
+                  <Box sx={{ display: "flex", alignItems: "center", gap: "11px" }}>
+                    <Skeleton variant="circular" width={40} height={40} sx={{ bgcolor: "rgba(255,255,255,0.06)" }} />
                     <Box sx={{ flex: 1 }}>
                       <Skeleton variant="rounded" width="70%" height={14} sx={{ mb: "6px", bgcolor: "rgba(255,255,255,0.06)" }} />
                       <Skeleton variant="rounded" width="45%" height={11} sx={{ bgcolor: "rgba(255,255,255,0.04)" }} />
                     </Box>
                   </Box>
-                  <Skeleton variant="rounded" width="100%" height={84} sx={{ bgcolor: "rgba(255,255,255,0.04)" }} />
+                  <Skeleton variant="rounded" width="100%" height={124} sx={{ borderRadius: "10px", bgcolor: "rgba(255,255,255,0.04)" }} />
                 </Box>
               ))}
             </Box>
@@ -1267,13 +1466,18 @@ export default function PoolsDirectory({
                   md: "repeat(3, minmax(0, 1fr))",
                   lg: "repeat(4, minmax(0, 1fr))",
                 },
-                gap: "1px",
-                backgroundColor: "rgba(255, 255, 255, 0.08)",
-                "& > *": { backgroundColor: "#0F0F0F" },
+                width: "100%",
               }}
             >
-              {visible.map((p) => (
-                <PoolGridCard key={p.key} pool={p} onClick={() => onOpenPool(p)} />
+              {visible.map((p, idx) => (
+                <PoolGridCard
+                  key={p.key}
+                  pool={p}
+                  rank={safePage * pageSize + idx + 1}
+                  maxApy={maxApy}
+                  totalTvl={totalTvl}
+                  onClick={() => onOpenPool(p)}
+                />
               ))}
             </Box>
           )}
