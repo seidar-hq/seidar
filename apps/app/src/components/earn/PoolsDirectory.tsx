@@ -357,14 +357,15 @@ function PoolGridCard({
 
       {/* 2. Pool title */}
       <Typography
+        className="seidar-display"
         noWrap
         sx={{
           mt: "14px",
           maxWidth: "100%",
-          fontSize: "19px",
+          fontSize: "20px",
           lineHeight: "24px",
-          fontWeight: 600,
-          letterSpacing: "-0.02em",
+          fontWeight: 500,
+          letterSpacing: "-0.03em",
           color: "common.black",
         }}
       >
@@ -1155,9 +1156,37 @@ export default function PoolsDirectory({
 
                       {/* APY */}
                       <Box sx={{ px: "10px", textAlign: "right" }}>
-                        <Typography sx={{ ...TYPE_BODY_S, color: p.apyPct != null ? UP : "grey.200", fontVariantNumeric: "tabular-nums" }}>
-                          {pct(p.apyPct)}
-                        </Typography>
+                        {p.apyPct != null && ((p.rewardsApyPct ?? 0) > 0 || isConcentrated(p)) ? (
+                          <Tooltip
+                            arrow
+                            placement="top"
+                            title={
+                              <Box sx={{ display: "flex", flexDirection: "column", gap: "2px", fontVariantNumeric: "tabular-nums" }}>
+                                {p.feeApyPct != null && <span>Swap fees: {pct(p.feeApyPct)}</span>}
+                                {(p.rewardsApyPct ?? 0) > 0 && <span>Incentive rewards: {pct(p.rewardsApyPct)}</span>}
+                                {isConcentrated(p) && (
+                                  <span style={{ opacity: 0.72 }}>Concentrated pool: applies to active in-range liquidity.</span>
+                                )}
+                              </Box>
+                            }
+                          >
+                            <Typography
+                              component="span"
+                              sx={{
+                                ...TYPE_BODY_S,
+                                color: UP,
+                                fontVariantNumeric: "tabular-nums",
+                                borderBottom: "1px dotted rgba(55, 174, 127, 0.45)",
+                              }}
+                            >
+                              {pct(p.apyPct)}
+                            </Typography>
+                          </Tooltip>
+                        ) : (
+                          <Typography sx={{ ...TYPE_BODY_S, color: p.apyPct != null ? UP : "grey.200", fontVariantNumeric: "tabular-nums" }}>
+                            {pct(p.apyPct)}
+                          </Typography>
+                        )}
                       </Box>
 
                       {/* TVL */}

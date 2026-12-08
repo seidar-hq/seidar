@@ -1,32 +1,44 @@
 // Swap activity for the venues that publish no stats (Soroswap, Phoenix,
-// Sushi): one venue-wide getEvents scan per venue over everything the RPC
-// still keeps (~7 days), then incremental scans every few minutes. Per pool:
-// swap count and USD volume (input side x live price) over the last 7 days,
-// from which the pool board derives a fee APY:
+// Sushi, Comet, Curve): one venue-wide getEvents scan per venue over
+// everything the RPC still keeps (~7 days), then incremental scans every few
+// minutes. Per pool: swap count and USD volume (priced leg x live price) over
+// the last 7 days, from which the pool board derives a fee APY:
 //   fee APY = (7d volume / 7) x fee x 365 / TVL.
 // Aqua publishes its own stats (dex.ts) and isn't scanned here.
 //
-// Event shapes (verified on mainnet 2026-10-18):
+// Event shapes (verified on mainnet):
 //   Soroswap pair: topics [String "SoroswapPair", Symbol "swap"],
 //                  data { amount_0_in, amount_1_in, amount_0_out, amount_1_out, to }
 //   Phoenix pool:  one event per field, topics [String "swap", String field]
 //                  (sender, sell_token, offer_amount, buy_token, return_amount…)
 //   Sushi V3 pool: topics [Symbol "swap"], data { amount0, amount1 } signed
 //                  from the pool's view (positive = paid in)
+//   Comet pool:    topics [Symbol "POOL", Symbol "swap"],
+//                  data { caller, token_in, token_out, token_amount_in, token_amount_out }
+//   Curve pool:    topics [Symbol "exchange", Address sender, U32 sold_id, U32 bought_id],
+//                  data { tokens_sold, tokens_bought, fee, admin_fee_cut, receiver, ... }
 
 import { withRpc } from "./rpc.js";
 import { pricesByContract } from "./contract-price.js";
 
-export type Venue = "soroswap" | "phoenix" | "sushi";
+export type Venue = "soroswap" | "phoenix" | "sushi" | "comet" | "curve";
 const WINDOW_MS = 7 * 24 * 3600_000;
 const RESCAN_MS = 5 * 60_000;
 
-type Swap = { at: number; pool: string; token: string; amount: bigint };
-const swaps: Record<Venue, Swap[]> = { soroswap: [], phoenix: [], sushi: [] };
-const cursorLedger: Record<Venue, number> = { soroswap: 0, phoenix: 0, sushi: 0 };
-const lastScan: Record<Venue, number> = { soroswap: 0, phoenix: 0, sushi: 0 };
-const scanning: Partial<Record<Venue, Promise<void>>> = {};
-/** Pool -> its tokens in pool order (from the board), for Soroswap / Sushi. */
+type Swap = {
+  at: number;
+  pool: string;
+  token: string;
+  amount: bigint;
+  tokenOut?: string;
+  amountOut?: bigint;
+};
+const swaps: Record<Venue, Swap[]> = { soroswap: [], phoenix: [], sushi: [], comet: [], curve: [] };
+const cursorLedger: Record<Venue, number> = { soroswap: 0, phoenix: 0, sushi: 0, comet: 0, curve: 0 };
+const lastScan: Record<Venue, number> = { soroswap: 0, phoenix: 0, sushi: 0, comet: 0, curve: 0 };
+const scanning: Partial<Record<Venue, { promise: Promise<void>; at: number }>> = {};
+const SCAN_MAX_MS = 45_000;
+/** Pool -> its tokens in pool order (from the board), for Soroswap / Sushi / Comet / Curve. */
 const poolTokens = new Map<string, string[]>();
 
 export function registerPools(rows: { address: string; assets: { contract: string }[] }[]) {
@@ -38,7 +50,15 @@ async function scan(venue: Venue): Promise<void> {
   const str = (s: string) => sdk.xdr.ScVal.scvString(s).toXDR("base64");
   const sym = (s: string) => sdk.xdr.ScVal.scvSymbol(s).toXDR("base64");
   const topics =
-    venue === "soroswap" ? [[str("SoroswapPair"), sym("swap")]] : venue === "phoenix" ? [[str("swap"), "*"]] : [[sym("swap")]];
+    venue === "soroswap"
+      ? [[str("SoroswapPair"), sym("swap")]]
+      : venue === "phoenix"
+        ? [[str("swap"), "*"]]
+        : venue === "comet"
+          ? [[sym("POOL"), sym("swap")]]
+          : venue === "curve"
+            ? [[sym("exchange"), "*", "*", "*"]]
+            : [[sym("swap")]];
   const native = (v: import("@stellar/stellar-sdk").xdr.ScVal): unknown => {
     try {
       return sdk.scValToNative(v);
@@ -77,15 +97,73 @@ async function scan(venue: Venue): Promise<void> {
           if (!toks || !d) continue;
           for (const k of [0, 1]) {
             const amt = BigInt(String(d[`amount_${k}_in`] ?? 0));
-            if (amt > 0n) fresh.push({ at, pool, token: toks[k], amount: amt });
+            const outAmt = BigInt(String(d[`amount_${1 - k}_out`] ?? 0));
+            if (amt > 0n) {
+              fresh.push({
+                at,
+                pool,
+                token: toks[k],
+                amount: amt,
+                ...(outAmt > 0n && toks[1 - k] ? { tokenOut: toks[1 - k], amountOut: outAmt } : {}),
+              });
+            }
           }
         } else if (venue === "sushi") {
           const toks = poolTokens.get(pool);
           const d = data as Record<string, unknown> | null;
           if (!toks || !d || d.amount0 == null) continue; // other contracts' "swap" events
-          for (const k of [0, 1]) {
-            const amt = BigInt(String(d[`amount${k}`] ?? 0));
-            if (amt > 0n) fresh.push({ at, pool, token: toks[k], amount: amt });
+          const a0 = BigInt(String(d.amount0 ?? 0));
+          const a1 = BigInt(String(d.amount1 ?? 0));
+          if (a0 > 0n) {
+            fresh.push({
+              at,
+              pool,
+              token: toks[0],
+              amount: a0,
+              ...(a1 < 0n && toks[1] ? { tokenOut: toks[1], amountOut: -a1 } : {}),
+            });
+          } else if (a1 > 0n) {
+            fresh.push({
+              at,
+              pool,
+              token: toks[1],
+              amount: a1,
+              ...(a0 < 0n && toks[0] ? { tokenOut: toks[0], amountOut: -a0 } : {}),
+            });
+          }
+        } else if (venue === "comet") {
+          if (!poolTokens.has(pool)) continue;
+          const d = data as Record<string, unknown> | null;
+          if (!d || typeof d.token_in !== "string" || d.token_amount_in == null) continue;
+          const amtIn = BigInt(String(d.token_amount_in ?? 0));
+          const amtOut = d.token_amount_out != null ? BigInt(String(d.token_amount_out)) : 0n;
+          if (amtIn > 0n) {
+            fresh.push({
+              at,
+              pool,
+              token: d.token_in,
+              amount: amtIn,
+              ...(typeof d.token_out === "string" && amtOut > 0n ? { tokenOut: d.token_out, amountOut: amtOut } : {}),
+            });
+          }
+        } else if (venue === "curve") {
+          const toks = poolTokens.get(pool);
+          const d = data as Record<string, unknown> | null;
+          if (!toks || !d || d.tokens_sold == null) continue;
+          const soldIdx = Number(native(ev.topic[2]));
+          const boughtIdx = Number(native(ev.topic[3]));
+          const tokIn = Number.isInteger(soldIdx) ? toks[soldIdx] : undefined;
+          const tokOut = Number.isInteger(boughtIdx) ? toks[boughtIdx] : undefined;
+          const amtIn = BigInt(String(d.tokens_sold ?? 0));
+          const amtOut = d.tokens_bought != null ? BigInt(String(d.tokens_bought)) : 0n;
+          if (tokIn && amtIn > 0n) {
+            fresh.push({
+              at,
+              pool,
+              token: tokIn,
+              amount: amtIn,
+              ...(tokOut && amtOut > 0n ? { tokenOut: tokOut, amountOut: amtOut } : {}),
+            });
           }
         } else {
           const field = native(ev.topic[1]);
@@ -105,8 +183,16 @@ async function scan(venue: Venue): Promise<void> {
     cursorLedger[venue] = latest;
   });
   for (const { at, pool, f } of phx.values()) {
-    if (typeof f.sell_token === "string" && f.offer_amount != null)
-      fresh.push({ at, pool, token: f.sell_token, amount: BigInt(String(f.offer_amount)) });
+    if (typeof f.sell_token === "string" && f.offer_amount != null) {
+      const amtOut = f.return_amount != null ? BigInt(String(f.return_amount)) : 0n;
+      fresh.push({
+        at,
+        pool,
+        token: f.sell_token,
+        amount: BigInt(String(f.offer_amount)),
+        ...(typeof f.buy_token === "string" && amtOut > 0n ? { tokenOut: f.buy_token, amountOut: amtOut } : {}),
+      });
+    }
   }
   const cutoff = Date.now() - WINDOW_MS;
   swaps[venue] = [...swaps[venue], ...fresh].filter((s) => s.at >= cutoff);
@@ -115,34 +201,45 @@ async function scan(venue: Venue): Promise<void> {
 
 /** Kick a (re)scan when due; never blocks a caller. */
 export function refreshActivity(venue: Venue) {
-  if (scanning[venue] || Date.now() - lastScan[venue] < RESCAN_MS) return;
-  scanning[venue] = scan(venue)
+  const now = Date.now();
+  const cur = scanning[venue];
+  if ((cur && now - cur.at < SCAN_MAX_MS) || now - lastScan[venue] < RESCAN_MS) return;
+  const promise = scan(venue)
     .catch((e) => console.error(`[dex-activity] ${venue}:`, e instanceof Error ? e.message : e))
     .finally(() => {
-      delete scanning[venue];
+      if (scanning[venue]?.promise === promise) delete scanning[venue];
     });
+  scanning[venue] = { promise, at: now };
 }
 
 export type PoolActivity = { trades7d: number; volume24hUsd: number | null; volume7dUsd: number | null };
 
 // Pricing the swap list is the slow part: keep the result until the next scan (or 5 min).
 const activityMemo: Partial<Record<Venue, { scanAt: number; at: number; value: Map<string, PoolActivity> }>> = {};
-const activityInflight: Partial<Record<Venue, Promise<Map<string, PoolActivity>>>> = {};
+const activityInflight: Partial<Record<Venue, { promise: Promise<Map<string, PoolActivity>>; at: number }>> = {};
 
 /** 7-day trades + 24h / 7d USD volume per pool (null volume = an unpriced input). */
 export async function venueActivity(venue: Venue): Promise<{ ready: boolean; byPool: Map<string, PoolActivity> }> {
   if (!lastScan[venue]) return { ready: false, byPool: new Map() };
+  const now = Date.now();
   const memo = activityMemo[venue];
-  if (memo && memo.scanAt === lastScan[venue] && Date.now() - memo.at < 5 * 60_000) return { ready: true, byPool: memo.value };
+  if (memo && memo.scanAt === lastScan[venue] && now - memo.at < 5 * 60_000) return { ready: true, byPool: memo.value };
   // A stale memo still answers instantly while the new one is computed.
-  const job = (activityInflight[venue] ??= computeActivity(venue)
-    .then((value) => {
-      activityMemo[venue] = { scanAt: lastScan[venue], at: Date.now(), value };
-      return value;
-    })
-    .finally(() => {
-      delete activityInflight[venue];
-    }));
+  const existing = activityInflight[venue];
+  let job: Promise<Map<string, PoolActivity>>;
+  if (existing && now - existing.at < SCAN_MAX_MS) {
+    job = existing.promise;
+  } else {
+    job = computeActivity(venue)
+      .then((value) => {
+        activityMemo[venue] = { scanAt: lastScan[venue], at: Date.now(), value };
+        return value;
+      })
+      .finally(() => {
+        if (activityInflight[venue]?.promise === job) delete activityInflight[venue];
+      });
+    activityInflight[venue] = { promise: job, at: now };
+  }
   if (memo) return { ready: true, byPool: memo.value };
   return { ready: true, byPool: await job };
 }
@@ -151,15 +248,21 @@ async function computeActivity(venue: Venue): Promise<Map<string, PoolActivity>>
   const dayCutoff = Date.now() - 24 * 3600_000;
   const list = swaps[venue];
   const byPool = new Map<string, PoolActivity>();
-  const { prices } = await pricesByContract([...new Set(list.map((s) => s.token))]).catch(() => ({ prices: {} as Record<string, number | null> }));
+  const allTokens = [...new Set(list.flatMap((s) => (s.tokenOut ? [s.token, s.tokenOut] : [s.token])))];
+  const { prices } = await pricesByContract(allTokens).catch(() => ({ prices: {} as Record<string, number | null> }));
   const { tokenMetas } = await import("./token-meta.js");
-  const metas = await tokenMetas([...new Set(list.map((s) => s.token))]);
+  const metas = await tokenMetas(allTokens);
+  const legUsd = (tok: string | undefined, amt: bigint | undefined): number | null => {
+    if (!tok || amt == null || amt <= 0n) return null;
+    const px = prices[tok];
+    if (px == null || !(px > 0)) return null;
+    const dec = metas[tok]?.decimals ?? 7;
+    return (Number(amt) / 10 ** dec) * px;
+  };
   for (const s of list) {
     const a = byPool.get(s.pool) ?? { trades7d: 0, volume24hUsd: 0, volume7dUsd: 0 };
     a.trades7d += 1;
-    const px = prices[s.token];
-    const dec = metas[s.token]?.decimals ?? 7;
-    const usd = px != null && px > 0 ? (Number(s.amount) / 10 ** dec) * px : null;
+    const usd = legUsd(s.token, s.amount) ?? legUsd(s.tokenOut, s.amountOut);
     if (a.volume7dUsd != null) a.volume7dUsd = usd != null ? a.volume7dUsd + usd : null;
     if (s.at >= dayCutoff && a.volume24hUsd != null) a.volume24hUsd = usd != null ? a.volume24hUsd + usd : null;
     byPool.set(s.pool, a);

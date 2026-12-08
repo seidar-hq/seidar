@@ -438,9 +438,15 @@ export async function getDexPools(protocol: DexProtocol): Promise<{
   } | null;
   if (!v) return { rows: [], totals: null, sources: {}, updatedAt: Date.now(), cached: out.cached, stale: true };
   if (protocol === "aqua") return { ...v, cached: out.cached, stale: out.stale || undefined };
-  // Soroswap / Phoenix / Sushi publish no stats: 7-day trades, volume and a
-  // fee APY from their own swap events (dex-activity.ts).
-  const hasSwapScan = protocol === "soroswap" || protocol === "phoenix" || protocol === "sushi";
+  // Soroswap / Phoenix / Sushi / Comet / Curve publish no combined board stats:
+  // 7-day trades, 24h/7d volume, and a volume-derived fee APY from their own
+  // on-chain swap events (dex-activity.ts).
+  const hasSwapScan =
+    protocol === "soroswap" ||
+    protocol === "phoenix" ||
+    protocol === "sushi" ||
+    protocol === "comet" ||
+    protocol === "curve";
   if (hasSwapScan) {
     registerPools(v.rows);
     refreshActivity(protocol);
@@ -471,23 +477,28 @@ export async function getDexPools(protocol: DexProtocol): Promise<{
     hasSwapScan ? venueActivity(protocol) : Promise.resolve({ ready: false, byPool: new Map() }),
     realisedFor().catch(none),
   ]);
+  // Guard volume-derived APY against drained dust pools (e.g. $0.0008 TVL dividing $2 of 7d volume -> 55,000% APY).
+  const MIN_ESTIMATE_TVL_USD = 250;
   const rows = v.rows.map((r) => {
     const a = act.ready ? (act.byPool.get(r.address) ?? { trades7d: 0, volume24hUsd: 0, volume7dUsd: 0 }) : null;
     const real = realised.get(r.address);
+    const lpFeeFactor = protocol === "curve" ? 0.5 : 1; // Curve StableSwap-NG routes 50% of swap fee to admin
     const estimate =
-      a && a.volume7dUsd != null && r.feeBps != null && r.tvlUsd != null && r.tvlUsd > 0
-        ? (((a.volume7dUsd / 7) * (r.feeBps / 10_000) * 365) / r.tvlUsd) * 100
+      a && a.volume7dUsd != null && r.feeBps != null && r.tvlUsd != null && r.tvlUsd >= MIN_ESTIMATE_TVL_USD
+        ? (((a.volume7dUsd / 7) * ((r.feeBps * lpFeeFactor) / 10_000) * 365) / r.tvlUsd) * 100
         : null;
-    const apy = real ? real.apyPct : estimate;
+    const fallbackApy = r.apyPct != null && Number.isFinite(r.apyPct) ? r.apyPct : null;
+    const apy = real ? real.apyPct : estimate != null ? estimate : fallbackApy;
+    const vol24 = a ? a.volume24hUsd : r.volume24hUsd ?? null;
     return {
       ...r,
-      ...(a ? { trades7d: a.trades7d, volume24hUsd: a.volume24hUsd, volume7dUsd: a.volume7dUsd } : {}),
+      ...(a ? { trades7d: a.trades7d, volume24hUsd: vol24, volume7dUsd: a.volume7dUsd } : vol24 != null ? { volume24hUsd: vol24 } : {}),
       apyPct: apy,
       feeApyPct: apy,
       rewardsApyPct: null,
       apySource: real ? ("realised" as const) : estimate != null ? ("volume" as const) : null,
       ...(real ? { apyWindowDays: Math.round(real.spanDays * 10) / 10 } : {}),
-      ...(!a && !real ? { activityPending: true } : {}),
+      ...(!a && !real && vol24 == null && apy == null ? { activityPending: true } : {}),
     };
   });
   return { ...v, rows, cached: out.cached, stale: out.stale || undefined };

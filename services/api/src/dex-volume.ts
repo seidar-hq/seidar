@@ -5,7 +5,7 @@ import { withCache } from "@seidar/cache";
 import { getDexPools, type DexProtocol } from "./dex.js";
 
 const SAC_CACHE = new Map<string, string>();
-const AMM_OTHER: DexProtocol[] = ["phoenix", "soroswap", "sushi"];
+const AMM_OTHER: DexProtocol[] = ["phoenix", "soroswap", "sushi", "comet", "curve"];
 
 /** Deterministic mainnet contract address (SAC) for a classic Stellar asset or native XLM. */
 export async function assetSacContract(code: string, issuer: string | null): Promise<string | null> {

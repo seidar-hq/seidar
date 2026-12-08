@@ -80,6 +80,13 @@ body {
   font-family: "Seidar Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
 }
 
+.seidar-display {
+  font-family: "Seidar Display", "Seidar Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  font-feature-settings: "ss01" on, "lnum" on, "tnum" on;
+}
+
 * {
   box-sizing: border-box;
   padding: 0;

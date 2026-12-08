@@ -168,6 +168,49 @@ async function rpcTrades(pool: string, tokens: string[], limit: number): Promise
       continue;
     }
     flushPhx();
+    // Comet: topics [Symbol "POOL", Symbol "swap"], data { caller, token_in, token_out, token_amount_in, token_amount_out }.
+    if (t0 === "POOL" && t1 === "swap" && data && typeof data === "object" && !Array.isArray(data)) {
+      const d = data as Record<string, unknown>;
+      const legs: { code: string; amount: number }[] = [];
+      if (typeof d.token_in === "string" && d.token_amount_in != null) {
+        legs.push({ code: code(d.token_in), amount: -human(d.token_in, d.token_amount_in) });
+      }
+      if (typeof d.token_out === "string" && d.token_amount_out != null) {
+        legs.push({ code: code(d.token_out), amount: human(d.token_out, d.token_amount_out) });
+      }
+      out.push({
+        type: "swap",
+        time,
+        account: typeof d.caller === "string" ? d.caller : null,
+        tx: ev.txHash ?? null,
+        legs,
+        signed: true,
+      });
+      continue;
+    }
+    // Curve StableSwap-NG: topics [Symbol "exchange", Address sender, U32 sold_id, U32 bought_id],
+    // data { tokens_sold, tokens_bought, receiver, ... }.
+    if (t0 === "exchange" && data && typeof data === "object" && !Array.isArray(data)) {
+      const d = data as Record<string, unknown>;
+      const soldIdx = Number(topics[2]);
+      const boughtIdx = Number(topics[3]);
+      const legs: { code: string; amount: number }[] = [];
+      if (Number.isInteger(soldIdx) && tokens[soldIdx] && d.tokens_sold != null) {
+        legs.push({ code: code(tokens[soldIdx]), amount: -human(tokens[soldIdx], d.tokens_sold) });
+      }
+      if (Number.isInteger(boughtIdx) && tokens[boughtIdx] && d.tokens_bought != null) {
+        legs.push({ code: code(tokens[boughtIdx]), amount: human(tokens[boughtIdx], d.tokens_bought) });
+      }
+      out.push({
+        type: "swap",
+        time,
+        account: typeof topics[1] === "string" ? topics[1] : typeof d.receiver === "string" ? d.receiver : null,
+        tx: ev.txHash ?? null,
+        legs,
+        signed: true,
+      });
+      continue;
+    }
     // Anything else (Sushi V3 …): a named action with amount0 / amount1.
     const names = topics.filter((x): x is string => typeof x === "string").map((x) => x.toLowerCase());
     const type = names.find((x) => ["swap", "mint", "burn", "collect", "deposit", "withdraw"].includes(x));

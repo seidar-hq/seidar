@@ -516,14 +516,15 @@ function VaultGridCard({
 
       {/* 2. Vault title */}
       <Typography
+        className="seidar-display"
         noWrap
         sx={{
           mt: "14px",
           maxWidth: "100%",
-          fontSize: "19px",
+          fontSize: "20px",
           lineHeight: "24px",
-          fontWeight: 600,
-          letterSpacing: "-0.02em",
+          fontWeight: 500,
+          letterSpacing: "-0.03em",
           color: "common.black",
         }}
       >

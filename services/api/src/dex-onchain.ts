@@ -236,9 +236,46 @@ export async function fetchSushi(): Promise<{ rows: DexPoolRow[]; totals: null }
 
 // ---------- Curve Stellar (StableSwap factory) ----------
 
+type CurvePriceRow = {
+  address?: string;
+  tvl_usd?: number | null;
+  trading_volume_24h?: number | null;
+  base_daily_apr?: number | null;
+  base_weekly_apr?: number | null;
+};
+
+async function fetchCurvePricesApi(): Promise<Map<string, CurvePriceRow>> {
+  const map = new Map<string, CurvePriceRow>();
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 6000);
+    try {
+      const r = await fetch("https://prices.curve.finance/v1/chains/stellar", {
+        signal: ctrl.signal,
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      });
+      if (!r.ok) return map;
+      const d = (await r.json()) as { data?: CurvePriceRow[] };
+      for (const item of d.data ?? []) {
+        if (typeof item.address === "string") map.set(item.address, item);
+      }
+    } finally {
+      clearTimeout(t);
+    }
+  } catch {
+    /* on-chain RPC + swap scan stand on their own */
+  }
+  return map;
+}
+
 export async function fetchCurve(): Promise<{ rows: DexPoolRow[]; totals: null }> {
   const sdk = await import("@stellar/stellar-sdk");
-  const count = Number(await sorobanView(CURVE_FACTORY, "pool_count"));
+  const [countRaw, curveApi] = await Promise.all([
+    sorobanView(CURVE_FACTORY, "pool_count"),
+    fetchCurvePricesApi(),
+  ]);
+  const count = Number(countRaw);
   if (!Number.isInteger(count) || count < 0) throw new Error("curve pool_count unreadable");
   const idxs = Array.from({ length: count }, (_, i) => i);
   const parsed = (
@@ -267,7 +304,28 @@ export async function fetchCurve(): Promise<{ rows: DexPoolRow[]; totals: null }
       }
     })
   ).filter((x): x is NonNullable<typeof x> => x != null);
-  return { rows: await rowsFrom("curve", parsed), totals: null };
+  const rows = await rowsFrom("curve", parsed);
+  for (const row of rows) {
+    const api = curveApi.get(row.address);
+    if (!api) continue;
+    if (row.tvlUsd == null && typeof api.tvl_usd === "number" && Number.isFinite(api.tvl_usd) && api.tvl_usd >= 0) {
+      row.tvlUsd = api.tvl_usd;
+    }
+    if (typeof api.trading_volume_24h === "number" && Number.isFinite(api.trading_volume_24h) && api.trading_volume_24h >= 0) {
+      row.volume24hUsd = api.trading_volume_24h;
+    }
+    const apiApr =
+      typeof api.base_weekly_apr === "number" && Number.isFinite(api.base_weekly_apr)
+        ? api.base_weekly_apr
+        : typeof api.base_daily_apr === "number" && Number.isFinite(api.base_daily_apr)
+          ? api.base_daily_apr
+          : null;
+    if (apiApr != null && apiApr >= 0) {
+      row.apyPct = apiApr;
+      row.feeApyPct = apiApr;
+    }
+  }
+  return { rows, totals: null };
 }
 
 // ---------- Comet DEX (Weighted pools) ----------
