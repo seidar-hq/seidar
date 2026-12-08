@@ -15,6 +15,7 @@ import { formatAmount, formatUsd } from "@/lib/format";
 import { usePortfolio, type SupplyRow } from "@/portfolio/usePortfolio";
 import { useWallet, walletLabel } from "@/wallet/WalletContext";
 import { RowAction } from "./EarnUI";
+import { buildApyHistogram } from "./apyHistogram";
 import { compactUsd, pct } from "./lendData";
 import {
   POOL_VENUES,
@@ -340,7 +341,7 @@ function TrackedPoolTvlTile({
   );
 }
 
-/** Portals-style Weighted APY tile for liquidity pools. */
+/** Portals-style Weighted APY tile for liquidity pools: non-empty log-spaced buckets, weighted avg dashed marker, and min/max footer. */
 function WeightedPoolApyTile({
   rows,
   weightedApy,
@@ -356,44 +357,10 @@ function WeightedPoolApyTile({
     const valid = rows
       .filter((r) => (r.tvlUsd ?? 0) >= 1_000 && r.apyPct != null && Number.isFinite(r.apyPct) && r.apyPct >= 0 && r.apyPct <= 300)
       .map((r) => r.apyPct as number);
-    const BAR_COUNT = 12;
-    if (!valid.length) {
-      return {
-        buckets: Array.from({ length: BAR_COUNT }, (_, i) => ({
-          min: i * 5,
-          max: (i + 1) * 5,
-          count: 0,
-          heightPct: 14,
-        })),
-        minApy: null as number | null,
-        maxApy: null as number | null,
-        markerPct: null as number | null,
-      };
-    }
-    const lo = Math.min(...valid);
-    const hi = Math.max(...valid);
-    const span = Math.max(hi - lo, 2);
-    const step = span / BAR_COUNT;
-    const counts = Array.from({ length: BAR_COUNT }, () => 0);
-    for (const v of valid) {
-      const idx = Math.min(BAR_COUNT - 1, Math.max(0, Math.floor((v - lo) / step)));
-      counts[idx] += 1;
-    }
-    const maxCount = Math.max(1, ...counts);
-    const list = counts.map((count, i) => ({
-      min: lo + i * step,
-      max: lo + (i + 1) * step,
-      count,
-      heightPct: count > 0 ? Math.max(22, Math.round((count / maxCount) * 100)) : 10,
-    }));
-    const avgRatio =
-      weightedApy != null && Number.isFinite(weightedApy)
-        ? Math.max(4, Math.min(96, ((weightedApy - lo) / span) * 100))
-        : null;
-    return { buckets: list, minApy: lo, maxApy: hi, markerPct: avgRatio };
+    return buildApyHistogram(valid, weightedApy, 12);
   }, [rows, weightedApy]);
 
-  const hovered = activeBar != null ? buckets[activeBar] : null;
+  const hovered = activeBar != null && buckets[activeBar] ? buckets[activeBar] : null;
 
   return (
     <Box
@@ -413,18 +380,22 @@ function WeightedPoolApyTile({
       <Box sx={{ display: "flex", flexDirection: "column", gap: "5px" }}>
         <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
           <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
-            {hovered ? `${hovered.min.toFixed(1)}–${hovered.max.toFixed(1)}% APY` : "Weighted APY"}
+            {hovered ? `${hovered.count} ${hovered.count === 1 ? "pool" : "pools"}` : "Weighted APY"}
           </Typography>
           {!hovered && (
-            <Tooltip title="TVL-weighted average APY across tracked liquidity pools with a live rate." arrow placement="top">
+            <Tooltip
+              title="TVL-weighted average APY across tracked liquidity pools ($1K+ TVL). Dashed line marks where the weighted average sits across the APY range."
+              arrow
+              placement="top"
+            >
               <InfoOutlinedIcon sx={{ fontSize: "13px", color: "rgba(255,255,255,0.4)", cursor: "help" }} />
             </Tooltip>
           )}
         </Box>
-        <Typography sx={{ ...TYPE_TITLE_XS, fontSize: "26px", fontWeight: 600, color: "common.black" }}>
+        <Typography sx={{ ...TYPE_TITLE_XS, fontSize: "26px", fontWeight: 600, color: "common.black", whiteSpace: "nowrap" }}>
           <Shimmer on={loading} width="5rem" height="1.65rem">
             {hovered
-              ? `${hovered.count} pool${hovered.count === 1 ? "" : "s"}`
+              ? hovered.label
               : weightedApy != null
                 ? `${weightedApy.toFixed(2)}%`
                 : "—"}
@@ -476,25 +447,22 @@ function WeightedPoolApyTile({
             }}
           >
             {buckets.map((b, i) => {
-              const isHovering = activeBar !== null;
+              const isHovering = hovered !== null;
               const isActive = activeBar === i;
-              const hasData = b.count > 0;
-              const barColor = hasData ? DELTA_UP : "rgba(55, 174, 127, 0.32)";
               return (
                 <Box
                   key={i}
                   onMouseEnter={() => setActiveBar(i)}
-                  sx={{ height: "100%", display: "flex", alignItems: "flex-end", cursor: "pointer" }}
+                  sx={{ height: "100%", display: "flex", alignItems: "flex-end", justifyContent: "center", cursor: "pointer" }}
                 >
                   <Box
                     sx={{
                       width: "100%",
+                      maxWidth: "22px",
                       height: `${b.heightPct}%`,
                       minHeight: "7px",
                       borderRadius: "9999px",
-                      backgroundImage: hasData
-                        ? `linear-gradient(to bottom, ${barColor} 0%, color-mix(in srgb, ${barColor} 58%, transparent) 65%, color-mix(in srgb, ${barColor} 18%, transparent) 100%)`
-                        : `linear-gradient(to bottom, ${barColor} 0%, rgba(55, 174, 127, 0.14) 100%)`,
+                      backgroundImage: `linear-gradient(to bottom, ${DELTA_UP} 0%, color-mix(in srgb, ${DELTA_UP} 58%, transparent) 65%, color-mix(in srgb, ${DELTA_UP} 18%, transparent) 100%)`,
                       opacity: isHovering && !isActive ? 0.35 : 1,
                       filter: isHovering && !isActive ? "grayscale(0.65)" : "none",
                       transition: "opacity 150ms ease-out, filter 150ms ease-out, height 220ms ease",
