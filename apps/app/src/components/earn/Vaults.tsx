@@ -253,10 +253,12 @@ function VaultsSummaryLine({
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-function fmtPointTime(t: number): string {
+function fmtPointTime(t: number, withTime = false): string {
   const d = new Date(t);
   if (Number.isNaN(d.getTime())) return "";
-  return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+  const day = `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+  if (!withTime) return day;
+  return `${day}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
 }
 
 /** Portals-style Tracked TVL tile: headline TVL + live 24h percentage badge + tall smooth area chart. */
@@ -290,25 +292,34 @@ function TrackedTvlTile({
   const { points, changePct, changeLabel } = useMemo(() => {
     // 1. Prefer true on-chain aggregate vault_snapshots from /api/vaults when >= 2 points exist.
     if (tvlHistory.length >= 2) {
-      const pts = tvlHistory.map((p) => ({ label: fmtPointTime(p.t), value: p.v }));
-      let pct = tvlChange1dPct;
-      if (pct == null && pts[0].value > 0) {
-        pct = ((pts[pts.length - 1].value - pts[0].value) / pts[0].value) * 100;
+      const sorted = [...tvlHistory].sort((a, b) => a.t - b.t);
+      const pts = sorted.map((p, i) => ({
+        t: p.t,
+        label: i === sorted.length - 1 ? "Now" : fmtPointTime(p.t, true),
+        value: p.v,
+      }));
+      if (tvlChange1dPct != null && Number.isFinite(tvlChange1dPct)) {
+        return { points: pts, changePct: tvlChange1dPct, changeLabel: "today" };
       }
-      return { points: pts, changePct: pct, changeLabel: "today" };
+      const periodPct = pts[0].value > 0 ? ((pts[pts.length - 1].value - pts[0].value) / pts[0].value) * 100 : null;
+      return { points: pts, changePct: periodPct, changeLabel: "7d" };
     }
 
     // 2. Fallback: live 7-day mark-to-market TVL trajectory from each vault's live asset sparkline + 24h change.
     const active = rows.filter((r) => r.tvlUsd > 0);
     if (!active.length || totalTvl <= 0) {
-      return { points: [] as { label: string; value: number }[], changePct: null as number | null, changeLabel: "today" };
+      return {
+        points: [] as { t: number; label: string; value: number }[],
+        changePct: null as number | null,
+        changeLabel: "today",
+      };
     }
 
     let maxSparkLen = 0;
     for (const r of active) {
       const baseCode = r.assetCode.split("/")[0]?.toUpperCase() ?? "";
       const m = assetByCode.get(baseCode);
-      if (m && m.spark.length > maxSparkLen) maxSparkLen = m.spark.length;
+      if (m && m.spark.length > maxSparkLen) maxSparkLen = Math.min(8, m.spark.length);
     }
 
     // Live TVL-weighted 24h change from underlying asset prices.
@@ -327,32 +338,34 @@ function TrackedTvlTile({
 
     if (maxSparkLen >= 2) {
       const now = Date.now();
-      const out: { label: string; value: number }[] = [];
+      const out: { t: number; label: string; value: number }[] = [];
       for (let i = 0; i < maxSparkLen; i++) {
         let sum = 0;
         for (const r of active) {
           const baseCode = r.assetCode.split("/")[0]?.toUpperCase() ?? "";
           const m = assetByCode.get(baseCode);
           if (m && m.spark.length >= 2) {
-            const idx = Math.min(m.spark.length - 1, Math.round((i / (maxSparkLen - 1)) * (m.spark.length - 1)));
-            const last = m.spark[m.spark.length - 1];
-            const ratio = last > 0 ? m.spark[idx] / last : 1;
+            const sp = m.spark.slice(-maxSparkLen);
+            const idx = Math.min(sp.length - 1, Math.round((i / (maxSparkLen - 1)) * (sp.length - 1)));
+            const last = sp[sp.length - 1];
+            const ratio = last > 0 ? sp[idx] / last : 1;
             sum += r.tvlUsd * ratio;
           } else {
             sum += r.tvlUsd;
           }
         }
         const dayTs = now - (maxSparkLen - 1 - i) * 86400_000;
-        out.push({ label: i === maxSparkLen - 1 ? "Today" : fmtPointTime(dayTs), value: sum });
+        out.push({ t: dayTs, label: i === maxSparkLen - 1 ? "Today" : fmtPointTime(dayTs), value: sum });
       }
       return { points: out, changePct: fallbackPct, changeLabel: "today" };
     }
 
     // 3. Final fallback while market assets load: flat current live TVL.
+    const now = Date.now();
     return {
       points: [
-        { label: "Earlier", value: totalTvl },
-        { label: "Today", value: totalTvl },
+        { t: now - 86400_000, label: "Earlier", value: totalTvl },
+        { t: now, label: "Today", value: totalTvl },
       ],
       changePct: fallbackPct,
       changeLabel: "today",
@@ -378,8 +391,16 @@ function TrackedTvlTile({
   const yOf = (val: number) => bottomY - Math.max(0, Math.min(1, (val - yLow) / denom)) * plotH;
   const baselineY = yOf(startValue);
 
+  const minT = points.length ? points[0].t : 0;
+  const maxT = points.length ? points[points.length - 1].t : 0;
+  const spanT = maxT - minT;
   const coords = points.map((p, i) => {
-    const x = points.length <= 1 ? W : (i / (points.length - 1)) * W;
+    const x =
+      points.length <= 1
+        ? W
+        : spanT > 0
+          ? ((p.t - minT) / spanT) * W
+          : (i / (points.length - 1)) * W;
     return { x, y: yOf(p.value), ...p };
   });
 
@@ -497,8 +518,17 @@ function TrackedTvlTile({
             style={{ display: "block" }}
             onMouseMove={(e) => {
               const rect = e.currentTarget.getBoundingClientRect();
-              const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-              setHoverIdx(Math.round(ratio * (coords.length - 1)));
+              const hoverX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * W;
+              let bestIdx = 0;
+              let bestDist = Infinity;
+              for (let i = 0; i < coords.length; i++) {
+                const dist = Math.abs(coords[i].x - hoverX);
+                if (dist < bestDist) {
+                  bestDist = dist;
+                  bestIdx = i;
+                }
+              }
+              setHoverIdx(bestIdx);
             }}
           >
             <defs>

@@ -10,7 +10,7 @@
 import { baseToTokens, type VaultRow } from "@seidar/vaults";
 import { cacheGet, cacheSet, withCache, KEYS } from "@seidar/cache";
 import { UPSHIFT_VAULTS } from "./vaults.js";
-import { ensureSchema, getPool, isoAgo } from "./db.js";
+import { ensureSchema, getPool, isoAgo, type Db } from "./db.js";
 import { livePrices } from "./prices.js";
 import { sorobanView } from "./rpc.js";
 import { defindexCatalog, type DfVault } from "./defindex-catalog.js";
@@ -115,85 +115,171 @@ export function defindexRow(v: DfVault): VaultRow | null {
   };
 }
 
+const SNAPSHOT_INTERVAL_MS = 60 * 60_000;
+const SNAPSHOT_DEDUPE_MS = 55 * 60_000;
+const SNAPSHOT_RETENTION_DAYS = 95;
+const TVL_STEP_MS = 6 * 3600_000; // Fixed 6-hour UTC boundaries (00:00, 06:00, 12:00, 18:00 UTC)
+const TVL_WINDOW_DAYS = 7;
+const TVL_LOOKBACK_MS = 24 * 3600_000;
+const TVL_SLOT_LIMIT = 500;
+const TVL_SLOT_CONCURRENCY = 5;
+
 async function snapshotRows(rows: VaultRow[]): Promise<void> {
+  if (!rows.length) return;
   try {
     await ensureSchema();
     const p = getPool();
-    for (const r of rows) {
+    // Shared DB-backed hourly guard so multiple Workers isolates or restarts don't flood vault_snapshots.
+    const recent = await p.query<{ cnt: number | string }>(
+      `SELECT COUNT(DISTINCT vault_address) AS cnt
+       FROM vault_snapshots
+       WHERE created_at > $1`,
+      [isoAgo(SNAPSHOT_DEDUPE_MS)],
+    );
+    const recentCount = Number(recent.rows[0]?.cnt ?? 0);
+    if (recentCount >= Math.max(1, Math.floor(rows.length * 0.5))) return;
+
+    // Stamp the whole batch with one identical timestamp so queries never slice mid-batch.
+    const at = new Date().toISOString();
+    const CHUNK = 15; // 15 * 6 = 90 bind params (under D1's 100-param statement limit)
+    for (let i = 0; i < rows.length; i += CHUNK) {
+      const slice = rows.slice(i, i + CHUNK);
+      const values: string[] = [];
+      const params: unknown[] = [];
+      for (let j = 0; j < slice.length; j++) {
+        const r = slice[j];
+        const base = j * 6;
+        values.push(`($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6})`);
+        params.push(r.protocol, r.address, r.sharePrice ?? null, r.tvlUsd, r.apyPct, at);
+      }
       await p.query(
-        `INSERT INTO vault_snapshots (protocol, vault_address, share_price, tvl_usd, apy_pct)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [r.protocol, r.address, r.sharePrice ?? null, r.tvlUsd, r.apyPct],
+        `INSERT INTO vault_snapshots (protocol, vault_address, share_price, tvl_usd, apy_pct, created_at)
+         VALUES ${values.join(", ")}`,
+        params,
       );
     }
+    await p.query("DELETE FROM vault_snapshots WHERE created_at < $1", [
+      isoAgo(SNAPSHOT_RETENTION_DAYS * 86400_000),
+    ]);
   } catch {
     /* snapshots are advisory; rows still served */
   }
 }
 
-async function aggregateVaultTvlHistory(
+type SnapshotRow = {
+  protocol: string;
+  vault_address: string;
+  tvl_usd: number;
+  apy_pct: number | null;
+  created_at: string | Date;
+};
+
+type SlotPoint = {
+  slot: number;
+  t: number;
+  total: number;
+  byVault: Map<string, { tvl: number; apy: number | null }>;
+};
+
+export async function aggregateVaultTvlHistory(
   currentRows: VaultRow[],
   now: number,
   protocol?: VaultProtocolFilter,
+  dbOverride?: Db,
 ): Promise<{ tvlHistory: { t: number; v: number }[]; tvlChange1dPct: number | null }> {
   const currentTotal = currentRows.reduce((sum, r) => sum + (Number.isFinite(r.tvlUsd) ? r.tvlUsd : 0), 0);
   if (currentTotal <= 0) return { tvlHistory: [], tvlChange1dPct: null };
   try {
-    await ensureSchema();
-    const params: unknown[] = [isoAgo(8 * 86400_000)];
-    const whereProto = protocol ? "AND protocol = $2" : "";
-    if (protocol) params.push(protocol);
-    const { rows } = await getPool().query<{
-      protocol: string;
-      vault_address: string;
-      tvl_usd: number;
-      apy_pct: number | null;
-      created_at: string;
-    }>(
-      `SELECT protocol, vault_address, tvl_usd, apy_pct, created_at
-       FROM vault_snapshots
-       WHERE created_at > $1 ${whereProto}
-       ORDER BY id ASC
-       LIMIT 6000`,
-      params,
-    );
-    if (!rows.length) return { tvlHistory: [], tvlChange1dPct: null };
+    if (!dbOverride) await ensureSchema();
+    const db = dbOverride ?? getPool();
+    const whereProto = protocol ? "AND protocol = $3" : "";
 
-    const BUCKET_MS = 4 * 3600_000;
-    const latestByVault = new Map<string, number>();
-    const bucketTotals = new Map<number, number>();
+    // Sample fixed 6-hour UTC boundaries across the last 7 days.
+    // Once a boundary has passed, the set of rows <= boundary never changes, so historical TVL points stay immutable.
+    const latestSlot = Math.floor(now / TVL_STEP_MS) * TVL_STEP_MS;
+    const slotCount = TVL_WINDOW_DAYS * Math.round(86400_000 / TVL_STEP_MS);
+    const slots = Array.from({ length: slotCount + 1 }, (_, i) => latestSlot - (slotCount - i) * TVL_STEP_MS);
+
+    // Require enough vaults in a slot to ignore lone single-vault detail snapshots or partial cold-start batches.
+    const minVaults = Math.min(currentRows.length, Math.max(1, Math.ceil(currentRows.length * 0.4)));
+    const slotResults: (SlotPoint | null)[] = new Array(slots.length).fill(null);
+
+    for (let i = 0; i < slots.length; i += TVL_SLOT_CONCURRENCY) {
+      const batch = slots.slice(i, i + TVL_SLOT_CONCURRENCY);
+      const settled = await Promise.all(
+        batch.map(async (slot): Promise<SlotPoint | null> => {
+          const upper = new Date(slot).toISOString();
+          const lower = new Date(slot - TVL_LOOKBACK_MS).toISOString();
+          const params: unknown[] = protocol ? [upper, lower, protocol] : [upper, lower];
+          const { rows } = await db.query<SnapshotRow>(
+            `SELECT protocol, vault_address, tvl_usd, apy_pct, created_at
+             FROM vault_snapshots
+             WHERE created_at <= $1 AND created_at > $2 ${whereProto}
+             ORDER BY created_at DESC, id DESC
+             LIMIT ${TVL_SLOT_LIMIT}`,
+            params,
+          );
+          if (!rows.length) return null;
+
+          const byVault = new Map<string, { tvl: number; apy: number | null }>();
+          let newestT = 0;
+          for (const r of rows) {
+            const t = new Date(r.created_at).getTime();
+            if (!Number.isFinite(t) || typeof r.tvl_usd !== "number" || !Number.isFinite(r.tvl_usd) || r.tvl_usd < 0) {
+              continue;
+            }
+            if (t > newestT) newestT = t;
+            const key = `${r.protocol}:${r.vault_address}`;
+            if (!byVault.has(key)) {
+              byVault.set(key, {
+                tvl: r.tvl_usd,
+                apy: typeof r.apy_pct === "number" && Number.isFinite(r.apy_pct) ? r.apy_pct : null,
+              });
+            }
+          }
+          if (byVault.size < minVaults || newestT <= 0) return null;
+
+          let total = 0;
+          for (const v of byVault.values()) total += v.tvl;
+          if (!(total > 0)) return null;
+          return { slot, t: newestT, total, byVault };
+        }),
+      );
+      for (let j = 0; j < settled.length; j++) slotResults[i + j] = settled[j];
+    }
+
+    // Deduplicate slots that resolved to the exact same underlying snapshot timestamp (e.g. during server downtime).
+    const points: SlotPoint[] = [];
+    let lastT = 0;
+    for (const pt of slotResults) {
+      if (!pt) continue;
+      if (pt.t <= lastT) continue;
+      lastT = pt.t;
+      points.push(pt);
+    }
+    if (!points.length) return { tvlHistory: [], tvlChange1dPct: null };
+
+    // Pick reference snapshots closest to 24h ago (12h..36h) and 7d ago (4d..8.5d).
     const target24h = now - 86400_000;
     const target7d = now - 7 * 86400_000;
-    const ref1dByVault = new Map<string, { diff: number; tvl: number; apy: number | null }>();
-    const ref7dByVault = new Map<string, { diff: number; tvl: number }>();
-
-    for (const r of rows) {
-      const t = new Date(r.created_at).getTime();
-      if (!Number.isFinite(t) || typeof r.tvl_usd !== "number" || !Number.isFinite(r.tvl_usd)) continue;
-      const key = `${r.protocol}:${r.vault_address}`;
-      latestByVault.set(key, r.tvl_usd);
-      const bucket = Math.floor(t / BUCKET_MS) * BUCKET_MS;
-      let sum = 0;
-      for (const v of latestByVault.values()) sum += v;
-      bucketTotals.set(bucket, sum);
-
-      const age = now - t;
+    let ref1d: SlotPoint | null = null;
+    let best1d = Infinity;
+    let ref7d: SlotPoint | null = null;
+    let best7d = Infinity;
+    for (const pt of points) {
+      const age = now - pt.t;
       if (age >= 12 * 3600_000 && age <= 36 * 3600_000) {
-        const diff = Math.abs(t - target24h);
-        const prev = ref1dByVault.get(key);
-        if (!prev || diff < prev.diff) {
-          ref1dByVault.set(key, {
-            diff,
-            tvl: r.tvl_usd,
-            apy: typeof r.apy_pct === "number" && Number.isFinite(r.apy_pct) ? r.apy_pct : null,
-          });
+        const diff = Math.abs(pt.t - target24h);
+        if (diff < best1d) {
+          best1d = diff;
+          ref1d = pt;
         }
       }
       if (age >= 4 * 86400_000 && age <= 8.5 * 86400_000) {
-        const diff = Math.abs(t - target7d);
-        const prev = ref7dByVault.get(key);
-        if (!prev || diff < prev.diff) {
-          ref7dByVault.set(key, { diff, tvl: r.tvl_usd });
+        const diff = Math.abs(pt.t - target7d);
+        if (diff < best7d) {
+          best7d = diff;
+          ref7d = pt;
         }
       }
     }
@@ -201,7 +287,7 @@ async function aggregateVaultTvlHistory(
     // Attach real per-vault 1D/7D TVL deltas, 1D USD flow, and 1D APY delta onto each live row.
     for (const row of currentRows) {
       const key = `${row.protocol}:${row.address}`;
-      const r1 = ref1dByVault.get(key);
+      const r1 = ref1d?.byVault.get(key);
       if (r1 && r1.tvl > 0) {
         row.tvlChange1dPct = ((row.tvlUsd - r1.tvl) / r1.tvl) * 100;
         row.flow1dUsd = row.tvlUsd - r1.tvl;
@@ -209,17 +295,13 @@ async function aggregateVaultTvlHistory(
           row.apyChange1dPp = row.apyPct - r1.apy;
         }
       }
-      const r7 = ref7dByVault.get(key);
+      const r7 = ref7d?.byVault.get(key);
       if (r7 && r7.tvl > 0) {
         row.tvlChange7dPct = ((row.tvlUsd - r7.tvl) / r7.tvl) * 100;
       }
     }
 
-    const series = [...bucketTotals.entries()]
-      .sort((a, b) => a[0] - b[0])
-      .map(([t, v]) => ({ t, v }));
-    if (!series.length) return { tvlHistory: [], tvlChange1dPct: null };
-
+    const series = points.map((p) => ({ t: p.t, v: p.total }));
     // Append current live total so the trailing point always matches the headline TVL.
     if (now - series[series.length - 1].t > 15 * 60_000) {
       series.push({ t: now, v: currentTotal });
@@ -227,20 +309,8 @@ async function aggregateVaultTvlHistory(
       series[series.length - 1] = { t: now, v: currentTotal };
     }
 
-    // Find the point closest to 24h ago (requiring at least 12h of elapsed history for a meaningful 1d delta).
-    let ref: { t: number; v: number } | null = null;
-    let bestDiff = Infinity;
-    for (const p of series) {
-      const age = now - p.t;
-      if (age < 12 * 3600_000 || age > 36 * 3600_000) continue;
-      const diff = Math.abs(p.t - target24h);
-      if (diff < bestDiff) {
-        bestDiff = diff;
-        ref = p;
-      }
-    }
     const tvlChange1dPct =
-      ref && ref.v > 0 ? ((currentTotal - ref.v) / ref.v) * 100 : null;
+      ref1d && ref1d.total > 0 ? ((currentTotal - ref1d.total) / ref1d.total) * 100 : null;
 
     return { tvlHistory: series, tvlChange1dPct };
   } catch {
@@ -354,7 +424,10 @@ async function fetchVaults(): Promise<{
     for (const p of failed) rows.push(...(prev?.rows ?? []).filter((r) => r.protocol === p));
   }
 
-  if (Date.now() - lastSnapshotAt > 3600_000 && rows.length > 0) {
+  const hasAllProtocols = (["defindex", "upshift", "sentora"] as const).every((p) =>
+    rows.some((r) => r.protocol === p),
+  );
+  if (Date.now() - lastSnapshotAt > SNAPSHOT_INTERVAL_MS && rows.length > 0 && hasAllProtocols) {
     lastSnapshotAt = Date.now();
     await snapshotRows(rows);
   }

@@ -165,6 +165,7 @@ async function runSchema(): Promise<void> {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS vault_snapshots_vault_idx ON vault_snapshots (protocol, vault_address, id DESC);
+    CREATE INDEX IF NOT EXISTS vault_snapshots_created_idx ON vault_snapshots (created_at DESC);
     -- Per-wallet APY watchlists for drop alerts.
     CREATE TABLE IF NOT EXISTS vault_watches (
       id SERIAL PRIMARY KEY,
@@ -419,6 +420,7 @@ CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, 
 CREATE INDEX IF NOT EXISTS notifications_wallet_idx ON notifications (wallet, id DESC);
 CREATE TABLE IF NOT EXISTS vault_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, protocol TEXT NOT NULL, vault_address TEXT NOT NULL, share_price REAL, tvl_usd REAL NOT NULL DEFAULT 0, apy_pct REAL, created_at ${TS});
 CREATE INDEX IF NOT EXISTS vault_snapshots_vault_idx ON vault_snapshots (protocol, vault_address, id DESC);
+CREATE INDEX IF NOT EXISTS vault_snapshots_created_idx ON vault_snapshots (created_at DESC);
 CREATE TABLE IF NOT EXISTS vault_watches (id INTEGER PRIMARY KEY AUTOINCREMENT, wallet TEXT NOT NULL, protocol TEXT NOT NULL, vault_address TEXT NOT NULL, threshold_pp REAL NOT NULL DEFAULT 2, last_notified_at TEXT, created_at ${TS}, UNIQUE (wallet, protocol, vault_address));
 CREATE INDEX IF NOT EXISTS vault_watches_wallet_idx ON vault_watches (wallet, id DESC);
 CREATE TABLE IF NOT EXISTS price_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, asset TEXT NOT NULL, px REAL NOT NULL, at ${TS});

@@ -292,9 +292,10 @@ export async function getSnapshots(protocol: string, address: string, daysRaw: u
     }>(
       `SELECT share_price, tvl_usd, apy_pct, created_at FROM vault_snapshots
        WHERE protocol = $1 AND vault_address = $2 AND created_at > $3
-       ORDER BY id ASC LIMIT 2000`,
+       ORDER BY id DESC LIMIT 3000`,
       [protocol, address, isoAgo(days * 86400_000)],
     );
+    rows.reverse();
     const points = rows
       .map((r) => ({
         t: new Date(r.created_at).getTime(),
