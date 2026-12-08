@@ -17,8 +17,8 @@ import { livePrices } from "./prices.js";
 import { mapLimit, sorobanView, withRpc } from "./rpc.js";
 import { tokenMetas } from "./token-meta.js";
 
-type Venue = "soroswap" | "aqua" | "phoenix" | "sushi";
-const VENUES: Venue[] = ["soroswap", "aqua", "phoenix"];
+type Venue = "soroswap" | "aqua" | "phoenix" | "sushi" | "comet" | "curve";
+const VENUES: Venue[] = ["soroswap", "aqua", "phoenix", "comet", "curve"];
 // Sushi V3 positions are NFTs (no share token): read separately through sushi-cl.ts.
 const AQUA_TOKEN = "CAUIKL3IYGMERDRUN6YSCLWVAKIFG5Q4YJHUKM4S4NJZQIA3BAS6OJPK";
 const isAddr = (v: string) => /^[GC][A-Z2-7]{55}$/.test(v);
@@ -58,7 +58,7 @@ async function shareTokens(venue: Venue, rows: DexPoolRow[]): Promise<Map<string
   const cached = (await cacheGet<Record<string, string>>(key)) ?? {};
   const out = new Map(Object.entries(cached));
   const todo = rows.map((r) => r.address).filter((a) => !out.has(a));
-  if (venue === "soroswap") {
+  if (venue === "soroswap" || venue === "comet" || venue === "curve") {
     for (const a of todo) out.set(a, a);
   } else if (todo.length && venue === "aqua") {
     const sdk = await import("@stellar/stellar-sdk");

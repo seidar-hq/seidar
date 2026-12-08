@@ -477,27 +477,44 @@ export default function PoolPage() {
                   color: "#FFFFFF",
                 }}
               >
-                {legs.map((l) => l.code).join(" / ")} {feeText(pool.feeBps)}
+                {legs.map((l) => l.code).join(" / ")}
               </Typography>
 
               <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
                 <Box sx={{ display: "inline-flex", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
-                  <Box
+                  <Typography
                     sx={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "5px",
-                      height: "24px",
-                      px: "9px",
-                      borderRadius: "9999px",
-                      border: "1px solid rgba(255,255,255,0.10)",
-                      fontSize: "13px",
+                      fontSize: "15px",
                       fontWeight: 500,
-                      color: "rgba(255,255,255,0.72)",
+                      lineHeight: "20px",
+                      letterSpacing: "0.011em",
+                      textTransform: "uppercase",
+                      color: "rgba(255,255,255,0.6)",
                     }}
                   >
                     {meta.name}
-                  </Box>
+                  </Typography>
+                  {pool.feeBps != null && (
+                    <Box
+                      sx={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        height: "24px",
+                        px: "9px",
+                        borderRadius: "9999px",
+                        backgroundColor: "transparent",
+                        border: "1px solid rgba(255,255,255,0.10)",
+                        fontSize: "13px",
+                        fontWeight: 500,
+                        lineHeight: "18px",
+                        color: "rgba(255,255,255,0.72)",
+                        fontVariantNumeric: "tabular-nums",
+                      }}
+                    >
+                      {feeText(pool.feeBps)}
+                    </Box>
+                  )}
                   <Box
                     sx={{
                       display: "inline-flex",
@@ -808,7 +825,11 @@ export default function PoolPage() {
                     <Typography sx={{ fontSize: "14px", color: "rgba(255,255,255,0.68)", lineHeight: 1.55 }}>
                       {cl
                         ? "Concentrated liquidity pool where LPs provide liquidity within custom price ticks to earn trading fees while the spot price trades inside their chosen range."
-                        : "Automated market maker liquidity pool where deposits follow the live reserve ratio and earn a pro-rata share of trading fees."}
+                        : pool.poolType === "stable"
+                          ? "StableSwap liquidity pool optimised for correlated assets with low slippage. You can deposit any combination of the pool's tokens to mint LP shares and earn swap fees."
+                          : pool.poolType === "weighted"
+                            ? "Weighted liquidity pool (Balancer-style invariant) where reserves maintain fixed target weights and LPs earn a pro-rata share of trading fees."
+                            : "Automated market maker liquidity pool where deposits follow the live reserve ratio and earn a pro-rata share of trading fees."}
                     </Typography>
 
                     {res.length > 0 && (

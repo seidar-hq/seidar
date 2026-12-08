@@ -83,7 +83,7 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
     description: "Liquidity pools of one DEX with TVL, volume and APR where available.",
     input_schema: {
       type: "object",
-      properties: { protocol: { type: "string", enum: ["soroswap", "aquarius", "phoenix", "sushi"] } },
+      properties: { protocol: { type: "string", enum: ["soroswap", "aquarius", "phoenix", "sushi", "comet", "curve"] } },
       required: ["protocol"],
     },
   },
@@ -143,7 +143,7 @@ async function runTool(name: string, input: Record<string, unknown>, call: Route
       break;
     case "list_dex_pools": {
       const p = String(input.protocol ?? "");
-      if (!["soroswap", "aquarius", "phoenix", "sushi"].includes(p)) throw new Error("unknown protocol");
+      if (!["soroswap", "aquarius", "phoenix", "sushi", "comet", "curve"].includes(p)) throw new Error("unknown protocol");
       data = await call(`/dex/pools?protocol=${p}`);
       break;
     }

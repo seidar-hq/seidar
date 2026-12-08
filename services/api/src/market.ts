@@ -331,7 +331,7 @@ type LlamaProtocol = {
 const SEIDAR_PATH: [RegExp, string][] = [
   [/^blend/, "/earn/lending&borrow"],
   [/^xoxno/, "/earn/lending&borrow"],
-  [/^(aquarius|soroswap|phoenix|sushi)/, "/earn/pools"],
+  [/^(aquarius|soroswap|phoenix|sushi|comet|curve)/, "/earn/pools"],
   [/^(stellar dex|stellar amm)/, "/trade-swap/dex"],
   [/^(defindex|upshift|gami|stellar defi hub|sentora)/, "/earn/vaults"],
 ];

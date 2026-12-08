@@ -76,15 +76,15 @@ export const TabButton = styled(Box, {
       minWidth: minWidth || "auto",
       position: "relative",
       zIndex: 1,
-      backgroundColor: paint ? theme.palette.surfaceBg.softInset : "transparent",
+      backgroundColor: paint ? color || theme.palette.sidebar.primary : "transparent",
       borderRadius: "9999px",
-      border: `1px solid ${paint ? (dark ? "rgba(255, 255, 255, 0.10)" : "rgba(0, 0, 0, 0.10)") : "transparent"}`,
+      border: `1px solid ${paint ? theme.palette.overlay.white40 : "transparent"}`,
       cursor: "pointer",
       whiteSpace: "nowrap",
       userSelect: "none",
       transition: "color 150ms ease",
       color: isActiveTab
-        ? theme.palette.common.black
+        ? theme.palette.sidebar.white
         : dark
           ? "rgba(255, 255, 255, 0.45)"
           : "rgba(0, 0, 0, 0.45)",
@@ -243,10 +243,9 @@ function Tabs({
                       width: pill.width,
                       height: pill.height,
                       borderRadius: "9999px",
-                      backgroundColor: th.palette.surfaceBg.softInset,
-                      border: `1px solid ${dark ? "rgba(255, 255, 255, 0.10)" : "rgba(0, 0, 0, 0.10)"}`,
-                      backdropFilter: "blur(4px)",
-                      boxShadow: "0 2px 8px rgba(0, 0, 0, 0.02)",
+                      backgroundColor: color || th.palette.sidebar.primary,
+                      border: `0.0625rem solid ${th.palette.overlay.white40}`,
+                      boxShadow: "0 2px 8px rgba(0, 0, 0, 0.12)",
                       boxSizing: "border-box",
                       transition: animate ? GHOST_SLIDE : "none",
                       pointerEvents: "none",

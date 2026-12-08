@@ -3,20 +3,72 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Box from "@mui/material/Box";
+import ButtonBase from "@mui/material/ButtonBase";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import DataTable, { type Column } from "@/components/common/DataTable";
+import { StickyCardCap } from "@/components/common/SectionCard";
 import { PairLogos } from "@/components/common/TokenLogo";
 import Shimmer from "@/components/common/Shimmer";
 import { formatAmount, formatUsd } from "@/lib/format";
 import { usePortfolio, type SupplyRow } from "@/portfolio/usePortfolio";
 import { useWallet, walletLabel } from "@/wallet/WalletContext";
-import { EarnGrid } from "./EarnParts";
-import { LabeledSwitch, ProtocolChips, ProtocolSection, RowAction, SearchBox, TopList } from "./EarnUI";
+import { RowAction } from "./EarnUI";
 import { compactUsd, pct } from "./lendData";
-import { POOL_VENUES, feeText, isConcentrated, poolHref, poolTypeLabel, usePools, venueMeta, type Pool } from "./poolData";
+import {
+  POOL_VENUES,
+  feeText,
+  poolHref,
+  poolTypeLabel,
+  usePools,
+  venueMeta,
+  type Pool,
+} from "./poolData";
+import PoolsDirectory from "./PoolsDirectory";
+
+// Portals type/vaults.html typography tokens (exact sizes & medium 500 weight).
+const TYPE_TITLE_XS = {
+  fontSize: "24px",
+  lineHeight: 1,
+  fontWeight: 500,
+  letterSpacing: "-0.03em",
+  fontVariantNumeric: "tabular-nums",
+} as const;
+
+const TYPE_BODY_S = {
+  fontSize: "15px",
+  lineHeight: "20px",
+  fontWeight: 500,
+  letterSpacing: "0.011em",
+} as const;
+
+const TYPE_BODY_XS = {
+  fontSize: "13px",
+  lineHeight: "18px",
+  fontWeight: 500,
+  letterSpacing: 0,
+} as const;
+
+const PROTOCOL_COUNT = POOL_VENUES.length;
+const DELTA_UP = "#37AE7F";
+const PIE_COLORS = ["#5C84FF", "#37AE7F", "#E8925C", "#9B7BFF", "#38BDF8", "#F472B6"];
+
+const inlinePillSx = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
+  height: "28px",
+  px: "10px",
+  borderRadius: "9999px",
+  backgroundColor: "rgba(255, 255, 255, 0.03)",
+  border: "1px solid rgba(255, 255, 255, 0.12)",
+  verticalAlign: "middle",
+  whiteSpace: "nowrap",
+} as const;
 
 const Num = ({ children, color = "black.main100" }: { children: React.ReactNode; color?: string }) => (
-  <Typography variant="body1" sx={{ color, fontSize: "1rem" }}>
+  <Typography variant="body1" sx={{ ...TYPE_BODY_S, color, fontVariantNumeric: "tabular-nums" }}>
     {children}
   </Typography>
 );
@@ -24,48 +76,472 @@ const Num = ({ children, color = "black.main100" }: { children: React.ReactNode;
 function PairCell({ legs, title, sub }: { legs: { code: string; issuer?: string | null; contract?: string | null }[]; title: string; sub: string }) {
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-      <PairLogos legs={legs} size="2.5rem" />
-      <Box>
-        <Typography sx={{ fontSize: "1rem", color: "common.black" }}>{title}</Typography>
-        <Typography sx={{ fontSize: "0.75rem", color: "grey.200", textTransform: "uppercase" }}>{sub}</Typography>
+      <PairLogos legs={legs} size="2.25rem" />
+      <Box sx={{ minWidth: 0 }}>
+        <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }} noWrap>{title}</Typography>
+        <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }} noWrap>{sub}</Typography>
       </Box>
     </Box>
   );
 }
 
-const MIN_TVL = 1_000;
+function ProtocolSharePie({ shares }: { shares: number[] }) {
+  const total = shares.reduce((s, v) => s + v, 0);
+  if (total <= 0) {
+    return (
+      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden>
+        <circle cx="8" cy="8" r="7" fill="rgba(255,255,255,0.22)" />
+      </svg>
+    );
+  }
+  let acc = -Math.PI / 2;
+  const cx = 8;
+  const cy = 8;
+  const r = 7;
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden style={{ flexShrink: 0 }}>
+      {shares.map((val, idx) => {
+        const frac = val / total;
+        if (frac <= 0) return null;
+        if (frac >= 0.999) {
+          return <circle key={idx} cx={cx} cy={cy} r={r} fill={PIE_COLORS[idx % PIE_COLORS.length]} />;
+        }
+        const start = acc;
+        const end = acc + frac * Math.PI * 2;
+        acc = end;
+        const x1 = cx + r * Math.cos(start);
+        const y1 = cy + r * Math.sin(start);
+        const x2 = cx + r * Math.cos(end);
+        const y2 = cy + r * Math.sin(end);
+        const large = frac > 0.5 ? 1 : 0;
+        const d = `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
+        return <path key={idx} d={d} fill={PIE_COLORS[idx % PIE_COLORS.length]} stroke="#121212" strokeWidth="0.7" />;
+      })}
+    </svg>
+  );
+}
 
-export default function Pools({ tabs }: { tabs: React.ReactNode }) {
+function PoolsSummaryLine({
+  rows,
+  totalTvl,
+  loading,
+}: {
+  rows: Pool[];
+  totalTvl: number;
+  loading: boolean;
+}) {
+  const { activeCount, shares, leader } = useMemo(() => {
+    const byProto = new Map<string, number>();
+    for (const r of rows) {
+      if ((r.tvlUsd ?? 0) > 0) byProto.set(r.protocol, (byProto.get(r.protocol) ?? 0) + (r.tvlUsd ?? 0));
+    }
+    const ranked = [...byProto.entries()].sort((a, b) => b[1] - a[1]);
+    const leadId = ranked[0]?.[0] ?? "aqua";
+    return {
+      activeCount: ranked.length || PROTOCOL_COUNT,
+      shares: ranked.length ? ranked.map(([, v]) => v) : [1],
+      leader: venueMeta(leadId),
+    };
+  }, [rows]);
+
+  return (
+    <Box
+      sx={{
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        columnGap: "6px",
+        rowGap: "6px",
+        ...TYPE_BODY_S,
+        color: "grey.200",
+      }}
+    >
+      <Box component="span" sx={inlinePillSx}>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ opacity: 0.72 }}>
+          <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
+        </svg>
+        <Box component="span" sx={{ fontSize: "13.5px", fontWeight: 500, color: "rgba(255,255,255,0.78)" }}>
+          Pools
+        </Box>
+      </Box>
+
+      <Box component="span">Holds</Box>
+
+      <Box component="span" sx={{ color: "common.black", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+        <Shimmer on={loading} width="4.5rem" height="1.1rem">
+          {compactUsd(totalTvl)}
+        </Shimmer>
+      </Box>
+
+      <Box component="span">across</Box>
+
+      <Box component="span" sx={inlinePillSx}>
+        <ProtocolSharePie shares={shares} />
+        <Box component="span" sx={{ fontSize: "13.5px", fontWeight: 500, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+          {activeCount} protocols
+        </Box>
+      </Box>
+
+      <Box component="span">, led by</Box>
+
+      <Box component="span" sx={inlinePillSx}>
+        {leader.logo && (
+          <Box
+            component="img"
+            src={leader.logo}
+            alt=""
+            sx={{ width: "15px", height: "15px", borderRadius: "4px", objectFit: "contain" }}
+          />
+        )}
+        <Box component="span" sx={{ fontSize: "13.5px", fontWeight: 500, color: "common.black" }}>
+          {leader.name}
+        </Box>
+      </Box>
+      <Box component="span">.</Box>
+    </Box>
+  );
+}
+
+/** Portals-style Tracked TVL tile for liquidity pools: cumulative TVL curve across active pools. */
+function TrackedPoolTvlTile({
+  rows,
+  totalTvl,
+  totalVol24h,
+  loading,
+}: {
+  rows: Pool[];
+  totalTvl: number;
+  totalVol24h: number;
+  loading: boolean;
+}) {
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  const points = useMemo(() => {
+    const active = rows
+      .filter((r) => (r.tvlUsd ?? 0) > 0)
+      .sort((a, b) => (a.tvlUsd ?? 0) - (b.tvlUsd ?? 0));
+    if (!active.length) return [];
+    const buckets = Math.min(20, active.length);
+    const out: { label: string; tvl: number; cumulative: number }[] = [];
+    let running = 0;
+    const step = active.length / buckets;
+    for (let i = 0; i < buckets; i++) {
+      const start = Math.floor(i * step);
+      const end = i === buckets - 1 ? active.length : Math.max(start + 1, Math.floor((i + 1) * step));
+      let chunk = 0;
+      let topLabel = active[start]?.pair ?? "";
+      for (let j = start; j < end; j++) {
+        chunk += active[j].tvlUsd ?? 0;
+        topLabel = active[j].pair;
+      }
+      running += chunk;
+      out.push({ label: topLabel, tvl: chunk, cumulative: running });
+    }
+    return out;
+  }, [rows]);
+
+  const W = 420;
+  const H = 112;
+  const { linePath, areaPath, coords } = useMemo(() => {
+    if (!points.length) return { linePath: "", areaPath: "", coords: [] as { x: number; y: number }[] };
+    const vals = points.map((p) => p.cumulative);
+    const min = vals[0];
+    const max = Math.max(...vals);
+    const span = Math.max(max - min, 1);
+    const padTop = 10;
+    const padBottom = 8;
+    const usableH = H - padTop - padBottom;
+    const pts = points.map((p, i) => ({
+      x: points.length === 1 ? W : (i / (points.length - 1)) * W,
+      y: padTop + (1 - (p.cumulative - min) / span) * usableH,
+    }));
+    const line = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    const area = `${line} L${pts[pts.length - 1].x.toFixed(1)},${H} L0,${H} Z`;
+    return { linePath: line, areaPath: area, coords: pts };
+  }, [points]);
+
+  const activePt = hoverIdx != null && coords[hoverIdx] ? coords[hoverIdx] : null;
+  const hovered = hoverIdx != null && points[hoverIdx] ? points[hoverIdx] : null;
+
+  return (
+    <Box
+      sx={(t) => ({
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+        minWidth: 0,
+        minHeight: "15rem",
+        p: "16px 18px 14px",
+        borderRadius: "30px",
+        overflow: "hidden",
+        backgroundColor: t.palette.mode === "dark" ? "#141414" : t.palette.surfaceBg.softInset,
+        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
+      })}
+    >
+      <Box sx={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+          <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
+            {hovered ? hovered.label : "Tracked TVL"}
+          </Typography>
+          {totalVol24h > 0 && !hovered && (
+            <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
+              24h Vol {compactUsd(totalVol24h)}
+            </Typography>
+          )}
+        </Box>
+        <Typography sx={{ ...TYPE_TITLE_XS, fontSize: "26px", fontWeight: 600, color: "common.black" }}>
+          <Shimmer on={loading} width="6.5rem" height="1.65rem">
+            {hovered ? compactUsd(hovered.cumulative) : compactUsd(totalTvl)}
+          </Shimmer>
+        </Typography>
+      </Box>
+
+      <Box
+        sx={{ width: "100%", height: "7.25rem", position: "relative", mt: "auto" }}
+        onMouseLeave={() => setHoverIdx(null)}
+      >
+        {coords.length > 0 && (
+          <svg
+            viewBox={`0 0 ${W} ${H}`}
+            preserveAspectRatio="none"
+            style={{ width: "100%", height: "100%", display: "block", overflow: "visible" }}
+            onMouseMove={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(rect.width, 1)));
+              setHoverIdx(Math.round(ratio * (coords.length - 1)));
+            }}
+          >
+            <defs>
+              <linearGradient id="seidarPoolTvlGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={DELTA_UP} stopOpacity="0.28" />
+                <stop offset="100%" stopColor={DELTA_UP} stopOpacity="0.01" />
+              </linearGradient>
+            </defs>
+            <path d={areaPath} fill="url(#seidarPoolTvlGrad)" />
+            <path d={linePath} fill="none" stroke={DELTA_UP} strokeWidth="2.2" vectorEffect="non-scaling-stroke" />
+            {activePt && (
+              <>
+                <line
+                  x1={activePt.x}
+                  x2={activePt.x}
+                  y1={0}
+                  y2={H}
+                  stroke="rgba(255,255,255,0.22)"
+                  strokeDasharray="3 3"
+                  vectorEffect="non-scaling-stroke"
+                />
+                <circle cx={activePt.x} cy={activePt.y} r="4" fill={DELTA_UP} stroke="#141414" strokeWidth="2" />
+              </>
+            )}
+          </svg>
+        )}
+      </Box>
+    </Box>
+  );
+}
+
+/** Portals-style Weighted APY tile for liquidity pools. */
+function WeightedPoolApyTile({
+  rows,
+  weightedApy,
+  loading,
+}: {
+  rows: Pool[];
+  weightedApy: number | null;
+  loading: boolean;
+}) {
+  const [activeBar, setActiveBar] = useState<number | null>(null);
+
+  const { buckets, minApy, maxApy, markerPct } = useMemo(() => {
+    const valid = rows
+      .filter((r) => (r.tvlUsd ?? 0) >= 1_000 && r.apyPct != null && Number.isFinite(r.apyPct) && r.apyPct >= 0 && r.apyPct <= 300)
+      .map((r) => r.apyPct as number);
+    const BAR_COUNT = 12;
+    if (!valid.length) {
+      return {
+        buckets: Array.from({ length: BAR_COUNT }, (_, i) => ({
+          min: i * 5,
+          max: (i + 1) * 5,
+          count: 0,
+          heightPct: 14,
+        })),
+        minApy: null as number | null,
+        maxApy: null as number | null,
+        markerPct: null as number | null,
+      };
+    }
+    const lo = Math.min(...valid);
+    const hi = Math.max(...valid);
+    const span = Math.max(hi - lo, 2);
+    const step = span / BAR_COUNT;
+    const counts = Array.from({ length: BAR_COUNT }, () => 0);
+    for (const v of valid) {
+      const idx = Math.min(BAR_COUNT - 1, Math.max(0, Math.floor((v - lo) / step)));
+      counts[idx] += 1;
+    }
+    const maxCount = Math.max(1, ...counts);
+    const list = counts.map((count, i) => ({
+      min: lo + i * step,
+      max: lo + (i + 1) * step,
+      count,
+      heightPct: count > 0 ? Math.max(22, Math.round((count / maxCount) * 100)) : 10,
+    }));
+    const avgRatio =
+      weightedApy != null && Number.isFinite(weightedApy)
+        ? Math.max(4, Math.min(96, ((weightedApy - lo) / span) * 100))
+        : null;
+    return { buckets: list, minApy: lo, maxApy: hi, markerPct: avgRatio };
+  }, [rows, weightedApy]);
+
+  const hovered = activeBar != null ? buckets[activeBar] : null;
+
+  return (
+    <Box
+      sx={(t) => ({
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+        minWidth: 0,
+        minHeight: "15rem",
+        p: "16px 18px 14px",
+        borderRadius: "30px",
+        overflow: "hidden",
+        backgroundColor: t.palette.mode === "dark" ? "#141414" : t.palette.surfaceBg.softInset,
+        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
+      })}
+    >
+      <Box sx={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+        <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+          <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
+            {hovered ? `${hovered.min.toFixed(1)}–${hovered.max.toFixed(1)}% APY` : "Weighted APY"}
+          </Typography>
+          {!hovered && (
+            <Tooltip title="TVL-weighted average APY across tracked liquidity pools with a live rate." arrow placement="top">
+              <InfoOutlinedIcon sx={{ fontSize: "13px", color: "rgba(255,255,255,0.4)", cursor: "help" }} />
+            </Tooltip>
+          )}
+        </Box>
+        <Typography sx={{ ...TYPE_TITLE_XS, fontSize: "26px", fontWeight: 600, color: "common.black" }}>
+          <Shimmer on={loading} width="5rem" height="1.65rem">
+            {hovered
+              ? `${hovered.count} pool${hovered.count === 1 ? "" : "s"}`
+              : weightedApy != null
+                ? `${weightedApy.toFixed(2)}%`
+                : "—"}
+          </Shimmer>
+        </Typography>
+      </Box>
+
+      <Box sx={{ display: "flex", flexDirection: "column", gap: "8px", mt: "auto" }}>
+        <Box sx={{ position: "relative", pt: "12px" }}>
+          {markerPct != null && (
+            <Box
+              aria-hidden
+              sx={{
+                position: "absolute",
+                left: `${markerPct.toFixed(1)}%`,
+                top: 0,
+                bottom: "-26px",
+                transform: "translateX(-50%)",
+                pointerEvents: "none",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                zIndex: 2,
+              }}
+            >
+              <Box
+                sx={{
+                  width: 0,
+                  height: 0,
+                  borderLeft: "4px solid transparent",
+                  borderRight: "4px solid transparent",
+                  borderTop: "6px solid rgba(255,255,255,0.55)",
+                  mb: "2px",
+                }}
+              />
+              <Box sx={{ flex: 1, width: "1px", borderLeft: "1px dashed rgba(255,255,255,0.34)" }} />
+            </Box>
+          )}
+
+          <Box
+            onMouseLeave={() => setActiveBar(null)}
+            sx={{
+              display: "grid",
+              gridAutoFlow: "column",
+              gridAutoColumns: "minmax(0, 1fr)",
+              columnGap: "5px",
+              alignItems: "end",
+              height: "6.5rem",
+            }}
+          >
+            {buckets.map((b, i) => {
+              const isHovering = activeBar !== null;
+              const isActive = activeBar === i;
+              const hasData = b.count > 0;
+              const barColor = hasData ? DELTA_UP : "rgba(55, 174, 127, 0.32)";
+              return (
+                <Box
+                  key={i}
+                  onMouseEnter={() => setActiveBar(i)}
+                  sx={{ height: "100%", display: "flex", alignItems: "flex-end", cursor: "pointer" }}
+                >
+                  <Box
+                    sx={{
+                      width: "100%",
+                      height: `${b.heightPct}%`,
+                      minHeight: "7px",
+                      borderRadius: "9999px",
+                      backgroundImage: hasData
+                        ? `linear-gradient(to bottom, ${barColor} 0%, color-mix(in srgb, ${barColor} 58%, transparent) 65%, color-mix(in srgb, ${barColor} 18%, transparent) 100%)`
+                        : `linear-gradient(to bottom, ${barColor} 0%, rgba(55, 174, 127, 0.14) 100%)`,
+                      opacity: isHovering && !isActive ? 0.35 : 1,
+                      filter: isHovering && !isActive ? "grayscale(0.65)" : "none",
+                      transition: "opacity 150ms ease-out, filter 150ms ease-out, height 220ms ease",
+                    }}
+                  />
+                </Box>
+              );
+            })}
+          </Box>
+        </Box>
+
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", position: "relative", zIndex: 1 }}>
+          <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
+            {minApy != null ? `${minApy.toFixed(1)}%` : "—"}
+          </Typography>
+          <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
+            {maxApy != null ? `${maxApy.toFixed(1)}%` : "—"}
+          </Typography>
+        </Box>
+      </Box>
+    </Box>
+  );
+}
+
+export default function Pools() {
   const router = useRouter();
   const { portfolioWallets, portfolioAddresses } = useWallet();
   const portfolio = usePortfolio();
-  const { pools, pending } = usePools();
-  const [venue, setVenue] = useState<string>("all");
-  const [q, setQ] = useState("");
-  const [hideSmall, setHideSmall] = useState(true);
+  const { pools, loading, pending } = usePools();
 
-  const query = q.trim().toLowerCase();
   const multi = portfolioWallets.length > 1 && portfolioAddresses.length > 1;
   const lp = portfolio.supplied.filter((r) => r.kind === "lp");
-  // Updating after a transaction: amounts shimmer until the new figures land.
   const posBusy = portfolio.lpRefreshing;
   const poolOf = (r: SupplyRow) => pools.find((p) => p.protocol === r.protocol && p.address === r.pool);
   const open = (p: Pick<Pool, "protocol" | "address">, tab = "supply") => router.push(poolHref(p, tab));
-
-  const columns: Column<Pool>[] = [
-    { id: "pool", header: "Asset/ Pool", cell: (p) => <PairCell legs={p.legs} title={p.pair} sub={poolTypeLabel(p.poolType)} />, sortValue: (p) => p.pair },
-    { id: "tvl", header: "TVL/ Supply", cell: (p) => <Num>{compactUsd(p.tvlUsd)}</Num>, sortValue: (p) => p.tvlUsd ?? -1 },
-    { id: "apy", header: "APY", cell: (p) => <Num color="green.main">{pct(p.apyPct)}</Num>, sortValue: (p) => p.apyPct ?? -1 },
-    { id: "fee", header: "Fee Tier", cell: (p) => <Num>{feeText(p.feeBps)}</Num>, sortValue: (p) => p.feeBps ?? -1 },
-    { id: "protocol", header: "Protocol", cell: (p) => <Num>{venueMeta(p.protocol).name}{isConcentrated(p) ? " CL" : ""}</Num> },
-    { id: "action", header: "Action", align: "center", cell: (p) => <RowAction label="Supply" onClick={() => open(p)} /> },
-  ];
 
   const posColumns: Column<SupplyRow>[] = [
     {
       id: "pool",
       header: "Pool",
-      cell: (r) => <PairCell legs={(r.legs ?? []).map((l) => ({ code: l.code, issuer: l.issuer }))} title={r.code} sub={`${poolOf(r) ? poolTypeLabel(poolOf(r)!.poolType) : r.label}${multi ? ` · ${walletLabel(portfolioWallets.find((w) => w.address === r.wallet)!)}` : ""}`} />,
+      cell: (r) => (
+        <PairCell
+          legs={(r.legs ?? []).map((l) => ({ code: l.code, issuer: l.issuer }))}
+          title={r.code}
+          sub={`${poolOf(r) ? poolTypeLabel(poolOf(r)!.poolType) : r.label}${multi ? ` · ${walletLabel(portfolioWallets.find((w) => w.address === r.wallet)!)}` : ""}`}
+        />
+      ),
     },
     {
       id: "amounts",
@@ -73,7 +549,7 @@ export default function Pools({ tabs }: { tabs: React.ReactNode }) {
       cell: (r) => (
         <Box>
           {(r.legs ?? []).map((l) => (
-            <Typography key={l.code} sx={{ fontSize: "0.875rem", color: "common.black" }}>
+            <Typography key={l.code} sx={{ ...TYPE_BODY_XS, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
               <Shimmer on={posBusy} width="5rem">{`${formatAmount(l.amount, 4)} ${l.code}`}</Shimmer>
             </Typography>
           ))}
@@ -90,86 +566,272 @@ export default function Pools({ tabs }: { tabs: React.ReactNode }) {
       ),
       sortValue: (r) => r.usd,
     },
-    { id: "apy", header: "APY", cell: (r) => <Num color="green.main">{pct(poolOf(r)?.apyPct)}</Num> },
-    { id: "action", header: "Action", align: "center", cell: (r) => <RowAction label="Manage" onClick={() => open({ protocol: r.protocol as Pool["protocol"], address: r.pool }, "withdraw")} /> },
+    { id: "apy", header: "APY", cell: (r) => <Num color={DELTA_UP}>{pct(poolOf(r)?.apyPct)}</Num> },
+    {
+      id: "action",
+      header: "Action",
+      align: "center",
+      cell: (r) => <RowAction label="Manage" onClick={() => open({ protocol: r.protocol as Pool["protocol"], address: r.pool }, "withdraw")} />,
+    },
   ];
 
-  const section = (v: (typeof POOL_VENUES)[number]) => {
-    const rows = pools.filter(
-      (p) =>
-        p.protocol === v.id &&
-        (!query || p.pair.toLowerCase().includes(query) || p.legs.some((l) => l.code.toLowerCase().includes(query))) &&
-        (!hideSmall || (p.tvlUsd ?? 0) >= MIN_TVL),
-    );
-    const mine = lp.filter((r) => r.protocol === v.id && (!query || r.code.toLowerCase().includes(query)));
-    return (
-      <ProtocolSection key={v.id} name={v.name} logo={v.logo}>
-        {mine.length > 0 && (
-          <DataTable
-            variant="inset"
-            title="Your Positions"
-            columns={posColumns}
-            rows={mine}
-            getRowId={(r) => `${r.wallet}:${r.pool}`}
-            onRowClick={(r) => open({ protocol: r.protocol as Pool["protocol"], address: r.pool }, "withdraw")}
-            defaultSort={{ id: "value", dir: "desc" }}
-          />
-        )}
-        <DataTable
-          variant="inset"
-          title="Assets To Supply"
-          toolbar={<LabeledSwitch label="Hide small pools" tip={`Hide pools with under ${compactUsd(MIN_TVL)} TVL or no price`} checked={hideSmall} onChange={setHideSmall} />}
-          columns={columns}
-          rows={rows}
-          isLoading={pending.has(v.id)}
-          emptyDataText={hideSmall ? "No pools above the size filter. Turn off Hide small pools." : "No pools match your search"}
-          emptyMinHeight="12rem"
-          getRowId={(p) => p.key}
-          onRowClick={(p) => open(p)}
-          pageSize={10}
-          defaultSort={{ id: "tvl", dir: "desc" }}
-        />
-      </ProtocolSection>
-    );
-  };
-
-  const top = useMemo(
+  // Keep pools with meaningful TVL (plus all Curve/Comet pools >= $1 so newly added venues stay visible)
+  const list = useMemo(
     () =>
-      pools
-        .filter((p) => (p.tvlUsd ?? 0) >= 25_000 && p.apyPct != null)
-        .sort((a, b) => (b.apyPct ?? 0) - (a.apyPct ?? 0))
-        .slice(0, 8),
+      pools.filter(
+        (p) =>
+          (p.tvlUsd ?? 0) >= 1_000 ||
+          ((p.protocol === "curve" || p.protocol === "comet") && ((p.tvlUsd ?? 0) >= 1 || (p.reserves ?? []).some((r) => r.amount > 0))),
+      ),
     [pools],
   );
 
-  const main = (
-    <>
-      <ProtocolChips items={POOL_VENUES.map((v) => ({ id: v.id, label: v.name, logo: v.logo }))} value={venue} onChange={setVenue} />
-      <Box sx={{ display: "flex", justifyContent: "flex-end", mt: "1.25rem", mb: "0.25rem" }}>
-        <SearchBox value={q} onChange={setQ} placeholder="Search token or pair" />
+  const top = useMemo(
+    () =>
+      [...pools]
+        .filter((p) => (p.tvlUsd ?? 0) >= 25_000 && p.apyPct != null && Number.isFinite(p.apyPct))
+        .sort((a, b) => (b.apyPct ?? 0) - (a.apyPct ?? 0))
+        .slice(0, 5),
+    [pools],
+  );
+
+  const totalTvl = useMemo(() => pools.reduce((sum, p) => sum + Math.max(0, p.tvlUsd ?? 0), 0), [pools]);
+  const totalVol24h = useMemo(
+    () => pools.reduce((sum, p) => sum + Math.max(0, p.volume24hUsd ?? (p.volume7dUsd != null ? p.volume7dUsd / 7 : 0)), 0),
+    [pools],
+  );
+  const weightedApy = useMemo(() => {
+    let tvlWithApy = 0;
+    let weightedSum = 0;
+    for (const p of pools) {
+      const tvl = p.tvlUsd ?? 0;
+      if (tvl > 0 && p.apyPct != null && Number.isFinite(p.apyPct) && p.apyPct <= 300) {
+        tvlWithApy += tvl;
+        weightedSum += tvl * p.apyPct;
+      }
+    }
+    return tvlWithApy > 0 ? weightedSum / tvlWithApy : null;
+  }, [pools]);
+  const myLpUsd = lp.reduce((sum, r) => sum + r.usd, 0);
+
+  return (
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "12px", width: "100%", pb: "2rem" }}>
+      {/* Top Row (matches Vaults index layout): Left Summary Card + Right Top Pools Card */}
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1fr) 23.5rem" },
+          gap: "12px",
+          alignItems: "stretch",
+        }}
+      >
+        {/* Left Main Card: Inline summary + Tracked TVL & Weighted APY tiles + Key Metrics */}
+        <Box
+          className="seidar-card"
+          sx={(t) => ({
+            display: "flex",
+            flexDirection: "column",
+            gap: "16px",
+            p: "16px",
+            borderRadius: "24px",
+            backgroundColor: t.palette.surfaceBg.section,
+            border: `1px solid ${t.palette.border.main1000}`,
+          })}
+        >
+          <StickyCardCap />
+
+          <PoolsSummaryLine rows={pools} totalTvl={totalTvl} loading={loading} />
+
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: { xs: "1fr", sm: "minmax(0, 2.35fr) minmax(14rem, 1fr)" },
+              gap: "8px",
+            }}
+          >
+            <TrackedPoolTvlTile rows={pools} totalTvl={totalTvl} totalVol24h={totalVol24h} loading={loading} />
+            <WeightedPoolApyTile rows={pools} weightedApy={weightedApy} loading={loading} />
+          </Box>
+
+          <Box
+            sx={(t) => ({
+              mt: "auto",
+              pt: "12px",
+              borderTop: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : t.palette.border.main1000}`,
+              display: "grid",
+              gridTemplateColumns: {
+                xs: "repeat(2, minmax(0, 1fr))",
+                sm: portfolio.addresses.length > 0 ? "repeat(4, minmax(0, 1fr))" : "repeat(3, minmax(0, 1fr))",
+              },
+              gap: "12px",
+            })}
+          >
+            <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+              <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>Tracked Pools</Typography>
+              <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+                <Shimmer on={loading} width="3rem" height="1.25rem">{formatAmount(list.length, 0)}</Shimmer>
+              </Typography>
+            </Box>
+            <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+              <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>Best APY</Typography>
+              <Typography sx={{ ...TYPE_BODY_S, color: DELTA_UP, fontVariantNumeric: "tabular-nums" }}>
+                <Shimmer on={loading} width="4rem" height="1.25rem">{top[0] ? pct(top[0].apyPct) : "—"}</Shimmer>
+              </Typography>
+            </Box>
+            <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+              <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>Protocols</Typography>
+              <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+                {PROTOCOL_COUNT}
+              </Typography>
+            </Box>
+            {portfolio.addresses.length > 0 && (
+              <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>Your Liquidity</Typography>
+                <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+                  <Shimmer on={posBusy} width="4.5rem" height="1.25rem">
+                    {formatUsd(myLpUsd)}
+                  </Shimmer>
+                </Typography>
+              </Box>
+            )}
+          </Box>
+        </Box>
+
+        {/* Right Side Card: Top Pools — flat rows directly on the main card */}
+        <Box
+          className="seidar-card"
+          sx={(t) => ({
+            display: "flex",
+            flexDirection: "column",
+            gap: "10px",
+            p: "16px",
+            borderRadius: "24px",
+            backgroundColor: t.palette.surfaceBg.section,
+            border: `1px solid ${t.palette.border.main1000}`,
+          })}
+        >
+          <StickyCardCap />
+
+          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>Top Pools</Typography>
+            <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>APY</Typography>
+          </Box>
+
+          <Box sx={{ display: "flex", flexDirection: "column", flex: 1 }}>
+            {(loading || pending.size > 0) && !top.length ? (
+              Array.from({ length: 5 }).map((_, i) => (
+                <Box
+                  key={i}
+                  sx={(t) => ({
+                    height: "3.375rem",
+                    borderBottom:
+                      i < 4
+                        ? `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : t.palette.border.main1000}`
+                        : "none",
+                    display: "flex",
+                    alignItems: "center",
+                    px: "6px",
+                  })}
+                >
+                  <Shimmer on width="100%" height="1.75rem" />
+                </Box>
+              ))
+            ) : !top.length ? (
+              <Box sx={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", py: "2rem" }}>
+                <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>No pool qualifies right now.</Typography>
+              </Box>
+            ) : (
+              top.map((p, idx) => {
+                const meta = venueMeta(p.protocol);
+                return (
+                  <ButtonBase
+                    key={p.key}
+                    onClick={() => open(p)}
+                    sx={(t) => ({
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "10px",
+                      width: "100%",
+                      px: "8px",
+                      py: "10px",
+                      borderRadius: "12px",
+                      textAlign: "left",
+                      backgroundColor: "transparent",
+                      borderBottom:
+                        idx < top.length - 1
+                          ? `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : t.palette.border.main1000}`
+                          : "none",
+                      transition: "background-color 140ms ease",
+                      "&:hover": {
+                        backgroundColor: t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.04)" : "rgba(0, 0, 0, 0.03)",
+                      },
+                    })}
+                  >
+                    <Box sx={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+                      <PairLogos legs={p.legs} size="2rem" />
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }} noWrap>
+                          {p.pair}
+                        </Typography>
+                        <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }} noWrap>
+                          {meta.name} · {feeText(p.feeBps)} · {compactUsd(p.tvlUsd)}
+                        </Typography>
+                      </Box>
+                    </Box>
+                    <Typography
+                      sx={{
+                        ...TYPE_BODY_S,
+                        color: DELTA_UP,
+                        flexShrink: 0,
+                        fontVariantNumeric: "tabular-nums",
+                      }}
+                    >
+                      {pct(p.apyPct)}
+                    </Typography>
+                  </ButtonBase>
+                );
+              })
+            )}
+          </Box>
+        </Box>
       </Box>
-      {POOL_VENUES.filter((v) => venue === "all" || venue === v.id).map(section)}
-    </>
-  );
 
-  const side = (
-    <TopList
-      title="Top Pools"
-      nameLabel="Pools"
-      valueLabel="APY"
-      emptyText="No pool qualifies right now."
-      loading={pending.size > 0}
-      items={top.map((p) => ({
-        key: p.key,
-        icon: <PairLogos legs={p.legs} size="2.5rem" />,
-        title: p.pair,
-        subtitle: feeText(p.feeBps),
-        badge: { name: venueMeta(p.protocol).name, logo: venueMeta(p.protocol).logo },
-        value: pct(p.apyPct),
-        onClick: () => open(p),
-      }))}
-    />
-  );
+      {/* Bottom Full-Width Pools Directory Card */}
+      <Box
+        className="seidar-card"
+        sx={(t) => ({
+          display: "flex",
+          flexDirection: "column",
+          borderRadius: "24px",
+          backgroundColor: t.palette.surfaceBg.section,
+          border: `1px solid ${t.palette.border.main1000}`,
+          "& th": {
+            fontSize: "13px !important",
+            lineHeight: "18px !important",
+            fontWeight: "500 !important",
+            color: `${t.palette.grey[200]} !important`,
+          },
+        })}
+      >
+        <StickyCardCap />
 
-  return <EarnGrid tabs={tabs} main={main} side={side} pinned />;
+        {lp.length > 0 && (
+          <Box sx={{ p: "16px 16px 12px", borderBottom: "1px solid rgba(255, 255, 255, 0.08)" }}>
+            <DataTable
+              from="portfolio"
+              title="Your Liquidity"
+              columns={posColumns}
+              rows={lp}
+              getRowId={(r) => `${r.wallet}:${r.pool}`}
+              onRowClick={(r) => open({ protocol: r.protocol as Pool["protocol"], address: r.pool }, "withdraw")}
+              defaultSort={{ id: "value", dir: "desc" }}
+            />
+          </Box>
+        )}
+
+        <PoolsDirectory rows={list} loading={loading} onOpenPool={(p) => open(p)} />
+      </Box>
+    </Box>
+  );
 }

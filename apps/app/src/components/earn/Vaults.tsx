@@ -954,24 +954,31 @@ export default function Vaults() {
             <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>APY</Typography>
           </Box>
 
-          <Box sx={{ display: "flex", flexDirection: "column", gap: "6px", flex: 1 }}>
+          <Box sx={{ display: "flex", flexDirection: "column", flex: 1 }}>
             {loading && !top.length ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <Box
                   key={i}
                   sx={(t) => ({
-                    height: "3.125rem",
-                    borderRadius: "14px",
-                    backgroundColor: t.palette.mode === "dark" ? "#171717" : t.palette.surfaceBg.softInset,
+                    height: "3.375rem",
+                    borderBottom:
+                      i < 4
+                        ? `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : t.palette.border.main1000}`
+                        : "none",
+                    display: "flex",
+                    alignItems: "center",
+                    px: "6px",
                   })}
-                />
+                >
+                  <Shimmer on width="100%" height="1.75rem" />
+                </Box>
               ))
             ) : !top.length ? (
               <Box sx={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", py: "2rem" }}>
                 <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>No vault qualifies right now.</Typography>
               </Box>
             ) : (
-              top.map((r) => {
+              top.map((r, idx) => {
                 const meta = vaultProtocol(r.protocol);
                 return (
                   <ButtonBase
@@ -983,16 +990,18 @@ export default function Vaults() {
                       justifyContent: "space-between",
                       gap: "10px",
                       width: "100%",
-                      px: "12px",
-                      py: "9px",
-                      borderRadius: "14px",
+                      px: "8px",
+                      py: "10px",
+                      borderRadius: "12px",
                       textAlign: "left",
-                      backgroundColor: t.palette.mode === "dark" ? "#171717" : t.palette.surfaceBg.softInset,
-                      border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : t.palette.border.main1000}`,
-                      transition: "background-color 140ms ease, border-color 140ms ease",
+                      backgroundColor: "transparent",
+                      borderBottom:
+                        idx < top.length - 1
+                          ? `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : t.palette.border.main1000}`
+                          : "none",
+                      transition: "background-color 140ms ease",
                       "&:hover": {
-                        backgroundColor: t.palette.mode === "dark" ? "#202020" : t.palette.grey[800],
-                        borderColor: t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.14)" : t.palette.border.main600,
+                        backgroundColor: t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.04)" : "rgba(0, 0, 0, 0.03)",
                       },
                     })}
                   >

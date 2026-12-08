@@ -9,9 +9,18 @@ export const metadata: Metadata = {
   description: "Live, on-chain-verifiable usage of Seidar, the non-custodial DeFi workspace for Stellar.",
   icons: { icon: "/assets/favicon.svg" },
   openGraph: {
+    type: "website",
+    siteName: "Seidar Analytics",
+    url: "https://analytics.seidar.xyz",
     title: "Seidar Analytics",
     description: "Live, on-chain-verifiable usage of Seidar on Stellar mainnet.",
-    images: ["/assets/seidar-icon-256.png"],
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "Seidar Analytics — Live On-Chain Protocol Metrics" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Seidar Analytics",
+    description: "Live, on-chain-verifiable usage of Seidar on Stellar mainnet.",
+    images: ["/og-image.png"],
   },
 };
 

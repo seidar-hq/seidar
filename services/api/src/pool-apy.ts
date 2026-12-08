@@ -12,7 +12,7 @@
 
 import { cacheGetEntry, cacheSet } from "@seidar/cache";
 
-export type IndexVenue = "soroswap" | "phoenix";
+export type IndexVenue = "soroswap" | "phoenix" | "comet" | "curve";
 type Snap = [t: number, index: number];
 type Store = { at: number; pools: Record<string, Snap[]> };
 
@@ -32,8 +32,32 @@ const big = (v: unknown): number | null => {
   return Number.isFinite(n) && n > 0 ? n : null;
 };
 
-/** sqrt(r0 * r1) / shares, read in one moment (null when any part is missing). */
+/** Invariant per LP share (or Curve virtual price), read in one moment (null when any part is missing). */
 async function readIndex(venue: IndexVenue, pool: string, view: View): Promise<number | null> {
+  if (venue === "curve") {
+    const vp = big(await view(pool, "get_virtual_price"));
+    return vp ? vp / 1e18 : null;
+  }
+  if (venue === "comet") {
+    const sdk = await import("@stellar/stellar-sdk");
+    const [tokens, supply] = await Promise.all([
+      view(pool, "get_tokens") as Promise<string[]>,
+      view(pool, "get_total_supply"),
+    ]);
+    const s = big(supply);
+    if (!Array.isArray(tokens) || tokens.length === 0 || !s) return null;
+    const legs = await Promise.all(
+      tokens.map(async (t) => {
+        const sc = sdk.Address.fromString(String(t)).toScVal();
+        const [bal, w] = await Promise.all([view(pool, "get_balance", [sc]), view(pool, "get_normalized_weight", [sc])]);
+        return { b: big(bal), w: big(w) };
+      }),
+    );
+    if (legs.some((l) => !l.b || !l.w)) return null;
+    const logProd = legs.reduce((acc, l) => acc + (l.w! / 1e7) * Math.log(l.b!), 0);
+    const val = Math.exp(logProd) / s;
+    return Number.isFinite(val) && val > 0 ? val : null;
+  }
   if (venue === "phoenix") {
     const info = (await view(pool, "query_pool_info")) as {
       asset_a?: { amount?: unknown };

@@ -12,6 +12,8 @@ export const POOL_VENUES = [
   { id: "aqua", name: "Aquarius", logo: "/protocols/aqua.png", site: "https://aqua.network/pools" },
   { id: "phoenix", name: "Phoenix", logo: "/protocols/phoenix.png", site: "https://app.phoenix-hub.io" },
   { id: "sushi", name: "SushiSwap", logo: "/protocols/sushi.png", site: "https://www.sushi.com/stellar" },
+  { id: "comet", name: "Comet", logo: "/protocols/comet.svg", site: "https://cometdex.io" },
+  { id: "curve", name: "Curve", logo: "/protocols/curve.svg", site: "https://stellar.curve.finance" },
 ] as const;
 export type PoolVenue = (typeof POOL_VENUES)[number]["id"];
 export const venueMeta = (id: string) => POOL_VENUES.find((v) => v.id === id) ?? { id, name: id, logo: "", site: "" };
@@ -40,7 +42,15 @@ export type Pool = PoolRow & { key: string; legs: PoolLeg[] };
 export const isConcentrated = (p: Pick<PoolRow, "poolType" | "protocol">) => p.poolType === "concentrated" || p.protocol === "sushi";
 
 export const poolTypeLabel = (t: string) =>
-  t === "concentrated" ? "Concentrated" : t === "stable" ? "Stable" : t === "xyk" || t === "constant_product" ? "Constant product" : t;
+  t === "concentrated"
+    ? "Concentrated"
+    : t === "stable"
+      ? "Stable"
+      : t === "weighted"
+        ? "Weighted"
+        : t === "xyk" || t === "constant_product"
+          ? "Constant product"
+          : t;
 
 export function usePools() {
   const { byContract } = useTokenCatalogue();

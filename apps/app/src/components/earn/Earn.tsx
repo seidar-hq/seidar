@@ -217,12 +217,19 @@ export default function Earn() {
     );
   }
 
+  if (current === "pools") {
+    return (
+      <Box sx={{ minHeight: "100vh" }}>
+        <Pools />
+      </Box>
+    );
+  }
+
   if (isConnected) {
     const tabs = <Tabs tabs={TABS} activeTab={current} setActiveTab={setTab} />;
     return (
       <Box sx={{ minHeight: "100vh" }}>
         {current === "lending&borrow" && <LendBorrow tabs={tabs} />}
-        {current === "pools" && <Pools tabs={tabs} />}
       </Box>
     );
   }

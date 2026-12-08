@@ -209,7 +209,7 @@ app.get("/prices/history", async (c) => {
 
 const POOL_PROTOCOLS = new Set(["blend", "xoxno"]);
 const VAULT_PROTOCOLS = new Set(["defindex", "upshift", "untangled", "sentora"]);
-const DEX_PROTOCOLS = new Set(["aqua", "phoenix", "soroswap", "sushi"]);
+const DEX_PROTOCOLS = new Set(["aqua", "phoenix", "soroswap", "sushi", "comet", "curve"]);
 
 // Native pools catalogue (Blend SDK + XOXNO REST).
 // ?protocol=blend|xoxno loads ONLY that leg — a Blend-only view
@@ -1112,7 +1112,7 @@ export async function runWarmersOnce(at: Date): Promise<void> {
   if (m % 5 === 0)
     jobs.push(
       withNetwork("mainnet", async () => {
-        for (const v of ["soroswap", "phoenix", "sushi", "aqua"] as const) await getDexPools(v).catch(() => null);
+        for (const v of ["soroswap", "phoenix", "sushi", "aqua", "comet", "curve"] as const) await getDexPools(v).catch(() => null);
       }),
     );
   // Heavy lists: a Worker request on a cold key waits for the whole build (the vault catalogue
@@ -1141,7 +1141,7 @@ export function startWarmers(): void {
   const warmActivity = () =>
     withNetwork("mainnet", async () => {
       await getDexPools("aqua").catch(() => null);
-      for (const v of ["soroswap", "phoenix", "sushi"] as const) await getDexPools(v).catch(() => null);
+      for (const v of ["soroswap", "phoenix", "sushi", "comet", "curve"] as const) await getDexPools(v).catch(() => null);
     });
   setInterval(warmActivity, 5 * 60_000);
   setTimeout(warmActivity, 5_000);

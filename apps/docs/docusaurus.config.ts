@@ -62,7 +62,13 @@ const config: Config = {
   ],
 
   themeConfig: {
-    image: 'img/logo.svg',
+    image: 'img/og-image.png',
+    metadata: [
+      {name: 'twitter:card', content: 'summary_large_image'},
+      {property: 'og:site_name', content: 'Seidar Docs'},
+      {property: 'og:image:width', content: '1200'},
+      {property: 'og:image:height', content: '630'},
+    ],
     colorMode: {
       defaultMode: 'dark',
       disableSwitch: true,

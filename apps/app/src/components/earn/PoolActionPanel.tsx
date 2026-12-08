@@ -256,8 +256,10 @@ export default function PoolActionPanel({
   const { activeWallet, isConnected, openConnectModal } = useWallet();
   const me = activeWallet?.address ?? null;
   const legs = pool.legs;
+  const legCount = Math.max(2, legs.length);
+  const freeRatio = pool.protocol === "curve";
 
-  const [amounts, setAmounts] = useState<[string, string]>(["", ""]);
+  const [amounts, setAmounts] = useState<string[]>(() => Array.from({ length: legCount }, () => ""));
   const [quoteSide, setQuoteSide] = useState<number | null>(null);
   const [quotingSide, setQuotingSide] = useState<number | null>(null);
   const [advanced, setAdvanced] = useState(false);
@@ -277,11 +279,11 @@ export default function PoolActionPanel({
 
   // Reset form when switching pool or tab
   useEffect(() => {
-    setAmounts(["", ""]);
+    setAmounts(Array.from({ length: legCount }, () => ""));
     setQuoteSide(null);
     setQuotingSide(null);
     setDetailsOpen(false);
-  }, [pool.address, tab]);
+  }, [pool.address, tab, legCount]);
 
   useEffect(() => {
     setRangeSeeded(false);
@@ -329,7 +331,7 @@ export default function PoolActionPanel({
     const other = 1 - quoteSide;
     if (legDisabled(other)) {
       setAmounts((cur) => {
-        const next: [string, string] = [cur[0], cur[1]];
+        const next = [...cur];
         next[other] = "0";
         return next;
       });
@@ -352,7 +354,7 @@ export default function PoolActionPanel({
         if (!cancelled && r?.ok && r.used) {
           const n = Number(r.used[other]) / 10 ** legs[other].decimals;
           setAmounts((cur) => {
-            const next: [string, string] = [cur[0], cur[1]];
+            const next = [...cur];
             next[other] = n > 0 ? String(Number(n.toFixed(Math.min(7, legs[other].decimals)))) : "0";
             return next;
           });
@@ -380,11 +382,11 @@ export default function PoolActionPanel({
   const setLegAmount = (i: number, v: string) => {
     setQuoteSide(i);
     setAmounts((cur) => {
-      const next: [string, string] = [cur[0], cur[1]];
+      const next = Array.from({ length: legCount }, (_, k) => cur[k] ?? "");
       next[i] = v;
-      if (!cl && reservePx && v && Number(v) > 0) {
+      if (!cl && !freeRatio && legCount === 2 && reservePx && v && Number(v) > 0) {
         next[1 - i] = String(Number((i === 0 ? Number(v) * reservePx : Number(v) / reservePx).toFixed(7)));
-      } else if (!v) {
+      } else if (!cl && !freeRatio && legCount === 2 && !v) {
         next[1 - i] = "";
       }
       return next;
@@ -397,7 +399,7 @@ export default function PoolActionPanel({
     setTx({ open: true, title, steps: [{ key: "s0", label: title, status: "building" }], error: null });
     try {
       const r = await runBuilt(path, body, activeWallet, (steps) => setTx((t) => ({ ...t, steps })));
-      if (clearAmounts && !r.unsigned) setAmounts(["", ""]);
+      if (clearAmounts && !r.unsigned) setAmounts(Array.from({ length: legCount }, () => ""));
     } catch (e) {
       setTx((t) => ({ ...t, error: e instanceof Error ? e.message : String(e) }));
     } finally {
@@ -411,8 +413,8 @@ export default function PoolActionPanel({
     const b0 = spendableMax(legs[i]);
     return b0 != null && Number(amounts[i] || 0) > b0 + 1e-9;
   };
-  const overIdx = [0, 1].find((i) => overLeg(i));
-  const anyAmount = amounts.some((v, i) => !legDisabled(i) && Number(v) > 0);
+  const overIdx = legs.findIndex((_, i) => overLeg(i));
+  const anyAmount = legs.some((_, i) => !legDisabled(i) && Number(amounts[i] || 0) > 0);
   const clRangeInvalid = cl && !range.full && !(range.lower && range.upper && range.upper > range.lower);
 
   const depositBlocker = (() => {
@@ -421,7 +423,7 @@ export default function PoolActionPanel({
     if (cl && !clInfo?.ok) return "Range data unavailable";
     if (clRangeInvalid) return "Set a valid range";
     if (!anyAmount) return "Enter an amount";
-    if (overIdx != null) return `Insufficient ${legs[overIdx]?.code ?? "token"} balance`;
+    if (overIdx >= 0) return `Insufficient ${legs[overIdx]?.code ?? "token"} balance`;
     return null;
   })();
 
@@ -446,7 +448,7 @@ export default function PoolActionPanel({
       return;
     }
     if (tab === "supply") {
-      const baseAmts = [0, 1].map((i) => (legDisabled(i) ? "0" : (toBase(amounts[i] || "0", legs[i]?.decimals ?? 7) ?? "0")));
+      const baseAmts = legs.map((l, i) => (legDisabled(i) ? "0" : (toBase(amounts[i] || "0", l?.decimals ?? 7) ?? "0")));
       if (cl) {
         void runTx(
           `Add liquidity · ${pool.pair}`,
@@ -696,10 +698,10 @@ export default function PoolActionPanel({
               </InputPanel>
             ) : cl && legs.length >= 2 ? (
               /* CLMM Advanced mode: unified dual-token input card with divider */
-              <InputPanel sx={overIdx != null ? { borderColor: "error.main" } : undefined}>
+              <InputPanel sx={overIdx >= 0 ? { borderColor: "error.main" } : undefined}>
                 <TokenAmountRow
                   leg={legs[0]}
-                  amount={amounts[0]}
+                  amount={amounts[0] ?? ""}
                   onAmount={(v) => setLegAmount(0, v)}
                   balance={bal(legs[0])}
                   balLoading={balLoading}
@@ -718,7 +720,7 @@ export default function PoolActionPanel({
                 <Box sx={{ height: "1px", backgroundColor: "rgba(255,255,255,0.07)", my: "0.25rem" }} />
                 <TokenAmountRow
                   leg={legs[1]}
-                  amount={amounts[1]}
+                  amount={amounts[1] ?? ""}
                   onAmount={(v) => setLegAmount(1, v)}
                   balance={bal(legs[1])}
                   balLoading={balLoading}
@@ -736,20 +738,20 @@ export default function PoolActionPanel({
                 />
               </InputPanel>
             ) : (
-              /* Non-CLMM (Soroswap, Phoenix, Aquarius constant-product/stable): two Vault-style InputPanels */
+              /* Non-CLMM (Soroswap, Phoenix, Aquarius, Comet, Curve): Vault-style InputPanels for every pool coin */
               <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                {legs.slice(0, 2).map((l, i) => (
+                {legs.map((l, i) => (
                   <InputPanel key={l.contract} sx={overLeg(i) ? { borderColor: "error.main" } : undefined}>
                     <TokenAmountRow
                       leg={l}
-                      amount={amounts[i]}
+                      amount={amounts[i] ?? ""}
                       onAmount={(v) => setLegAmount(i, v)}
                       balance={bal(l)}
                       balLoading={balLoading}
                       usdPrice={usd(i)}
                       isConnected={isConnected}
                       over={overLeg(i)}
-                      note={i === 0 ? "Token A" : "Token B"}
+                      note={freeRatio ? `${l.code} (optional)` : `Token ${String.fromCharCode(65 + i)}`}
                       onMax={
                         spendableMax(l) != null
                           ? () => setLegAmount(i, floorAmount(spendableMax(l)!, 7))

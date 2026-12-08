@@ -10,7 +10,6 @@ import Typography from "@mui/material/Typography";
 import { styled } from "@mui/material/styles";
 import AccountBalanceWalletOutlinedIcon from "@mui/icons-material/AccountBalanceWalletOutlined";
 import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import CalculateOutlinedIcon from "@mui/icons-material/CalculateOutlined";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
 import GroupOutlinedIcon from "@mui/icons-material/GroupOutlined";
@@ -38,7 +37,6 @@ import { compactUsd, pct } from "./lendData";
 import { apyText, useVaultList, vaultProtocol, withdrawalText, type VaultDetailInfo } from "./vaultData";
 import VaultActionPanel, { type VaultActionMode } from "./VaultActionPanel";
 import VaultChartCard, { type ChartPoint, type VaultChartMetric } from "./VaultChartCard";
-import VaultProjection from "./VaultProjection";
 
 const GREEN = "#37AE7F";
 const RED = "#E85B5B";
@@ -915,16 +913,6 @@ export default function VaultDetail() {
                   <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.45)" }}>in {vault.assetCode}</Typography>
                 </BentoTile>
               </Box>
-
-              {vault.apyPct != null && vault.apyPct > 0 && (
-                <BentoTile sx={{ gap: "14px", mt: "2px" }}>
-                  <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "#FFFFFF" }}>
-                    <CalculateOutlinedIcon sx={{ fontSize: "16px", color: "rgba(255,255,255,0.58)" }} />
-                    <Typography sx={SECTION_HEADING_SX}>Yield Projection</Typography>
-                  </Box>
-                  <VaultProjection apyPct={vault.apyPct} startUsd={mine?.usd} />
-                </BentoTile>
-              )}
             </Box>
 
             {/* SECTION: ABOUT, STRATEGIES & CONTRACTS */}

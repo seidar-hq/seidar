@@ -9,12 +9,12 @@ import { livePrices } from "./prices.js";
 import { sorobanView as sharedView } from "./rpc.js";
 import { tokenMetas } from "./token-meta.js";
 import { pricesByContract } from "./contract-price.js";
-import { fetchSoroswap, fetchSushi } from "./dex-onchain.js";
+import { fetchComet, fetchCurve, fetchSoroswap, fetchSushi } from "./dex-onchain.js";
 import { refreshActivity, registerPools, venueActivity } from "./dex-activity.js";
 import { poolIndexApys, recordPoolIndexes, recordSushiGrowth, sushiGrowthApys } from "./pool-apy.js";
 
 
-export const DEX_PROTOCOLS = ["aqua", "phoenix", "soroswap", "sushi"] as const;
+export const DEX_PROTOCOLS = ["aqua", "phoenix", "soroswap", "sushi", "comet", "curve"] as const;
 export type DexProtocol = (typeof DEX_PROTOCOLS)[number];
 export const isDexProtocol = (v: string): v is DexProtocol =>
   (DEX_PROTOCOLS as readonly string[]).includes(v);
@@ -416,7 +416,11 @@ export async function getDexPools(protocol: DexProtocol): Promise<{
             ? await fetchPhoenix()
             : protocol === "soroswap"
               ? await fetchSoroswap()
-              : await fetchSushi();
+              : protocol === "comet"
+                ? await fetchComet()
+                : protocol === "curve"
+                  ? await fetchCurve()
+                  : await fetchSushi();
       return {
         rows: data.rows,
         totals: data.totals,
@@ -436,13 +440,18 @@ export async function getDexPools(protocol: DexProtocol): Promise<{
   if (protocol === "aqua") return { ...v, cached: out.cached, stale: out.stale || undefined };
   // Soroswap / Phoenix / Sushi publish no stats: 7-day trades, volume and a
   // fee APY from their own swap events (dex-activity.ts).
-  registerPools(v.rows);
-  refreshActivity(protocol);
-  // Soroswap / Phoenix: the realised fee APY, from the hourly growth of each pool's invariant
-  // per LP share (pool-apy.ts). It measures what LPs actually earned, so it wins over the
-  // volume estimate wherever a pool has enough history.
+  const hasSwapScan = protocol === "soroswap" || protocol === "phoenix" || protocol === "sushi";
+  if (hasSwapScan) {
+    registerPools(v.rows);
+    refreshActivity(protocol);
+  }
+  // Soroswap / Phoenix / Comet / Curve: the realised fee APY, from the hourly growth of each pool's
+  // invariant per LP share (or Curve's native get_virtual_price).
   // Sushi (concentrated): the realised fee APY from the pool's own fee-growth accounting.
-  const indexed = protocol === "soroswap" || protocol === "phoenix" ? protocol : null;
+  const indexed =
+    protocol === "soroswap" || protocol === "phoenix" || protocol === "comet" || protocol === "curve"
+      ? protocol
+      : null;
   if (indexed) runInBackground(recordPoolIndexes(indexed, v.rows, sorobanView));
   if (protocol === "sushi") runInBackground(recordSushiGrowth(v.rows, sorobanView));
   const none = () => new Map<string, { apyPct: number; spanDays: number }>();
@@ -458,7 +467,10 @@ export async function getDexPools(protocol: DexProtocol): Promise<{
       return { tvlUsd: r.tvlUsd, tokens: r.assets.map((a, k) => ({ decimals: r.reserves?.[k]?.decimals ?? 7, priceUsd: prices[a.contract] ?? null })) };
     });
   };
-  const [act, realised] = await Promise.all([venueActivity(protocol), realisedFor().catch(none)]);
+  const [act, realised] = await Promise.all([
+    hasSwapScan ? venueActivity(protocol) : Promise.resolve({ ready: false, byPool: new Map() }),
+    realisedFor().catch(none),
+  ]);
   const rows = v.rows.map((r) => {
     const a = act.ready ? (act.byPool.get(r.address) ?? { trades7d: 0, volume24hUsd: 0, volume7dUsd: 0 }) : null;
     const real = realised.get(r.address);

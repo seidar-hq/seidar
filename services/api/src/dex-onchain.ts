@@ -21,6 +21,16 @@ import { poolTvl, type DexPoolRow } from "./dex.js";
 
 export const SOROSWAP_FACTORY = "CA4HEQTL2WPEUYKYKCDOHCDNIV4QHNJ7EL4J4NQ6VADP7SYHVRYZ7AW2";
 export const SOROSWAP_ROUTER = "CAG5LRYQ5JVEUI5TEID72EYOVX44TTUJT5BQR2J6J77FH65PCCFAJDDH";
+export const CURVE_FACTORY = "CC2DWZ5RDSC5BZKEDQ5BABNUATX5EFJ4GCOENDXULEDVBHH2OKXFKYS5";
+const PINNED_COMET_POOLS = [
+  "CAS3FL6TLZKDGGSISDBWGGPXT3NRR4DYTZD7YOD3HMYO6LTJUVGRVEAM",
+  "CA5HX3D47PQZWC2E7VWXCKH4534P2NOJEOIXAWU47MI4QV2FQUYY3FLC",
+  "CASYAKK3SHDN6S2E6IUOBVRXT3KKPVQCVQO4GNBDTVE6XZQQMW4UMIHE",
+  "CBFKHCZDHYOWGO6QQJ4MCDYGSNSVC7IZ5SSMLV5LWV5CJUJMT5AGLKI6",
+  "CBGQHIZUV7SSZQ3MCMN7NETTDU3Z5MCQOGHJJTRD7UTQ7ZVXUGP7AKJJ",
+  "CCNDNFA7LEVUJRYWTSWVAA2ESZAKFO6MYOPI6E5AZT3V2UBP2MNV7QFZ",
+  "CDQMIKIHKA5UY3FQJ2UDTLNX3GOPD3GPNZWSPTOBVOHEUMQJQXOPC7Y3",
+];
 export const SUSHI = {
   factory: "CD3KRKGDRVWPXVB3VXLUMQKMX6XZ6Q2H334IVZD4XXNAMKSRVQL5GLYF",
   router: "CDMIM23WOUL5CZBKX3GOA3V5R5AMVIMTCP52KCDQORWELAPLJ27WZCHL",
@@ -40,10 +50,17 @@ const big = (v: unknown): bigint => {
 };
 
 async function rowsFrom(
-  protocol: "soroswap" | "sushi",
-  pools: { address: string; tokens: [string, string]; reserves: [bigint, bigint]; feeBps: number; poolType: string }[],
+  protocol: "soroswap" | "sushi" | "comet" | "curve",
+  pools: {
+    address: string;
+    tokens: string[];
+    reserves: bigint[];
+    feeBps: number | null;
+    poolType: string;
+    weights?: number[];
+  }[],
 ): Promise<DexPoolRow[]> {
-  const live = pools.filter((p) => p.reserves[0] > BigInt(0) || p.reserves[1] > BigInt(0));
+  const live = pools.filter((p) => p.reserves.some((r) => r > BigInt(0)));
   const contracts = [...new Set(live.flatMap((p) => p.tokens))];
   const metas = await tokenMetas(contracts);
   const { prices } = await pricesByContract(contracts.filter((c) => metas[c]));
@@ -51,13 +68,27 @@ async function rowsFrom(
   return live.map((p) => {
     const reserves = p.tokens.map((c, i) => ({
       code: metas[c]?.code ?? c.slice(0, 4),
-      amount: Number(p.reserves[i]),
+      amount: Number(p.reserves[i] ?? 0n),
       decimals: metas[c]?.decimals ?? 7,
     }));
-    const tvl = poolTvl(
+    let tvl = poolTvl(
       p.tokens.map((c, i) => ({ amount: reserves[i].amount, decimals: reserves[i].decimals, priceUsd: prices[c] ?? null })),
       p.poolType,
     );
+    // Weighted Comet pools: if one side is priced and we know its weight (e.g. 20% USDC), derive full TVL = pricedVal / weight.
+    if (tvl == null && p.weights && p.weights.length === p.tokens.length) {
+      let knownVal = 0;
+      let knownW = 0;
+      for (let i = 0; i < p.tokens.length; i++) {
+        const px = prices[p.tokens[i]];
+        const w = p.weights[i];
+        if (px != null && w > 0 && reserves[i].amount > 0) {
+          knownVal += (reserves[i].amount / 10 ** reserves[i].decimals) * px;
+          knownW += w;
+        }
+      }
+      if (knownW > 0.05 && knownVal > 0) tvl = knownVal / knownW;
+    }
     const assets = p.tokens.map((c) => ({ contract: c, code: metas[c]?.code ?? c.slice(0, 4) }));
     return {
       protocol,
@@ -201,4 +232,109 @@ export async function fetchSushi(): Promise<{ rows: DexPoolRow[]; totals: null }
     })
     .filter((x): x is NonNullable<typeof x> => x != null);
   return { rows: await rowsFrom("sushi", parsed), totals: null };
+}
+
+// ---------- Curve Stellar (StableSwap factory) ----------
+
+export async function fetchCurve(): Promise<{ rows: DexPoolRow[]; totals: null }> {
+  const sdk = await import("@stellar/stellar-sdk");
+  const count = Number(await sorobanView(CURVE_FACTORY, "pool_count"));
+  if (!Number.isInteger(count) || count < 0) throw new Error("curve pool_count unreadable");
+  const idxs = Array.from({ length: count }, (_, i) => i);
+  const parsed = (
+    await mapLimit(idxs, 4, async (i) => {
+      try {
+        const reg = (await sorobanView(CURVE_FACTORY, "pool_registration", [
+          sdk.nativeToScVal(i, { type: "u32" }),
+        ])) as { pool?: string; coins?: string[] } | null;
+        if (!reg?.pool || !Array.isArray(reg.coins) || reg.coins.length < 2) return null;
+        const [balsRaw, feeRaw] = await Promise.all([
+          sorobanView(reg.pool, "get_balances") as Promise<unknown[]>,
+          sorobanView(reg.pool, "fee").catch(() => null),
+        ]);
+        const reserves = (Array.isArray(balsRaw) ? balsRaw : []).map(big);
+        if (reserves.length !== reg.coins.length) return null;
+        const feeNum = feeRaw != null ? Number(big(feeRaw)) / 1e6 : null;
+        return {
+          address: String(reg.pool),
+          tokens: reg.coins.map(String),
+          reserves,
+          feeBps: feeNum != null && Number.isFinite(feeNum) ? feeNum : null,
+          poolType: "stable",
+        };
+      } catch {
+        return null;
+      }
+    })
+  ).filter((x): x is NonNullable<typeof x> => x != null);
+  return { rows: await rowsFrom("curve", parsed), totals: null };
+}
+
+// ---------- Comet DEX (Weighted pools) ----------
+
+async function discoverCometPools(): Promise<string[]> {
+  const out = new Set<string>(PINNED_COMET_POOLS);
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 8000);
+    try {
+      const r = await fetch("https://stellar-swap.xoxno.com/api/v1/pools", {
+        signal: ctrl.signal,
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      });
+      if (r.ok) {
+        const d = (await r.json()) as { pools?: { id?: string; dex?: string }[] };
+        for (const p of d.pools ?? []) {
+          if (typeof p.dex === "string" && /comet/i.test(p.dex) && typeof p.id === "string" && /^C[A-Z2-7]{55}$/.test(p.id)) {
+            out.add(p.id);
+          }
+        }
+      }
+    } finally {
+      clearTimeout(t);
+    }
+  } catch {
+    /* pinned floor stands */
+  }
+  return [...out];
+}
+
+export async function fetchComet(): Promise<{ rows: DexPoolRow[]; totals: null }> {
+  const sdk = await import("@stellar/stellar-sdk");
+  const addresses = await discoverCometPools();
+  const parsed = (
+    await mapLimit(addresses, 4, async (address) => {
+      try {
+        const [tokensRaw, feeRaw] = await Promise.all([
+          sorobanView(address, "get_tokens") as Promise<string[]>,
+          sorobanView(address, "get_swap_fee").catch(() => null),
+        ]);
+        const tokens = (Array.isArray(tokensRaw) ? tokensRaw : []).map(String);
+        if (tokens.length < 2) return null;
+        const legs = await Promise.all(
+          tokens.map(async (t) => {
+            const sc = sdk.Address.fromString(t).toScVal();
+            const [bal, w] = await Promise.all([
+              sorobanView(address, "get_balance", [sc]).then(big),
+              sorobanView(address, "get_normalized_weight", [sc]).then((v) => Number(big(v)) / 1e7).catch(() => 0),
+            ]);
+            return { bal, w };
+          }),
+        );
+        const feeNum = feeRaw != null ? Number(big(feeRaw)) / 1000 : null;
+        return {
+          address,
+          tokens,
+          reserves: legs.map((l) => l.bal),
+          weights: legs.map((l) => l.w),
+          feeBps: feeNum != null && Number.isFinite(feeNum) ? feeNum : null,
+          poolType: "weighted",
+        };
+      } catch {
+        return null;
+      }
+    })
+  ).filter((x): x is NonNullable<typeof x> => x != null);
+  return { rows: await rowsFrom("comet", parsed), totals: null };
 }

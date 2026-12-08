@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="16" fill="#0F111A"/>
+  <defs>
+    <linearGradient id="curveRainbow" x1="10" y1="14" x2="54" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF2D55"/>
+      <stop offset="28%" stop-color="#FF9F0A"/>
+      <stop offset="54%" stop-color="#34C759"/>
+      <stop offset="78%" stop-color="#0A84FF"/>
+      <stop offset="100%" stop-color="#5E5CE6"/>
+    </linearGradient>
+  </defs>
+  <circle cx="32" cy="32" r="22" stroke="url(#curveRainbow)" stroke-width="5.5" opacity="0.28"/>
+  <path d="M14 42C20 42 22 18 31 18C40 18 39 46 50 46" stroke="url(#curveRainbow)" stroke-width="6.5" stroke-linecap="round"/>
+  <path d="M18 24C25 24 27 36 35 36C41 36 44 26 49 22" stroke="url(#curveRainbow)" stroke-width="3.5" stroke-linecap="round" opacity="0.72"/>
+</svg>
