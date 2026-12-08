@@ -8,9 +8,7 @@ import InputBase from "@mui/material/InputBase";
 import Switch from "@mui/material/Switch";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
-import { styled, useTheme } from "@mui/material/styles";
-import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
+import { styled } from "@mui/material/styles";
 import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
@@ -226,37 +224,47 @@ export function LabeledSwitch({ label, tip, checked, onChange }: { label: string
   );
 }
 
-/** Round back button + "Earn › Lend & Borrow › …" trail. */
-export function Breadcrumbs({ trail, backTo }: { trail: { label: string; href?: string }[]; /** Where the arrow goes; without it, the previous page. */ backTo?: string }) {
+/** Clean slash-separated trail: e.g. "Vaults / Gami earnUSDC" or "Pools / XLM/USDC". */
+export function Breadcrumbs({ trail }: { trail: { label: string; href?: string }[]; backTo?: string }) {
   const router = useRouter();
-  const theme = useTheme();
   return (
-    <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem", flexWrap: "wrap" }}>
-      <IconButton
-        aria-label="Back"
-        onClick={() => (backTo ? router.push(backTo) : window.history.length > 1 ? router.back() : router.push(trail[1]?.href ?? "/earn"))}
-        sx={{
-          width: "2.25rem",
-          height: "2.25rem",
-          backgroundColor: "overlay.white05",
-          borderTop: `0.0625rem solid ${theme.palette.overlay.white08}`,
-          borderBottom: `0.0625rem solid ${theme.palette.overlay.white08}`,
-          "&:hover": { backgroundColor: "overlay.white08" },
-        }}
-      >
-        <ArrowBackRoundedIcon sx={{ fontSize: "1.125rem", color: "grey.200" }} />
-      </IconButton>
+    <Box component="nav" aria-label="Breadcrumb" sx={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
       {trail.map((t, i) => {
         const last = i === trail.length - 1;
         return (
-          <Box key={`${t.label}${i}`} sx={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
-            {i > 0 && <ChevronRightRoundedIcon sx={{ fontSize: "1rem", color: "grey.200" }} />}
+          <Box key={`${t.label}${i}`} sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            {i > 0 && (
+              <Typography
+                component="span"
+                aria-hidden
+                sx={(th) => ({
+                  fontSize: "0.875rem",
+                  lineHeight: 1,
+                  color: th.palette.mode === "dark" ? "rgba(255, 255, 255, 0.32)" : "rgba(0, 0, 0, 0.32)",
+                  userSelect: "none",
+                })}
+              >
+                /
+              </Typography>
+            )}
             {t.href && !last ? (
-              <ButtonBase onClick={() => router.push(t.href!)} sx={{ fontSize: "0.875rem", color: "grey.200", whiteSpace: "nowrap", "&:hover": { color: "common.black" } }}>
+              <ButtonBase
+                onClick={() => router.push(t.href!)}
+                sx={{
+                  fontSize: "0.875rem",
+                  fontWeight: 500,
+                  color: "grey.200",
+                  whiteSpace: "nowrap",
+                  transition: "color 140ms ease",
+                  "&:hover": { color: "common.black" },
+                }}
+              >
                 {t.label}
               </ButtonBase>
             ) : (
-              <Typography sx={{ fontSize: "0.875rem", fontWeight: last ? 600 : 400, color: last ? "common.black" : "grey.200", whiteSpace: "nowrap" }}>{t.label}</Typography>
+              <Typography sx={{ fontSize: "0.875rem", fontWeight: last ? 600 : 500, color: last ? "common.black" : "grey.200", whiteSpace: "nowrap" }}>
+                {t.label}
+              </Typography>
             )}
           </Box>
         );

@@ -695,7 +695,7 @@ export default function LendPool() {
   if (!pool || !m) {
     return (
       <Main sx={{ mt: "0.4rem" }}>
-        <Breadcrumbs trail={[{ label: "Earn", href: "/earn" }, { label: "Lend & Borrow", href: "/earn/lending&borrow" }, { label: "Pool" }]} />
+        <Breadcrumbs trail={[{ label: "Lend & Borrow", href: "/earn/lending&borrow" }, { label: "Pool" }]} />
         <Typography color="grey.200">{marketsStatus[protocol] === "loading"
             ? "Loading pool…"
             : marketsStatus[protocol] === "failed"
@@ -1496,9 +1496,7 @@ export default function LendPool() {
       <Main>
         <Breadcrumbs
           trail={[
-            { label: "Earn", href: "/earn" },
             { label: "Lend & Borrow", href: "/earn/lending&borrow" },
-            { label: meta.name, href: "/earn/lending&borrow" },
             { label: pool.name },
           ]}
         />

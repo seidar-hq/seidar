@@ -679,6 +679,9 @@ export default function VaultChartCard({
               }}
             >
               <defs>
+                <pattern id={`${uid}-dots`} width="16" height="16" patternUnits="userSpaceOnUse">
+                  <circle cx="2" cy="2" r="0.9" fill="rgba(255,255,255,0.09)" />
+                </pattern>
                 <linearGradient id={`${uid}-grad-pos`} x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor={strokeMain} stopOpacity="0.28" />
                   <stop offset="100%" stopColor={strokeMain} stopOpacity="0.01" />
@@ -698,6 +701,9 @@ export default function VaultChartCard({
                   </>
                 )}
               </defs>
+
+              {/* Portals dotted grid background */}
+              <rect x={padLeft} y={padTop} width={plotW} height={plotH} fill={`url(#${uid}-dots)`} />
 
               {/* Subtle dashed baseline */}
               <line

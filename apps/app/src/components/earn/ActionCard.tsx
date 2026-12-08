@@ -14,7 +14,7 @@ import InputBase from "@mui/material/InputBase";
 import SwipeableDrawer from "@mui/material/SwipeableDrawer";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import Typography from "@mui/material/Typography";
-import Tabs from "@/components/common/Tabs";
+import Tabs, { GHOST_VARIANT } from "@/components/common/Tabs";
 import Shimmer from "@/components/common/Shimmer";
 import TokenLogo from "@/components/common/TokenLogo";
 import { formatAmount, formatUsd } from "@/lib/format";
@@ -332,12 +332,13 @@ export default function ActionCard({
           tabs={tabs.map((t) => ({
             id: t.id,
             label: t.label,
-            padding: "0 0.5rem",
+            padding: portalsStyle ? "8px 12px" : "0 0.5rem",
           }))}
           activeTab={active}
           setActiveTab={onTab}
           isPathProvided={false}
-          fullWidth
+          fullWidth={!portalsStyle}
+          variant={portalsStyle ? GHOST_VARIANT : undefined}
         />
       )}
       {children}

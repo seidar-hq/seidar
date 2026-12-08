@@ -386,7 +386,7 @@ export default function VaultDetail() {
   if (!vault) {
     return (
       <PortalsCard sx={{ mt: "0.4rem", p: "1.5rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
-        <Breadcrumbs backTo="/earn/vaults" trail={[{ label: "Earn", href: "/earn" }, { label: "Vaults", href: "/earn/vaults" }, { label: "Vault" }]} />
+        <Breadcrumbs trail={[{ label: "Vaults", href: "/earn/vaults" }, { label: "Vault" }]} />
         <Typography sx={{ color: "grey.200", fontSize: "15px" }}>
           {loading ? "Loading vault…" : "Vault not found. Pick one from Vaults."}
         </Typography>
@@ -457,11 +457,8 @@ export default function VaultDetail() {
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", width: "100%" }}>
       <Breadcrumbs
-        backTo="/earn/vaults"
         trail={[
-          { label: "Earn", href: "/earn" },
           { label: "Vaults", href: "/earn/vaults" },
-          { label: meta.name, href: "/earn/vaults" },
           { label: vault.name },
         ]}
       />
@@ -481,24 +478,25 @@ export default function VaultDetail() {
             }}
           >
             <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px" }}>
-              {/* 64px Token Icon (exact Portals size) + rounded-square protocol badge cleanly containing Upshift/DeFindex/Sentora */}
+              {/* 64px Token Icon + flush Portals-spec 22px rounded-square protocol badge */}
               <Box sx={{ position: "relative", width: "64px", height: "64px", flexShrink: 0 }}>
                 <TokenLogo code={vault.assetCode} issuer={issuer} contract={vault.asset} size="64px" />
                 {meta.logo && (
                   <Box
                     sx={{
                       position: "absolute",
-                      right: "-3px",
+                      right: "-5px",
                       bottom: "-3px",
-                      width: "24px",
-                      height: "24px",
-                      borderRadius: "7px",
-                      backgroundColor: "#0A0A0A",
-                      border: "2px solid #0A0A0A",
-                      display: "grid",
-                      placeItems: "center",
+                      width: "22px",
+                      height: "22px",
+                      borderRadius: "16.6667%",
+                      border: "1px solid rgba(255, 255, 255, 0.10)",
+                      backgroundColor: meta.logo.endsWith(".svg") ? "#141414" : "transparent",
+                      p: meta.logo.endsWith(".svg") ? "2.5px" : 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
                       overflow: "hidden",
-                      boxShadow: "0 2px 6px rgba(0,0,0,0.45)",
                     }}
                   >
                     <Box
@@ -508,9 +506,8 @@ export default function VaultDetail() {
                       sx={{
                         width: "100%",
                         height: "100%",
-                        objectFit: "contain",
+                        objectFit: meta.logo.endsWith(".svg") ? "contain" : "cover",
                         display: "block",
-                        borderRadius: "5px",
                       }}
                     />
                   </Box>
