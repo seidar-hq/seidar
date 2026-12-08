@@ -11,6 +11,7 @@ import DataTable, { type Column } from "@/components/common/DataTable";
 import { StickyCardCap } from "@/components/common/SectionCard";
 import { PairLogos } from "@/components/common/TokenLogo";
 import Shimmer from "@/components/common/Shimmer";
+import { useMarketAssets, type MarketAsset } from "@/components/market/marketData";
 import { formatAmount, formatUsd } from "@/lib/format";
 import { usePortfolio, type SupplyRow } from "@/portfolio/usePortfolio";
 import { useWallet, walletLabel } from "@/wallet/WalletContext";
@@ -52,7 +53,15 @@ const TYPE_BODY_XS = {
 } as const;
 
 const PROTOCOL_COUNT = POOL_VENUES.length;
+const DELTA_DOWN = "#E85B5B";
 const DELTA_UP = "#37AE7F";
+const STABLE_CODES = new Set(["USDC", "PYUSD", "EURC", "USDT", "USDT0", "USDGLO"]);
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function fmtPointTime(t: number): string {
+  const d = new Date(t);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+}
 const PIE_COLORS = ["#5C84FF", "#37AE7F", "#E8925C", "#9B7BFF", "#38BDF8", "#F472B6"];
 
 const inlinePillSx = {
@@ -203,66 +212,159 @@ function PoolsSummaryLine({
   );
 }
 
-/** Portals-style Tracked TVL tile for liquidity pools: cumulative TVL curve across active pools. */
+/** Portals-style Tracked TVL tile for liquidity pools: 7-day baseline green/red TVL trajectory matching Vaults. */
 function TrackedPoolTvlTile({
   rows,
   totalTvl,
-  totalVol24h,
+  assets,
   loading,
 }: {
   rows: Pool[];
   totalTvl: number;
-  totalVol24h: number;
+  assets: MarketAsset[];
   loading: boolean;
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const points = useMemo(() => {
-    const active = rows
-      .filter((r) => (r.tvlUsd ?? 0) > 0)
-      .sort((a, b) => (a.tvlUsd ?? 0) - (b.tvlUsd ?? 0));
-    if (!active.length) return [];
-    const buckets = Math.min(20, active.length);
-    const out: { label: string; tvl: number; cumulative: number }[] = [];
-    let running = 0;
-    const step = active.length / buckets;
-    for (let i = 0; i < buckets; i++) {
-      const start = Math.floor(i * step);
-      const end = i === buckets - 1 ? active.length : Math.max(start + 1, Math.floor((i + 1) * step));
-      let chunk = 0;
-      let topLabel = active[start]?.pair ?? "";
-      for (let j = start; j < end; j++) {
-        chunk += active[j].tvlUsd ?? 0;
-        topLabel = active[j].pair;
-      }
-      running += chunk;
-      out.push({ label: topLabel, tvl: chunk, cumulative: running });
+  const assetByCode = useMemo(() => {
+    const map = new Map<string, MarketAsset>();
+    for (const a of assets) {
+      const k = a.code.toUpperCase();
+      if (!map.has(k)) map.set(k, a);
     }
-    return out;
-  }, [rows]);
+    return map;
+  }, [assets]);
 
-  const W = 420;
-  const H = 112;
-  const { linePath, areaPath, coords } = useMemo(() => {
-    if (!points.length) return { linePath: "", areaPath: "", coords: [] as { x: number; y: number }[] };
-    const vals = points.map((p) => p.cumulative);
-    const min = vals[0];
-    const max = Math.max(...vals);
-    const span = Math.max(max - min, 1);
-    const padTop = 10;
-    const padBottom = 8;
-    const usableH = H - padTop - padBottom;
-    const pts = points.map((p, i) => ({
-      x: points.length === 1 ? W : (i / (points.length - 1)) * W,
-      y: padTop + (1 - (p.cumulative - min) / span) * usableH,
-    }));
-    const line = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
-    const area = `${line} L${pts[pts.length - 1].x.toFixed(1)},${H} L0,${H} Z`;
-    return { linePath: line, areaPath: area, coords: pts };
-  }, [points]);
+  const { points, changePct, changeLabel } = useMemo(() => {
+    const active = rows.filter((r) => (r.tvlUsd ?? 0) > 0);
+    if (!active.length || totalTvl <= 0) {
+      return {
+        points: [] as { t: number; label: string; value: number }[],
+        changePct: null as number | null,
+        changeLabel: "today",
+      };
+    }
 
+    let maxSparkLen = 0;
+    for (const r of active) {
+      for (const leg of r.legs) {
+        const m = assetByCode.get(leg.code.toUpperCase());
+        if (m && m.spark.length > maxSparkLen) maxSparkLen = Math.min(8, m.spark.length);
+      }
+    }
+
+    // Live TVL-weighted 24h change across each pool's underlying token legs.
+    let weightedDeltaNum = 0;
+    let coveredTvl = 0;
+    for (const r of active) {
+      const tvl = r.tvlUsd ?? 0;
+      const legs = r.legs.length ? r.legs : [{ code: r.pair.split("/")[0] ?? "" }];
+      const legTvl = tvl / legs.length;
+      for (const leg of legs) {
+        const code = leg.code.toUpperCase();
+        const m = assetByCode.get(code);
+        const ch = m?.change24h ?? (STABLE_CODES.has(code) ? 0 : null);
+        if (ch != null && Number.isFinite(ch)) {
+          weightedDeltaNum += legTvl * ch;
+          coveredTvl += legTvl;
+        }
+      }
+    }
+    const dayPct = coveredTvl > 0 ? weightedDeltaNum / coveredTvl : 0;
+
+    if (maxSparkLen >= 2) {
+      const now = Date.now();
+      const out: { t: number; label: string; value: number }[] = [];
+      for (let i = 0; i < maxSparkLen; i++) {
+        let sum = 0;
+        for (const r of active) {
+          const tvl = r.tvlUsd ?? 0;
+          const legs = r.legs.length ? r.legs : [{ code: r.pair.split("/")[0] ?? "" }];
+          const legTvl = tvl / legs.length;
+          for (const leg of legs) {
+            const code = leg.code.toUpperCase();
+            const m = assetByCode.get(code);
+            if (m && m.spark.length >= 2) {
+              const sp = m.spark.slice(-maxSparkLen);
+              const idx = Math.min(sp.length - 1, Math.round((i / (maxSparkLen - 1)) * (sp.length - 1)));
+              const last = sp[sp.length - 1];
+              const ratio = last > 0 ? sp[idx] / last : 1;
+              sum += legTvl * ratio;
+            } else {
+              sum += legTvl;
+            }
+          }
+        }
+        const dayTs = now - (maxSparkLen - 1 - i) * 86400_000;
+        out.push({ t: dayTs, label: i === maxSparkLen - 1 ? "Today" : fmtPointTime(dayTs), value: sum });
+      }
+      return { points: out, changePct: dayPct, changeLabel: "today" };
+    }
+
+    const now = Date.now();
+    return {
+      points: [
+        { t: now - 86400_000, label: "Earlier", value: totalTvl },
+        { t: now, label: "Today", value: totalTvl },
+      ],
+      changePct: dayPct,
+      changeLabel: "today",
+    };
+  }, [rows, totalTvl, assetByCode]);
+
+  const W = 520;
+  const H = 136;
+  const values = points.map((p) => p.value);
+  const startValue = values.length ? values[0] : totalTvl;
+  const minVal = values.length ? Math.min(...values, startValue) : 0;
+  const maxVal = values.length ? Math.max(...values, startValue) : 1;
+  const rawSpan = maxVal - minVal;
+  const padSpan = rawSpan > 0 ? rawSpan : Math.max(maxVal * 0.02, 1);
+  const yLow = minVal - padSpan * 0.2;
+  const yHigh = maxVal + padSpan * 0.22;
+  const denom = Math.max(1e-6, yHigh - yLow);
+
+  const bottomY = H - 16;
+  const topY = 14;
+  const plotH = bottomY - topY;
+  const yOf = (val: number) => bottomY - Math.max(0, Math.min(1, (val - yLow) / denom)) * plotH;
+  const baselineY = yOf(startValue);
+
+  const minT = points.length ? points[0].t : 0;
+  const maxT = points.length ? points[points.length - 1].t : 0;
+  const spanT = maxT - minT;
+  const coords = points.map((p, i) => {
+    const x =
+      points.length <= 1
+        ? W
+        : spanT > 0
+          ? ((p.t - minT) / spanT) * W
+          : (i / (points.length - 1)) * W;
+    return { x, y: yOf(p.value), ...p };
+  });
+
+  const linePath = coords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+  const baselineAreaPath = coords.length ? `${linePath} L${W},${baselineY.toFixed(1)} L0,${baselineY.toFixed(1)} Z` : "";
   const activePt = hoverIdx != null && coords[hoverIdx] ? coords[hoverIdx] : null;
-  const hovered = hoverIdx != null && points[hoverIdx] ? points[hoverIdx] : null;
+  const lastPt = coords.length ? coords[coords.length - 1] : null;
+
+  const displayDeltaPct = activePt
+    ? startValue > 0
+      ? ((activePt.value - startValue) / startValue) * 100
+      : 0
+    : changePct;
+  const displayLabel = activePt ? activePt.label : changeLabel;
+
+  const isDown = displayDeltaPct != null && displayDeltaPct < -0.004;
+  const isUp = displayDeltaPct != null && displayDeltaPct > 0.004;
+  const deltaColor = isDown ? DELTA_DOWN : isUp ? DELTA_UP : "rgba(255,255,255,0.55)";
+  const deltaText =
+    displayDeltaPct == null || !Number.isFinite(displayDeltaPct)
+      ? null
+      : `${Math.abs(displayDeltaPct).toFixed(2)}%`;
+
+  const lastBelow = lastPt != null && lastPt.value < startValue - 1e-6;
+  const activeBelow = activePt != null && activePt.value < startValue - 1e-6;
 
   return (
     <Box
@@ -272,54 +374,133 @@ function TrackedPoolTvlTile({
         justifyContent: "space-between",
         minWidth: 0,
         minHeight: "15rem",
-        p: "16px 18px 14px",
         borderRadius: "30px",
         overflow: "hidden",
         backgroundColor: t.palette.mode === "dark" ? "#141414" : t.palette.surfaceBg.softInset,
         border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
       })}
     >
-      <Box sx={{ display: "flex", flexDirection: "column", gap: "5px" }}>
-        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-          <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
-            {hovered ? hovered.label : "Tracked TVL"}
+      <Box sx={{ p: "16px 18px 4px", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "0.75rem" }}>
+        <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "5px" }}>
+          <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+            <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>Tracked TVL</Typography>
+            <Tooltip title="Total liquidity across Stellar DEX pools tracked on Seidar. Dotted line marks the starting TVL." arrow placement="top">
+              <InfoOutlinedIcon sx={{ fontSize: "13px", color: "rgba(255,255,255,0.4)", cursor: "help" }} />
+            </Tooltip>
+          </Box>
+          <Typography sx={{ ...TYPE_TITLE_XS, fontSize: "26px", fontWeight: 600, color: "common.black" }}>
+            <Shimmer on={loading} width="6.5rem" height="1.65rem">
+              {activePt ? compactUsd(activePt.value) : compactUsd(totalTvl)}
+            </Shimmer>
           </Typography>
-          {totalVol24h > 0 && !hovered && (
-            <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
-              24h Vol {compactUsd(totalVol24h)}
-            </Typography>
-          )}
         </Box>
-        <Typography sx={{ ...TYPE_TITLE_XS, fontSize: "26px", fontWeight: 600, color: "common.black" }}>
-          <Shimmer on={loading} width="6.5rem" height="1.65rem">
-            {hovered ? compactUsd(hovered.cumulative) : compactUsd(totalTvl)}
-          </Shimmer>
-        </Typography>
+
+        {!loading && deltaText != null && (
+          <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", pt: "2px", flexShrink: 0 }}>
+            <Box
+              component="span"
+              aria-hidden
+              sx={{
+                width: "16px",
+                height: "16px",
+                borderRadius: "50%",
+                backgroundColor: deltaColor,
+                color: "#141414",
+                display: "grid",
+                placeItems: "center",
+                fontSize: "12px",
+                fontWeight: 800,
+                lineHeight: 1,
+              }}
+            >
+              {isDown ? "−" : isUp ? "+" : "•"}
+            </Box>
+            <Typography
+              component="span"
+              sx={{
+                fontSize: "15px",
+                fontWeight: 600,
+                color: deltaColor,
+                fontVariantNumeric: "tabular-nums",
+                lineHeight: 1.2,
+              }}
+            >
+              {deltaText}
+            </Typography>
+            <Typography component="span" sx={{ fontSize: "14px", fontWeight: 500, color: "grey.200", lineHeight: 1.2, whiteSpace: "nowrap" }}>
+              {displayLabel}
+            </Typography>
+          </Box>
+        )}
       </Box>
 
       <Box
-        sx={{ width: "100%", height: "7.25rem", position: "relative", mt: "auto" }}
+        sx={{ width: "100%", height: "9rem", position: "relative", mt: "auto" }}
         onMouseLeave={() => setHoverIdx(null)}
       >
-        {coords.length > 0 && (
+        {coords.length > 1 && (
           <svg
             viewBox={`0 0 ${W} ${H}`}
             preserveAspectRatio="none"
-            style={{ width: "100%", height: "100%", display: "block", overflow: "visible" }}
+            width="100%"
+            height="100%"
+            style={{ display: "block" }}
             onMouseMove={(e) => {
               const rect = e.currentTarget.getBoundingClientRect();
-              const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(rect.width, 1)));
-              setHoverIdx(Math.round(ratio * (coords.length - 1)));
+              const hoverX = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(rect.width, 1))) * W;
+              let bestIdx = 0;
+              let bestDist = Infinity;
+              for (let i = 0; i < coords.length; i++) {
+                const dist = Math.abs(coords[i].x - hoverX);
+                if (dist < bestDist) {
+                  bestDist = dist;
+                  bestIdx = i;
+                }
+              }
+              setHoverIdx(bestIdx);
             }}
           >
             <defs>
-              <linearGradient id="seidarPoolTvlGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={DELTA_UP} stopOpacity="0.28" />
-                <stop offset="100%" stopColor={DELTA_UP} stopOpacity="0.01" />
+              <linearGradient id="seidarPoolTvlGradUp" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={DELTA_UP} stopOpacity="0.30" />
+                <stop offset="100%" stopColor={DELTA_UP} stopOpacity="0.02" />
               </linearGradient>
+              <linearGradient id="seidarPoolTvlGradDown" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={DELTA_DOWN} stopOpacity="0.02" />
+                <stop offset="100%" stopColor={DELTA_DOWN} stopOpacity="0.30" />
+              </linearGradient>
+              <clipPath id="seidarPoolTvlClipAbove">
+                <rect x="0" y="0" width={W} height={Math.max(0, baselineY)} />
+              </clipPath>
+              <clipPath id="seidarPoolTvlClipBelow">
+                <rect x="0" y={baselineY} width={W} height={Math.max(0, H - baselineY)} />
+              </clipPath>
             </defs>
-            <path d={areaPath} fill="url(#seidarPoolTvlGrad)" />
-            <path d={linePath} fill="none" stroke={DELTA_UP} strokeWidth="2.2" vectorEffect="non-scaling-stroke" />
+
+            <line
+              x1={0}
+              x2={W}
+              y1={baselineY}
+              y2={baselineY}
+              stroke="rgba(255,255,255,0.24)"
+              strokeWidth="1"
+              strokeDasharray="3 5"
+              vectorEffect="non-scaling-stroke"
+            />
+
+            <g clipPath="url(#seidarPoolTvlClipAbove)">
+              <path d={baselineAreaPath} fill="url(#seidarPoolTvlGradUp)" />
+              <path d={linePath} fill="none" stroke={DELTA_UP} strokeWidth="2.2" vectorEffect="non-scaling-stroke" />
+            </g>
+
+            <g clipPath="url(#seidarPoolTvlClipBelow)">
+              <path d={baselineAreaPath} fill="url(#seidarPoolTvlGradDown)" />
+              <path d={linePath} fill="none" stroke={DELTA_DOWN} strokeWidth="2.2" vectorEffect="non-scaling-stroke" />
+            </g>
+
+            {lastPt && !activePt && (
+              <circle cx={lastPt.x - 2} cy={lastPt.y} r="3" fill={lastBelow ? DELTA_DOWN : DELTA_UP} />
+            )}
             {activePt && (
               <>
                 <line
@@ -331,7 +512,14 @@ function TrackedPoolTvlTile({
                   strokeDasharray="3 3"
                   vectorEffect="non-scaling-stroke"
                 />
-                <circle cx={activePt.x} cy={activePt.y} r="4" fill={DELTA_UP} stroke="#141414" strokeWidth="2" />
+                <circle
+                  cx={activePt.x}
+                  cy={activePt.y}
+                  r="4"
+                  fill={activeBelow ? DELTA_DOWN : DELTA_UP}
+                  stroke="#141414"
+                  strokeWidth="2"
+                />
               </>
             )}
           </svg>
@@ -449,20 +637,23 @@ function WeightedPoolApyTile({
             {buckets.map((b, i) => {
               const isHovering = hovered !== null;
               const isActive = activeBar === i;
+              const hasData = b.count > 0;
+              const barColor = hasData ? DELTA_UP : "rgba(55, 174, 127, 0.32)";
               return (
                 <Box
                   key={i}
                   onMouseEnter={() => setActiveBar(i)}
-                  sx={{ height: "100%", display: "flex", alignItems: "flex-end", justifyContent: "center", cursor: "pointer" }}
+                  sx={{ height: "100%", display: "flex", alignItems: "flex-end", cursor: "pointer" }}
                 >
                   <Box
                     sx={{
                       width: "100%",
-                      maxWidth: "22px",
                       height: `${b.heightPct}%`,
                       minHeight: "7px",
                       borderRadius: "9999px",
-                      backgroundImage: `linear-gradient(to bottom, ${DELTA_UP} 0%, color-mix(in srgb, ${DELTA_UP} 58%, transparent) 65%, color-mix(in srgb, ${DELTA_UP} 18%, transparent) 100%)`,
+                      backgroundImage: hasData
+                        ? `linear-gradient(to bottom, ${barColor} 0%, color-mix(in srgb, ${barColor} 58%, transparent) 65%, color-mix(in srgb, ${barColor} 18%, transparent) 100%)`
+                        : `linear-gradient(to bottom, ${barColor} 0%, rgba(55, 174, 127, 0.14) 100%)`,
                       opacity: isHovering && !isActive ? 0.35 : 1,
                       filter: isHovering && !isActive ? "grayscale(0.65)" : "none",
                       transition: "opacity 150ms ease-out, filter 150ms ease-out, height 220ms ease",
@@ -489,6 +680,7 @@ function WeightedPoolApyTile({
 
 export default function Pools() {
   const router = useRouter();
+  const { assets } = useMarketAssets();
   const { portfolioWallets, portfolioAddresses } = useWallet();
   const portfolio = usePortfolio();
   const { pools, loading, pending } = usePools();
@@ -564,10 +756,6 @@ export default function Pools() {
   );
 
   const totalTvl = useMemo(() => pools.reduce((sum, p) => sum + Math.max(0, p.tvlUsd ?? 0), 0), [pools]);
-  const totalVol24h = useMemo(
-    () => pools.reduce((sum, p) => sum + Math.max(0, p.volume24hUsd ?? (p.volume7dUsd != null ? p.volume7dUsd / 7 : 0)), 0),
-    [pools],
-  );
   const weightedApy = useMemo(() => {
     let tvlWithApy = 0;
     let weightedSum = 0;
@@ -617,7 +805,7 @@ export default function Pools() {
               gap: "8px",
             }}
           >
-            <TrackedPoolTvlTile rows={pools} totalTvl={totalTvl} totalVol24h={totalVol24h} loading={loading} />
+            <TrackedPoolTvlTile rows={pools} totalTvl={totalTvl} assets={assets} loading={loading} />
             <WeightedPoolApyTile rows={pools} weightedApy={weightedApy} loading={loading} />
           </Box>
 

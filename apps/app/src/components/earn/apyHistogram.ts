@@ -20,96 +20,68 @@ function fmtRange(min: number, max: number): string {
 }
 
 /**
- * Builds a non-empty APY distribution histogram using log1p-spaced bins so clustered
- * low/mid DeFi yields keep resolution alongside high-APY tails, every bar represents
- * at least one vault/pool, and the TVL-weighted average marker maps accurately onto
- * the rendered buckets.
+ * Builds a full 12-bar log1p-spaced APY distribution histogram so low/mid DeFi yields
+ * keep resolution alongside high-APY tails, empty bins stay visible as subtle low bars
+ * (no empty gaps), and the TVL-weighted average dashed marker maps accurately onto the scale.
  */
 export function buildApyHistogram(
   values: number[],
   weightedApy: number | null,
-  maxBars = 12,
+  barCount = 12,
 ): ApyHistogram {
   const valid = values
     .filter((v) => Number.isFinite(v) && v >= 0)
     .sort((a, b) => a - b);
 
   if (!valid.length) {
-    return { buckets: [], minApy: null, maxApy: null, markerPct: null };
-  }
-
-  const lo = valid[0];
-  const hi = valid[valid.length - 1];
-
-  if (hi - lo < 0.05) {
     return {
-      buckets: [
-        {
-          min: lo,
-          max: hi,
-          count: valid.length,
-          heightPct: 100,
-          label: `${lo.toFixed(1)}%`,
-        },
-      ],
-      minApy: lo,
-      maxApy: hi,
-      markerPct: weightedApy != null && Number.isFinite(weightedApy) ? 50 : null,
+      buckets: Array.from({ length: barCount }, (_, i) => ({
+        min: i * 2,
+        max: (i + 1) * 2,
+        count: 0,
+        heightPct: 14,
+        label: fmtRange(i * 2, (i + 1) * 2),
+      })),
+      minApy: null,
+      maxApy: null,
+      markerPct: null,
     };
   }
 
+  const lo = valid[0];
+  const rawHi = valid[valid.length - 1];
+  const hi = Math.max(rawHi, lo + 2);
+
   const logLo = Math.log1p(lo);
   const logHi = Math.log1p(hi);
-  const logStep = (logHi - logLo) / maxBars;
+  const logSpan = Math.max(logHi - logLo, 1e-6);
+  const logStep = logSpan / barCount;
 
-  const raw = Array.from({ length: maxBars }, (_, i) => {
+  const raw = Array.from({ length: barCount }, (_, i) => {
     const min = i === 0 ? lo : Math.expm1(logLo + i * logStep);
-    const max = i === maxBars - 1 ? hi : Math.expm1(logLo + (i + 1) * logStep);
+    const max = i === barCount - 1 ? hi : Math.expm1(logLo + (i + 1) * logStep);
     return { min, max, count: 0 };
   });
 
   for (const v of valid) {
-    const idx = Math.min(maxBars - 1, Math.max(0, Math.floor((Math.log1p(v) - logLo) / logStep)));
+    const idx = Math.min(barCount - 1, Math.max(0, Math.floor((Math.log1p(v) - logLo) / logStep)));
     raw[idx].count += 1;
   }
 
-  const populated = raw.filter((b) => b.count > 0);
-  const maxCount = Math.max(1, ...populated.map((b) => b.count));
+  const maxCount = Math.max(1, ...raw.map((b) => b.count));
 
-  const buckets: ApyHistogramBucket[] = populated.map((b) => ({
+  const buckets: ApyHistogramBucket[] = raw.map((b) => ({
     min: b.min,
     max: b.max,
     count: b.count,
-    heightPct: Math.max(24, Math.round((b.count / maxCount) * 100)),
+    heightPct: b.count > 0 ? Math.max(22, Math.round((b.count / maxCount) * 100)) : 10,
     label: fmtRange(b.min, b.max),
   }));
 
-  let markerPct: number | null = null;
-  if (weightedApy != null && Number.isFinite(weightedApy) && buckets.length > 0) {
-    const m = buckets.length;
-    if (m === 1) {
-      markerPct = 50;
-    } else if (weightedApy <= buckets[0].min) {
-      markerPct = 4;
-    } else if (weightedApy >= buckets[m - 1].max) {
-      markerPct = 96;
-    } else {
-      let pos = 50;
-      for (let i = 0; i < m; i++) {
-        const b = buckets[i];
-        if (weightedApy >= b.min && weightedApy <= b.max) {
-          const frac = (weightedApy - b.min) / Math.max(b.max - b.min, 1e-6);
-          pos = ((i + frac) / m) * 100;
-          break;
-        }
-        if (i < m - 1 && weightedApy > b.max && weightedApy < buckets[i + 1].min) {
-          pos = ((i + 1) / m) * 100;
-          break;
-        }
-      }
-      markerPct = Math.max(4, Math.min(96, pos));
-    }
-  }
+  const markerPct =
+    weightedApy != null && Number.isFinite(weightedApy)
+      ? Math.max(4, Math.min(96, ((Math.log1p(Math.max(0, weightedApy)) - logLo) / logSpan) * 100))
+      : null;
 
-  return { buckets, minApy: lo, maxApy: hi, markerPct };
+  return { buckets, minApy: lo, maxApy: rawHi, markerPct };
 }

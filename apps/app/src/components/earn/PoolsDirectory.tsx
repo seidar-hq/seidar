@@ -263,76 +263,45 @@ function PortalsHeadCell({
   );
 }
 
+/** Portals filter pill button (`Protocol ⌄`, `APY ⌄`, `TVL ⌄`) matching VaultsDirectory. */
 function FilterPill({
   label,
   active,
   open,
   onClick,
-  onClear,
 }: {
   label: string;
   active: boolean;
   open: boolean;
-  onClick: (e: React.MouseEvent<HTMLElement>) => void;
-  onClear?: () => void;
+  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
   return (
-    <Box
+    <ButtonBase
+      onClick={onClick}
       sx={{
         display: "inline-flex",
         alignItems: "center",
-        height: "32px",
+        gap: "5px",
+        height: "28px",
+        px: "10px",
         borderRadius: "9999px",
-        backgroundColor: active ? "rgba(255, 255, 255, 0.10)" : "#161616",
-        border: `1px solid ${active ? "rgba(255, 255, 255, 0.22)" : "rgba(255, 255, 255, 0.08)"}`,
-        transition: "background-color 140ms ease, border-color 140ms ease",
+        border: "1px solid",
+        borderColor: active || open ? "rgba(255, 255, 255, 0.28)" : "rgba(255, 255, 255, 0.12)",
+        backgroundColor: active || open ? "rgba(255, 255, 255, 0.07)" : "transparent",
+        color: active || open ? "common.black" : "grey.200",
+        ...TYPE_BODY_XS,
+        whiteSpace: "nowrap",
+        transition: "background-color 120ms ease, border-color 120ms ease, color 120ms ease",
         "&:hover": {
-          backgroundColor: active ? "rgba(255, 255, 255, 0.14)" : "#1D1D1D",
-          borderColor: "rgba(255, 255, 255, 0.16)",
+          color: "common.black",
+          borderColor: "rgba(255, 255, 255, 0.24)",
+          backgroundColor: "rgba(255, 255, 255, 0.05)",
         },
       }}
     >
-      <ButtonBase
-        onClick={onClick}
-        sx={{
-          display: "inline-flex",
-          alignItems: "center",
-          gap: "5px",
-          height: "100%",
-          pl: "12px",
-          pr: active && onClear ? "6px" : "10px",
-          borderRadius: "9999px",
-          color: active ? "common.black" : "grey.200",
-          ...TYPE_BODY_XS,
-          whiteSpace: "nowrap",
-        }}
-      >
-        <span>{label}</span>
-        <ChevronDownSm rotated={open} />
-      </ButtonBase>
-      {active && onClear && (
-        <ButtonBase
-          aria-label={`Clear ${label} filter`}
-          onClick={(e) => {
-            e.stopPropagation();
-            onClear();
-          }}
-          sx={{
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            width: "22px",
-            height: "22px",
-            mr: "4px",
-            borderRadius: "9999px",
-            color: "grey.200",
-            "&:hover": { color: "common.black", backgroundColor: "rgba(255,255,255,0.10)" },
-          }}
-        >
-          <CloseRoundedIcon sx={{ fontSize: "13px" }} />
-        </ButtonBase>
-      )}
-    </Box>
+      {label}
+      <ChevronDownSm rotated={open} />
+    </ButtonBase>
   );
 }
 
@@ -798,8 +767,8 @@ export default function PoolsDirectory({
     GRID_SORT_OPTIONS.find((o) => sort && o.id === sort.id && o.dir === sort.dir)?.label ?? "by highest TVL";
 
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", width: "100%" }}>
-      {/* Portals Filter Toolbar */}
+    <Box sx={{ display: "flex", flexDirection: "column", width: "100%", minWidth: 0 }}>
+      {/* Top Toolbar (matches VaultsDirectory): Left count + sort label | Right Protocol / APY / TVL filters + Search + View Switcher */}
       <Box
         sx={{
           display: "flex",
@@ -808,62 +777,87 @@ export default function PoolsDirectory({
           justifyContent: "space-between",
           gap: "10px",
           px: "16px",
-          pt: "14px",
-          pb: "12px",
+          py: "12px",
+          borderBottom: view === "grid" ? "1px solid rgba(255, 255, 255, 0.08)" : "none",
         }}
       >
-        <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px", minWidth: 0 }}>
+        {/* Left: Pool count + Sort dropdown */}
+        <Box sx={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+          <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+            {loading && !rows.length ? "— Pools" : `${sorted.length} ${sorted.length === 1 ? "Pool" : "Pools"}`}
+          </Typography>
+          <ButtonBase
+            onClick={(e) => setGridSortAnchor(e.currentTarget)}
+            sx={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+              px: "6px",
+              py: "2px",
+              borderRadius: "8px",
+              color: "grey.200",
+              ...TYPE_BODY_XS,
+              transition: "color 120ms ease, background-color 120ms ease",
+              "&:hover": { color: "common.black", backgroundColor: "rgba(255, 255, 255, 0.05)" },
+            }}
+          >
+            {activeGridSortLabel}
+            <ChevronDownSm rotated={Boolean(gridSortAnchor)} />
+          </ButtonBase>
+        </Box>
+
+        {/* Right cluster: Protocol / APY / TVL filters + Search + Clear + View Switcher */}
+        <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px", minWidth: 0 }}>
           <FilterPill
             label={protoLabel}
             active={protocols.length > 0}
             open={Boolean(protoAnchor)}
             onClick={(e) => setProtoAnchor(e.currentTarget)}
-            onClear={() => setProtocols([])}
           />
           <FilterPill
             label={apyLabel}
             active={minApy != null}
             open={Boolean(apyAnchor)}
             onClick={(e) => setApyAnchor(e.currentTarget)}
-            onClear={() => setMinApy(null)}
           />
           <FilterPill
             label={tvlLabel}
             active={minTvl != null}
             open={Boolean(tvlAnchor)}
             onClick={(e) => setTvlAnchor(e.currentTarget)}
-            onClear={() => setMinTvl(null)}
           />
 
-          {/* Compact inline search pill */}
+          {/* Compact Search Pill */}
           <Box
             sx={{
               display: "inline-flex",
               alignItems: "center",
               gap: "6px",
-              height: "32px",
+              height: "28px",
               px: "10px",
               borderRadius: "9999px",
-              backgroundColor: "#161616",
-              border: "1px solid rgba(255, 255, 255, 0.08)",
-              width: { xs: "100%", sm: "13rem" },
+              backgroundColor: "#141414",
+              border: "1px solid rgba(255, 255, 255, 0.10)",
+              width: { xs: "100%", sm: "11.5rem" },
               transition: "border-color 140ms ease",
-              "&:focus-within": { borderColor: "rgba(255, 255, 255, 0.22)" },
+              "&:focus-within": { borderColor: "rgba(255, 255, 255, 0.28)" },
             }}
           >
-            <SearchRoundedIcon sx={{ fontSize: "15px", color: "grey.200", flexShrink: 0 }} />
+            <SearchRoundedIcon sx={{ fontSize: "14px", color: "grey.200", flexShrink: 0 }} />
             <InputBase
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search pools…"
+              placeholder="Search pools"
               inputProps={{ "aria-label": "Search pools" }}
               sx={{
                 flex: 1,
-                fontSize: "13px",
-                fontWeight: 500,
+                minWidth: 0,
                 color: "common.black",
-                "& input": { p: 0 },
-                "& input::placeholder": { color: "grey.200", opacity: 0.75 },
+                "& input": {
+                  p: 0,
+                  ...TYPE_BODY_XS,
+                  "&::placeholder": { color: "rgba(255, 255, 255, 0.45)", opacity: 1 },
+                },
               }}
             />
             {query && (
@@ -872,7 +866,7 @@ export default function PoolsDirectory({
                 onClick={() => setQuery("")}
                 sx={{ color: "grey.200", "&:hover": { color: "common.black" } }}
               >
-                <CloseRoundedIcon sx={{ fontSize: "14px" }} />
+                <CloseRoundedIcon sx={{ fontSize: "13px" }} />
               </ButtonBase>
             )}
           </Box>
@@ -881,125 +875,101 @@ export default function PoolsDirectory({
             <ButtonBase
               onClick={resetAll}
               sx={{
-                ...TYPE_BODY_XS,
-                color: "grey.200",
+                height: "28px",
                 px: "8px",
-                height: "32px",
                 borderRadius: "9999px",
-                "&:hover": { color: "common.black", backgroundColor: "rgba(255,255,255,0.05)" },
-              }}
-            >
-              Reset
-            </ButtonBase>
-          )}
-        </Box>
-
-        {/* Right: Grid Sort selector (in Grid view) + List / Grid segmented switcher */}
-        <Box sx={{ display: "inline-flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
-          {view === "grid" && (
-            <ButtonBase
-              onClick={(e) => setGridSortAnchor(e.currentTarget)}
-              sx={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "5px",
-                height: "32px",
-                px: "12px",
-                borderRadius: "9999px",
-                backgroundColor: "#161616",
-                border: "1px solid rgba(255, 255, 255, 0.08)",
                 color: "grey.200",
                 ...TYPE_BODY_XS,
-                "&:hover": { color: "common.black", borderColor: "rgba(255, 255, 255, 0.18)" },
+                "&:hover": { color: "common.black", backgroundColor: "rgba(255, 255, 255, 0.05)" },
               }}
             >
-              <Box component="span" sx={{ color: "rgba(255,255,255,0.45)" }}>Sort</Box>
-              <Box component="span" sx={{ color: "common.black" }}>{activeGridSortLabel}</Box>
-              <ChevronDownSm rotated={Boolean(gridSortAnchor)} />
+              Clear
             </ButtonBase>
           )}
 
-          <Box
-            role="group"
-            aria-label="Pool directory view mode"
-            sx={{
-              position: "relative",
-              display: "inline-grid",
-              gridTemplateColumns: "1fr 1fr",
-              alignItems: "center",
-              height: "30px",
-              width: "66px",
-              p: "2px",
-              borderRadius: "9999px",
-              backgroundColor: "#141414",
-              border: "1px solid rgba(255, 255, 255, 0.10)",
-              flexShrink: 0,
-            }}
-          >
+          <Box sx={{ ml: "4px" }}>
             <Box
-              aria-hidden
+              role="group"
+              aria-label="Pool directory view mode"
               sx={{
-                position: "absolute",
-                top: "2px",
-                bottom: "2px",
-                left: "2px",
-                width: "calc(50% - 2px)",
+                position: "relative",
+                display: "inline-grid",
+                gridTemplateColumns: "1fr 1fr",
+                alignItems: "center",
+                height: "30px",
+                width: "66px",
+                p: "2px",
                 borderRadius: "9999px",
-                backgroundColor: "#262626",
-                border: "1px solid rgba(255, 255, 255, 0.08)",
-                transform: view === "grid" ? "translateX(0%)" : "translateX(100%)",
-                transition: "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)",
-                pointerEvents: "none",
+                backgroundColor: "#141414",
+                border: "1px solid rgba(255, 255, 255, 0.10)",
+                flexShrink: 0,
               }}
-            />
-            <Tooltip title="Card grid" arrow placement="top">
-              <ButtonBase
-                aria-label="Card grid view"
-                aria-pressed={view === "grid"}
-                onClick={() => changeView("grid")}
+            >
+              <Box
+                aria-hidden
                 sx={{
-                  position: "relative",
-                  zIndex: 1,
-                  height: "100%",
+                  position: "absolute",
+                  top: "2px",
+                  bottom: "2px",
+                  left: "2px",
+                  width: "calc(50% - 2px)",
                   borderRadius: "9999px",
-                  color: view === "grid" ? "common.black" : "grey.200",
-                  transition: "color 140ms ease",
-                  "&:hover": { color: "common.black" },
+                  backgroundColor: "#262626",
+                  border: "1px solid rgba(255, 255, 255, 0.08)",
+                  transform: view === "grid" ? "translateX(0%)" : "translateX(100%)",
+                  transition: "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)",
+                  pointerEvents: "none",
                 }}
-              >
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <rect x="2" y="2" width="4.5" height="4.5" rx="1" />
-                  <rect x="9.5" y="2" width="4.5" height="4.5" rx="1" />
-                  <rect x="2" y="9.5" width="4.5" height="4.5" rx="1" />
-                  <rect x="9.5" y="9.5" width="4.5" height="4.5" rx="1" />
-                </svg>
-              </ButtonBase>
-            </Tooltip>
-            <Tooltip title="Table list" arrow placement="top">
-              <ButtonBase
-                aria-label="Table list view"
-                aria-pressed={view === "list"}
-                onClick={() => changeView("list")}
-                sx={{
-                  position: "relative",
-                  zIndex: 1,
-                  height: "100%",
-                  borderRadius: "9999px",
-                  color: view === "list" ? "common.black" : "grey.200",
-                  transition: "color 140ms ease",
-                  "&:hover": { color: "common.black" },
-                }}
-              >
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <circle cx="2.75" cy="4" r="0.85" fill="currentColor" stroke="none" />
-                  <circle cx="2.75" cy="8" r="0.85" fill="currentColor" stroke="none" />
-                  <circle cx="2.75" cy="12" r="0.85" fill="currentColor" stroke="none" />
-                  <line x1="5.5" y1="4" x2="13.5" y2="4" />
-                  <line x1="5.5" y1="8" x2="13.5" y2="8" />
-                  <line x1="5.5" y1="12" x2="13.5" y2="12" />
-                </svg>
-              </ButtonBase>
-            </Tooltip>
+              />
+              <Tooltip title="Card grid" arrow placement="top">
+                <ButtonBase
+                  aria-label="Card grid view"
+                  aria-pressed={view === "grid"}
+                  onClick={() => changeView("grid")}
+                  sx={{
+                    position: "relative",
+                    zIndex: 1,
+                    height: "100%",
+                    borderRadius: "9999px",
+                    color: view === "grid" ? "common.black" : "grey.200",
+                    transition: "color 140ms ease",
+                    "&:hover": { color: "common.black" },
+                  }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <rect x="2" y="2" width="4.5" height="4.5" rx="1" />
+                    <rect x="9.5" y="2" width="4.5" height="4.5" rx="1" />
+                    <rect x="2" y="9.5" width="4.5" height="4.5" rx="1" />
+                    <rect x="9.5" y="9.5" width="4.5" height="4.5" rx="1" />
+                  </svg>
+                </ButtonBase>
+              </Tooltip>
+              <Tooltip title="Table list" arrow placement="top">
+                <ButtonBase
+                  aria-label="Table list view"
+                  aria-pressed={view === "list"}
+                  onClick={() => changeView("list")}
+                  sx={{
+                    position: "relative",
+                    zIndex: 1,
+                    height: "100%",
+                    borderRadius: "9999px",
+                    color: view === "list" ? "common.black" : "grey.200",
+                    transition: "color 140ms ease",
+                    "&:hover": { color: "common.black" },
+                  }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <circle cx="2.75" cy="4" r="0.85" fill="currentColor" stroke="none" />
+                    <circle cx="2.75" cy="8" r="0.85" fill="currentColor" stroke="none" />
+                    <circle cx="2.75" cy="12" r="0.85" fill="currentColor" stroke="none" />
+                    <line x1="5.5" y1="4" x2="13.5" y2="4" />
+                    <line x1="5.5" y1="8" x2="13.5" y2="8" />
+                    <line x1="5.5" y1="12" x2="13.5" y2="12" />
+                  </svg>
+                </ButtonBase>
+              </Tooltip>
+            </Box>
           </Box>
         </Box>
       </Box>

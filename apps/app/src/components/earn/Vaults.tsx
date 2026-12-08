@@ -719,7 +719,8 @@ function WeightedApyTile({
             {buckets.map((b, i) => {
               const isHovering = hovered !== null;
               const isActive = activeBar === i;
-              const barColor = "#37AE7F";
+              const hasData = b.count > 0;
+              const barColor = hasData ? "#37AE7F" : "rgba(55, 174, 127, 0.32)";
               return (
                 <Box
                   key={i}
@@ -728,18 +729,18 @@ function WeightedApyTile({
                     height: "100%",
                     display: "flex",
                     alignItems: "flex-end",
-                    justifyContent: "center",
                     cursor: "pointer",
                   }}
                 >
                   <Box
                     sx={{
                       width: "100%",
-                      maxWidth: "22px",
                       height: `${b.heightPct}%`,
                       minHeight: "7px",
                       borderRadius: "9999px",
-                      backgroundImage: `linear-gradient(to bottom, ${barColor} 0%, color-mix(in srgb, ${barColor} 58%, transparent) 65%, color-mix(in srgb, ${barColor} 18%, transparent) 100%)`,
+                      backgroundImage: hasData
+                        ? `linear-gradient(to bottom, ${barColor} 0%, color-mix(in srgb, ${barColor} 58%, transparent) 65%, color-mix(in srgb, ${barColor} 18%, transparent) 100%)`
+                        : `linear-gradient(to bottom, ${barColor} 0%, rgba(55, 174, 127, 0.14) 100%)`,
                       opacity: isHovering && !isActive ? 0.35 : 1,
                       filter: isHovering && !isActive ? "grayscale(0.65)" : "none",
                       transition: "opacity 150ms ease-out, filter 150ms ease-out, height 220ms ease",
