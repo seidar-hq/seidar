@@ -4,8 +4,7 @@ import { usePathname } from "next/navigation";
 import Box from "@mui/material/Box";
 import type { SxProps, Theme } from "@mui/material/styles";
 import Skeleton from "@/components/common/Skeleton";
-import { isHubCategory } from "@/components/predict/CategoryMarketsHub";
-import { PREDICT_CATEGORIES, categoryFromPathname } from "@/components/predict/predictCategories";
+import { PREDICT_CATEGORIES, categoryFromPathname, isHubCategory } from "@/components/predict/predictCategories";
 import {
   CryptoHubSkeleton,
   MarketCardSkeleton,

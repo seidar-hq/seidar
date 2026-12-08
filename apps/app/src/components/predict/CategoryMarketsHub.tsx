@@ -24,13 +24,10 @@ import WhatshotRoundedIcon from "@mui/icons-material/WhatshotRounded";
 import type { SvgIconComponent } from "@mui/icons-material";
 import { MarketCard } from "./MarketCard";
 import { MarketCardSkeleton } from "./PredictSkeletons";
+import { isHubCategory, type HubCategoryId } from "./predictCategories";
 import { usePredictMarkets, type PredictEvent } from "./usePredict";
 
-export type HubCategoryId = "economy" | "finance" | "politics" | "tech" | "culture" | "weather";
-
-export function isHubCategory(cat: string): cat is HubCategoryId {
-  return cat === "economy" || cat === "finance" || cat === "politics" || cat === "tech" || cat === "culture" || cat === "weather";
-}
+export { isHubCategory, type HubCategoryId };
 
 type SidebarItem = {
   id: string;

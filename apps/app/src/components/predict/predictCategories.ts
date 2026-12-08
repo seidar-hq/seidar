@@ -14,6 +14,12 @@ export const PREDICT_CATEGORY_IDS = [
 
 export type PredictCategoryId = (typeof PREDICT_CATEGORY_IDS)[number];
 
+export type HubCategoryId = "economy" | "finance" | "politics" | "tech" | "culture" | "weather";
+
+export function isHubCategory(cat: string): cat is HubCategoryId {
+  return cat === "economy" || cat === "finance" || cat === "politics" || cat === "tech" || cat === "culture" || cat === "weather";
+}
+
 export const PREDICT_CATEGORIES: ReadonlyArray<{
   id: PredictCategoryId;
   label: string;

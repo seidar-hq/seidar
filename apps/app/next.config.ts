@@ -13,6 +13,12 @@ const nextConfig: NextConfig = {
   // /api/news is a Cloudflare Pages Function (functions/api/news.ts) that `next dev` can't run, so
   // locally the News card showed "No news found". In dev only, borrow the live one.
   ...(dev && {
+    // Keep dev-compiled routes and their loading boundaries warm longer so navigating across
+    // multiple routes does not evict chunks mid-session and trigger ChunkLoadError timeouts.
+    onDemandEntries: {
+      maxInactiveAge: 5 * 60 * 1000,
+      pagesBufferLength: 20,
+    },
     async rewrites() {
       return [
         { source: "/api/news", destination: "https://app.seidar.xyz/api/news" },
