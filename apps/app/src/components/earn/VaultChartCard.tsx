@@ -408,7 +408,7 @@ export default function VaultChartCard({
         ? fmtMetricVal("apy", hoveredPrimary.v)
         : hoveredPinned && pinned === "apy"
           ? fmtMetricVal("apy", hoveredPinned.v)
-          : apyText(vault),
+          : apyText({ apyPct: vault.apyPct ?? detail?.apyPct ?? detail?.ownApy7d ?? detail?.ownApy30d ?? null }),
       delta: (
         <DeltaRow
           value={vault.apyChange1dPp}

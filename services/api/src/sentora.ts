@@ -127,7 +127,17 @@ export async function sentoraRows(prices: Record<string, number | null | undefin
       const amount = Number(s.assets) / 10 ** v.assetDecimals;
       const px = prices[v.code] ?? (v.code === "USDC" ? 1 : null);
       const tvlUsd = px != null ? amount * px : 0;
-      const apy = merklApr[v.address] ?? null;
+      let apy = merklApr[v.address] ?? null;
+      let apySource: "advertised" | "snapshot" | null = apy != null ? "advertised" : null;
+      if (apy == null) {
+        const { vaultHistory } = await import("./august.js");
+        const hist = await vaultHistory(v.address).catch(() => null);
+        const realized = hist?.ownApy7d ?? hist?.ownApy30d ?? null;
+        if (realized != null && Number.isFinite(realized) && realized > 0) {
+          apy = realized;
+          apySource = "snapshot";
+        }
+      }
       return {
         protocol: "sentora" as const,
         address: v.address,
@@ -138,7 +148,7 @@ export async function sentoraRows(prices: Record<string, number | null | undefin
         assetDecimals: v.assetDecimals,
         tvlUsd,
         apyPct: apy,
-        apySource: apy != null ? ("advertised" as const) : null,
+        apySource,
         liquidityUsd: s.local != null && px != null ? (Number(s.local) / 10 ** v.assetDecimals) * px : null,
         curator: "Sentora",
         withdrawalDays: 0,

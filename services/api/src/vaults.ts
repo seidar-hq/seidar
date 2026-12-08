@@ -789,26 +789,16 @@ export async function getVaultDetail(protocolRaw: string, address: string) {
         supply != null && assets != null && supply > 0 ? (assets / supply) * 10 ** 6 : null;
       const px = meta.assetCode === "USDC" ? 1 : meta.assetCode === "XLM" ? await xlmPrice() : null;
       const tvl = assets != null && px != null ? (assets / 10 ** meta.assetDecimals) * px : 0;
-      let opp: { apr?: unknown; totalApr?: unknown; tvl?: unknown } | null = null;
-      try {
-        const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), 20000);
-        try {
-          const list = (await fetch("https://api.merkl.xyz/v4/opportunities/?chainId=4&status=LIVE", {
-            signal: ctrl.signal,
-            cache: "no-store",
-          }).then((r) => r.json())) as unknown[];
-          opp = (Array.isArray(list) ? list : []).find((o) => (o as { identifier?: unknown })?.identifier === address) as typeof opp ?? null;
-        } finally {
-          clearTimeout(t);
-        }
-      } catch {
-        /* APR stays null */
-      }
-      const apy = opp && Number((opp as { totalApr?: unknown }).totalApr) > 0 ? Number((opp as { totalApr?: unknown }).totalApr) : null;
-      await recordSnapshot(protocol, address, sharePrice, tvl, apy);
+      const { merklStellar, merklAprOf } = await import("./vaults-list.js");
+      const opps = await merklStellar();
+      const opp = opps[address] ?? null;
       const [{ vaultHistory }, { vaultDepositors }] = await Promise.all([import("./august.js"), import("./stellar-index.js")]);
       const [history, depositors] = await Promise.all([vaultHistory(address), vaultDepositors(address)]);
+      const merklApy = merklAprOf(opp);
+      const realizedApy = history.ownApy7d ?? history.ownApy30d ?? null;
+      const apy = merklApy ?? (realizedApy != null && realizedApy > 0 ? realizedApy : null);
+      const apySource = merklApy != null ? ("advertised" as const) : apy != null ? ("snapshot" as const) : null;
+      await recordSnapshot(protocol, address, sharePrice, tvl, apy);
       return {
         status: 200,
         body: {
@@ -823,12 +813,12 @@ export async function getVaultDetail(protocolRaw: string, address: string) {
             sharePrice,
             tvlUsd: tvl,
             apyPct: apy,
-            apySource: "advertised" as const,
+            apySource,
             ...history,
             depositors,
             curator: meta.curator,
             withdrawalDays: meta.withdrawalDays,
-            rewardApr: opp && Number((opp as { apr?: unknown }).apr) > 0 ? Number((opp as { apr?: unknown }).apr) : null,
+            rewardApr: opp && Number(opp.apr) > 0 ? Number(opp.apr) : null,
             appUrl: meta.appUrl,
           },
         },

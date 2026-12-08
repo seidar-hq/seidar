@@ -50,26 +50,58 @@ interface MerklOpp {
   tvl?: unknown;
 }
 
-async function merklStellar(): Promise<Record<string, MerklOpp>> {
-  try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 20000);
-    try {
-      const list = (await fetch("https://api.merkl.xyz/v4/opportunities/?chainId=4&status=LIVE", {
-        signal: ctrl.signal,
-        cache: "no-store",
-      }).then((r) => r.json())) as MerklOpp[];
-      const out: Record<string, MerklOpp> = {};
-      for (const o of Array.isArray(list) ? list : []) {
-        if (typeof o?.identifier === "string") out[o.identifier] = o;
+const MERKL_CACHE_KEY = "vaults:merkl:stellar:v1";
+const MERKL_TTL_MS = 10 * 60_000;
+
+export function merklAprOf(opp: MerklOpp | undefined | null): number | null {
+  if (!opp) return null;
+  const total = Number(opp.totalApr);
+  if (Number.isFinite(total) && total > 0) return total;
+  const base = Number(opp.apr);
+  if (Number.isFinite(base) && base > 0) return base;
+  return null;
+}
+
+/**
+ * Merkl Stellar opportunities (cached with SWR + retries). Throws on empty/error inside the
+ * loader so @seidar/cache preserves the last known good map instead of caching `{}` and
+ * wiping Gami/Sentora APYs to null during a transient network hiccup.
+ */
+export async function merklStellar(): Promise<Record<string, MerklOpp>> {
+  const out = await withCache(
+    MERKL_CACHE_KEY,
+    MERKL_TTL_MS,
+    async () => {
+      let lastErr: unknown = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 15_000);
+        try {
+          const r = await fetch("https://api.merkl.xyz/v4/opportunities/?chainId=4&status=LIVE", {
+            signal: ctrl.signal,
+            cache: "no-store",
+            headers: { accept: "application/json" },
+          });
+          if (!r.ok) throw new Error(`merkl http ${r.status}`);
+          const list = (await r.json()) as MerklOpp[];
+          const map: Record<string, MerklOpp> = {};
+          for (const o of Array.isArray(list) ? list : []) {
+            if (typeof o?.identifier === "string") map[o.identifier] = o;
+          }
+          if (Object.keys(map).length === 0) throw new Error("merkl empty list");
+          return map;
+        } catch (e) {
+          lastErr = e;
+          if (attempt < 2) await new Promise((res) => setTimeout(res, 800 * (attempt + 1)));
+        } finally {
+          clearTimeout(t);
+        }
       }
-      return out;
-    } finally {
-      clearTimeout(t);
-    }
-  } catch {
-    return {};
-  }
+      throw lastErr;
+    },
+    { swr: true },
+  ).catch(() => null);
+  return (out?.value as Record<string, MerklOpp> | null) ?? {};
 }
 
 /** A vault is listed only when its TVL is known and at least this much. */
@@ -362,7 +394,17 @@ async function fetchVaults(): Promise<{
         const px = upx[v.assetCode] ?? (v.assetCode === "USDC" ? 1 : null);
         const tvl = assets != null && px != null ? baseToTokens(String(Math.floor(assets)), v.assetDecimals) * px : null;
         const opp = opps[v.address];
-        const apy = opp && Number(opp.totalApr) > 0 ? Number(opp.totalApr) : null;
+        let apy = merklAprOf(opp);
+        let apySource: "advertised" | "snapshot" | null = apy != null ? "advertised" : null;
+        if (apy == null) {
+          const { vaultHistory } = await import("./august.js");
+          const hist = await vaultHistory(v.address).catch(() => null);
+          const realized = hist?.ownApy7d ?? hist?.ownApy30d ?? null;
+          if (realized != null && Number.isFinite(realized) && realized > 0) {
+            apy = realized;
+            apySource = "snapshot";
+          }
+        }
         let liq: number | null = null;
         try {
           const sdk = await import("@stellar/stellar-sdk");
@@ -385,7 +427,7 @@ async function fetchVaults(): Promise<{
           assetDecimals: v.assetDecimals,
           tvlUsd: tvl,
           apyPct: apy,
-          apySource: apy != null ? "advertised" : null,
+          apySource,
           liquidityUsd: liq,
           curator: v.curator,
           withdrawalDays: v.withdrawalDays,
@@ -408,20 +450,35 @@ async function fetchVaults(): Promise<{
     const { prices } = await livePrices(["XLM", "USDC", "PYUSD"]);
     const opps = await merkl;
     const apr: Record<string, number | null> = {};
-    for (const [k, o] of Object.entries(opps)) apr[k] = Number(o.totalApr) > 0 ? Number(o.totalApr) : null;
+    for (const [k, o] of Object.entries(opps)) apr[k] = merklAprOf(o);
     rows.push(...((await sentoraRows(prices, apr)) as VaultRow[]));
     sources.sentora = "live";
   } catch {
     sources.sentora = "error";
   }
 
-  // A source that failed this round keeps its last good rows instead of vanishing from the list.
+  // A source that failed this round keeps its last good rows instead of vanishing from the list,
+  // and any vault whose APY transiently dropped to null keeps its last cached APY.
   const failed = (["defindex", "upshift", "sentora"] as const).filter(
     (p) => sources[p] === "error" || !rows.some((r) => r.protocol === p),
   );
-  if (failed.length) {
+  const missingApy = rows.some((r) => r.apyPct == null);
+  if (failed.length || missingApy) {
     const prev = await cacheGet<{ rows: VaultRow[] }>(KEYS.vaultsRows).catch(() => null);
-    for (const p of failed) rows.push(...(prev?.rows ?? []).filter((r) => r.protocol === p));
+    if (prev?.rows?.length) {
+      for (const p of failed) rows.push(...prev.rows.filter((r) => r.protocol === p));
+      if (missingApy) {
+        const prevByKey = new Map(prev.rows.map((r) => [`${r.protocol}:${r.address}`, r]));
+        for (const r of rows) {
+          if (r.apyPct != null) continue;
+          const old = prevByKey.get(`${r.protocol}:${r.address}`);
+          if (old?.apyPct != null && Number.isFinite(old.apyPct)) {
+            r.apyPct = old.apyPct;
+            r.apySource = old.apySource ?? null;
+          }
+        }
+      }
+    }
   }
 
   const hasAllProtocols = (["defindex", "upshift", "sentora"] as const).every((p) =>
