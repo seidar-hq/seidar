@@ -13,7 +13,7 @@ export const POOL_VENUES = [
   { id: "phoenix", name: "Phoenix", logo: "/protocols/phoenix.png", site: "https://app.phoenix-hub.io" },
   { id: "sushi", name: "SushiSwap", logo: "/protocols/sushi.png", site: "https://www.sushi.com/stellar" },
   { id: "comet", name: "Comet", logo: "/protocols/comet.svg", site: "https://cometdex.io" },
-  { id: "curve", name: "Curve", logo: "/protocols/curve.svg", site: "https://stellar.curve.finance" },
+  { id: "curve", name: "Curve", logo: "/protocols/curve.png", site: "https://stellar.curve.finance" },
 ] as const;
 export type PoolVenue = (typeof POOL_VENUES)[number]["id"];
 export const venueMeta = (id: string) => POOL_VENUES.find((v) => v.id === id) ?? { id, name: id, logo: "", site: "" };

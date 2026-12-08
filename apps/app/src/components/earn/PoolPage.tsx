@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import Box from "@mui/material/Box";
@@ -8,7 +8,7 @@ import ButtonBase from "@mui/material/ButtonBase";
 import MuiLink from "@mui/material/Link";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
-import { styled, useTheme } from "@mui/material/styles";
+import { styled } from "@mui/material/styles";
 import AccountBalanceWalletOutlinedIcon from "@mui/icons-material/AccountBalanceWalletOutlined";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
@@ -17,15 +17,12 @@ import IosShareRoundedIcon from "@mui/icons-material/IosShareRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import PercentRoundedIcon from "@mui/icons-material/PercentRounded";
 import ReceiptLongOutlinedIcon from "@mui/icons-material/ReceiptLongOutlined";
-import SwapHorizRoundedIcon from "@mui/icons-material/SwapHorizRounded";
 import WaterDropOutlinedIcon from "@mui/icons-material/WaterDropOutlined";
 import { useAlerts } from "@/components/common/Alerts";
 import DataTable, { type Column } from "@/components/common/DataTable";
 import Shimmer from "@/components/common/Shimmer";
-import Tabs from "@/components/common/Tabs";
 import TokenLogo, { PairLogos } from "@/components/common/TokenLogo";
 import TokenName from "@/components/common/TokenName";
-import ZoomChart from "@/components/common/ZoomChart";
 import { assetHref } from "@/components/market/marketData";
 import { apiJson } from "@/lib/api";
 import { formatAmount, formatUsd, shortAddress } from "@/lib/format";
@@ -37,11 +34,19 @@ import { useWallet } from "@/wallet/WalletContext";
 import { Breadcrumbs, ContractRow, pinnedColumn, usePinnedColumn } from "./EarnUI";
 import { compactUsd, pct } from "./lendData";
 import PoolActionPanel, { type ClPosition, type PoolActionMode } from "./PoolActionPanel";
+import PoolChartCard from "./PoolChartCard";
 import type { ClInfo } from "./PoolRange";
 import { feeText, isConcentrated, poolTypeLabel, usePools, venueMeta, type Pool, type PoolLeg } from "./poolData";
 
 const GREEN = "#37AE7F";
 const ORANGE = "#D48655";
+
+function fmtPx(v: number): string {
+  if (!Number.isFinite(v)) return "—";
+  if (v >= 1000) return formatAmount(v, 2);
+  if (v >= 1) return v.toFixed(4);
+  return v.toPrecision(4);
+}
 
 const Layout = styled(Box)({
   display: "grid",
@@ -99,7 +104,6 @@ type SectionKey = "overview" | "position" | "about";
 type Trade = { type: string; time: number | null; account: string | null; tx: string | null; legs: { code: string; amount: number }[] };
 
 const ref = (l: PoolLeg) => (!l.issuer && l.code.toUpperCase() === "XLM" ? "native" : l.issuer ? `${l.code}:${l.issuer}` : null);
-const fmtPx = (v: number) => (v >= 1000 ? formatAmount(v, 2) : v >= 1 ? v.toFixed(4) : v.toPrecision(4));
 
 function ActionIconBtn({
   label,
@@ -144,94 +148,6 @@ function ActionIconBtn({
   );
 }
 
-function PoolChartCard({
-  pool,
-  history,
-  prices,
-}: {
-  pool: Pool;
-  history: { t: number; tvlUsd: number; volumeUsd: number }[];
-  prices: { t: number; px: number }[];
-}) {
-  const theme = useTheme();
-  const hasVolume = history.length > 0;
-  const [mode, setMode] = useState<string>(hasVolume ? "volume" : "price");
-  const [days, setDays] = useState(30);
-  useEffect(() => setMode(hasVolume ? "volume" : "price"), [hasVolume]);
-  const cut = Date.now() - days * 86400_000;
-  const vol = history.filter((p) => p.t >= cut);
-  const last = mode === "volume" ? vol.reduce((s, p) => s + p.volumeUsd, 0) : prices[prices.length - 1]?.px;
-
-  return (
-    <PortalsCard sx={{ p: "20px", display: "flex", flexDirection: "column", gap: "1rem" }}>
-      <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem", flexWrap: "wrap" }}>
-        <Box sx={{ display: "flex", flexDirection: "column", gap: "0.2rem" }}>
-          <Typography sx={{ fontSize: "26px", fontWeight: 500, letterSpacing: "-0.03em", color: "#FFFFFF", fontVariantNumeric: "tabular-nums" }}>
-            {mode === "volume" ? compactUsd(last as number) : last != null ? `${fmtPx(last as number)} ${pool.legs[1]?.code}` : "—"}
-          </Typography>
-          <Typography sx={{ fontSize: "13.5px", color: "rgba(255,255,255,0.48)" }}>
-            {mode === "volume" ? `Volume · past ${days} days` : `${pool.legs[0]?.code} price in ${pool.legs[1]?.code}`}
-          </Typography>
-        </Box>
-        <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-          {mode === "volume" && (
-            <Box sx={{ display: "inline-flex", gap: "0.25rem", p: "3px", borderRadius: "999rem", backgroundColor: "#141414", border: "1px solid rgba(255,255,255,0.07)" }}>
-              {[7, 30].map((d) => (
-                <ButtonBase
-                  key={d}
-                  onClick={() => setDays(d)}
-                  sx={{
-                    height: "1.75rem",
-                    px: "0.625rem",
-                    borderRadius: "999rem",
-                    fontSize: "0.75rem",
-                    fontWeight: 500,
-                    color: days === d ? "#FFFFFF" : "rgba(255,255,255,0.48)",
-                    backgroundColor: days === d ? "rgba(255,255,255,0.1)" : "transparent",
-                  }}
-                >
-                  {d}d
-                </ButtonBase>
-              ))}
-            </Box>
-          )}
-          <Tabs
-            tabs={[
-              { id: "volume", label: "Volume", padding: "0 0.75rem", disabled: !hasVolume },
-              { id: "price", label: "Price", padding: "0 0.75rem" },
-            ]}
-            activeTab={mode}
-            setActiveTab={(id) => (id !== "volume" || hasVolume) && setMode(id)}
-            isPathProvided={false}
-          />
-        </Box>
-      </Box>
-
-      <Box sx={{ height: "18rem" }}>
-        {mode === "volume" ? (
-          <ZoomChart
-            height="100%"
-            format={compactUsd}
-            fitKey={`vol:${days}`}
-            series={[{ id: "vol", label: "Volume", color: theme.palette.green.main, points: vol.map((p) => ({ t: p.t, v: p.volumeUsd })), kind: "histogram" }]}
-          />
-        ) : prices.length > 1 ? (
-          <ZoomChart
-            height="100%"
-            format={(v) => fmtPx(v)}
-            fitKey="price"
-            series={[{ id: "px", label: "Price", color: theme.palette.green.main, points: prices.map((p) => ({ t: p.t, v: p.px })) }]}
-          />
-        ) : (
-          <Box sx={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <Typography sx={{ color: "grey.200", fontSize: "0.875rem" }}>No price history for this pair on Stellar&apos;s trade feed.</Typography>
-          </Box>
-        )}
-      </Box>
-    </PortalsCard>
-  );
-}
-
 export default function PoolPage() {
   const pinnedColumnProps = usePinnedColumn();
   const params = useSearchParams();
@@ -248,7 +164,6 @@ export default function PoolPage() {
 
   const [tab, setTab] = useState<PoolActionMode>(params.get("tab") === "withdraw" ? "withdraw" : "supply");
   const [activeSection, setActiveSection] = useState<SectionKey>("overview");
-  const [flip, setFlip] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
@@ -351,12 +266,6 @@ export default function PoolPage() {
     el?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  const priceLabel = spot
-    ? flip
-      ? `1 ${legs[1]?.code} = ${fmtPx(1 / spot)} ${legs[0]?.code}${usd(1) != null ? ` (${formatUsd(usd(1)!)})` : ""}`
-      : `1 ${legs[0]?.code} = ${fmtPx(spot)} ${legs[1]?.code}${usd(0) != null ? ` (${formatUsd(usd(0)!)})` : ""}`
-    : null;
-
   const vol24 = pool.volume24hUsd ?? (pool.volume7dUsd != null ? pool.volume7dUsd / 7 : null);
   const fees24 = vol24 != null && pool.feeBps != null ? (vol24 * pool.feeBps) / 10_000 : null;
   const sharePct = pool.tvlUsd && pool.tvlUsd > 0 && myLp?.usd ? (myLp.usd / pool.tvlUsd) * 100 : 0;
@@ -427,8 +336,8 @@ export default function PoolPage() {
                       height: "22px",
                       borderRadius: "16.6667%",
                       border: "1px solid rgba(255, 255, 255, 0.10)",
-                      backgroundColor: meta.logo.endsWith(".svg") ? "#141414" : "transparent",
-                      p: meta.logo.endsWith(".svg") ? "2.5px" : 0,
+                      backgroundColor: meta.logo.endsWith(".svg") || meta.logo.includes("curve") ? "#141414" : "transparent",
+                      p: meta.logo.endsWith(".svg") || meta.logo.includes("curve") ? "2.5px" : 0,
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
@@ -442,7 +351,7 @@ export default function PoolPage() {
                       sx={{
                         width: "100%",
                         height: "100%",
-                        objectFit: meta.logo.endsWith(".svg") ? "contain" : "cover",
+                        objectFit: meta.logo.endsWith(".svg") || meta.logo.includes("curve") ? "contain" : "cover",
                         display: "block",
                       }}
                     />
@@ -488,7 +397,6 @@ export default function PoolPage() {
                       fontWeight: 500,
                       lineHeight: "20px",
                       letterSpacing: "0.011em",
-                      textTransform: "uppercase",
                       color: "rgba(255,255,255,0.6)",
                     }}
                   >
@@ -533,43 +441,6 @@ export default function PoolPage() {
                     <WaterDropOutlinedIcon sx={{ fontSize: "12px" }} />
                     {poolTypeLabel(pool.poolType)}
                   </Box>
-
-                  {priceLabel && (
-                    <Box
-                      sx={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "6px",
-                        height: "26px",
-                        pl: "10px",
-                        pr: "4px",
-                        borderRadius: "9999px",
-                        backgroundColor: "rgba(255,255,255,0.04)",
-                        border: "1px solid rgba(255,255,255,0.10)",
-                      }}
-                    >
-                      <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.88)", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
-                        {priceLabel}
-                      </Typography>
-                      <ButtonBase
-                        onClick={() => setFlip((f) => !f)}
-                        aria-label="Flip pair price"
-                        sx={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          width: "20px",
-                          height: "20px",
-                          borderRadius: "9999px",
-                          backgroundColor: "rgba(255,255,255,0.08)",
-                          color: "#FFFFFF",
-                          "&:hover": { backgroundColor: "rgba(255,255,255,0.16)" },
-                        }}
-                      >
-                        <SwapHorizRoundedIcon sx={{ fontSize: "13px" }} />
-                      </ButtonBase>
-                    </Box>
-                  )}
                 </Box>
 
                 {/* Underlying token chips linking to Seidar token pages */}
@@ -606,8 +477,19 @@ export default function PoolPage() {
             </Box>
           </Box>
 
-          {/* CARD 1: CHART CARD */}
-          <PoolChartCard pool={pool} history={history} prices={prices} />
+          {/* CARD 1: CHART & METRIC TABS CARD (matches VaultChartCard) */}
+          <PortalsCard sx={{ overflow: "hidden" }}>
+            <PoolChartCard
+              pool={pool}
+              history={history}
+              prices={prices}
+              spot={spot}
+              isConnected={isConnected}
+              depositedUsd={myLp?.usd ?? 0}
+              sharePct={sharePct}
+              posLoading={portfolio.lpLoading || lpBusy}
+            />
+          </PortalsCard>
 
           {/* CARD 2: SECTIONED BENTO OVERVIEW */}
           <PortalsCard sx={{ p: "16px", display: "flex", flexDirection: "column", gap: "22px" }}>

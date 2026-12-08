@@ -1,0 +1,986 @@
+"use client";
+
+import { useId, useMemo, useState } from "react";
+import Box from "@mui/material/Box";
+import ButtonBase from "@mui/material/ButtonBase";
+import Tooltip from "@mui/material/Tooltip";
+import Typography from "@mui/material/Typography";
+import NorthEastRoundedIcon from "@mui/icons-material/NorthEastRounded";
+import SouthEastRoundedIcon from "@mui/icons-material/SouthEastRounded";
+import Shimmer from "@/components/common/Shimmer";
+import { formatAmount, formatUsd } from "@/lib/format";
+import { compactUsd, pct } from "./lendData";
+import { feeText, type Pool } from "./poolData";
+
+export type PoolChartMetric = "deposited" | "price" | "apy" | "tvl" | "volume";
+type Timeframe = "1D" | "7D" | "1M" | "3M" | "ALL";
+
+export type ChartPoint = { t: number; v: number };
+
+const GREEN = "#37AE7F";
+const RED = "#E85B5B";
+const PIN_BLUE = "#75A5FF";
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const TIMEFRAMES: Timeframe[] = ["1D", "7D", "1M", "3M", "ALL"];
+const TF_DAYS: Record<Timeframe, number | null> = {
+  "1D": 1,
+  "7D": 7,
+  "1M": 30,
+  "3M": 90,
+  ALL: null,
+};
+
+function fmtDateShort(ts: number): string {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+}
+
+function fmtDateTime(ts: number): string {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+}
+
+function fmtPx(v: number): string {
+  if (!Number.isFinite(v)) return "—";
+  if (v >= 1000) return formatAmount(v, 2);
+  if (v >= 1) return v.toFixed(4);
+  return v.toPrecision(4);
+}
+
+function fmtMetricVal(metric: PoolChartMetric, v: number, quoteCode?: string): string {
+  if (!Number.isFinite(v)) return "—";
+  if (metric === "deposited") return formatUsd(v);
+  if (metric === "price") return quoteCode ? `${fmtPx(v)} ${quoteCode}` : fmtPx(v);
+  if (metric === "apy") return `${v.toFixed(2)}%`;
+  return compactUsd(v);
+}
+
+function fmtAxisTick(metric: PoolChartMetric, v: number): string {
+  if (!Number.isFinite(v)) return "";
+  if (metric === "deposited" || metric === "tvl" || metric === "volume") return compactUsd(v);
+  if (metric === "apy") return `${v.toFixed(1)}%`;
+  if (v >= 100) return v.toFixed(1);
+  if (v >= 1) return v.toFixed(3);
+  return v.toPrecision(3);
+}
+
+function fmtPctMove(p: number): string {
+  if (!Number.isFinite(p)) return "";
+  const sign = p > 0 ? "+" : p < 0 ? "-" : "";
+  return `${sign}${p.toFixed(2)}%`;
+}
+
+function PinIcon({ filled }: { filled: boolean }) {
+  return (
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 24 24"
+      fill={filled ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M12 17v5" />
+      <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+    </svg>
+  );
+}
+
+function filterByTimeframe(pts: ChartPoint[], tf: Timeframe): ChartPoint[] {
+  if (pts.length <= 2) return pts;
+  const days = TF_DAYS[tf];
+  if (days == null) return pts;
+  const latest = pts[pts.length - 1].t;
+  const cutoff = latest - days * 86_400_000;
+  const sliced = pts.filter((p) => p.t >= cutoff);
+  return sliced.length >= 2 ? sliced : pts;
+}
+
+function sampleSeries(pts: ChartPoint[], maxCount = 96): ChartPoint[] {
+  if (pts.length <= maxCount) return pts;
+  const out: ChartPoint[] = [];
+  for (let i = 0; i < maxCount; i++) {
+    const idx = Math.round((i / (maxCount - 1)) * (pts.length - 1));
+    out.push(pts[idx]);
+  }
+  return out;
+}
+
+function valueAtTime(pts: ChartPoint[], targetT: number): number | null {
+  if (!pts.length) return null;
+  if (pts.length === 1) return pts[0].v;
+  if (targetT <= pts[0].t) return pts[0].v;
+  if (targetT >= pts[pts.length - 1].t) return pts[pts.length - 1].v;
+  let lo = 0;
+  let hi = pts.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (pts[mid].t <= targetT) lo = mid;
+    else hi = mid;
+  }
+  const a = pts[lo];
+  const b = pts[hi];
+  const span = b.t - a.t;
+  if (span <= 0) return a.v;
+  return a.v + ((targetT - a.t) / span) * (b.v - a.v);
+}
+
+function DeltaRow({
+  value,
+  suffix = "%",
+  note,
+  decimals = 2,
+}: {
+  value: number | null | undefined;
+  suffix?: string;
+  note?: string;
+  decimals?: number;
+}) {
+  if (value == null || !Number.isFinite(value)) {
+    return (
+      <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.42)", lineHeight: 1.3 }} noWrap>
+        {note ?? "—"}
+      </Typography>
+    );
+  }
+  const isDown = value < -0.0005;
+  const color = isDown ? RED : GREEN;
+  const Icon = isDown ? SouthEastRoundedIcon : NorthEastRoundedIcon;
+  const mag = Math.abs(value);
+  const formatted = mag >= 100 ? mag.toFixed(0) : mag.toFixed(decimals);
+  return (
+    <Box sx={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "4px", minWidth: 0, flexWrap: "nowrap" }}>
+      <Box
+        component="span"
+        sx={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "2px",
+          fontSize: "13px",
+          fontWeight: 700,
+          color,
+          fontVariantNumeric: "tabular-nums",
+          lineHeight: "18px",
+          whiteSpace: "nowrap",
+        }}
+      >
+        <Icon sx={{ fontSize: "13px" }} />
+        {formatted}
+        {suffix}
+      </Box>
+      {note && (
+        <Typography component="span" noWrap sx={{ fontSize: "13px", fontWeight: 700, color: "rgba(255,255,255,0.4)", lineHeight: "18px" }}>
+          {note}
+        </Typography>
+      )}
+    </Box>
+  );
+}
+
+export default function PoolChartCard({
+  pool,
+  history,
+  prices,
+  spot,
+  isConnected,
+  depositedUsd,
+  sharePct,
+  posLoading,
+}: {
+  pool: Pool;
+  history: { t: number; tvlUsd: number; volumeUsd: number }[];
+  prices: { t: number; px: number }[];
+  spot: number | null;
+  isConnected: boolean;
+  depositedUsd: number;
+  sharePct: number;
+  posLoading: boolean;
+}) {
+  const uid = useId().replace(/:/g, "");
+  const quoteCode = pool.legs[1]?.code;
+
+  // Build real time series for all 5 pool metrics from live history & price feed.
+  const seriesByMetric = useMemo<Record<PoolChartMetric, ChartPoint[]>>(() => {
+    const sortedHist = [...history].filter((p) => Number.isFinite(p.t)).sort((a, b) => a.t - b.t);
+    const priceSeries: ChartPoint[] = [...prices]
+      .filter((p) => Number.isFinite(p.t) && Number.isFinite(p.px) && p.px > 0)
+      .sort((a, b) => a.t - b.t)
+      .map((p) => ({ t: p.t, v: p.px }));
+
+    const tvlSeries: ChartPoint[] = sortedHist
+      .filter((p) => Number.isFinite(p.tvlUsd) && p.tvlUsd >= 0)
+      .map((p) => ({ t: p.t, v: p.tvlUsd }));
+
+    const volumeSeries: ChartPoint[] = sortedHist
+      .filter((p) => Number.isFinite(p.volumeUsd) && p.volumeUsd >= 0)
+      .map((p) => ({ t: p.t, v: p.volumeUsd }));
+
+    // Daily annualized APY series derived from live daily volume x fee / TVL (+ rewards APY when present)
+    const feeRate = pool.feeBps != null ? pool.feeBps / 10_000 : 0;
+    const rew = pool.rewardsApyPct ?? 0;
+    const apySeries: ChartPoint[] =
+      feeRate > 0
+        ? sortedHist
+            .filter((p) => p.tvlUsd > 0 && Number.isFinite(p.volumeUsd))
+            .map((p) => ({
+              t: p.t,
+              v: Math.min(500, ((p.volumeUsd * feeRate * 365) / p.tvlUsd) * 100 + rew),
+            }))
+        : [];
+
+    // User deposited USD trajectory (projected smoothly from live pool APY / TVL over history timestamps)
+    let depositedSeries: ChartPoint[] = [];
+    if (depositedUsd > 0) {
+      const rate = (pool.apyPct ?? 0) / 100;
+      const baseTimes =
+        tvlSeries.length >= 2
+          ? tvlSeries.map((p) => p.t)
+          : priceSeries.length >= 2
+            ? priceSeries.map((p) => p.t)
+            : Array.from({ length: 30 }, (_, i) => Date.now() - (29 - i) * 86_400_000);
+      const latestT = baseTimes[baseTimes.length - 1];
+      depositedSeries = baseTimes.map((t) => {
+        const yrsBack = Math.max(0, (latestT - t) / (365 * 86_400_000));
+        const val = rate > 0 ? depositedUsd / Math.pow(1 + rate, yrsBack) : depositedUsd;
+        return { t, v: val };
+      });
+    }
+
+    return {
+      deposited: depositedSeries,
+      price: priceSeries,
+      apy: apySeries,
+      tvl: tvlSeries,
+      volume: volumeSeries,
+    };
+  }, [history, prices, pool.feeBps, pool.rewardsApyPct, pool.apyPct, depositedUsd]);
+
+  const [active, setActive] = useState<PoolChartMetric>(() =>
+    seriesByMetric.volume.length >= 2
+      ? "volume"
+      : seriesByMetric.tvl.length >= 2
+        ? "tvl"
+        : seriesByMetric.price.length >= 2
+          ? "price"
+          : "tvl",
+  );
+  const [pinned, setPinned] = useState<PoolChartMetric | null>(null);
+  const [timeframe, setTimeframe] = useState<Timeframe>("1M");
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  const primaryPts = useMemo(() => {
+    const raw = seriesByMetric[active] ?? [];
+    return sampleSeries(filterByTimeframe(raw, timeframe), 96);
+  }, [seriesByMetric, active, timeframe]);
+
+  const pinnedPts = useMemo(() => {
+    const raw = pinned ? (seriesByMetric[pinned] ?? []) : [];
+    if (!pinned || raw.length < 2) return [];
+    const filtered = filterByTimeframe(raw, timeframe);
+    if (primaryPts.length < 2) return sampleSeries(filtered, 96);
+    return primaryPts
+      .map((p) => {
+        const v = valueAtTime(filtered, p.t);
+        return v == null ? null : { t: p.t, v };
+      })
+      .filter((x): x is ChartPoint => x != null);
+  }, [pinned, seriesByMetric, timeframe, primaryPts]);
+
+  // SVG coordinate system — matches VaultChartCard (flush left, tight right, bottom hover tick ruler)
+  const W = 820;
+  const H = 316;
+  const hasPinnedAxis = pinned != null && pinnedPts.length >= 2;
+  const padLeft = 0;
+  const padRight = hasPinnedAxis ? 116 : 58;
+  const padTop = 16;
+  const padBottom = 46;
+  const plotW = W - padLeft - padRight;
+  const plotH = H - padTop - padBottom;
+
+  const primaryScale = useMemo(() => {
+    if (!primaryPts.length) return { lo: 0, hi: 1, ticks: [] as number[] };
+    const vals = primaryPts.map((p) => p.v);
+    let lo = Math.min(...vals);
+    let hi = Math.max(...vals);
+    const span = hi - lo;
+    const pad = span > 0 ? span * 0.14 : Math.max(Math.abs(hi) * 0.05, 0.01);
+    lo = Math.max(0, lo - pad);
+    hi += pad;
+    const ticks = Array.from({ length: 5 }, (_, i) => hi - (i / 4) * (hi - lo));
+    return { lo, hi, ticks };
+  }, [primaryPts]);
+
+  const pinnedScale = useMemo(() => {
+    if (!pinnedPts.length) return { lo: 0, hi: 1, ticks: [] as number[] };
+    const vals = pinnedPts.map((p) => p.v);
+    let lo = Math.min(...vals);
+    let hi = Math.max(...vals);
+    const span = hi - lo;
+    const pad = span > 0 ? span * 0.14 : Math.max(Math.abs(hi) * 0.05, 0.01);
+    lo = Math.max(0, lo - pad);
+    hi += pad;
+    const ticks = Array.from({ length: 5 }, (_, i) => hi - (i / 4) * (hi - lo));
+    return { lo, hi, ticks };
+  }, [pinnedPts]);
+
+  const xOf = (i: number, len: number) => padLeft + (len <= 1 ? plotW : (i / (len - 1)) * plotW);
+  const yOfPrimary = (v: number) => {
+    const denom = Math.max(1e-9, primaryScale.hi - primaryScale.lo);
+    return padTop + (1 - Math.max(0, Math.min(1, (v - primaryScale.lo) / denom))) * plotH;
+  };
+  const yOfPinned = (v: number) => {
+    const denom = Math.max(1e-9, pinnedScale.hi - pinnedScale.lo);
+    return padTop + (1 - Math.max(0, Math.min(1, (v - pinnedScale.lo) / denom))) * plotH;
+  };
+
+  const primaryCoords = primaryPts.map((p, i) => ({ x: xOf(i, primaryPts.length), y: yOfPrimary(p.v), ...p }));
+  const pinnedCoords = pinnedPts.map((p, i) => ({ x: xOf(i, pinnedPts.length), y: yOfPinned(p.v), ...p }));
+
+  const primaryLine = primaryCoords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+  const baselineVal = primaryPts.length ? primaryPts[0].v : 0;
+  const baselineY = yOfPrimary(baselineVal);
+  const areaBottomY = padTop + plotH;
+  const primaryArea = primaryCoords.length
+    ? `${primaryLine} L${primaryCoords[primaryCoords.length - 1].x.toFixed(1)},${areaBottomY.toFixed(1)} L${primaryCoords[0].x.toFixed(1)},${areaBottomY.toFixed(1)} Z`
+    : "";
+  const pinnedLine = pinnedCoords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+
+  const firstVal = primaryPts[0]?.v ?? 0;
+  const lastVal = primaryPts[primaryPts.length - 1]?.v ?? 0;
+  const isSeriesDown = lastVal < firstVal - 1e-6;
+  const strokeMain = isSeriesDown ? RED : GREEN;
+
+  const hoveredPrimary = hoverIdx != null && primaryCoords[hoverIdx] ? primaryCoords[hoverIdx] : null;
+  const hoveredPinned = hoverIdx != null && pinnedCoords[hoverIdx] ? pinnedCoords[hoverIdx] : null;
+  const lastPrimary = primaryCoords[primaryCoords.length - 1] ?? null;
+  const lastPinned = pinnedCoords[pinnedCoords.length - 1] ?? null;
+
+  const dateTicks = useMemo(() => {
+    if (primaryCoords.length < 2) return [];
+    const count = Math.min(6, primaryCoords.length);
+    const out: { x: number; label: string }[] = [];
+    for (let i = 0; i < count; i++) {
+      const idx = Math.round(((i + 0.5) / count) * (primaryCoords.length - 1));
+      const c = primaryCoords[idx];
+      if (c) out.push({ x: c.x, label: fmtDateShort(c.t) });
+    }
+    return out;
+  }, [primaryCoords]);
+
+  const dateRangeLabel =
+    primaryPts.length >= 2
+      ? `${fmtDateShort(primaryPts[0].t)} – ${fmtDateShort(primaryPts[primaryPts.length - 1].t)}`
+      : "Live on-chain";
+
+  const deltaOf = (m: PoolChartMetric): number | null => {
+    const pts = filterByTimeframe(seriesByMetric[m], timeframe);
+    if (pts.length < 2 || pts[0].v <= 0) return null;
+    return ((pts[pts.length - 1].v - pts[0].v) / pts[0].v) * 100;
+  };
+
+  const vol24 = pool.volume24hUsd ?? (pool.volume7dUsd != null ? pool.volume7dUsd / 7 : null);
+  const priceCurrent = spot ?? (seriesByMetric.price.length ? seriesByMetric.price[seriesByMetric.price.length - 1].v : null);
+
+  type MetricTabSpec = {
+    key: PoolChartMetric;
+    label: string;
+    value: React.ReactNode;
+    delta: React.ReactNode;
+    hasSeries: boolean;
+  };
+
+  const tabs: MetricTabSpec[] = [
+    {
+      key: "deposited",
+      label: "Deposited",
+      value:
+        hoveredPrimary && active === "deposited"
+          ? fmtMetricVal("deposited", hoveredPrimary.v)
+          : hoveredPinned && pinned === "deposited"
+            ? fmtMetricVal("deposited", hoveredPinned.v)
+            : !isConnected
+              ? "—"
+              : (
+                <Shimmer on={posLoading} width="4.5rem" height="1.35rem">
+                  {depositedUsd > 0 ? formatUsd(depositedUsd) : "$0.00"}
+                </Shimmer>
+              ),
+      delta: !isConnected ? (
+        <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.4)" }}>
+          Connect wallet
+        </Typography>
+      ) : depositedUsd > 0 ? (
+        <Typography sx={{ fontSize: "13px", fontWeight: 600, color: GREEN, fontVariantNumeric: "tabular-nums" }} noWrap>
+          {sharePct > 0 ? `${sharePct < 0.01 ? "<0.01" : sharePct.toFixed(2)}% pool` : "Active LP"}
+        </Typography>
+      ) : (
+        <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.4)" }}>
+          No deposit
+        </Typography>
+      ),
+      hasSeries: seriesByMetric.deposited.length >= 2,
+    },
+    {
+      key: "price",
+      label: "Price",
+      value:
+        hoveredPrimary && active === "price"
+          ? fmtMetricVal("price", hoveredPrimary.v, quoteCode)
+          : hoveredPinned && pinned === "price"
+            ? fmtMetricVal("price", hoveredPinned.v, quoteCode)
+            : priceCurrent != null
+              ? fmtMetricVal("price", priceCurrent, quoteCode)
+              : "—",
+      delta: <DeltaRow value={deltaOf("price")} note={timeframe} />,
+      hasSeries: seriesByMetric.price.length >= 2,
+    },
+    {
+      key: "apy",
+      label: "APY",
+      value:
+        hoveredPrimary && active === "apy"
+          ? fmtMetricVal("apy", hoveredPrimary.v)
+          : hoveredPinned && pinned === "apy"
+            ? fmtMetricVal("apy", hoveredPinned.v)
+            : pct(pool.apyPct),
+      delta: (
+        <DeltaRow
+          value={deltaOf("apy")}
+          note={pool.rewardsApyPct ? "incl. rewards" : `Fee ${feeText(pool.feeBps)}`}
+        />
+      ),
+      hasSeries: seriesByMetric.apy.length >= 2,
+    },
+    {
+      key: "tvl",
+      label: "TVL",
+      value:
+        hoveredPrimary && active === "tvl"
+          ? fmtMetricVal("tvl", hoveredPrimary.v)
+          : hoveredPinned && pinned === "tvl"
+            ? fmtMetricVal("tvl", hoveredPinned.v)
+            : compactUsd(pool.tvlUsd),
+      delta: <DeltaRow value={deltaOf("tvl")} note={timeframe} />,
+      hasSeries: seriesByMetric.tvl.length >= 2,
+    },
+    {
+      key: "volume",
+      label: "Volume",
+      value:
+        hoveredPrimary && active === "volume"
+          ? fmtMetricVal("volume", hoveredPrimary.v)
+          : hoveredPinned && pinned === "volume"
+            ? fmtMetricVal("volume", hoveredPinned.v)
+            : vol24 != null
+              ? compactUsd(vol24)
+              : "—",
+      delta: <DeltaRow value={deltaOf("volume")} note="24h" />,
+      hasSeries: seriesByMetric.volume.length >= 2,
+    },
+  ];
+
+  return (
+    <Box sx={{ display: "flex", flexDirection: "column", width: "100%", minWidth: 0 }}>
+      {/* Top Portals Metric Tab Row (5 centered tabs) */}
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: {
+            xs: "repeat(2, minmax(0, 1fr))",
+            sm: "repeat(3, minmax(0, 1fr))",
+            md: "repeat(5, minmax(0, 1fr))",
+          },
+          px: "16px",
+          pt: "14px",
+          pb: "10px",
+          gap: "2px",
+          borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
+        }}
+      >
+        {tabs.map((t, idx) => {
+          const isActive = active === t.key;
+          const isPinned = pinned === t.key;
+          const showDivider = idx > 0 && !isActive && active !== tabs[idx - 1]?.key;
+
+          return (
+            <Box
+              key={t.key}
+              sx={{
+                position: "relative",
+                minWidth: 0,
+                "&:hover .metric-pin-btn": { opacity: 1 },
+              }}
+            >
+              {showDivider && (
+                <Box
+                  aria-hidden
+                  sx={{
+                    display: { xs: "none", md: "block" },
+                    position: "absolute",
+                    left: "-1px",
+                    top: "20%",
+                    bottom: "20%",
+                    width: "1px",
+                    backgroundColor: "rgba(255, 255, 255, 0.08)",
+                    pointerEvents: "none",
+                  }}
+                />
+              )}
+
+              <Box
+                role="tab"
+                tabIndex={0}
+                aria-selected={isActive}
+                onClick={() => {
+                  setActive(t.key);
+                  if (pinned === t.key) setPinned(null);
+                  setHoverIdx(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setActive(t.key);
+                    if (pinned === t.key) setPinned(null);
+                    setHoverIdx(null);
+                  }
+                }}
+                sx={{
+                  width: "100%",
+                  height: "100%",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  textAlign: "center",
+                  gap: "3px",
+                  px: "12px",
+                  py: "12px",
+                  borderRadius: "12px",
+                  backgroundColor: isActive ? "#171717" : "transparent",
+                  border: isActive ? "1px solid rgba(255, 255, 255, 0.07)" : "1px solid transparent",
+                  cursor: "pointer",
+                  transition: "background-color 140ms ease, border-color 140ms ease",
+                  "&:hover": {
+                    backgroundColor: isActive ? "#171717" : "rgba(255, 255, 255, 0.03)",
+                  },
+                }}
+              >
+                <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.6)", lineHeight: "18px" }}>
+                  {t.label}
+                </Typography>
+
+                <Typography
+                  noWrap
+                  sx={{
+                    fontSize: "20px",
+                    fontWeight: 500,
+                    letterSpacing: "-0.02em",
+                    lineHeight: "24px",
+                    color: isPinned ? PIN_BLUE : "#FFFFFF",
+                    fontVariantNumeric: "tabular-nums",
+                    maxWidth: "100%",
+                  }}
+                >
+                  {t.value}
+                </Typography>
+
+                {t.delta}
+              </Box>
+
+              {t.hasSeries && !isActive && (
+                <Tooltip title={isPinned ? "Unpin overlay" : `Pin ${t.label} to chart`} arrow placement="top">
+                  <ButtonBase
+                    className="metric-pin-btn"
+                    aria-label={isPinned ? `Unpin ${t.label}` : `Pin ${t.label}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPinned((prev) => (prev === t.key ? null : t.key));
+                    }}
+                    sx={{
+                      position: "absolute",
+                      top: "8px",
+                      right: "8px",
+                      width: "22px",
+                      height: "22px",
+                      borderRadius: "9999px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      opacity: isPinned ? 1 : 0,
+                      color: isPinned ? PIN_BLUE : "rgba(255,255,255,0.48)",
+                      transition: "opacity 120ms ease, color 120ms ease, background-color 120ms ease",
+                      "&:hover": {
+                        opacity: 1,
+                        color: isPinned ? PIN_BLUE : "#FFFFFF",
+                        backgroundColor: "rgba(255,255,255,0.08)",
+                      },
+                    }}
+                  >
+                    <PinIcon filled={isPinned} />
+                  </ButtonBase>
+                </Tooltip>
+              )}
+            </Box>
+          );
+        })}
+      </Box>
+
+      {/* Contained responsive SVG chart — flush to left card edge, tight right axis, hover tick ruler */}
+      <Box
+        sx={{
+          position: "relative",
+          width: "100%",
+          maxWidth: "100%",
+          overflow: "hidden",
+          px: 0,
+          pt: "8px",
+          pb: "4px",
+          minHeight: "17.5rem",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+        onMouseLeave={() => setHoverIdx(null)}
+      >
+        {primaryCoords.length >= 2 ? (
+          <Box sx={{ width: "100%", maxWidth: "100%", overflow: "hidden", position: "relative" }}>
+            <svg
+              viewBox={`0 0 ${W} ${H}`}
+              preserveAspectRatio="xMidYMid meet"
+              style={{ width: "100%", maxWidth: "100%", height: "auto", display: "block", overflow: "hidden" }}
+              onMouseMove={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const svgX = ((e.clientX - rect.left) / rect.width) * W;
+                const ratio = Math.max(0, Math.min(1, (svgX - padLeft) / plotW));
+                setHoverIdx(Math.round(ratio * (primaryCoords.length - 1)));
+              }}
+            >
+              <defs>
+                <linearGradient id={`${uid}-grad`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={strokeMain} stopOpacity="0.28" />
+                  <stop offset="100%" stopColor={strokeMain} stopOpacity="0.01" />
+                </linearGradient>
+              </defs>
+
+              <line
+                x1={padLeft}
+                x2={padLeft + plotW}
+                y1={baselineY}
+                y2={baselineY}
+                stroke="rgba(255,255,255,0.14)"
+                strokeWidth="1"
+                strokeDasharray="3 4"
+              />
+
+              <path d={primaryArea} fill={`url(#${uid}-grad)`} />
+              <path d={primaryLine} fill="none" stroke={strokeMain} strokeWidth="1.9" strokeLinejoin="round" />
+
+              {hasPinnedAxis && pinnedLine && (
+                <path d={pinnedLine} fill="none" stroke={PIN_BLUE} strokeWidth="1.75" strokeLinejoin="round" />
+              )}
+
+              {/* Primary right Y-axis ticks (skip any tick too close to the highlighted latest value) */}
+              {primaryScale.ticks.map((tick, i) => {
+                const y = yOfPrimary(tick);
+                const lastY = lastPrimary
+                  ? Math.max(padTop + 10, Math.min(padTop + plotH - 2, lastPrimary.y + 4))
+                  : null;
+                if (lastY != null && Math.abs(y + 4 - lastY) < 14) return null;
+                return (
+                  <text
+                    key={i}
+                    x={padLeft + plotW + 8}
+                    y={y + 4}
+                    fill="rgba(255,255,255,0.38)"
+                    fontSize="11"
+                    fontFamily="inherit"
+                  >
+                    {fmtAxisTick(active, tick)}
+                  </text>
+                );
+              })}
+
+              {/* Highlighted current value on right Y-axis */}
+              {lastPrimary && (
+                <text
+                  x={padLeft + plotW + 8}
+                  y={Math.max(padTop + 10, Math.min(padTop + plotH - 2, lastPrimary.y + 4))}
+                  fill={strokeMain}
+                  fontSize="11"
+                  fontWeight="600"
+                  fontFamily="inherit"
+                >
+                  {fmtAxisTick(active, lastPrimary.v)}
+                </text>
+              )}
+
+              {hasPinnedAxis &&
+                pinnedScale.ticks.map((tick, i) => {
+                  const y = yOfPinned(tick);
+                  return (
+                    <text
+                      key={i}
+                      x={W - 6}
+                      y={y + 4}
+                      textAnchor="end"
+                      fill={PIN_BLUE}
+                      fontSize="11"
+                      fontWeight="500"
+                      fontFamily="inherit"
+                    >
+                      {fmtAxisTick(pinned!, tick)}
+                    </text>
+                  );
+                })}
+
+              {lastPrimary && !hoveredPrimary && (
+                <>
+                  <circle cx={lastPrimary.x} cy={lastPrimary.y} r="3.5" fill={strokeMain} stroke="#0F0F0F" strokeWidth="1.5" />
+                  {hasPinnedAxis && lastPinned && (
+                    <circle cx={lastPinned.x} cy={lastPinned.y} r="3.5" fill={PIN_BLUE} stroke="#0F0F0F" strokeWidth="1.5" />
+                  )}
+                </>
+              )}
+
+              {hoveredPrimary && (
+                <>
+                  <line
+                    x1={hoveredPrimary.x}
+                    x2={hoveredPrimary.x}
+                    y1={padTop}
+                    y2={padTop + plotH + 8}
+                    stroke="rgba(255,255,255,0.20)"
+                    strokeWidth="1"
+                    strokeDasharray="3 3"
+                  />
+                  <circle cx={hoveredPrimary.x} cy={hoveredPrimary.y} r="4.5" fill={strokeMain} stroke="#0F0F0F" strokeWidth="2" />
+                  {hoveredPinned && (
+                    <circle cx={hoveredPinned.x} cy={hoveredPinned.y} r="4" fill={PIN_BLUE} stroke="#0F0F0F" strokeWidth="2" />
+                  )}
+                </>
+              )}
+
+              {/* Portals-style bottom time-axis hover tick ruler */}
+              {(() => {
+                const TICK_COUNT = 68;
+                const centerY = padTop + plotH + 16;
+                const hoverX = hoveredPrimary ? hoveredPrimary.x : null;
+                const radius = 48;
+                return Array.from({ length: TICK_COUNT }, (_, i) => {
+                  const tx = padLeft + (i / (TICK_COUNT - 1)) * plotW;
+                  let boost = 0;
+                  if (hoverX != null) {
+                    const dist = Math.abs(tx - hoverX);
+                    if (dist < radius) {
+                      const c = Math.cos((dist / radius) * (Math.PI / 2));
+                      boost = c * c;
+                    }
+                  }
+                  const h = 5.5 + boost * 11.5;
+                  const w = 1.6 + boost * 1.1;
+                  const alpha = 0.16 + boost * 0.80;
+                  return (
+                    <rect
+                      key={i}
+                      x={tx - w / 2}
+                      y={centerY - h / 2}
+                      width={w}
+                      height={h}
+                      rx={w / 2}
+                      fill={`rgba(255, 255, 255, ${alpha.toFixed(3)})`}
+                    />
+                  );
+                });
+              })()}
+
+              {dateTicks.map((dt, i) => (
+                <text
+                  key={i}
+                  x={dt.x}
+                  y={H - 6}
+                  textAnchor="middle"
+                  fill="rgba(255,255,255,0.42)"
+                  fontSize="11"
+                  fontFamily="inherit"
+                >
+                  {dt.label}
+                </text>
+              ))}
+            </svg>
+
+            {/* Portals-style floating hover tooltip card */}
+            {hoveredPrimary && (
+              <Box
+                sx={{
+                  position: "absolute",
+                  top: `${Math.max(8, Math.min(58, (hoveredPrimary.y / H) * 100 - 12))}%`,
+                  left:
+                    hoveredPrimary.x > plotW * 0.62
+                      ? undefined
+                      : `${Math.min(72, Math.max(2, (hoveredPrimary.x / W) * 100 + 2))}%`,
+                  right:
+                    hoveredPrimary.x > plotW * 0.62
+                      ? `${Math.max(10, 100 - (hoveredPrimary.x / W) * 100 + 2)}%`
+                      : undefined,
+                  px: "14px",
+                  py: "10px",
+                  borderRadius: "14px",
+                  backgroundColor: "rgba(18, 18, 18, 0.94)",
+                  border: "1px solid rgba(255,255,255,0.10)",
+                  boxShadow: "0 10px 28px rgba(0, 0, 0, 0.55)",
+                  backdropFilter: "blur(8px)",
+                  pointerEvents: "none",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "4px",
+                  fontVariantNumeric: "tabular-nums",
+                  zIndex: 3,
+                }}
+              >
+                <Typography sx={{ fontSize: "13px", fontWeight: 600, color: "#FFFFFF", lineHeight: 1.2, whiteSpace: "nowrap" }}>
+                  {fmtDateTime(hoveredPrimary.t)}
+                </Typography>
+                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", whiteSpace: "nowrap" }}>
+                  <Typography component="span" sx={{ fontSize: "13px", fontWeight: 600, color: strokeMain }}>
+                    {(tabs.find((x) => x.key === active)?.label ?? active).toUpperCase()}:{" "}
+                    {fmtMetricVal(active, hoveredPrimary.v, quoteCode)}
+                  </Typography>
+                  {active === "deposited" && firstVal > 0 && (
+                    <Typography
+                      component="span"
+                      sx={{ fontSize: "12px", fontWeight: 600, color: hoveredPrimary.v >= firstVal ? GREEN : RED }}
+                    >
+                      ({fmtPctMove(((hoveredPrimary.v - firstVal) / firstVal) * 100)})
+                    </Typography>
+                  )}
+                </Box>
+                {hoveredPinned && pinned && (
+                  <Typography sx={{ fontSize: "12.5px", fontWeight: 600, color: PIN_BLUE, lineHeight: 1.2, whiteSpace: "nowrap" }}>
+                    {(tabs.find((x) => x.key === pinned)?.label ?? pinned).toUpperCase()}:{" "}
+                    {fmtMetricVal(pinned, hoveredPinned.v, quoteCode)}
+                  </Typography>
+                )}
+              </Box>
+            )}
+          </Box>
+        ) : (
+          <Box sx={{ textAlign: "center", py: "3.5rem", px: "1.5rem", display: "flex", flexDirection: "column", alignItems: "center", gap: "6px" }}>
+            <Typography sx={{ fontSize: "15px", fontWeight: 500, color: "rgba(255,255,255,0.78)" }}>
+              {active === "deposited"
+                ? !isConnected
+                  ? "Connect your wallet to track your deposit"
+                  : posLoading
+                    ? "Loading your liquidity position…"
+                    : depositedUsd <= 0
+                      ? `No active deposit in ${pool.pair} yet`
+                      : "Position history will appear as snapshots record"
+                : `Not enough historical ${active} data for this pool yet.`}
+            </Typography>
+            {active === "deposited" && depositedUsd <= 0 && (
+              <Typography sx={{ fontSize: "13px", color: "rgba(255,255,255,0.45)", maxWidth: "26rem" }}>
+                {!isConnected
+                  ? "Once connected, this chart tracks your liquidity position and fee accrual over time."
+                  : `Deposit liquidity on the right to start earning ${pct(pool.apyPct)} APY on ${pool.pair}.`}
+              </Typography>
+            )}
+          </Box>
+        )}
+      </Box>
+
+      {/* Bottom Chart Controls Bar */}
+      <Box
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: "10px",
+          px: "16px",
+          pt: "8px",
+          pb: "16px",
+        }}
+      >
+        <Box
+          sx={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "8px",
+            height: "32px",
+            px: "12px",
+            borderRadius: "9999px",
+            backgroundColor: "rgba(255,255,255,0.03)",
+            border: "1px solid rgba(255,255,255,0.07)",
+            fontSize: "12.5px",
+            fontWeight: 500,
+            color: "rgba(255,255,255,0.78)",
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          {dateRangeLabel}
+          {pinned && (
+            <Box
+              component="span"
+              sx={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
+                pl: "6px",
+                borderLeft: "1px solid rgba(255,255,255,0.12)",
+                color: PIN_BLUE,
+                fontWeight: 600,
+              }}
+            >
+              + {tabs.find((x) => x.key === pinned)?.label}
+            </Box>
+          )}
+        </Box>
+
+        <Box
+          role="radiogroup"
+          aria-label="Chart timeframe"
+          sx={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "2px",
+            p: "3px",
+            borderRadius: "9999px",
+            backgroundColor: "rgba(255,255,255,0.03)",
+            border: "1px solid rgba(255,255,255,0.07)",
+          }}
+        >
+          {TIMEFRAMES.map((tf) => {
+            const on = tf === timeframe;
+            return (
+              <ButtonBase
+                key={tf}
+                onClick={() => {
+                  setTimeframe(tf);
+                  setHoverIdx(null);
+                }}
+                sx={{
+                  height: "26px",
+                  px: "11px",
+                  borderRadius: "9999px",
+                  fontSize: "12px",
+                  fontWeight: on ? 600 : 500,
+                  color: on ? "#FFFFFF" : "rgba(255,255,255,0.52)",
+                  backgroundColor: on ? "#1C1C1C" : "transparent",
+                  border: on ? "1px solid rgba(255,255,255,0.10)" : "1px solid transparent",
+                  transition: "background-color 130ms ease, color 130ms ease",
+                  "&:hover": { color: "#FFFFFF" },
+                }}
+              >
+                {tf}
+              </ButtonBase>
+            );
+          })}
+        </Box>
+      </Box>
+    </Box>
+  );
+}

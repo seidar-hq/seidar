@@ -259,14 +259,14 @@ export default function VaultChartCard({
 
   const sharePriceCurrent = detail?.sharePrice ?? vault.sharePrice ?? (seriesByMetric.price.length ? seriesByMetric.price[seriesByMetric.price.length - 1].v : null);
 
-  // Chart SVG coordinate system — responsive via viewBox so it NEVER overflows its container!
+  // Chart SVG coordinate system — flush to left card edge, tight right axis, space for hover tick ruler.
   const W = 820;
-  const H = 310;
+  const H = 316;
   const hasPinnedAxis = pinned != null && pinnedPts.length >= 2;
-  const padLeft = 10;
-  const padRight = hasPinnedAxis ? 148 : 78;
-  const padTop = 18;
-  const padBottom = 34;
+  const padLeft = 0;
+  const padRight = hasPinnedAxis ? 116 : 58;
+  const padTop = 16;
+  const padBottom = 46;
   const plotW = W - padLeft - padRight;
   const plotH = H - padTop - padBottom;
 
@@ -648,14 +648,14 @@ export default function VaultChartCard({
         })}
       </Box>
 
-      {/* Contained responsive multi-series SVG chart */}
+      {/* Contained responsive multi-series SVG chart — flush to left card edge */}
       <Box
         sx={{
           position: "relative",
           width: "100%",
           maxWidth: "100%",
           overflow: "hidden",
-          px: "14px",
+          px: 0,
           pt: "8px",
           pb: "4px",
           minHeight: "17.5rem",
@@ -679,9 +679,6 @@ export default function VaultChartCard({
               }}
             >
               <defs>
-                <pattern id={`${uid}-dots`} width="16" height="16" patternUnits="userSpaceOnUse">
-                  <circle cx="2" cy="2" r="0.9" fill="rgba(255,255,255,0.09)" />
-                </pattern>
                 <linearGradient id={`${uid}-grad-pos`} x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor={strokeMain} stopOpacity="0.28" />
                   <stop offset="100%" stopColor={strokeMain} stopOpacity="0.01" />
@@ -701,9 +698,6 @@ export default function VaultChartCard({
                   </>
                 )}
               </defs>
-
-              {/* Portals dotted grid background */}
-              <rect x={padLeft} y={padTop} width={plotW} height={plotH} fill={`url(#${uid}-dots)`} />
 
               {/* Subtle dashed baseline */}
               <line
@@ -740,13 +734,17 @@ export default function VaultChartCard({
                 <path d={pinnedLine} fill="none" stroke={PIN_BLUE} strokeWidth="1.75" strokeLinejoin="round" />
               )}
 
-              {/* Primary right Y-axis ticks */}
+              {/* Primary right Y-axis ticks (skip any tick too close to the highlighted latest value) */}
               {primaryScale.ticks.map((tick, i) => {
                 const y = yOfPrimary(tick);
+                const lastY = lastPrimary
+                  ? Math.max(padTop + 10, Math.min(padTop + plotH - 2, lastPrimary.y + 4))
+                  : null;
+                if (lastY != null && Math.abs(y + 4 - lastY) < 14) return null;
                 return (
                   <text
                     key={i}
-                    x={padLeft + plotW + 10}
+                    x={padLeft + plotW + 8}
                     y={y + 4}
                     fill="rgba(255,255,255,0.38)"
                     fontSize="11"
@@ -756,6 +754,20 @@ export default function VaultChartCard({
                   </text>
                 );
               })}
+
+              {/* Highlighted current value on right Y-axis */}
+              {lastPrimary && (
+                <text
+                  x={padLeft + plotW + 8}
+                  y={Math.max(padTop + 10, Math.min(padTop + plotH - 2, lastPrimary.y + 4))}
+                  fill={active === "flow" && lastPrimary.v < 0 ? ORANGE : strokeMain}
+                  fontSize="11"
+                  fontWeight="600"
+                  fontFamily="inherit"
+                >
+                  {fmtAxisTick(active, lastPrimary.v)}
+                </text>
+              )}
 
               {/* Secondary blue Y-axis ticks when a metric is pinned */}
               {hasPinnedAxis &&
@@ -777,13 +789,13 @@ export default function VaultChartCard({
                   );
                 })}
 
-              {/* End dot + active value highlight */}
+              {/* End dot */}
               {lastPrimary && !hoveredPrimary && (
                 <>
                   <circle
                     cx={lastPrimary.x}
                     cy={lastPrimary.y}
-                    r="4"
+                    r="3.5"
                     fill={active === "flow" && lastPrimary.v < 0 ? ORANGE : strokeMain}
                     stroke="#0F0F0F"
                     strokeWidth="1.5"
@@ -801,8 +813,8 @@ export default function VaultChartCard({
                     x1={hoveredPrimary.x}
                     x2={hoveredPrimary.x}
                     y1={padTop}
-                    y2={padTop + plotH}
-                    stroke="rgba(255,255,255,0.22)"
+                    y2={padTop + plotH + 8}
+                    stroke="rgba(255,255,255,0.20)"
                     strokeWidth="1"
                     strokeDasharray="3 3"
                   />
@@ -827,14 +839,47 @@ export default function VaultChartCard({
                 </>
               )}
 
+              {/* Portals-style bottom time-axis hover tick ruler (magnifies smoothly under cursor) */}
+              {(() => {
+                const TICK_COUNT = 68;
+                const centerY = padTop + plotH + 16;
+                const hoverX = hoveredPrimary ? hoveredPrimary.x : null;
+                const radius = 48;
+                return Array.from({ length: TICK_COUNT }, (_, i) => {
+                  const tx = padLeft + (i / (TICK_COUNT - 1)) * plotW;
+                  let boost = 0;
+                  if (hoverX != null) {
+                    const dist = Math.abs(tx - hoverX);
+                    if (dist < radius) {
+                      const c = Math.cos((dist / radius) * (Math.PI / 2));
+                      boost = c * c;
+                    }
+                  }
+                  const h = 5.5 + boost * 11.5;
+                  const w = 1.6 + boost * 1.1;
+                  const alpha = 0.16 + boost * 0.80;
+                  return (
+                    <rect
+                      key={i}
+                      x={tx - w / 2}
+                      y={centerY - h / 2}
+                      width={w}
+                      height={h}
+                      rx={w / 2}
+                      fill={`rgba(255, 255, 255, ${alpha.toFixed(3)})`}
+                    />
+                  );
+                });
+              })()}
+
               {/* Bottom date ticks */}
               {dateTicks.map((dt, i) => (
                 <text
                   key={i}
                   x={dt.x}
-                  y={H - 8}
+                  y={H - 6}
                   textAnchor="middle"
-                  fill="rgba(255,255,255,0.38)"
+                  fill="rgba(255,255,255,0.42)"
                   fontSize="11"
                   fontFamily="inherit"
                 >
@@ -843,37 +888,68 @@ export default function VaultChartCard({
               ))}
             </svg>
 
-            {/* Floating timestamp pill while scrubbing */}
+            {/* Portals-style floating hover tooltip card */}
             {hoveredPrimary && (
               <Box
                 sx={{
                   position: "absolute",
-                  top: "10px",
-                  left: "16px",
-                  px: "10px",
-                  py: "4px",
-                  borderRadius: "9999px",
-                  backgroundColor: "rgba(23, 23, 23, 0.92)",
+                  top: `${Math.max(8, Math.min(58, (hoveredPrimary.y / H) * 100 - 12))}%`,
+                  left:
+                    hoveredPrimary.x > plotW * 0.62
+                      ? undefined
+                      : `${Math.min(72, Math.max(2, (hoveredPrimary.x / W) * 100 + 2))}%`,
+                  right:
+                    hoveredPrimary.x > plotW * 0.62
+                      ? `${Math.max(10, 100 - (hoveredPrimary.x / W) * 100 + 2)}%`
+                      : undefined,
+                  px: "14px",
+                  py: "10px",
+                  borderRadius: "14px",
+                  backgroundColor: "rgba(18, 18, 18, 0.94)",
                   border: "1px solid rgba(255,255,255,0.10)",
-                  fontSize: "12px",
-                  fontWeight: 500,
-                  color: "rgba(255,255,255,0.78)",
+                  boxShadow: "0 10px 28px rgba(0, 0, 0, 0.55)",
+                  backdropFilter: "blur(8px)",
                   pointerEvents: "none",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "8px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "4px",
                   fontVariantNumeric: "tabular-nums",
+                  zIndex: 3,
                 }}
               >
-                <span>{fmtDateTime(hoveredPrimary.t)}</span>
-                <span style={{ color: "#FFFFFF", fontWeight: 600 }}>{fmtMetricVal(active, hoveredPrimary.v)}</span>
-                {active === "position" && firstVal > 0 && (
-                  <span style={{ color: hoveredPrimary.v >= firstVal ? GREEN : RED, fontWeight: 600 }}>
-                    {fmtPctMove(((hoveredPrimary.v - firstVal) / firstVal) * 100)}
-                  </span>
-                )}
+                <Typography sx={{ fontSize: "13px", fontWeight: 600, color: "#FFFFFF", lineHeight: 1.2, whiteSpace: "nowrap" }}>
+                  {fmtDateTime(hoveredPrimary.t)}
+                </Typography>
+                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", whiteSpace: "nowrap" }}>
+                  <Typography
+                    component="span"
+                    sx={{
+                      fontSize: "13px",
+                      fontWeight: 600,
+                      color: active === "flow" && hoveredPrimary.v < 0 ? ORANGE : strokeMain,
+                    }}
+                  >
+                    {(tabs.find((x) => x.key === active)?.label ?? active).toUpperCase()}:{" "}
+                    {fmtMetricVal(active, hoveredPrimary.v)}
+                  </Typography>
+                  {active === "position" && firstVal > 0 && (
+                    <Typography
+                      component="span"
+                      sx={{
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        color: hoveredPrimary.v >= firstVal ? GREEN : RED,
+                      }}
+                    >
+                      ({fmtPctMove(((hoveredPrimary.v - firstVal) / firstVal) * 100)})
+                    </Typography>
+                  )}
+                </Box>
                 {hoveredPinned && pinned && (
-                  <span style={{ color: PIN_BLUE, fontWeight: 600 }}>{fmtMetricVal(pinned, hoveredPinned.v)}</span>
+                  <Typography sx={{ fontSize: "12.5px", fontWeight: 600, color: PIN_BLUE, lineHeight: 1.2, whiteSpace: "nowrap" }}>
+                    {(tabs.find((x) => x.key === pinned)?.label ?? pinned).toUpperCase()}:{" "}
+                    {fmtMetricVal(pinned, hoveredPinned.v)}
+                  </Typography>
                 )}
               </Box>
             )}
