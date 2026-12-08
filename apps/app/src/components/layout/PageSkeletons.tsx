@@ -474,22 +474,41 @@ export function EarnDetailPageSkeleton() {
   );
 }
 
-/** Matches /earn/pools/view single-card detail layout. */
+/** Matches /earn/pools/view 2-column detail layout (same 25rem sticky action column as VaultDetail). */
 export function PoolDetailPageSkeleton() {
   return (
-    <SkeletonCard aria-label="Loading pool" sx={{ mt: "0.4rem", p: "1.5rem", gap: "1.5rem" }}>
-      <Skeleton variant="rounded" width="16rem" height="2rem" />
-      <Skeleton variant="rounded" width="18rem" height="2.25rem" />
-      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(10rem, 1fr))", gap: "0.75rem" }}>
-        {[0, 1, 2, 3].map((i) => (
-          <Skeleton key={i} variant="rounded" height="6.5rem" sx={{ borderRadius: "0.75rem" }} />
+    <Box
+      aria-label="Loading pool"
+      sx={{
+        display: "grid",
+        gap: "1rem",
+        gridTemplateColumns: "minmax(0, 1fr) 25rem",
+        alignItems: "start",
+        mt: "0.4rem",
+        "@media (max-width: 75rem)": { gridTemplateColumns: "minmax(0, 1fr)" },
+      }}
+    >
+      <SkeletonCard sx={{ p: "1.5rem", gap: "1.5rem" }}>
+        <Skeleton variant="rounded" width="16rem" height="2rem" />
+        <Skeleton variant="rounded" width="18rem" height="2.25rem" />
+        <Skeleton variant="rounded" height="18rem" sx={{ borderRadius: "0.75rem" }} />
+        <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(10rem, 1fr))", gap: "0.75rem" }}>
+          {[0, 1, 2, 3].map((i) => (
+            <Skeleton key={i} variant="rounded" height="6.5rem" sx={{ borderRadius: "0.75rem" }} />
+          ))}
+        </Box>
+        {[0, 1, 2].map((i) => (
+          <Skeleton key={i} variant="rounded" height="3rem" />
         ))}
-      </Box>
-      <Skeleton variant="rounded" height="18rem" sx={{ borderRadius: "0.75rem" }} />
-      {[0, 1, 2, 3].map((i) => (
-        <Skeleton key={i} variant="rounded" height="3rem" />
-      ))}
-    </SkeletonCard>
+      </SkeletonCard>
+
+      <SkeletonCard>
+        <Skeleton variant="rounded" height="2.75rem" sx={{ borderRadius: "999rem" }} />
+        <Skeleton variant="rounded" height="7.5rem" sx={{ borderRadius: "18px" }} />
+        <Skeleton variant="rounded" height="7.5rem" sx={{ borderRadius: "18px" }} />
+        <Skeleton variant="rounded" height="3.25rem" sx={{ borderRadius: "999rem" }} />
+      </SkeletonCard>
+    </Box>
   );
 }
 
