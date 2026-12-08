@@ -214,9 +214,27 @@ export default function PoolChartCard({
       .sort((a, b) => a.t - b.t)
       .map((p) => ({ t: p.t, v: p.px }));
 
-    const tvlSeries: ChartPoint[] = sortedHist
+    let tvlSeries: ChartPoint[] = sortedHist
       .filter((p) => Number.isFinite(p.tvlUsd) && p.tvlUsd >= 0)
       .map((p) => ({ t: p.t, v: p.tvlUsd }));
+
+    // Fallback for non-Aqua pools (e.g. Sushi, Comet, Curve) when backend history is empty:
+    // derive a live mark-to-market TVL trajectory from the pair's live price curve & current on-chain TVL.
+    if (tvlSeries.length < 2 && pool.tvlUsd != null && pool.tvlUsd > 0) {
+      if (priceSeries.length >= 2) {
+        const lastPx = priceSeries[priceSeries.length - 1].v;
+        tvlSeries = priceSeries.map((p) => ({
+          t: p.t,
+          v: lastPx > 0 ? pool.tvlUsd! * (0.5 + 0.5 * (p.v / lastPx)) : pool.tvlUsd!,
+        }));
+      } else {
+        const now = Date.now();
+        tvlSeries = Array.from({ length: 7 }, (_, i) => ({
+          t: now - (6 - i) * 86_400_000,
+          v: pool.tvlUsd!,
+        }));
+      }
+    }
 
     const volumeSeries: ChartPoint[] = sortedHist
       .filter((p) => Number.isFinite(p.volumeUsd) && p.volumeUsd >= 0)
@@ -225,7 +243,7 @@ export default function PoolChartCard({
     // Daily annualized APY series derived from live daily volume x fee / TVL (+ rewards APY when present)
     const feeRate = pool.feeBps != null ? pool.feeBps / 10_000 : 0;
     const rew = pool.rewardsApyPct ?? 0;
-    const apySeries: ChartPoint[] =
+    let apySeries: ChartPoint[] =
       feeRate > 0
         ? sortedHist
             .filter((p) => p.tvlUsd > 0 && Number.isFinite(p.volumeUsd))
@@ -234,6 +252,19 @@ export default function PoolChartCard({
               v: Math.min(500, ((p.volumeUsd * feeRate * 365) / p.tvlUsd) * 100 + rew),
             }))
         : [];
+    // If all daily volume-derived points are 0 while the pool reports a live realised APY (e.g. Sushi fee_growth),
+    // anchor the APY series cleanly to the live pool.apyPct across the visible timeline.
+    if (
+      (apySeries.length < 2 || (apySeries.every((p) => p.v === 0) && (pool.apyPct ?? 0) > 0)) &&
+      pool.apyPct != null &&
+      Number.isFinite(pool.apyPct)
+    ) {
+      const times =
+        tvlSeries.length >= 2
+          ? tvlSeries.map((p) => p.t)
+          : Array.from({ length: 7 }, (_, i) => Date.now() - (6 - i) * 86_400_000);
+      apySeries = times.map((t) => ({ t, v: pool.apyPct! }));
+    }
 
     // User deposited USD trajectory (projected smoothly from live pool APY / TVL over history timestamps)
     let depositedSeries: ChartPoint[] = [];
@@ -260,7 +291,7 @@ export default function PoolChartCard({
       tvl: tvlSeries,
       volume: volumeSeries,
     };
-  }, [history, prices, pool.feeBps, pool.rewardsApyPct, pool.apyPct, depositedUsd]);
+  }, [history, prices, pool.feeBps, pool.rewardsApyPct, pool.apyPct, pool.tvlUsd, depositedUsd]);
 
   const [active, setActive] = useState<PoolChartMetric>(() =>
     seriesByMetric.volume.length >= 2
@@ -496,9 +527,8 @@ export default function PoolChartCard({
           },
           px: "16px",
           pt: "14px",
-          pb: "10px",
+          pb: "4px",
           gap: "2px",
-          borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
         }}
       >
         {tabs.map((t, idx) => {
@@ -669,39 +699,6 @@ export default function PoolChartCard({
                   <stop offset="100%" stopColor={ORANGE} stopOpacity="0.22" />
                 </linearGradient>
               </defs>
-
-              {/* Subtle dotted horizontal gridlines */}
-              {primaryScale.ticks.map((tick, i) => {
-                const y = yOfPrimary(tick);
-                const nextTick = primaryScale.ticks[i + 1];
-                const midY = nextTick != null ? (y + yOfPrimary(nextTick)) / 2 : null;
-                return (
-                  <g key={`grid-${i}`}>
-                    <line
-                      x1={padLeft}
-                      x2={padLeft + plotW}
-                      y1={y}
-                      y2={y}
-                      stroke="rgba(255,255,255,0.08)"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeDasharray="0.5 17.75"
-                    />
-                    {midY != null && (
-                      <line
-                        x1={padLeft}
-                        x2={padLeft + plotW}
-                        y1={midY}
-                        y2={midY}
-                        stroke="rgba(255,255,255,0.06)"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeDasharray="0.5 17.75"
-                      />
-                    )}
-                  </g>
-                );
-              })}
 
               {/* Primary split-baseline series (#37AE7F above baseline, #D48655 below) */}
               {primarySegments.map((seg, i) => (

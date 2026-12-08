@@ -11,6 +11,7 @@
 // minimums are the amounts the pool will actually take, less slippage.
 // Withdrawing is two transactions: decrease_liquidity, then collect.
 
+import { withCache } from "@seidar/cache";
 import { sorobanView } from "./rpc.js";
 import { invokeFor } from "./invoke.js";
 import { tokenMetas } from "./token-meta.js";
@@ -123,26 +124,137 @@ async function poolBase(pool: string) {
   };
 }
 
+/**
+ * Reconstructs live active liquidity per price bucket for a Sushi V3 pool by
+ * reading populated ticks from SUSHI.lens (`get_populated_ticks_in_word`) across
+ * bitmap words surrounding `curTick` and anchoring at on-chain `pool.liquidity()`.
+ */
+async function sushiLiquidityBins(
+  pool: string,
+  curTick: number,
+  spacing: number,
+  decimals: number[],
+): Promise<{ lo: number; hi: number; liquidity: number }[]> {
+  try {
+    const sdk = await sdkMod();
+    const step = Math.max(1, spacing || 1);
+    const span = Math.round(Math.log(1.6) / Math.log(1.0001)); // ±60% around current price
+    const loTick = curTick - span;
+    const hiTick = curTick + span;
+
+    const wordOf = (t: number) => Math.floor(Math.floor(t / step) / 256);
+    const centerWord = wordOf(curTick);
+    const minWord = Math.max(centerWord - 3, wordOf(loTick) - 1);
+    const maxWord = Math.min(centerWord + 3, wordOf(hiTick) + 1);
+    const words: number[] = [];
+    for (let w = minWord; w <= maxWord; w++) words.push(w);
+
+    const poolSc = sdk.Address.fromString(pool).toScVal();
+    const [activeLiqRaw, ...wordTicks] = await Promise.all([
+      sorobanView(pool, "liquidity").catch(() => 0),
+      ...words.map((w) =>
+        (
+          sorobanView(SUSHI.lens, "get_populated_ticks_in_word", [
+            poolSc,
+            sdk.nativeToScVal(w, { type: "i32" }),
+          ]) as Promise<{ tick?: unknown; liquidity_net?: unknown }[]>
+        ).catch(() => []),
+      ),
+    ]);
+
+    const activeLiq = Number(big(activeLiqRaw));
+    const tickMap = new Map<number, number>();
+    for (const arr of wordTicks) {
+      for (const item of Array.isArray(arr) ? arr : []) {
+        const t = Number(item?.tick);
+        const net = Number(big(item?.liquidity_net));
+        if (Number.isFinite(t) && Number.isFinite(net)) {
+          tickMap.set(t, net);
+        }
+      }
+    }
+
+    const sortedTicks = [...tickMap.entries()].sort((a, b) => a[0] - b[0]);
+    if (sortedTicks.length === 0 && !(activeLiq > 0)) return [];
+
+    // Split populated ticks around curTick and anchor active liquidity right at curTick
+    // (automatically includes wide/full-range positions initialized outside queried words).
+    const leftTicks = sortedTicks.filter(([t]) => t <= curTick);
+    const rightTicks = sortedTicks.filter(([t]) => t > curTick);
+
+    const segs: { lo: number; hi: number; liq: number }[] = [];
+
+    // Segment containing curTick
+    const leftEdge = leftTicks.length ? leftTicks[leftTicks.length - 1][0] : MIN_TICK;
+    const rightEdge = rightTicks.length ? rightTicks[0][0] : MAX_TICK;
+    segs.push({ lo: leftEdge, hi: rightEdge, liq: Math.max(0, activeLiq) });
+
+    // Walk rightward from curTick
+    let liqRight = activeLiq;
+    for (let i = 0; i < rightTicks.length; i++) {
+      const [t, net] = rightTicks[i];
+      liqRight = Math.max(0, liqRight + net);
+      const nextT = i + 1 < rightTicks.length ? rightTicks[i + 1][0] : MAX_TICK;
+      segs.push({ lo: t, hi: nextT, liq: liqRight });
+    }
+
+    // Walk leftward from curTick
+    let liqLeft = activeLiq;
+    for (let i = leftTicks.length - 1; i >= 0; i--) {
+      const [t, net] = leftTicks[i];
+      liqLeft = Math.max(0, liqLeft - net);
+      const prevT = i - 1 >= 0 ? leftTicks[i - 1][0] : MIN_TICK;
+      segs.push({ lo: prevT, hi: t, liq: liqLeft });
+    }
+
+    // Bucket into 96 fine equal-tick bars across ±60% so tight stable bands & wide ranges both render crisply
+    const n = 96;
+    const w = (hiTick - loTick) / n;
+    return Array.from({ length: n }, (_, k) => {
+      const a = loTick + k * w;
+      const z = a + w;
+      let acc = 0;
+      for (const s of segs) {
+        const overlap = Math.min(z, s.hi) - Math.max(a, s.lo);
+        if (overlap > 0) acc += s.liq * overlap;
+      }
+      return {
+        lo: tickPrice(a, decimals[0], decimals[1]),
+        hi: tickPrice(z, decimals[0], decimals[1]),
+        liquidity: acc / w,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
 /** Pool view for the range form (same shape as the Aqua /dex/cl/pool answer). */
 export async function sushiPool(pool: string) {
   if (!isContract(pool)) return { status: 400, body: { ok: false, error: "pool required" } };
   try {
-    const b = await poolBase(pool);
-    return {
-      status: 200,
-      body: {
-        ok: true,
-        tokens: b.tokens,
-        codes: b.codes,
-        decimals: b.decimals,
-        tick: b.tick,
-        tickSpacing: b.spacing,
-        tickBounds: [snap(MIN_TICK, b.spacing, true), snap(MAX_TICK, b.spacing, false)],
-        price: tickPrice(b.tick, b.decimals[0], b.decimals[1]),
-        feeBps: b.fee / 100,
-        bins: [],
+    const out = await withCache(
+      `sushicl:pool:${pool}`,
+      60_000,
+      async () => {
+        const b = await poolBase(pool);
+        const bins = await sushiLiquidityBins(pool, b.tick, b.spacing, b.decimals);
+        return {
+          ok: true,
+          tokens: b.tokens,
+          codes: b.codes,
+          decimals: b.decimals,
+          tick: b.tick,
+          tickSpacing: b.spacing,
+          tickBounds: [snap(MIN_TICK, b.spacing, true), snap(MAX_TICK, b.spacing, false)],
+          price: tickPrice(b.tick, b.decimals[0], b.decimals[1]),
+          feeBps: b.fee / 100,
+          bins,
+        };
       },
-    };
+      { swr: true },
+    );
+    return { status: 200, body: out.value ?? { ok: false, error: "pool unavailable" } };
   } catch (e) {
     return { status: 200, body: { ok: false, error: err(e) } };
   }

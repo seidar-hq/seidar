@@ -686,39 +686,6 @@ export default function VaultChartCard({
                 </linearGradient>
               </defs>
 
-              {/* Subtle dotted horizontal gridlines */}
-              {primaryScale.ticks.map((tick, i) => {
-                const y = yOfPrimary(tick);
-                const nextTick = primaryScale.ticks[i + 1];
-                const midY = nextTick != null ? (y + yOfPrimary(nextTick)) / 2 : null;
-                return (
-                  <g key={`grid-${i}`}>
-                    <line
-                      x1={padLeft}
-                      x2={padLeft + plotW}
-                      y1={y}
-                      y2={y}
-                      stroke="rgba(255,255,255,0.08)"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeDasharray="0.5 17.75"
-                    />
-                    {midY != null && (
-                      <line
-                        x1={padLeft}
-                        x2={padLeft + plotW}
-                        y1={midY}
-                        y2={midY}
-                        stroke="rgba(255,255,255,0.06)"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeDasharray="0.5 17.75"
-                      />
-                    )}
-                  </g>
-                );
-              })}
-
               {/* Primary split-baseline series (#37AE7F above baseline, #D48655 below) */}
               {primarySegments.map((seg, i) => (
                 <g key={i}>

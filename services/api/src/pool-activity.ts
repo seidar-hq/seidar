@@ -16,7 +16,73 @@ export type HistoryPoint = { t: number; tvlUsd: number | null; volumeUsd: number
 
 export async function poolHistory(protocol: string, pool: string) {
   if (!isContract(pool)) return { status: 400, body: { ok: false, error: "pool required" } };
-  if (protocol !== "aqua") return { status: 200, body: { ok: true, points: [], source: null } };
+  if (protocol !== "aqua") {
+    try {
+      const { getDexPools, isDexProtocol } = await import("./dex.js");
+      if (!isDexProtocol(protocol) || protocol === "aqua") return { status: 200, body: { ok: true, points: [], source: null } };
+      const venue = protocol;
+      const out = await withCache(`dexhist:${venue}:${pool}`, 5 * 60_000, async () => {
+        const [{ rows }, dailyVols, marketResp] = await Promise.all([
+          getDexPools(venue).catch(() => ({ rows: [] })),
+          import("./dex-activity.js")
+            .then((m) => m.poolDailyVolume(venue, pool))
+            .catch(() => [] as { t: number; volumeUsd: number }[]),
+          import("./market.js")
+            .then((m) => m.getMarketAssets())
+            .catch(() => null),
+        ]);
+        const row = rows.find((r) => r.address === pool);
+        if (!row) return { points: [] as HistoryPoint[] };
+
+        const volByDay = new Map<number, number>(dailyVols.map((d) => [d.t, d.volumeUsd]));
+        const today = new Date();
+        const todayUtc = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+        const days = 7;
+
+        // Match pool tokens to live market 7-day sparklines for real mark-to-market daily TVL valuation
+        const marketList =
+          marketResp && "assets" in marketResp.body ? marketResp.body.assets : [];
+        const assetByCode = new Map(marketList.map((a) => [a.code.toUpperCase(), a]));
+        const baseTvl = row.tvlUsd != null && Number.isFinite(row.tvlUsd) ? row.tvlUsd : null;
+
+        const points: HistoryPoint[] = [];
+        for (let i = days - 1; i >= 0; i--) {
+          const dayTs = todayUtc - i * 86_400_000;
+          const vol = volByDay.get(dayTs) ?? (i === 0 && row.volume24hUsd != null ? row.volume24hUsd : 0);
+
+          let dayTvl = baseTvl;
+          if (i > 0 && baseTvl != null && baseTvl > 0 && row.reserves && row.reserves.length >= 2) {
+            let curVal = 0;
+            let histVal = 0;
+            let matched = 0;
+            for (const leg of row.reserves) {
+              const m = assetByCode.get(leg.code.toUpperCase());
+              const sp = m?.spark ?? [];
+              if (sp.length >= 2 && sp[sp.length - 1] > 0) {
+                const idx = Math.max(0, Math.min(sp.length - 1, sp.length - 1 - i));
+                const units = leg.amount / 10 ** (leg.decimals ?? 7);
+                curVal += units * sp[sp.length - 1];
+                histVal += units * sp[idx];
+                matched++;
+              }
+            }
+            if (matched > 0 && curVal > 0 && histVal > 0) {
+              dayTvl = baseTvl * (histVal / curVal);
+            }
+          }
+
+          points.push({ t: dayTs, tvlUsd: dayTvl, volumeUsd: vol });
+        }
+        return { points };
+      });
+      return {
+        status: 200,
+        body: { ok: true, points: (out.value as { points: HistoryPoint[] })?.points ?? [], source: "onchain" },
+      };
+    } catch (e) {
+      return { status: 200, body: { ok: false, error: err(e) } };
+    }
+  }
   try {
     const out = await withCache(`dexhist:aqua:${pool}`, 15 * 60_000, async () => {
       const r = await fetch(`https://amm-api.aqua.network/statistics/pool/${pool}/?size=1000`, { cache: "no-store" });

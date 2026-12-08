@@ -622,8 +622,14 @@ export function FlowMatrixBentoTile({ flowSeries }: { flowSeries: ChartPoint[] }
 }
 
 /** Tile 4 (2 cols): Net daily flow with diagonal hatched stripe bar & % of TVL pill. */
-export function NetFlowBentoTile({ vault }: { vault: VaultListRow }) {
-  const flow = vault.flow1dUsd;
+export function NetFlowBentoTile({
+  vault,
+  netDailyFlowUsd,
+}: {
+  vault: VaultListRow;
+  netDailyFlowUsd?: number | null;
+}) {
+  const flow = netDailyFlowUsd !== undefined ? netDailyFlowUsd : vault.flow1dUsd;
   const hasFlow = flow != null && Number.isFinite(flow);
   const isPositive = !hasFlow || flow >= 0;
   const accent = isPositive ? GREEN : ORANGE;

@@ -269,3 +269,31 @@ async function computeActivity(venue: Venue): Promise<Map<string, PoolActivity>>
   }
   return byPool;
 }
+
+/** Daily UTC USD swap volume per day for a single pool from the venue's 7-day scanned swap log. */
+export async function poolDailyVolume(venue: Venue, pool: string): Promise<{ t: number; volumeUsd: number }[]> {
+  const list = swaps[venue].filter((s) => s.pool === pool);
+  if (!list.length) return [];
+  const allTokens = [...new Set(list.flatMap((s) => (s.tokenOut ? [s.token, s.tokenOut] : [s.token])))];
+  const { prices } = await pricesByContract(allTokens).catch(() => ({ prices: {} as Record<string, number | null> }));
+  const { tokenMetas } = await import("./token-meta.js");
+  const metas = await tokenMetas(allTokens);
+  const legUsd = (tok: string | undefined, amt: bigint | undefined): number | null => {
+    if (!tok || amt == null || amt <= 0n) return null;
+    const px = prices[tok];
+    if (px == null || !(px > 0)) return null;
+    const dec = metas[tok]?.decimals ?? 7;
+    return (Number(amt) / 10 ** dec) * px;
+  };
+  const byDay = new Map<number, number>();
+  for (const s of list) {
+    const usd = legUsd(s.token, s.amount) ?? legUsd(s.tokenOut, s.amountOut);
+    if (usd == null || !Number.isFinite(usd)) continue;
+    const d = new Date(s.at);
+    const dayTs = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+    byDay.set(dayTs, (byDay.get(dayTs) ?? 0) + usd);
+  }
+  return [...byDay.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([t, volumeUsd]) => ({ t, volumeUsd }));
+}

@@ -16,7 +16,6 @@ import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import IosShareRoundedIcon from "@mui/icons-material/IosShareRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import PercentRoundedIcon from "@mui/icons-material/PercentRounded";
-import ReceiptLongOutlinedIcon from "@mui/icons-material/ReceiptLongOutlined";
 import WaterDropOutlinedIcon from "@mui/icons-material/WaterDropOutlined";
 import { useAlerts } from "@/components/common/Alerts";
 import Shimmer from "@/components/common/Shimmer";
@@ -51,13 +50,34 @@ import VaultChartCard, { type ChartPoint, type VaultChartMetric } from "./VaultC
 const GREEN = "#37AE7F";
 const ORANGE = "#D48655";
 
+function ActivityGlyph() {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M2 7v10" />
+      <path d="M6 5v14" />
+      <rect width="12" height="18" x="10" y="3" rx="2" />
+    </svg>
+  );
+}
+
 const Layout = styled(Box)({
   display: "grid",
   gap: "1rem",
   gridTemplateColumns: "minmax(0, 1fr) 25rem",
   alignItems: "start",
   marginTop: "0.25rem",
-  paddingBottom: "3rem",
+  paddingBottom: "0.25rem",
   "@media (max-width: 75rem)": { gridTemplateColumns: "minmax(0, 1fr)" },
 });
 
@@ -232,7 +252,10 @@ export default function VaultDetail() {
     }
 
     // 3. TVL series (true snapshot TVL; fallback to live mark-to-market trajectory from underlying asset sparkline)
-    let tvlSeries: ChartPoint[] = (snap?.tvl ?? []).filter((p) => Number.isFinite(p.t) && Number.isFinite(p.v) && p.v > 0);
+    const realTvlSnaps: ChartPoint[] = (snap?.tvl ?? []).filter(
+      (p) => Number.isFinite(p.t) && Number.isFinite(p.v) && p.v > 0,
+    );
+    let tvlSeries: ChartPoint[] = realTvlSnaps;
     if (tvlSeries.length < 2 && vault.tvlUsd > 0 && underlyingMarket && underlyingMarket.spark.length >= 2) {
       const sp = underlyingMarket.spark;
       const last = sp[sp.length - 1];
@@ -245,11 +268,21 @@ export default function VaultDetail() {
       }
     }
 
-    // 4. Net flow series derived from real TVL snapshots deltas
+    // 4. Net flow series — strictly from REAL on-chain vault TVL snapshots (never from price-sparkline fallback),
+    // bucketed by UTC day (latest snapshot per day) so hourly price jitter never fabricates fake inflow/outflow churn.
     const flowSeries: ChartPoint[] = [];
-    if (tvlSeries.length >= 3) {
-      for (let i = 1; i < tvlSeries.length; i++) {
-        flowSeries.push({ t: tvlSeries[i].t, v: tvlSeries[i].v - tvlSeries[i - 1].v });
+    if (realTvlSnaps.length >= 2) {
+      const byDay = new Map<number, ChartPoint>();
+      for (const p of realTvlSnaps) {
+        const d = new Date(p.t);
+        const dayTs = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+        const prev = byDay.get(dayTs);
+        if (!prev || p.t >= prev.t) byDay.set(dayTs, p);
+      }
+      const daily = [...byDay.entries()].sort((a, b) => a[0] - b[0]).map(([, pt]) => pt);
+      const src = daily.length >= 2 ? daily : realTvlSnaps;
+      for (let i = 1; i < src.length; i++) {
+        flowSeries.push({ t: src[i].t, v: src[i].v - src[i - 1].v });
       }
     }
 
@@ -275,6 +308,32 @@ export default function VaultDetail() {
 
     return { position: positionSeries, apy: apySeries, tvl: tvlSeries, price: priceSeries, flow: flowSeries };
   }, [vault, detail, snapResp.value, underlyingMarket, mine?.usd]);
+
+  // Accurate 24h net flow: prefer vault.flow1dUsd from vaults-list (exact live TVL - 24h snapshot),
+  // otherwise compute exact ~24h delta from real vault_snapshots when at least 18h of snapshots exist.
+  const netDailyFlowUsd = useMemo<number | null>(() => {
+    if (!vault) return null;
+    if (vault.flow1dUsd != null && Number.isFinite(vault.flow1dUsd)) return vault.flow1dUsd;
+    const realSnaps = (snapResp.value?.ok ? snapResp.value.tvl ?? [] : []).filter(
+      (p) => Number.isFinite(p.t) && Number.isFinite(p.v) && p.v > 0,
+    );
+    if (realSnaps.length < 2) return null;
+    const latest = realSnaps[realSnaps.length - 1];
+    const target = latest.t - 24 * 3600_000;
+    let refPt: ChartPoint | null = null;
+    let bestDist = Infinity;
+    for (const p of realSnaps) {
+      if (latest.t - p.t < 18 * 3600_000) continue;
+      const dist = Math.abs(p.t - target);
+      if (dist < bestDist) {
+        bestDist = dist;
+        refPt = p;
+      }
+    }
+    if (!refPt) return null;
+    const currentTvl = vault.tvlUsd > 0 ? vault.tvlUsd : latest.v;
+    return currentTvl - refPt.v;
+  }, [vault, snapResp.value]);
 
   if (!vault) {
     return (
@@ -332,7 +391,7 @@ export default function VaultDetail() {
     seriesByMetric.apy.length >= 2 || seriesByMetric.tvl.length >= 2 || seriesByMetric.price.length >= 2;
 
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", width: "100%" }}>
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", width: "100%", pb: "3rem" }}>
       <Breadcrumbs
         trail={[
           { label: "Vaults", href: "/earn/vaults" },
@@ -546,15 +605,13 @@ export default function VaultDetail() {
 
           {/* CARD 3: 8-COLUMN BENTO OVERVIEW (APY / TVL / Flow / Revenue / Signal / Depth / Contracts / Position) */}
           <PortalsCard sx={{ p: "16px", display: "flex", flexDirection: "column", gap: "18px" }}>
-            {/* Section nav bar */}
+            {/* Section nav bar (no bottom horizontal rule) */}
             <Box
               sx={{
                 display: "flex",
                 alignItems: "center",
                 gap: "4px",
                 flexWrap: "wrap",
-                pb: "12px",
-                borderBottom: "1px solid rgba(255,255,255,0.06)",
               }}
             >
               {sectionTabs.map((s) => {
@@ -620,7 +677,7 @@ export default function VaultDetail() {
               </Box>
 
               <Box sx={{ gridColumn: { xs: "span 1", sm: "span 2", md: "span 2" }, display: "flex", flexDirection: "column" }}>
-                <NetFlowBentoTile vault={vault} />
+                <NetFlowBentoTile vault={vault} netDailyFlowUsd={netDailyFlowUsd} />
               </Box>
 
               <Box sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column" }}>
@@ -768,31 +825,6 @@ export default function VaultDetail() {
               </Box>
             </Box>
           </PortalsCard>
-
-          {/* CARD 4: BOTTOM ACTIVITY TABLE */}
-          <PortalsCard sx={{ p: "16px", display: "flex", flexDirection: "column", gap: "12px" }}>
-            <Box sx={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <Box
-                sx={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "6px",
-                  height: "34px",
-                  px: "13px",
-                  borderRadius: "10px",
-                  backgroundColor: "#171717",
-                  border: "1px solid rgba(255,255,255,0.08)",
-                  fontSize: "13.5px",
-                  fontWeight: 500,
-                  color: "#FFFFFF",
-                }}
-              >
-                <ReceiptLongOutlinedIcon sx={{ fontSize: "15px" }} />
-                Activity
-              </Box>
-            </Box>
-            <ActivityTable items={vaultActivity} loading={activity.loading && vaultActivity.length === 0} multi={false} />
-          </PortalsCard>
         </Box>
 
         {/* RIGHT STICKY DEPOSIT / WITHDRAW ZAP COLUMN */}
@@ -815,6 +847,57 @@ export default function VaultDetail() {
           />
         </Box>
       </Layout>
+
+      {/* FULL-WIDTH BOTTOM ACTIVITY CARD (spans entire width below the 2-col layout with sticky header) */}
+      <PortalsCard
+        className="seidar-card"
+        sx={{
+          width: "100%",
+          minHeight: "20rem",
+          display: "flex",
+          flexDirection: "column",
+        }}
+      >
+        <Box
+          sx={{
+            position: "sticky",
+            top: "5.5rem",
+            zIndex: 3,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
+            px: "16px",
+            py: "12px",
+            backgroundColor: "rgba(15, 15, 15, 0.92)",
+            backdropFilter: "blur(12px)",
+            borderTopLeftRadius: "24px",
+            borderTopRightRadius: "24px",
+          }}
+        >
+          <Box
+            sx={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "7px",
+              height: "36px",
+              px: "14px",
+              borderRadius: "10px",
+              backgroundColor: "#171717",
+              border: "1px solid rgba(255,255,255,0.08)",
+              fontSize: "13.5px",
+              fontWeight: 500,
+              color: "#FFFFFF",
+            }}
+          >
+            <ActivityGlyph />
+            Activity
+          </Box>
+        </Box>
+        <Box sx={{ px: "16px", pb: "16px", width: "100%", overflowX: "auto" }}>
+          <ActivityTable items={vaultActivity} loading={activity.loading && vaultActivity.length === 0} multi={false} />
+        </Box>
+      </PortalsCard>
     </Box>
   );
 }

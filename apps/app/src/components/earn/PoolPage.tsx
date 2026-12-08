@@ -16,14 +16,13 @@ import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import IosShareRoundedIcon from "@mui/icons-material/IosShareRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import PercentRoundedIcon from "@mui/icons-material/PercentRounded";
-import ReceiptLongOutlinedIcon from "@mui/icons-material/ReceiptLongOutlined";
 import WaterDropOutlinedIcon from "@mui/icons-material/WaterDropOutlined";
 import { useAlerts } from "@/components/common/Alerts";
 import DataTable, { type Column } from "@/components/common/DataTable";
 import Shimmer from "@/components/common/Shimmer";
 import TokenLogo, { PairLogos } from "@/components/common/TokenLogo";
 import TokenName from "@/components/common/TokenName";
-import { assetHref } from "@/components/market/marketData";
+import { assetHref, useMarketAssets } from "@/components/market/marketData";
 import { apiJson } from "@/lib/api";
 import { formatAmount, formatUsd, shortAddress } from "@/lib/format";
 import { explorerTx } from "@/lib/tx";
@@ -31,15 +30,47 @@ import { useShared } from "@/lib/useShared";
 import { usePortfolio } from "@/portfolio/usePortfolio";
 import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
-import { Breadcrumbs, ContractRow, pinnedColumn, usePinnedColumn } from "./EarnUI";
-import { compactUsd, pct } from "./lendData";
+import { Breadcrumbs, pinnedColumn, usePinnedColumn } from "./EarnUI";
+import { pct } from "./lendData";
 import PoolActionPanel, { type ClPosition, type PoolActionMode } from "./PoolActionPanel";
+import {
+  Fees24hBentoTile,
+  LiquidityDistBentoTile,
+  PoolBentoTile,
+  PoolContractsTreeTile,
+  PoolRevenueModelTile,
+  PoolTokenInfoBentoTile,
+  PoolTvlBentoTile,
+  TvlSplitBentoTile,
+  VolumeBarsBentoTile,
+} from "./PoolBentoWidgets";
 import PoolChartCard from "./PoolChartCard";
 import type { ClInfo } from "./PoolRange";
-import { feeText, isConcentrated, poolTypeLabel, usePools, venueMeta, type Pool, type PoolLeg } from "./poolData";
+import { feeText, isConcentrated, poolTypeLabel, usePools, venueMeta, type PoolLeg } from "./poolData";
 
 const GREEN = "#37AE7F";
 const ORANGE = "#D48655";
+
+function ActivityGlyph() {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M2 7v10" />
+      <path d="M6 5v14" />
+      <rect width="12" height="18" x="10" y="3" rx="2" />
+    </svg>
+  );
+}
 
 function fmtPx(v: number): string {
   if (!Number.isFinite(v)) return "—";
@@ -54,7 +85,7 @@ const Layout = styled(Box)({
   gridTemplateColumns: "minmax(0, 1fr) 25rem",
   alignItems: "start",
   marginTop: "0.25rem",
-  paddingBottom: "3rem",
+  paddingBottom: "0.25rem",
   "@media (max-width: 75rem)": { gridTemplateColumns: "minmax(0, 1fr)" },
 });
 
@@ -65,37 +96,25 @@ const PortalsCard = styled(Box)(({ theme }) => ({
   minWidth: 0,
 }));
 
-const BentoTile = styled(Box)(({ theme }) => ({
-  borderRadius: "30px",
-  backgroundColor: theme.palette.mode === "dark" ? "#141414" : theme.palette.surfaceBg.softInset,
-  border: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.08)" : theme.palette.border.main1000}`,
-  padding: "16px 20px",
-  display: "flex",
-  flexDirection: "column",
-  gap: "10px",
-  minWidth: 0,
-}));
-
 const SECTION_HEADING_SX = {
-  fontSize: "17px",
+  fontSize: "15.5px",
   fontWeight: 500,
   lineHeight: "20px",
   color: "#FFFFFF",
 } as const;
 
 const BENTO_LABEL_SX = {
-  fontSize: "15px",
+  fontSize: "13.5px",
   fontWeight: 500,
-  lineHeight: "20px",
-  letterSpacing: "0.011em",
-  color: "rgba(255,255,255,0.4)",
+  lineHeight: "18px",
+  color: "rgba(255,255,255,0.48)",
 } as const;
 
 const BENTO_VALUE_SX = {
-  fontSize: "24px",
+  fontSize: "20px",
   fontWeight: 500,
   lineHeight: "24px",
-  letterSpacing: "-0.03em",
+  letterSpacing: "-0.025em",
   color: "#FFFFFF",
   fontVariantNumeric: "tabular-nums",
 } as const;
@@ -167,7 +186,8 @@ export default function PoolPage() {
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
-  const legs = pool?.legs ?? [];
+  const legs = useMemo(() => pool?.legs ?? [], [pool?.legs]);
+  const { assets: marketAssets } = useMarketAssets();
   const { byAddress, refreshing: balRefreshing } = useBalances(me ? [me] : []);
   const balLoading = !!me && ((byAddress[me]?.loading ?? true) || balRefreshing);
   const bal = (l: PoolLeg | undefined): number | null => {
@@ -184,6 +204,28 @@ export default function PoolPage() {
     120_000,
   );
   const usd = (i: number) => priceResp.value?.prices?.[codes[i]] ?? null;
+
+  // Multi-timeframe live % moves (30d & 90d) for the pool's constituent tokens
+  const legRefs = useMemo(() => legs.map((l) => ref(l)).filter((x): x is string => !!x), [legs]);
+  const legRefsParam = legRefs.join(",");
+  const chg30Resp = useShared<{ ok?: boolean; changes?: Record<string, number | null> } | null>(
+    legRefsParam ? `pchanges:30d:${legRefsParam}` : null,
+    () => apiJson(`/api/prices/changes?assets=${encodeURIComponent(legRefsParam)}&range=30d`),
+    300_000,
+  ).value;
+  const chg90Resp = useShared<{ ok?: boolean; changes?: Record<string, number | null> } | null>(
+    legRefsParam ? `pchanges:90d:${legRefsParam}` : null,
+    () => apiJson(`/api/prices/changes?assets=${encodeURIComponent(legRefsParam)}&range=90d`),
+    300_000,
+  ).value;
+
+  const marketForLeg = (leg: PoolLeg) =>
+    marketAssets.find(
+      (m) =>
+        (leg.contract && m.contract === leg.contract) ||
+        (leg.issuer && m.issuer === leg.issuer && m.code.toUpperCase() === leg.code.toUpperCase()) ||
+        m.code.toUpperCase() === leg.code.toUpperCase(),
+    ) ?? null;
 
   const history =
     useShared<{ points?: { t: number; tvlUsd: number; volumeUsd: number }[] } | null>(
@@ -310,7 +352,7 @@ export default function PoolPage() {
   ];
 
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", width: "100%" }}>
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", width: "100%", pb: "3rem" }}>
       <Breadcrumbs
         trail={[
           { label: "Pools", href: "/earn/pools" },
@@ -431,11 +473,11 @@ export default function PoolPage() {
                       height: "24px",
                       px: "9px",
                       borderRadius: "9999px",
-                      border: cl ? "1px solid rgba(55, 174, 127, 0.3)" : "1px solid rgba(255,255,255,0.10)",
-                      backgroundColor: cl ? "rgba(55, 174, 127, 0.1)" : "transparent",
+                      border: "1px solid rgba(255,255,255,0.10)",
+                      backgroundColor: "transparent",
                       fontSize: "13px",
                       fontWeight: 500,
-                      color: cl ? GREEN : "rgba(255,255,255,0.6)",
+                      color: "rgba(255,255,255,0.6)",
                     }}
                   >
                     <WaterDropOutlinedIcon sx={{ fontSize: "12px" }} />
@@ -491,16 +533,14 @@ export default function PoolPage() {
             />
           </PortalsCard>
 
-          {/* CARD 2: SECTIONED BENTO OVERVIEW */}
-          <PortalsCard sx={{ p: "16px", display: "flex", flexDirection: "column", gap: "22px" }}>
+          {/* CARD 2: 8-COLUMN POOL BENTO OVERVIEW (TVL / Liquidity Dist / Volume / TVL Split / 24h Fees / Token Info / About & Contracts / Position) */}
+          <PortalsCard sx={{ p: "16px", display: "flex", flexDirection: "column", gap: "18px" }}>
             <Box
               sx={{
                 display: "flex",
                 alignItems: "center",
                 gap: "4px",
                 flexWrap: "wrap",
-                pb: "12px",
-                borderBottom: "1px solid rgba(255,255,255,0.06)",
               }}
             >
               {sectionTabs.map((s) => {
@@ -532,94 +572,114 @@ export default function PoolPage() {
               })}
             </Box>
 
-            {/* SECTION: OVERVIEW */}
-            <Box id="pool-sec-overview" sx={{ display: "flex", flexDirection: "column", gap: "12px", scrollMarginTop: "5.5rem" }}>
-              <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "#FFFFFF" }}>
-                <PercentRoundedIcon sx={{ fontSize: "16px", color: "rgba(255,255,255,0.6)" }} />
-                <Typography sx={SECTION_HEADING_SX}>Overview</Typography>
+            {/* 8-COLUMN POOL BENTO MOSAIC */}
+            <Box
+              id="pool-sec-overview"
+              sx={{
+                display: "grid",
+                gridTemplateColumns: {
+                  xs: "1fr",
+                  sm: "repeat(4, minmax(0, 1fr))",
+                  md: "repeat(8, minmax(0, 1fr))",
+                },
+                gap: "8px",
+                alignItems: "stretch",
+                scrollMarginTop: "5.5rem",
+              }}
+            >
+              {/* ROW 1: TVL Line Chart (4 cols) + Liquidity Distribution Histogram (4 cols) */}
+              <Box sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column" }}>
+                <PoolTvlBentoTile
+                  pool={pool}
+                  tvlPoints={history
+                    .filter((p) => Number.isFinite(p.t) && Number.isFinite(p.tvlUsd) && p.tvlUsd >= 0)
+                    .map((p) => ({ t: p.t, v: p.tvlUsd }))}
+                />
               </Box>
+
+              <Box sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column" }}>
+                <LiquidityDistBentoTile pool={pool} cl={cl} clInfo={clInfo} spot={spot} />
+              </Box>
+
+              {/* ROW 2: Volume Bar Chart (4 cols) + TVL Split (2 cols) + 24h Fees (2 cols) */}
+              <Box sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column" }}>
+                <VolumeBarsBentoTile pool={pool} history={history} vol24={vol24} />
+              </Box>
+
+              <Box sx={{ gridColumn: { xs: "span 1", sm: "span 2", md: "span 2" }, display: "flex", flexDirection: "column" }}>
+                <TvlSplitBentoTile pool={pool} usd={usd} />
+              </Box>
+
+              <Box sx={{ gridColumn: { xs: "span 1", sm: "span 2", md: "span 2" }, display: "flex", flexDirection: "column" }}>
+                <Fees24hBentoTile pool={pool} fees24={fees24} />
+              </Box>
+
+              {/* ROW 3: Constituent Token Info Cards (Market Cap, FDV, Supply, 24h / 7d / 30d / 90d %) */}
+              {legs.slice(0, 2).map((leg, i) => {
+                const m = marketForLeg(leg);
+                const rKey = ref(leg);
+                return (
+                  <Box
+                    key={leg.contract}
+                    sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column" }}
+                  >
+                    <PoolTokenInfoBentoTile
+                      leg={leg}
+                      market={m}
+                      livePrice={usd(i)}
+                      changes={{
+                        d1: m?.change24h ?? null,
+                        d7: m?.change7d ?? null,
+                        d30: rKey ? (chg30Resp?.changes?.[rKey] ?? null) : null,
+                        d90: rKey ? (chg90Resp?.changes?.[rKey] ?? null) : null,
+                      }}
+                    />
+                  </Box>
+                );
+              })}
+
+              {/* ROW 4: Pool Revenue Model (5 cols) + Contracts Tree (3 cols) */}
               <Box
-                sx={{
-                  display: "grid",
-                  gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", md: "repeat(4, minmax(0, 1fr))" },
-                  gap: "12px",
-                }}
+                id="pool-sec-about"
+                sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 5" }, display: "flex", flexDirection: "column", scrollMarginTop: "5.5rem" }}
               >
-                <BentoTile sx={{ justifyContent: "space-between", minHeight: "124px" }}>
-                  <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                    <Typography sx={BENTO_LABEL_SX}>Total APY</Typography>
-                    <Typography sx={{ ...BENTO_VALUE_SX, color: pool.apyPct != null ? GREEN : "#FFFFFF" }}>
-                      {pct(pool.apyPct)}
-                    </Typography>
-                  </Box>
-                  <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.45)" }}>
-                    {pool.rewardsApyPct ? `Fees ${pct(pool.feeApyPct)} · Rewards ${pct(pool.rewardsApyPct)}` : `Fee tier ${feeText(pool.feeBps)}`}
-                  </Typography>
-                </BentoTile>
+                <PoolRevenueModelTile pool={pool} cl={cl} />
+              </Box>
 
-                <BentoTile sx={{ justifyContent: "space-between", minHeight: "124px" }}>
-                  <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                    <Typography sx={BENTO_LABEL_SX}>TVL</Typography>
-                    <Typography sx={BENTO_VALUE_SX}>{compactUsd(pool.tvlUsd)}</Typography>
-                  </Box>
-                  <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.45)" }}>
-                    Locked in {meta.name}
-                  </Typography>
-                </BentoTile>
-
-                <BentoTile sx={{ justifyContent: "space-between", minHeight: "124px" }}>
-                  <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                    <Typography sx={BENTO_LABEL_SX}>
-                      {pool.volume24hUsd != null ? "24H Volume" : "Daily Volume"}
-                    </Typography>
-                    <Typography sx={BENTO_VALUE_SX}>{compactUsd(vol24)}</Typography>
-                  </Box>
-                  <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.45)" }}>
-                    {pool.volume24hUsd != null ? "Past 24 hours" : "7d daily average"}
-                  </Typography>
-                </BentoTile>
-
-                <BentoTile sx={{ justifyContent: "space-between", minHeight: "124px" }}>
-                  <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                    <Typography sx={BENTO_LABEL_SX}>24H Fees</Typography>
-                    <Typography sx={BENTO_VALUE_SX}>{compactUsd(fees24)}</Typography>
-                  </Box>
-                  <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.45)" }}>
-                    Earned by LPs
-                  </Typography>
-                </BentoTile>
+              <Box sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 3" }, display: "flex", flexDirection: "column" }}>
+                <PoolContractsTreeTile pool={pool} onCopyAddress={(addr) => copyText(addr, "addr")} />
               </Box>
             </Box>
 
             {/* SECTION: YOUR POSITION */}
-            <Box id="pool-sec-position" sx={{ display: "flex", flexDirection: "column", gap: "12px", scrollMarginTop: "5.5rem" }}>
+            <Box id="pool-sec-position" sx={{ display: "flex", flexDirection: "column", gap: "10px", scrollMarginTop: "5.5rem", pt: "4px" }}>
               <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "#FFFFFF" }}>
                 <AccountBalanceWalletOutlinedIcon sx={{ fontSize: "16px", color: "rgba(255,255,255,0.6)" }} />
                 <Typography sx={SECTION_HEADING_SX}>Your Position</Typography>
               </Box>
 
               {!isConnected ? (
-                <BentoTile>
+                <PoolBentoTile>
                   <Typography sx={{ fontSize: "14px", color: "rgba(255,255,255,0.56)" }}>
                     Connect your wallet in the action panel to view your active liquidity in this pool.
                   </Typography>
-                </BentoTile>
+                </PoolBentoTile>
               ) : cl ? (
                 clPos == null ? (
-                  <BentoTile>
+                  <PoolBentoTile>
                     <Shimmer on width="8rem" height="1rem" />
                     <Shimmer on width="14rem" height="1.5rem" />
-                  </BentoTile>
+                  </PoolBentoTile>
                 ) : clPositions.length === 0 ? (
-                  <BentoTile>
+                  <PoolBentoTile>
                     <Typography sx={{ fontSize: "14px", color: "rgba(255,255,255,0.56)" }}>
                       No active concentrated ranges in this pool yet.
                     </Typography>
-                  </BentoTile>
+                  </PoolBentoTile>
                 ) : (
-                  <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: "12px" }}>
+                  <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: "8px" }}>
                     {clPositions.map((p, i) => (
-                      <BentoTile key={p.tokenId ?? `${p.tickLower}:${p.tickUpper}`} sx={{ gap: "8px" }}>
+                      <PoolBentoTile key={p.tokenId ?? `${p.tickLower}:${p.tickUpper}`} sx={{ gap: "8px" }}>
                         <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
                           <Typography sx={{ fontSize: "15px", fontWeight: 600, color: "#FFFFFF" }}>
                             {p.tokenId != null ? `Position #${p.tokenId}` : `Range ${i + 1}`}
@@ -641,35 +701,35 @@ export default function PoolPage() {
                             Uncollected fees: {p.fees.map((x, k) => `${formatAmount(Number(x) / 10 ** (legs[k]?.decimals ?? 7), 6)} ${legs[k]?.code}`).join(" + ")}
                           </Typography>
                         )}
-                      </BentoTile>
+                      </PoolBentoTile>
                     ))}
                   </Box>
                 )
               ) : (
-                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, minmax(0, 1fr))" }, gap: "12px" }}>
-                  <BentoTile>
+                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, minmax(0, 1fr))" }, gap: "8px" }}>
+                  <PoolBentoTile sx={{ gap: "6px" }}>
                     <Typography sx={BENTO_LABEL_SX}>Liquidity Value</Typography>
-                    <Typography sx={{ ...BENTO_VALUE_SX, fontSize: "20px" }}>
+                    <Typography sx={BENTO_VALUE_SX}>
                       <Shimmer on={portfolio.lpLoading || lpBusy} width="5rem" height="1.4rem">
                         {formatUsd(myLp?.usd ?? 0)}
                       </Shimmer>
                     </Typography>
-                    <Typography sx={{ fontSize: "13px", color: "rgba(255,255,255,0.45)" }}>
+                    <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.44)" }}>
                       {myLp?.shares ? "Active LP position" : "No liquidity supplied"}
                     </Typography>
-                  </BentoTile>
+                  </PoolBentoTile>
 
-                  <BentoTile>
+                  <PoolBentoTile sx={{ gap: "6px" }}>
                     <Typography sx={BENTO_LABEL_SX}>Pool Share</Typography>
-                    <Typography sx={{ ...BENTO_VALUE_SX, fontSize: "20px" }}>
+                    <Typography sx={BENTO_VALUE_SX}>
                       <Shimmer on={portfolio.lpLoading || lpBusy} width="4rem" height="1.4rem">
                         {pct(sharePct, sharePct > 0 && sharePct < 0.01 ? 4 : 2)}
                       </Shimmer>
                     </Typography>
-                    <Typography sx={{ fontSize: "13px", color: "rgba(255,255,255,0.45)" }}>of total TVL</Typography>
-                  </BentoTile>
+                    <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.44)" }}>of total TVL</Typography>
+                  </PoolBentoTile>
 
-                  <BentoTile>
+                  <PoolBentoTile sx={{ gap: "6px" }}>
                     <Typography sx={BENTO_LABEL_SX}>Underlying Assets</Typography>
                     {myLp?.legs?.length ? (
                       <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
@@ -680,128 +740,12 @@ export default function PoolPage() {
                         ))}
                       </Box>
                     ) : (
-                      <Typography sx={{ fontSize: "14px", color: "rgba(255,255,255,0.45)" }}>—</Typography>
+                      <Typography sx={{ fontSize: "14px", color: "rgba(255,255,255,0.44)" }}>—</Typography>
                     )}
-                  </BentoTile>
+                  </PoolBentoTile>
                 </Box>
               )}
             </Box>
-
-            {/* SECTION: ABOUT & CONTRACTS */}
-            <Box id="pool-sec-about" sx={{ display: "flex", flexDirection: "column", gap: "12px", scrollMarginTop: "5.5rem" }}>
-              <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "#FFFFFF" }}>
-                <InfoOutlinedIcon sx={{ fontSize: "16px", color: "rgba(255,255,255,0.6)" }} />
-                <Typography sx={SECTION_HEADING_SX}>About &amp; Contracts</Typography>
-              </Box>
-              <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1.25fr 1fr" }, gap: "12px" }}>
-                <BentoTile sx={{ justifyContent: "space-between", gap: "14px" }}>
-                  <Box sx={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                    <Box sx={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                      {meta.logo && (
-                        <Box component="img" src={meta.logo} alt={meta.name} sx={{ width: "20px", height: "20px", borderRadius: "5px", objectFit: "contain" }} />
-                      )}
-                      <Typography sx={{ fontSize: "15px", fontWeight: 500, color: "rgba(255,255,255,0.88)" }}>
-                        {meta.name} · {poolTypeLabel(pool.poolType)} Pool
-                      </Typography>
-                    </Box>
-                    <Typography sx={{ fontSize: "14px", color: "rgba(255,255,255,0.68)", lineHeight: 1.55 }}>
-                      {cl
-                        ? "Concentrated liquidity pool where LPs provide liquidity within custom price ticks to earn trading fees while the spot price trades inside their chosen range."
-                        : pool.poolType === "stable"
-                          ? "StableSwap liquidity pool optimised for correlated assets with low slippage. You can deposit any combination of the pool's tokens to mint LP shares and earn swap fees."
-                          : pool.poolType === "weighted"
-                            ? "Weighted liquidity pool (Balancer-style invariant) where reserves maintain fixed target weights and LPs earn a pro-rata share of trading fees."
-                            : "Automated market maker liquidity pool where deposits follow the live reserve ratio and earn a pro-rata share of trading fees."}
-                    </Typography>
-
-                    {res.length > 0 && (
-                      <Box sx={{ display: "flex", flexDirection: "column", gap: "6px", pt: "8px", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
-                        <Typography sx={{ fontSize: "12.5px", fontWeight: 600, color: "rgba(255,255,255,0.78)" }}>
-                          Pool Reserves
-                        </Typography>
-                        {res.map((r, i) => (
-                          <Box key={`${r.code}:${i}`} sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px" }}>
-                            <Typography sx={{ fontSize: "13px", color: "rgba(255,255,255,0.65)" }}>{r.code}</Typography>
-                            <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "#FFFFFF", fontVariantNumeric: "tabular-nums" }}>
-                              {formatAmount(r.amount / 10 ** r.decimals, 2)} {r.code}
-                            </Typography>
-                          </Box>
-                        ))}
-                      </Box>
-                    )}
-                  </Box>
-
-                  <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                    <Box
-                      sx={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "6px",
-                        px: "9px",
-                        py: "3px",
-                        borderRadius: "9999px",
-                        backgroundColor: "rgba(255,255,255,0.04)",
-                        border: "1px solid rgba(255,255,255,0.07)",
-                        fontSize: "11.5px",
-                        fontWeight: 500,
-                        color: "rgba(255,255,255,0.72)",
-                      }}
-                    >
-                      <Box sx={{ width: "6px", height: "6px", borderRadius: "50%", backgroundColor: GREEN }} />
-                      Stellar Mainnet · Live On-Chain
-                    </Box>
-                  </Box>
-                </BentoTile>
-
-                <BentoTile sx={{ gap: "12px" }}>
-                  <Typography sx={{ fontSize: "15px", fontWeight: 500, color: "rgba(255,255,255,0.88)" }}>
-                    Contracts
-                  </Typography>
-                  <ContractRow icon={<PairLogos legs={legs} size="1.375rem" />} label={`${pool.pair} pool`} address={pool.address} />
-                  {legs.map((l) => (
-                    <ContractRow
-                      key={l.contract}
-                      icon={<TokenLogo code={l.code} issuer={l.issuer} contract={l.contract} size="1.375rem" />}
-                      label={l.code}
-                      address={l.contract}
-                    />
-                  ))}
-                </BentoTile>
-              </Box>
-            </Box>
-          </PortalsCard>
-
-          {/* CARD 3: BOTTOM RECENT TRADES TABLE */}
-          <PortalsCard sx={{ p: "16px", display: "flex", flexDirection: "column", gap: "12px" }}>
-            <Box sx={{ display: "flex", alignItems: "center", gap: "8px" }}>
-              <Box
-                sx={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "6px",
-                  height: "34px",
-                  px: "13px",
-                  borderRadius: "10px",
-                  backgroundColor: "#171717",
-                  border: "1px solid rgba(255,255,255,0.08)",
-                  fontSize: "13.5px",
-                  fontWeight: 500,
-                  color: "#FFFFFF",
-                }}
-              >
-                <ReceiptLongOutlinedIcon sx={{ fontSize: "15px" }} />
-                Recent Trades
-              </Box>
-            </Box>
-            <DataTable
-              skeletonId="pool-trades"
-              columns={tradeCols}
-              rows={trades.value?.trades ?? []}
-              isLoading={trades.loading}
-              emptyDataText="No recent trades in this pool"
-              getRowId={(t, i) => `${t.tx}:${i}`}
-              pageSize={10}
-            />
           </PortalsCard>
         </Box>
 
@@ -829,6 +773,65 @@ export default function PoolPage() {
           />
         </Box>
       </Layout>
+
+      {/* FULL-WIDTH BOTTOM ACTIVITY CARD (spans entire width below the 2-col layout with sticky header) */}
+      <PortalsCard
+        className="seidar-card"
+        sx={{
+          width: "100%",
+          minHeight: "20rem",
+          display: "flex",
+          flexDirection: "column",
+        }}
+      >
+        <Box
+          sx={{
+            position: "sticky",
+            top: "5.5rem",
+            zIndex: 3,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
+            px: "16px",
+            py: "12px",
+            backgroundColor: "rgba(15, 15, 15, 0.92)",
+            backdropFilter: "blur(12px)",
+            borderTopLeftRadius: "24px",
+            borderTopRightRadius: "24px",
+          }}
+        >
+          <Box
+            sx={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "7px",
+              height: "36px",
+              px: "14px",
+              borderRadius: "10px",
+              backgroundColor: "#171717",
+              border: "1px solid rgba(255,255,255,0.08)",
+              fontSize: "13.5px",
+              fontWeight: 500,
+              color: "#FFFFFF",
+            }}
+          >
+            <ActivityGlyph />
+            Activity
+          </Box>
+        </Box>
+        <Box sx={{ px: "16px", pb: "16px", width: "100%", overflowX: "auto" }}>
+          <DataTable
+            skeletonId="pool-trades"
+            columns={tradeCols}
+            rows={trades.value?.trades ?? []}
+            isLoading={trades.loading}
+            emptyDataText="No recent trades in this pool"
+            getRowId={(t, i) => `${t.tx}:${i}`}
+            pageSize={10}
+          />
+        </Box>
+      </PortalsCard>
     </Box>
   );
 }
