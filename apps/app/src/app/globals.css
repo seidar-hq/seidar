@@ -273,3 +273,27 @@ body::-webkit-scrollbar {
   width: 0;
   height: 0;
 }
+
+@keyframes seidarChartDotPulse {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(4);
+  }
+}
+
+.seidar-chart-dot-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: seidarChartDotPulse 1.5s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seidar-chart-dot-pulse {
+    animation: none;
+    opacity: 0;
+  }
+}

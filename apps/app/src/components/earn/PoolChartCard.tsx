@@ -10,6 +10,7 @@ import SouthEastRoundedIcon from "@mui/icons-material/SouthEastRounded";
 import Shimmer from "@/components/common/Shimmer";
 import { formatAmount, formatUsd } from "@/lib/format";
 import { compactUsd, pct } from "./lendData";
+import { splitBaselineSegments } from "./chartSegments";
 import { feeText, type Pool } from "./poolData";
 
 export type PoolChartMetric = "deposited" | "price" | "apy" | "tvl" | "volume";
@@ -19,6 +20,7 @@ export type ChartPoint = { t: number; v: number };
 
 const GREEN = "#37AE7F";
 const RED = "#E85B5B";
+const ORANGE = "#D48655";
 const PIN_BLUE = "#75A5FF";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const TIMEFRAMES: Timeframe[] = ["1D", "7D", "1M", "3M", "ALL"];
@@ -341,24 +343,21 @@ export default function PoolChartCard({
   const primaryCoords = primaryPts.map((p, i) => ({ x: xOf(i, primaryPts.length), y: yOfPrimary(p.v), ...p }));
   const pinnedCoords = pinnedPts.map((p, i) => ({ x: xOf(i, pinnedPts.length), y: yOfPinned(p.v), ...p }));
 
-  const primaryLine = primaryCoords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
   const baselineVal = primaryPts.length ? primaryPts[0].v : 0;
   const baselineY = yOfPrimary(baselineVal);
-  const areaBottomY = padTop + plotH;
-  const primaryArea = primaryCoords.length
-    ? `${primaryLine} L${primaryCoords[primaryCoords.length - 1].x.toFixed(1)},${areaBottomY.toFixed(1)} L${primaryCoords[0].x.toFixed(1)},${areaBottomY.toFixed(1)} Z`
-    : "";
+  const primarySegments = useMemo(
+    () => splitBaselineSegments(primaryCoords, baselineY),
+    [primaryCoords, baselineY],
+  );
   const pinnedLine = pinnedCoords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
 
   const firstVal = primaryPts[0]?.v ?? 0;
-  const lastVal = primaryPts[primaryPts.length - 1]?.v ?? 0;
-  const isSeriesDown = lastVal < firstVal - 1e-6;
-  const strokeMain = isSeriesDown ? RED : GREEN;
-
   const hoveredPrimary = hoverIdx != null && primaryCoords[hoverIdx] ? primaryCoords[hoverIdx] : null;
   const hoveredPinned = hoverIdx != null && pinnedCoords[hoverIdx] ? pinnedCoords[hoverIdx] : null;
   const lastPrimary = primaryCoords[primaryCoords.length - 1] ?? null;
   const lastPinned = pinnedCoords[pinnedCoords.length - 1] ?? null;
+  const latestColor = lastPrimary && lastPrimary.v < baselineVal - 1e-9 ? ORANGE : GREEN;
+  const hoveredColor = hoveredPrimary && hoveredPrimary.v < baselineVal - 1e-9 ? ORANGE : GREEN;
 
   const dateTicks = useMemo(() => {
     if (primaryCoords.length < 2) return [];
@@ -630,14 +629,14 @@ export default function PoolChartCard({
         })}
       </Box>
 
-      {/* Contained responsive SVG chart — flush to left card edge, tight right axis, hover tick ruler */}
+      {/* Contained responsive SVG chart — aligned to the 16px inset of the date-range pill & timeframe bar */}
       <Box
         sx={{
           position: "relative",
           width: "100%",
           maxWidth: "100%",
           overflow: "hidden",
-          px: 0,
+          px: "16px",
           pt: "8px",
           pb: "4px",
           minHeight: "17.5rem",
@@ -661,24 +660,77 @@ export default function PoolChartCard({
               }}
             >
               <defs>
-                <linearGradient id={`${uid}-grad`} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={strokeMain} stopOpacity="0.28" />
-                  <stop offset="100%" stopColor={strokeMain} stopOpacity="0.01" />
+                <linearGradient id={`${uid}-grad-pos`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={GREEN} stopOpacity="0.22" />
+                  <stop offset="100%" stopColor={GREEN} stopOpacity="0" />
+                </linearGradient>
+                <linearGradient id={`${uid}-grad-neg`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={ORANGE} stopOpacity="0" />
+                  <stop offset="100%" stopColor={ORANGE} stopOpacity="0.22" />
                 </linearGradient>
               </defs>
 
+              {/* Subtle dotted horizontal gridlines */}
+              {primaryScale.ticks.map((tick, i) => {
+                const y = yOfPrimary(tick);
+                const nextTick = primaryScale.ticks[i + 1];
+                const midY = nextTick != null ? (y + yOfPrimary(nextTick)) / 2 : null;
+                return (
+                  <g key={`grid-${i}`}>
+                    <line
+                      x1={padLeft}
+                      x2={padLeft + plotW}
+                      y1={y}
+                      y2={y}
+                      stroke="rgba(255,255,255,0.08)"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeDasharray="0.5 17.75"
+                    />
+                    {midY != null && (
+                      <line
+                        x1={padLeft}
+                        x2={padLeft + plotW}
+                        y1={midY}
+                        y2={midY}
+                        stroke="rgba(255,255,255,0.06)"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeDasharray="0.5 17.75"
+                      />
+                    )}
+                  </g>
+                );
+              })}
+
+              {/* Primary split-baseline series (#37AE7F above baseline, #D48655 below) */}
+              {primarySegments.map((seg, i) => (
+                <g key={i}>
+                  <path
+                    d={seg.areaPath}
+                    fill={`url(#${uid}-${seg.side === "above" ? "grad-pos" : "grad-neg"})`}
+                  />
+                  <path
+                    d={seg.linePath}
+                    fill="none"
+                    stroke={seg.side === "above" ? GREEN : ORANGE}
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                  />
+                </g>
+              ))}
+
+              {/* Subtle dashed baseline */}
               <line
                 x1={padLeft}
                 x2={padLeft + plotW}
                 y1={baselineY}
                 y2={baselineY}
-                stroke="rgba(255,255,255,0.14)"
+                stroke="rgba(255,255,255,0.16)"
                 strokeWidth="1"
-                strokeDasharray="3 4"
+                strokeDasharray="3 5"
               />
-
-              <path d={primaryArea} fill={`url(#${uid}-grad)`} />
-              <path d={primaryLine} fill="none" stroke={strokeMain} strokeWidth="1.9" strokeLinejoin="round" />
 
               {hasPinnedAxis && pinnedLine && (
                 <path d={pinnedLine} fill="none" stroke={PIN_BLUE} strokeWidth="1.75" strokeLinejoin="round" />
@@ -694,8 +746,9 @@ export default function PoolChartCard({
                 return (
                   <text
                     key={i}
-                    x={padLeft + plotW + 8}
+                    x={hasPinnedAxis ? padLeft + plotW + 8 : W}
                     y={y + 4}
+                    textAnchor={hasPinnedAxis ? "start" : "end"}
                     fill="rgba(255,255,255,0.38)"
                     fontSize="11"
                     fontFamily="inherit"
@@ -708,9 +761,10 @@ export default function PoolChartCard({
               {/* Highlighted current value on right Y-axis */}
               {lastPrimary && (
                 <text
-                  x={padLeft + plotW + 8}
+                  x={hasPinnedAxis ? padLeft + plotW + 8 : W}
                   y={Math.max(padTop + 10, Math.min(padTop + plotH - 2, lastPrimary.y + 4))}
-                  fill={strokeMain}
+                  textAnchor={hasPinnedAxis ? "start" : "end"}
+                  fill={latestColor}
                   fontSize="11"
                   fontWeight="600"
                   fontFamily="inherit"
@@ -725,7 +779,7 @@ export default function PoolChartCard({
                   return (
                     <text
                       key={i}
-                      x={W - 6}
+                      x={W}
                       y={y + 4}
                       textAnchor="end"
                       fill={PIN_BLUE}
@@ -738,11 +792,28 @@ export default function PoolChartCard({
                   );
                 })}
 
+              {/* Pulsating live endpoint dot */}
               {lastPrimary && !hoveredPrimary && (
                 <>
-                  <circle cx={lastPrimary.x} cy={lastPrimary.y} r="3.5" fill={strokeMain} stroke="#0F0F0F" strokeWidth="1.5" />
+                  <circle
+                    cx={lastPrimary.x}
+                    cy={lastPrimary.y}
+                    r="4"
+                    fill={latestColor}
+                    stroke="#0F0F0F"
+                    strokeWidth="3"
+                    pointerEvents="none"
+                  />
+                  <circle
+                    cx={lastPrimary.x}
+                    cy={lastPrimary.y}
+                    r="3"
+                    fill={latestColor}
+                    className="seidar-chart-dot-pulse"
+                    pointerEvents="none"
+                  />
                   {hasPinnedAxis && lastPinned && (
-                    <circle cx={lastPinned.x} cy={lastPinned.y} r="3.5" fill={PIN_BLUE} stroke="#0F0F0F" strokeWidth="1.5" />
+                    <circle cx={lastPinned.x} cy={lastPinned.y} r="3.5" fill={PIN_BLUE} stroke="#0F0F0F" strokeWidth="2" />
                   )}
                 </>
               )}
@@ -758,7 +829,7 @@ export default function PoolChartCard({
                     strokeWidth="1"
                     strokeDasharray="3 3"
                   />
-                  <circle cx={hoveredPrimary.x} cy={hoveredPrimary.y} r="4.5" fill={strokeMain} stroke="#0F0F0F" strokeWidth="2" />
+                  <circle cx={hoveredPrimary.x} cy={hoveredPrimary.y} r="4.5" fill={hoveredColor} stroke="#0F0F0F" strokeWidth="2.5" />
                   {hoveredPinned && (
                     <circle cx={hoveredPinned.x} cy={hoveredPinned.y} r="4" fill={PIN_BLUE} stroke="#0F0F0F" strokeWidth="2" />
                   )}
@@ -846,7 +917,7 @@ export default function PoolChartCard({
                   {fmtDateTime(hoveredPrimary.t)}
                 </Typography>
                 <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", whiteSpace: "nowrap" }}>
-                  <Typography component="span" sx={{ fontSize: "13px", fontWeight: 600, color: strokeMain }}>
+                  <Typography component="span" sx={{ fontSize: "13px", fontWeight: 600, color: hoveredColor }}>
                     {(tabs.find((x) => x.key === active)?.label ?? active).toUpperCase()}:{" "}
                     {fmtMetricVal(active, hoveredPrimary.v, quoteCode)}
                   </Typography>

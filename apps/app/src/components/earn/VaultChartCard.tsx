@@ -10,6 +10,7 @@ import SouthEastRoundedIcon from "@mui/icons-material/SouthEastRounded";
 import Shimmer from "@/components/common/Shimmer";
 import { formatAmount, formatUsd } from "@/lib/format";
 import { compactUsd } from "./lendData";
+import { splitBaselineSegments } from "./chartSegments";
 import { apyText, type VaultDetailInfo, type VaultListRow } from "./vaultData";
 
 export type VaultChartMetric = "position" | "apy" | "tvl" | "price" | "flow";
@@ -319,25 +320,21 @@ export default function VaultChartCard({
   const primaryCoords = primaryPts.map((p, i) => ({ x: xOf(i, primaryPts.length), y: yOfPrimary(p.v), ...p }));
   const pinnedCoords = pinnedPts.map((p, i) => ({ x: xOf(i, pinnedPts.length), y: yOfPinned(p.v), ...p }));
 
-  const primaryLine = primaryCoords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
   const baselineVal = active === "flow" ? 0 : primaryPts.length ? primaryPts[0].v : 0;
   const baselineY = yOfPrimary(baselineVal);
-  const areaBottomY = active === "flow" ? baselineY : padTop + plotH;
-  const primaryArea = primaryCoords.length
-    ? `${primaryLine} L${primaryCoords[primaryCoords.length - 1].x.toFixed(1)},${areaBottomY.toFixed(1)} L${primaryCoords[0].x.toFixed(1)},${areaBottomY.toFixed(1)} Z`
-    : "";
+  const primarySegments = useMemo(
+    () => splitBaselineSegments(primaryCoords, baselineY),
+    [primaryCoords, baselineY],
+  );
   const pinnedLine = pinnedCoords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
 
   const firstVal = primaryPts[0]?.v ?? 0;
-  const lastVal = primaryPts[primaryPts.length - 1]?.v ?? 0;
-  const isSeriesDown = active === "tvl" && lastVal < firstVal - 1e-6;
-  const strokeMain = active === "flow" ? GREEN : isSeriesDown ? RED : GREEN;
-  const strokeNeg = active === "flow" ? ORANGE : RED;
-
   const hoveredPrimary = hoverIdx != null && primaryCoords[hoverIdx] ? primaryCoords[hoverIdx] : null;
   const hoveredPinned = hoverIdx != null && pinnedCoords[hoverIdx] ? pinnedCoords[hoverIdx] : null;
   const lastPrimary = primaryCoords[primaryCoords.length - 1] ?? null;
   const lastPinned = pinnedCoords[pinnedCoords.length - 1] ?? null;
+  const latestColor = lastPrimary && lastPrimary.v < baselineVal - 1e-9 ? ORANGE : GREEN;
+  const hoveredColor = hoveredPrimary && hoveredPrimary.v < baselineVal - 1e-9 ? ORANGE : GREEN;
 
   const dateTicks = useMemo(() => {
     if (primaryCoords.length < 2) return [];
@@ -680,24 +677,65 @@ export default function VaultChartCard({
             >
               <defs>
                 <linearGradient id={`${uid}-grad-pos`} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={strokeMain} stopOpacity="0.28" />
-                  <stop offset="100%" stopColor={strokeMain} stopOpacity="0.01" />
+                  <stop offset="0%" stopColor={GREEN} stopOpacity="0.22" />
+                  <stop offset="100%" stopColor={GREEN} stopOpacity="0" />
                 </linearGradient>
                 <linearGradient id={`${uid}-grad-neg`} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={strokeNeg} stopOpacity="0.02" />
-                  <stop offset="100%" stopColor={strokeNeg} stopOpacity="0.26" />
+                  <stop offset="0%" stopColor={ORANGE} stopOpacity="0" />
+                  <stop offset="100%" stopColor={ORANGE} stopOpacity="0.22" />
                 </linearGradient>
-                {active === "flow" && (
-                  <>
-                    <clipPath id={`${uid}-above`}>
-                      <rect x={padLeft} y={padTop} width={plotW} height={Math.max(0, baselineY - padTop)} />
-                    </clipPath>
-                    <clipPath id={`${uid}-below`}>
-                      <rect x={padLeft} y={baselineY} width={plotW} height={Math.max(0, padTop + plotH - baselineY)} />
-                    </clipPath>
-                  </>
-                )}
               </defs>
+
+              {/* Subtle dotted horizontal gridlines */}
+              {primaryScale.ticks.map((tick, i) => {
+                const y = yOfPrimary(tick);
+                const nextTick = primaryScale.ticks[i + 1];
+                const midY = nextTick != null ? (y + yOfPrimary(nextTick)) / 2 : null;
+                return (
+                  <g key={`grid-${i}`}>
+                    <line
+                      x1={padLeft}
+                      x2={padLeft + plotW}
+                      y1={y}
+                      y2={y}
+                      stroke="rgba(255,255,255,0.08)"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeDasharray="0.5 17.75"
+                    />
+                    {midY != null && (
+                      <line
+                        x1={padLeft}
+                        x2={padLeft + plotW}
+                        y1={midY}
+                        y2={midY}
+                        stroke="rgba(255,255,255,0.06)"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeDasharray="0.5 17.75"
+                      />
+                    )}
+                  </g>
+                );
+              })}
+
+              {/* Primary split-baseline series (#37AE7F above baseline, #D48655 below) */}
+              {primarySegments.map((seg, i) => (
+                <g key={i}>
+                  <path
+                    d={seg.areaPath}
+                    fill={`url(#${uid}-${seg.side === "above" ? "grad-pos" : "grad-neg"})`}
+                  />
+                  <path
+                    d={seg.linePath}
+                    fill="none"
+                    stroke={seg.side === "above" ? GREEN : ORANGE}
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                  />
+                </g>
+              ))}
 
               {/* Subtle dashed baseline */}
               <line
@@ -705,29 +743,10 @@ export default function VaultChartCard({
                 x2={padLeft + plotW}
                 y1={baselineY}
                 y2={baselineY}
-                stroke="rgba(255,255,255,0.14)"
+                stroke="rgba(255,255,255,0.16)"
                 strokeWidth="1"
-                strokeDasharray="3 4"
+                strokeDasharray="3 5"
               />
-
-              {/* Primary series */}
-              {active === "flow" ? (
-                <>
-                  <g clipPath={`url(#${uid}-above)`}>
-                    <path d={primaryArea} fill={`url(#${uid}-grad-pos)`} />
-                    <path d={primaryLine} fill="none" stroke={GREEN} strokeWidth="1.9" strokeLinejoin="round" />
-                  </g>
-                  <g clipPath={`url(#${uid}-below)`}>
-                    <path d={primaryArea} fill={`url(#${uid}-grad-neg)`} />
-                    <path d={primaryLine} fill="none" stroke={ORANGE} strokeWidth="1.9" strokeLinejoin="round" />
-                  </g>
-                </>
-              ) : (
-                <>
-                  <path d={primaryArea} fill={`url(#${uid}-grad-pos)`} />
-                  <path d={primaryLine} fill="none" stroke={strokeMain} strokeWidth="1.9" strokeLinejoin="round" />
-                </>
-              )}
 
               {/* Pinned secondary electric-blue overlay series */}
               {hasPinnedAxis && pinnedLine && (
@@ -762,7 +781,7 @@ export default function VaultChartCard({
                   x={hasPinnedAxis ? padLeft + plotW + 8 : W}
                   y={Math.max(padTop + 10, Math.min(padTop + plotH - 2, lastPrimary.y + 4))}
                   textAnchor={hasPinnedAxis ? "start" : "end"}
-                  fill={active === "flow" && lastPrimary.v < 0 ? ORANGE : strokeMain}
+                  fill={latestColor}
                   fontSize="11"
                   fontWeight="600"
                   fontFamily="inherit"
@@ -791,19 +810,28 @@ export default function VaultChartCard({
                   );
                 })}
 
-              {/* End dot */}
+              {/* Pulsating live endpoint dot */}
               {lastPrimary && !hoveredPrimary && (
                 <>
                   <circle
                     cx={lastPrimary.x}
                     cy={lastPrimary.y}
-                    r="3.5"
-                    fill={active === "flow" && lastPrimary.v < 0 ? ORANGE : strokeMain}
+                    r="4"
+                    fill={latestColor}
                     stroke="#0F0F0F"
-                    strokeWidth="1.5"
+                    strokeWidth="3"
+                    pointerEvents="none"
+                  />
+                  <circle
+                    cx={lastPrimary.x}
+                    cy={lastPrimary.y}
+                    r="3"
+                    fill={latestColor}
+                    className="seidar-chart-dot-pulse"
+                    pointerEvents="none"
                   />
                   {hasPinnedAxis && lastPinned && (
-                    <circle cx={lastPinned.x} cy={lastPinned.y} r="3.5" fill={PIN_BLUE} stroke="#0F0F0F" strokeWidth="1.5" />
+                    <circle cx={lastPinned.x} cy={lastPinned.y} r="3.5" fill={PIN_BLUE} stroke="#0F0F0F" strokeWidth="2" />
                   )}
                 </>
               )}
@@ -824,9 +852,9 @@ export default function VaultChartCard({
                     cx={hoveredPrimary.x}
                     cy={hoveredPrimary.y}
                     r="4.5"
-                    fill={active === "flow" && hoveredPrimary.v < 0 ? ORANGE : strokeMain}
+                    fill={hoveredColor}
                     stroke="#0F0F0F"
-                    strokeWidth="2"
+                    strokeWidth="2.5"
                   />
                   {hoveredPinned && (
                     <circle
@@ -928,7 +956,7 @@ export default function VaultChartCard({
                     sx={{
                       fontSize: "13px",
                       fontWeight: 600,
-                      color: active === "flow" && hoveredPrimary.v < 0 ? ORANGE : strokeMain,
+                      color: hoveredColor,
                     }}
                   >
                     {(tabs.find((x) => x.key === active)?.label ?? active).toUpperCase()}:{" "}
