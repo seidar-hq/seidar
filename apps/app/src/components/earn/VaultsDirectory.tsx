@@ -461,88 +461,17 @@ function ViewSwitcher({
   );
 }
 
-/** Compact directional pill badge inside Grid cards (exact Image 2 pill style: `[1D  ⌃0.14pp]`). */
-function CardDeltaPill({
-  tag,
-  value,
-  text,
-}: {
-  tag: string;
-  value: number | null;
-  text: string;
-}) {
-  const up = value != null && value > 0.004;
-  const down = value != null && value < -0.004;
-  const color = up ? UP : down ? DOWN : "grey.200";
-  return (
-    <Box
-      sx={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: "5px",
-        px: "8px",
-        py: "3px",
-        borderRadius: "9999px",
-        backgroundColor: "rgba(255, 255, 255, 0.04)",
-        border: "1px solid rgba(255, 255, 255, 0.07)",
-        whiteSpace: "nowrap",
-        flexShrink: 0,
-      }}
-    >
-      <Typography component="span" sx={{ fontSize: "12px", lineHeight: "16px", fontWeight: 500, color: "grey.200" }}>
-        {tag}
-      </Typography>
-      <Box
-        component="span"
-        sx={{
-          display: "inline-flex",
-          alignItems: "center",
-          gap: "2px",
-          fontSize: "12px",
-          lineHeight: "16px",
-          fontWeight: 500,
-          color,
-          fontVariantNumeric: "tabular-nums",
-        }}
-      >
-        {(up || down) && (
-          <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            {up ? <path d="M2.5 7.5 6 4l3.5 3.5" /> : <path d="M2.5 4.5 6 8l3.5-3.5" />}
-          </svg>
-        )}
-        {text}
-      </Box>
-    </Box>
-  );
-}
-
-/**
- * Combined Image 1 (seamless 3-col hairline grid cell) × Image 2 (Portals market.html trending card anatomy):
- * - Header with token logo + subtle L-branch connector to protocol badge + vault title + live APY signal/rank pill
- * - Full-width divider broken by a centered protocol pill
- * - 3 stacked stat rows (APY, TVL, 1D Flow) each paired with a right-aligned delta/context pill
- */
+/** Portals hairline 4-column grid card: logo, title, inline TVL • APY row, and protocol metadata footer. */
 function VaultGridCard({
   row,
-  rank,
-  maxApy,
   issuer,
   onOpen,
 }: {
   row: EnrichedVault;
-  rank: number;
-  maxApy: number;
   issuer: string | null;
   onOpen: () => void;
 }) {
   const meta = vaultProtocol(row.protocol);
-  // 3-bar yield strength indicator derived strictly from live APY relative to tracked vaults.
-  const ratio = row.apyPct != null && maxApy > 0 ? row.apyPct / maxApy : 0;
-  const activeBars = row.apyPct == null ? 0 : ratio >= 0.65 ? 3 : ratio >= 0.3 ? 2 : 1;
-
-  const tvlDeltaVal = row.effTvlChange7dPct ?? row.effTvlChange1dPct;
-  const tvlDeltaTag = row.effTvlChange7dPct != null ? "7D" : "1D";
-  const flowPct = row.effFlow1dUsd != null && row.tvlUsd > 0 ? (row.effFlow1dUsd / row.tvlUsd) * 100 : null;
 
   return (
     <Box
@@ -560,8 +489,8 @@ function VaultGridCard({
         isolation: "isolate",
         display: "flex",
         flexDirection: "column",
-        gap: "14px",
-        p: "16px",
+        alignItems: "flex-start",
+        p: "20px",
         minWidth: 0,
         cursor: "pointer",
         boxShadow: "1px 1px 0 0 rgba(255, 255, 255, 0.08)",
@@ -572,7 +501,7 @@ function VaultGridCard({
           inset: "6px",
           zIndex: -1,
           borderRadius: "16px",
-          backgroundColor: "rgba(255, 255, 255, 0.032)",
+          backgroundColor: "rgba(255, 255, 255, 0.035)",
           opacity: 0,
           transition: "opacity 140ms ease",
           pointerEvents: "none",
@@ -582,192 +511,87 @@ function VaultGridCard({
         },
       }}
     >
-      {/* Top Row: Bigger 44px token logo + L-branch connector + Vault title + Rank/Signal meter */}
-      <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "10px" }}>
-        <Box sx={{ display: "flex", alignItems: "flex-start", gap: "11px", minWidth: 0, flex: 1 }}>
-          <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", flexShrink: 0, pt: "1px" }}>
-            <TokenLogo code={row.assetCode} issuer={issuer} contract={row.asset} size="44px" />
-            <Box
-              aria-hidden
-              sx={{
-                width: "14px",
-                height: "14px",
-                mt: "3px",
-                ml: "8px",
-                borderLeft: "1px solid rgba(255, 255, 255, 0.16)",
-                borderBottom: "1px solid rgba(255, 255, 255, 0.16)",
-                borderBottomLeftRadius: "6px",
-              }}
-            />
-          </Box>
+      {/* 1. Circular token logo */}
+      <TokenLogo code={row.assetCode} issuer={issuer} contract={row.asset} size="40px" />
 
-          <Box sx={{ minWidth: 0, flex: 1, display: "flex", flexDirection: "column", gap: "6px" }}>
-            <Typography
-              sx={{
-                ...TYPE_BODY_S,
-                color: "common.black",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                display: "-webkit-box",
-                WebkitLineClamp: 2,
-                WebkitBoxOrient: "vertical",
-                minHeight: "40px",
-              }}
-            >
-              {row.name}
-            </Typography>
-            <Box sx={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
-              <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }} noWrap>
-                {row.assetCode}
-                {row.curator && row.curator !== meta.name ? ` · ${row.curator}` : ""}
-              </Typography>
-            </Box>
-          </Box>
-        </Box>
-
-        {/* Top-right compact rank + live yield strength bars (Image 2 signature rhythm) */}
-        <Box
-          sx={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "5px",
-            flexShrink: 0,
-            pt: "2px",
-          }}
-        >
-          <Box sx={{ display: "inline-flex", alignItems: "center", gap: "2px", height: "14px" }} aria-hidden>
-            {[0, 1, 2].map((b) => (
-              <Box
-                key={b}
-                sx={{
-                  width: "2px",
-                  height: "12px",
-                  borderRadius: "2px",
-                  backgroundColor: b < activeBars ? UP : "rgba(255, 255, 255, 0.16)",
-                }}
-              />
-            ))}
-          </Box>
-          <Box
-            sx={{
-              px: "6px",
-              py: "2px",
-              borderRadius: "6px",
-              backgroundColor: "rgba(55, 174, 127, 0.16)",
-              border: "1px solid rgba(55, 174, 127, 0.28)",
-              fontSize: "12px",
-              lineHeight: "14px",
-              fontWeight: 600,
-              color: "#7DE0B4",
-              fontVariantNumeric: "tabular-nums",
-            }}
-          >
-            #{rank}
-          </Box>
-        </Box>
-      </Box>
-
-      {/* Centered Protocol Pill Divider (Image 2 signature divider) */}
-      <Box
+      {/* 2. Vault title */}
+      <Typography
+        noWrap
         sx={{
-          position: "relative",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          my: "2px",
-          "&::before": {
-            content: '""',
-            position: "absolute",
-            left: 0,
-            right: 0,
-            top: "50%",
-            height: "1px",
-            backgroundColor: "rgba(255, 255, 255, 0.08)",
-          },
+          mt: "14px",
+          maxWidth: "100%",
+          fontSize: "19px",
+          lineHeight: "24px",
+          fontWeight: 600,
+          letterSpacing: "-0.02em",
+          color: "common.black",
         }}
       >
-        <Box
-          sx={{
-            position: "relative",
-            zIndex: 1,
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "6px",
-            px: "10px",
-            py: "3px",
-            borderRadius: "9999px",
-            backgroundColor: "#141414",
-            border: "1px solid rgba(255, 255, 255, 0.10)",
-          }}
-        >
-          {meta.logo && (
-            <Box
-              component="img"
-              src={meta.logo}
-              alt=""
-              sx={{ width: "14px", height: "14px", borderRadius: "4px", objectFit: "contain" }}
-            />
-          )}
-          <Typography component="span" sx={{ fontSize: "12px", lineHeight: "16px", fontWeight: 500, color: "common.black" }}>
-            {meta.name}
-          </Typography>
-        </Box>
+        {row.name}
+      </Typography>
+
+      {/* 3. Inline TVL • APY stats line */}
+      <Box
+        sx={{
+          mt: "5px",
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "baseline",
+          columnGap: "5px",
+          rowGap: "2px",
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        <Typography component="span" sx={{ fontSize: "14px", lineHeight: "20px", fontWeight: 600, color: "common.black" }}>
+          {compactUsd(row.tvlUsd)}
+        </Typography>
+        <Typography component="span" sx={{ fontSize: "13.5px", lineHeight: "20px", fontWeight: 500, color: "grey.200" }}>
+          TVL
+        </Typography>
+        <Typography component="span" sx={{ fontSize: "13px", lineHeight: "20px", color: "rgba(255, 255, 255, 0.34)", px: "2px" }}>
+          •
+        </Typography>
+        <Typography component="span" sx={{ fontSize: "14px", lineHeight: "20px", fontWeight: 600, color: "common.black" }}>
+          {apyText(row)}
+        </Typography>
+        <Typography component="span" sx={{ fontSize: "13.5px", lineHeight: "20px", fontWeight: 500, color: "grey.200" }}>
+          APY
+        </Typography>
       </Box>
 
-      {/* 3 Stacked Live Metric Rows (APY, TVL, 1D Flow) */}
-      <Box sx={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-        {/* APY Row */}
-        <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-          <Typography sx={{ fontSize: "12px", lineHeight: "16px", fontWeight: 500, color: "grey.200" }}>APY</Typography>
-          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-            <Typography sx={{ fontSize: "17px", lineHeight: "22px", fontWeight: 500, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
-              {apyText(row)}
-            </Typography>
-            {row.effApyChange1dPp != null ? (
-              <CardDeltaPill
-                tag="1D"
-                value={row.effApyChange1dPp}
-                text={`${Math.abs(row.effApyChange1dPp).toFixed(2)}pp`}
-              />
-            ) : (
-              <CardDeltaPill
-                tag={row.paused ? "Status" : "Rate"}
-                value={row.paused ? -1 : row.apyPct != null ? 1 : null}
-                text={row.paused ? "Paused" : row.apySource === "advertised" ? "Live APR" : "On-chain"}
-              />
-            )}
-          </Box>
-        </Box>
-
-        {/* TVL Row */}
-        <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-          <Typography sx={{ fontSize: "12px", lineHeight: "16px", fontWeight: 500, color: "grey.200" }}>TVL</Typography>
-          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-            <Typography sx={{ fontSize: "17px", lineHeight: "22px", fontWeight: 500, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
-              {compactUsd(row.tvlUsd)}
-            </Typography>
-            <CardDeltaPill
-              tag={tvlDeltaTag}
-              value={tvlDeltaVal}
-              text={tvlDeltaVal != null ? `${Math.abs(tvlDeltaVal).toFixed(2)}%` : "—"}
-            />
-          </Box>
-        </Box>
-
-        {/* 1D Flow Row */}
-        <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-          <Typography sx={{ fontSize: "12px", lineHeight: "16px", fontWeight: 500, color: "grey.200" }}>1D Flow</Typography>
-          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-            <Typography sx={{ fontSize: "17px", lineHeight: "22px", fontWeight: 500, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
-              {fmtSignedUsd(row.effFlow1dUsd)}
-            </Typography>
-            <CardDeltaPill
-              tag="vs TVL"
-              value={flowPct}
-              text={flowPct != null ? `${Math.abs(flowPct).toFixed(2)}%` : "—"}
-            />
-          </Box>
-        </Box>
+      {/* 4. Protocol + underlying asset footer */}
+      <Box
+        sx={{
+          mt: "8px",
+          display: "flex",
+          alignItems: "center",
+          gap: "6px",
+          minWidth: 0,
+          maxWidth: "100%",
+        }}
+      >
+        <Typography component="span" noWrap sx={{ fontSize: "13px", lineHeight: "18px", fontWeight: 500, color: "grey.200" }}>
+          {meta.name}
+        </Typography>
+        <Typography component="span" sx={{ fontSize: "12px", lineHeight: "18px", color: "rgba(255, 255, 255, 0.34)" }}>
+          •
+        </Typography>
+        {meta.logo && (
+          <Box
+            component="img"
+            src={meta.logo}
+            alt=""
+            sx={{ width: "16px", height: "16px", borderRadius: "4px", objectFit: "contain", flexShrink: 0 }}
+          />
+        )}
+        <Typography component="span" noWrap sx={{ fontSize: "13px", lineHeight: "18px", fontWeight: 500, color: "grey.200" }}>
+          {row.assetCode}
+        </Typography>
+        {row.paused && (
+          <Typography component="span" sx={{ fontSize: "12px", lineHeight: "16px", fontWeight: 600, color: DOWN, ml: "2px" }}>
+            Paused
+          </Typography>
+        )}
       </Box>
     </Box>
   );
@@ -916,11 +740,6 @@ export default function VaultsDirectory({
       return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y))) * sign;
     });
   }, [filtered, sort]);
-
-  const maxApy = useMemo(
-    () => Math.max(1, ...enriched.map((r) => (r.apyPct != null && Number.isFinite(r.apyPct) ? r.apyPct : 0))),
-    [enriched],
-  );
 
   // Portals 3-state sort cycle: none -> desc -> asc -> none (and sets justClicked until mouse leaves).
   const cycleSort = (id: VaultSortKey) => {
@@ -1093,15 +912,11 @@ export default function VaultsDirectory({
             }}
           >
             {Array.from({ length: 8 }).map((_, i) => (
-              <Box key={i} sx={{ p: "16px", boxShadow: "1px 1px 0 0 rgba(255,255,255,0.08)", display: "flex", flexDirection: "column", gap: "12px" }}>
-                <Box sx={{ display: "flex", gap: "11px", alignItems: "center" }}>
-                  <Skeleton variant="circular" width={44} height={44} />
-                  <Box sx={{ flex: 1 }}>
-                    <Skeleton variant="rounded" width="70%" height={18} />
-                    <Skeleton variant="rounded" width="42%" height={14} sx={{ mt: "6px" }} />
-                  </Box>
-                </Box>
-                <Skeleton variant="rounded" width="100%" height={124} sx={{ borderRadius: "12px" }} />
+              <Box key={i} sx={{ p: "20px", boxShadow: "1px 1px 0 0 rgba(255,255,255,0.08)", display: "flex", flexDirection: "column", gap: "10px" }}>
+                <Skeleton variant="circular" width={40} height={40} />
+                <Skeleton variant="rounded" width="68%" height={22} sx={{ mt: "4px" }} />
+                <Skeleton variant="rounded" width="84%" height={18} />
+                <Skeleton variant="rounded" width="52%" height={16} />
               </Box>
             ))}
           </Box>
@@ -1147,12 +962,10 @@ export default function VaultsDirectory({
             width: "100%",
           }}
         >
-          {sorted.map((r, idx) => (
+          {sorted.map((r) => (
             <VaultGridCard
               key={r.address}
               row={r}
-              rank={idx + 1}
-              maxApy={maxApy}
               issuer={issuerOf(r.asset)}
               onOpen={() => onOpenVault(r.address)}
             />
@@ -1173,7 +986,7 @@ export default function VaultsDirectory({
               }}
             >
               <PortalsHeadCell
-                label="Opportunity"
+                label="Vaults"
                 align="left"
                 sortable
                 sortDir={sort?.id === "name" ? sort.dir : "none"}

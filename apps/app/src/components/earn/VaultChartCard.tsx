@@ -648,14 +648,14 @@ export default function VaultChartCard({
         })}
       </Box>
 
-      {/* Contained responsive multi-series SVG chart — flush to left card edge */}
+      {/* Contained responsive multi-series SVG chart — aligned to the 16px inset of the date-range pill & timeframe bar */}
       <Box
         sx={{
           position: "relative",
           width: "100%",
           maxWidth: "100%",
           overflow: "hidden",
-          px: 0,
+          px: "16px",
           pt: "8px",
           pb: "4px",
           minHeight: "17.5rem",
@@ -744,8 +744,9 @@ export default function VaultChartCard({
                 return (
                   <text
                     key={i}
-                    x={padLeft + plotW + 8}
+                    x={hasPinnedAxis ? padLeft + plotW + 8 : W}
                     y={y + 4}
+                    textAnchor={hasPinnedAxis ? "start" : "end"}
                     fill="rgba(255,255,255,0.38)"
                     fontSize="11"
                     fontFamily="inherit"
@@ -758,8 +759,9 @@ export default function VaultChartCard({
               {/* Highlighted current value on right Y-axis */}
               {lastPrimary && (
                 <text
-                  x={padLeft + plotW + 8}
+                  x={hasPinnedAxis ? padLeft + plotW + 8 : W}
                   y={Math.max(padTop + 10, Math.min(padTop + plotH - 2, lastPrimary.y + 4))}
+                  textAnchor={hasPinnedAxis ? "start" : "end"}
                   fill={active === "flow" && lastPrimary.v < 0 ? ORANGE : strokeMain}
                   fontSize="11"
                   fontWeight="600"
@@ -776,7 +778,7 @@ export default function VaultChartCard({
                   return (
                     <text
                       key={i}
-                      x={W - 6}
+                      x={W}
                       y={y + 4}
                       textAnchor="end"
                       fill={PIN_BLUE}
