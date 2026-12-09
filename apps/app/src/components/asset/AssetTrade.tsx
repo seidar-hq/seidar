@@ -8,17 +8,21 @@ import { Asset, Networks } from "@stellar/stellar-sdk";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
+import CircularProgress from "@mui/material/CircularProgress";
+import Collapse from "@mui/material/Collapse";
 import IconButton from "@mui/material/IconButton";
 import InputBase from "@mui/material/InputBase";
 import Popover from "@mui/material/Popover";
 import Slider from "@mui/material/Slider";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import { styled, type Theme } from "@mui/material/styles";
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import KeyboardArrowDown from "@mui/icons-material/KeyboardArrowDown";
+import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
 import SwapHorizRoundedIcon from "@mui/icons-material/SwapHorizRounded";
 import { useFlow } from "@/components/automations/parts";
 import {
@@ -31,7 +35,7 @@ import {
   type LimitStrategy,
 } from "@/components/automations/plans";
 import { MODAL } from "@/components/common/GlassDialog";
-import { SectionCard } from "@/components/common/SectionCard";
+import Tabs, { GHOST_VARIANT } from "@/components/common/Tabs";
 import TokenLogo from "@/components/common/TokenLogo";
 import { DetailRows, sanitizeAmount, type DetailRow } from "@/components/earn/ActionCard";
 import SwapOrderModeTabs, { type SwapOrderMode } from "@/components/swap/SwapOrderModeTabs";
@@ -54,8 +58,6 @@ type ExpiryPreset = "custom" | "1h" | "1d" | "1w" | "30d";
 type DcaUnit = "minute" | "hour" | "day" | "week";
 
 const SLIPPAGES = ["0.5", "1", "2"];
-const BUY = "#00C46B";
-const SELL = "#E5484D";
 const USD_STABLES = new Set(["USDC", "PYUSD", "USDT0", "USDGLO"]);
 const BUY_STRATEGIES = new Set<LimitStrategy>(["buy_dip", "buy_pump", "limit_buy_oco"]);
 
@@ -137,17 +139,77 @@ function fmtDuration(totalSec: number): string {
   return `${mins} minute${mins === 1 ? "" : "s"}`;
 }
 
-const tradeBoxSx = {
-  borderRadius: "1.5rem",
-  backgroundColor: "overlay.white04",
-  border: (t: { palette: { overlay: { white08: string } } }) => `0.0625rem solid ${t.palette.overlay.white08}`,
-  p: "0.75rem 1rem",
+const InputPanel = styled(Box)(({ theme }) => {
+  const dark = theme.palette.mode === "dark";
+  return {
+    display: "flex",
+    flexDirection: "column",
+    gap: "0.625rem",
+    width: "100%",
+    padding: "1rem",
+    borderRadius: "18px",
+    backgroundColor: dark ? theme.palette.surfaceBg.softInset : theme.palette.grey[400],
+    border: `1px solid ${dark ? theme.palette.surfaceBg.softInsetStrong : theme.palette.border.main600}`,
+  };
+});
+
+const SpaceRow = styled(Box)({
   display: "flex",
-  flexDirection: "column",
-  gap: "0.375rem",
-  transition: "border-color 150ms",
-  "&:focus-within": { borderColor: "primary.main" },
-} as const;
+  alignItems: "center",
+  justifyContent: "space-between",
+  width: "100%",
+  gap: "0.5rem",
+});
+
+const TokenPill = styled(ButtonBase)(({ theme }) => ({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.45rem",
+  flexShrink: 0,
+  height: "2.375rem",
+  padding: "0.25rem 0.625rem 0.25rem 0.3rem",
+  borderRadius: "9999px",
+  backgroundColor: theme.palette.overlay.white08,
+  border: `1px solid ${theme.palette.grey[300]}`,
+  transition: "background-color 140ms ease",
+  "&:hover": { backgroundColor: theme.palette.overlay.white20 },
+  "&.Mui-disabled": { color: "inherit", opacity: 1 },
+}));
+
+function WalletGlyph() {
+  return (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      style={{ display: "block", flexShrink: 0 }}
+    >
+      <path d="M18 4.5H5.5a2 2 0 0 0 0 4h13a2.5 2.5 0 0 1 2.5 2.5v6.5a2.5 2.5 0 0 1-2.5 2.5H6a2.5 2.5 0 0 1-2.5-2.5V6.5" />
+      <circle cx="16.75" cy="14" r="1.4" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+const tradeBoxSx = (t: Theme) => {
+  const dark = t.palette.mode === "dark";
+  return {
+    borderRadius: "18px",
+    backgroundColor: dark ? t.palette.surfaceBg.softInset : t.palette.grey[400],
+    border: `1px solid ${dark ? t.palette.surfaceBg.softInsetStrong : t.palette.border.main600}`,
+    p: "0.875rem 1rem",
+    display: "flex",
+    flexDirection: "column",
+    gap: "0.5rem",
+    transition: "border-color 150ms",
+    "&:focus-within": { borderColor: t.palette.primary.main },
+  };
+};
 
 function usePrices(codes: string[]) {
   const key = codes.length ? `px:${[...codes].sort().join(",")}` : null;
@@ -158,24 +220,6 @@ function usePrices(codes: string[]) {
   );
   return value?.prices ?? {};
 }
-
-const SideButton = ({ side, active, onClick }: { side: Side; active: boolean; onClick: () => void }) => (
-  <ButtonBase
-    onClick={onClick}
-    sx={{
-      flex: 1,
-      height: "2.75rem",
-      borderRadius: "999rem",
-      fontSize: "0.9375rem",
-      fontWeight: 600,
-      color: active ? "common.white" : "grey.200",
-      backgroundColor: active ? (side === "buy" ? "green.main" : "error.main") : "transparent",
-      transition: "background-color 160ms ease, color 160ms ease",
-    }}
-  >
-    {side === "buy" ? "Buy" : "Sell"}
-  </ButtonBase>
-);
 
 const PillBtn = ({ active, onClick, children }: { active?: boolean; onClick: () => void; children: React.ReactNode }) => (
   <ButtonBase
@@ -197,7 +241,7 @@ const PillBtn = ({ active, onClick, children }: { active?: boolean; onClick: () 
   </ButtonBase>
 );
 
-/** Token chip: a button when the token can be changed, plain when it is this page's asset. */
+/** Vault/Pool-matched token pill: clickable when selectable, locked pill when fixed to the page's asset. */
 function TokenChip({
   token,
   onClick,
@@ -205,20 +249,14 @@ function TokenChip({
   token: { code: string; issuer: string | null; contract: string; icon?: string | null } | null;
   onClick?: () => void;
 }) {
-  const inner = (
-    <>
-      {token && <TokenLogo code={token.code} issuer={token.issuer} contract={token.contract} src={token.icon} size="1.5rem" />}
-      <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black" }}>{token?.code ?? "Select"}</Typography>
-      {onClick && <KeyboardArrowDown sx={{ fontSize: "1.125rem", color: "grey.200" }} />}
-    </>
-  );
-  const sx = { display: "flex", alignItems: "center", gap: "0.5rem", flexShrink: 0, p: "0.25rem 0.5rem 0.25rem 0.25rem", borderRadius: "999rem" } as const;
-  return onClick ? (
-    <ButtonBase onClick={onClick} sx={{ ...sx, backgroundColor: "overlay.white08", "&:hover": { backgroundColor: "overlay.white12" } }}>
-      {inner}
-    </ButtonBase>
-  ) : (
-    <Box sx={sx}>{inner}</Box>
+  return (
+    <TokenPill disabled={!onClick} onClick={onClick} aria-label={onClick ? `Select token (${token?.code ?? "token"})` : undefined}>
+      {token && <TokenLogo code={token.code} issuer={token.issuer} contract={token.contract} src={token.icon} size="1.75rem" />}
+      <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black", pr: onClick ? 0 : "0.2rem" }}>
+        {token?.code ?? "Select"}
+      </Typography>
+      {onClick && <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.125rem", color: "grey.200" }} />}
+    </TokenPill>
   );
 }
 
@@ -331,6 +369,7 @@ export default function AssetTrade({
   const [amount, setAmount] = useState("");
   const [slippage, setSlippage] = useState("0.5");
   const [editSlip, setEditSlip] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [picker, setPicker] = useState(false);
   const [inverted, setInverted] = useState(false);
   const [addingTrust, setAddingTrust] = useState(false);
@@ -522,7 +561,6 @@ export default function AssetTrade({
   const dcaIntervalSec = dcaEveryNum * dcaUnitSec;
   const ordersNum = Math.max(0, Math.floor(Number(orderCount || 0)));
   const perOrderIn = n > 0 && ordersNum > 0 ? n / ordersNum : 0;
-  const perOrderUsd = pxIn != null ? perOrderIn * pxIn : null;
   const dcaTotalSec = dcaIntervalSec * Math.max(0, ordersNum - 1);
   const dcaMinNum = Number(dcaMinPrice || 0);
   const dcaMaxNum = Number(dcaMaxPrice || 0);
@@ -822,12 +860,22 @@ export default function AssetTrade({
 
   if (!asset) {
     return (
-      <SectionCard sx={{ gap: "0.75rem", borderRadius: "0.875rem !important" }}>
+      <Box
+        sx={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "0.75rem",
+          borderRadius: "24px",
+          border: (t) => `1px solid ${t.palette.border.main1000}`,
+          backgroundColor: "surfaceBg.section",
+          padding: "16px",
+        }}
+      >
         <Typography sx={{ fontSize: "1.125rem", fontWeight: 500, color: "common.black" }}>Buy / Sell {code}</Typography>
         <Typography variant="subtitle3" color="grey.200">
           {tokens.length ? `${code} can't be traded on Seidar yet.` : "Loading tokens…"}
         </Typography>
-      </SectionCard>
+      </Box>
     );
   }
 
@@ -1116,15 +1164,32 @@ export default function AssetTrade({
         : "take_profit";
 
   return (
-    <SectionCard sx={{ gap: "0.875rem", borderRadius: "0.875rem !important" }}>
-      {/* Buy / Sell Segmented Pill */}
-      <Box sx={{ display: "flex", gap: "0.375rem", p: "0.3125rem", borderRadius: "999rem", backgroundColor: "overlay.white04" }}>
-        <SideButton side="buy" active={isBuy} onClick={() => handleSideChange("buy")} />
-        <SideButton side="sell" active={!isBuy} onClick={() => handleSideChange("sell")} />
-      </Box>
+    <Box
+      sx={{
+        display: "flex",
+        flexDirection: "column",
+        gap: "1rem",
+        borderRadius: "24px",
+        border: (t) => `1px solid ${t.palette.border.main1000}`,
+        backgroundColor: "surfaceBg.section",
+        padding: "16px",
+      }}
+    >
+      {/* Buy / Sell Ghost Tabs (matches Vault & Pool Deposit / Withdraw header) */}
+      <Tabs
+        tabs={[
+          { id: "buy", label: "Buy", padding: "8px 12px" },
+          { id: "sell", label: "Sell", padding: "8px 12px" },
+        ]}
+        activeTab={side}
+        setActiveTab={(id) => handleSideChange(id as Side)}
+        isPathProvided={false}
+        fullWidth={false}
+        variant={GHOST_VARIANT}
+      />
 
       {/* Market / Limit / DCA Order Mode Tabs */}
-      <Box sx={{ mt: "-0.25rem" }}>
+      <Box sx={{ mt: "-0.375rem" }}>
         <SwapOrderModeTabs
           orderMode={orderMode}
           onOrderModeChange={handleOrderModeChange}
@@ -1133,43 +1198,94 @@ export default function AssetTrade({
         />
       </Box>
 
-      {/* Pay Box */}
-      <Box sx={tradeBoxSx}>
-        <Box sx={{ display: "flex", justifyContent: "space-between", gap: "0.5rem" }}>
-          <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>{isBuy ? "Pay" : "Sell"}</Typography>
-          {isConnected && from && (
-            <Typography sx={{ fontSize: "0.75rem", color: insufficient ? "error.main" : "grey.200" }}>
-              Balance {formatAmount(from.balance, 4)} {from.code}
-            </Typography>
-          )}
-        </Box>
-        <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-          <InputBase
-            value={amount}
-            placeholder="0.00"
-            onChange={(e) => {
-              const v = sanitizeAmount(e.target.value);
-              if (v != null) setAmount(v);
+      {/* Top Input Panel: You pay (matches Vault & Pool InputPanel) */}
+      <InputPanel sx={insufficient ? { borderColor: "error.main" } : undefined}>
+        <SpaceRow>
+          <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200" }}>
+            You pay
+          </Typography>
+          <ButtonBase
+            disabled={!isConnected || !from || from.balance <= 0}
+            onClick={() => setPct(100)}
+            sx={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.25rem",
+              height: "1.375rem",
+              borderRadius: "999rem",
+              color: insufficient ? "error.main" : "grey.200",
+              "&:hover:not(:disabled)": { color: "common.black" },
             }}
-            inputProps={{ inputMode: "decimal", "aria-label": `Pay ${from?.code ?? ""}` }}
-            sx={{ flex: 1, minWidth: 0, fontSize: "1.375rem", fontWeight: 600, color: "common.black" }}
-          />
+          >
+            <WalletGlyph />
+            <Box
+              component="span"
+              sx={{
+                fontSize: "0.875rem",
+                fontWeight: 400,
+                lineHeight: 1,
+                display: "inline-flex",
+                alignItems: "center",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              {isConnected && from
+                ? formatAmount(from.balance, from.balance > 0 && from.balance < 1 ? 4 : 2)
+                : "0"}
+            </Box>
+          </ButtonBase>
+        </SpaceRow>
+
+        <SpaceRow sx={{ alignItems: "center" }}>
+          <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "0.2rem" }}>
+            <InputBase
+              value={amount}
+              placeholder="0"
+              onChange={(e) => {
+                const v = sanitizeAmount(e.target.value);
+                if (v != null) setAmount(v);
+              }}
+              inputProps={{ inputMode: "decimal", "aria-label": `Pay ${from?.code ?? ""}` }}
+              sx={{
+                flex: 1,
+                minWidth: 0,
+                fontSize: "1.75rem",
+                fontWeight: 500,
+                lineHeight: 1.15,
+                color: "common.black",
+                fontVariantNumeric: "tabular-nums",
+                "& input": { padding: 0 },
+                "& input::placeholder": { color: "grey.200", opacity: 0.7 },
+              }}
+            />
+            <Typography
+              noWrap
+              sx={{
+                fontSize: "0.8125rem",
+                fontWeight: 400,
+                color: insufficient ? "error.main" : "grey.200",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              {orderUsd != null ? formatUsd(orderUsd) : "$0.00"}
+            </Typography>
+          </Box>
           <TokenChip token={from} onClick={isBuy ? () => setPicker(true) : undefined} />
-        </Box>
-      </Box>
+        </SpaceRow>
+      </InputPanel>
 
       {/* Share of Balance Slider */}
       {isConnected && from && from.balance > 0 && (
-        <Box sx={{ display: "flex", alignItems: "center", gap: "1rem", px: "0.375rem" }}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: "1rem", px: "0.375rem", my: "-0.25rem" }}>
           <Slider
             value={Math.round(pct)}
             onChange={(_, v) => setPct(v as number)}
             step={1}
             marks={[0, 25, 50, 75, 100].map((value) => ({ value }))}
             aria-label="Share of balance"
-            sx={{ flex: 1, color: isBuy ? "green.main" : "error.main", "& .MuiSlider-mark": { width: "0.375rem", height: "0.375rem", borderRadius: "50%" } }}
+            sx={{ flex: 1, color: "primary.main", "& .MuiSlider-mark": { width: "0.375rem", height: "0.375rem", borderRadius: "50%" } }}
           />
-          <Typography sx={{ width: "3rem", textAlign: "right", fontSize: "0.875rem", fontWeight: 600, color: "common.black" }}>
+          <Typography sx={{ width: "3rem", textAlign: "right", fontSize: "0.875rem", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
             {Math.round(pct)}%
           </Typography>
         </Box>
@@ -1589,23 +1705,62 @@ export default function AssetTrade({
         </>
       )}
 
-      {/* Receive Row */}
-      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", px: "0.25rem" }}>
-        <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }}>
-          {orderMode === "limit" && isTrailingStop ? "Receive (Est.)" : orderMode === "limit" && isOco ? "Receive (TP)" : "Receive"}
-        </Typography>
-        <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", minWidth: 0 }}>
-          <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black" }} noWrap>
-            {out > 0 ? `~${formatAmount(out, 6)}` : "0"}
+      {/* Bottom Panel: You receive (matches Vault & Pool InputPanel) */}
+      <InputPanel>
+        <SpaceRow>
+          <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200" }}>
+            {orderMode === "limit" && isTrailingStop ? "You receive (Est.)" : orderMode === "limit" && isOco ? "You receive (TP)" : "You receive"}
           </Typography>
+          <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", height: "1.375rem", color: "grey.200" }}>
+            <WalletGlyph />
+            <Box
+              component="span"
+              sx={{
+                fontSize: "0.875rem",
+                fontWeight: 400,
+                lineHeight: 1,
+                display: "inline-flex",
+                alignItems: "center",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              {isConnected && to
+                ? formatAmount(to.balance, to.balance > 0 && to.balance < 1 ? 4 : 2)
+                : "0"}
+            </Box>
+          </Box>
+        </SpaceRow>
+
+        <SpaceRow sx={{ alignItems: "center" }}>
+          <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "0.2rem" }}>
+            <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", minHeight: "2rem" }}>
+              {orderMode === "market" && market.quoting && n > 0 ? (
+                <CircularProgress size={18} sx={{ color: "grey.200" }} />
+              ) : (
+                <Typography
+                  noWrap
+                  sx={{
+                    fontSize: "1.75rem",
+                    fontWeight: 500,
+                    lineHeight: 1.15,
+                    color: out > 0 ? "common.black" : "grey.200",
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  {out > 0 ? formatAmount(out, out < 1 ? 5 : 4) : "0"}
+                </Typography>
+              )}
+            </Box>
+            <Typography
+              noWrap
+              sx={{ fontSize: "0.8125rem", fontWeight: 400, color: "grey.200", fontVariantNumeric: "tabular-nums" }}
+            >
+              {receiveUsd != null && receiveUsd > 0 ? formatUsd(receiveUsd) : "$0.00"}
+            </Typography>
+          </Box>
           <TokenChip token={to} onClick={isBuy ? undefined : () => setPicker(true)} />
-        </Box>
-      </Box>
-      {receiveUsd != null && (
-        <Typography sx={{ fontSize: "0.75rem", color: "grey.200", textAlign: "right", mt: "-0.625rem", px: "0.25rem" }}>
-          {formatUsd(receiveUsd)}
-        </Typography>
-      )}
+        </SpaceRow>
+      </InputPanel>
 
       {orderMode === "market" && market.quoteError && base && !insufficient && !slipBad && !needsTrust && (
         <Box
@@ -1638,74 +1793,112 @@ export default function AssetTrade({
 
       <Button
         variant="solid"
+        color="primary"
+        fullWidth
         disabled={isConnected && !ready}
         onClick={() => (isConnected ? void submit() : void openConnectModal())}
         sx={{
           height: "3.25rem",
           borderRadius: "999rem",
+          fontSize: "0.9375rem",
           fontWeight: 600,
-          textTransform: "none",
-          ...(ready ? { background: isBuy ? BUY : SELL, "&:hover": { background: isBuy ? "#00B060" : "#D33F44" } } : {}),
+          textTransform: "uppercase",
         }}
       >
         {cta}
       </Button>
 
-      {orderMode === "market" && rate && (
-        <ButtonBase onClick={() => setInverted((v) => !v)} sx={{ alignSelf: "flex-start", gap: "0.375rem", fontSize: "0.8125rem", color: "grey.200", px: "0.25rem" }}>
-          {rate}
-          <SwapHorizRoundedIcon sx={{ fontSize: "1rem" }} />
-        </ButtonBase>
-      )}
-
-      <DetailRows rows={details} />
-
-      {orderMode === "market" && (
-        <Box sx={{ px: "0.25rem" }}>
-          <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }}>Max slippage</Typography>
-            <ButtonBase onClick={() => setEditSlip((v) => !v)} sx={{ gap: "0.375rem", fontSize: "0.875rem", color: "common.black" }} aria-label="Edit max slippage">
-              {slippage}%
-              <EditOutlinedIcon sx={{ fontSize: "0.9375rem", color: "grey.200" }} />
-            </ButtonBase>
-          </Box>
-          {editSlip && (
-            <Box sx={{ display: "flex", gap: "0.375rem", justifyContent: "flex-end", mt: "0.5rem" }}>
-              {SLIPPAGES.map((v) => (
-                <ButtonBase
-                  key={v}
-                  onClick={() => setSlippage(v)}
-                  sx={{
-                    px: "0.75rem",
-                    height: "1.875rem",
-                    borderRadius: "999rem",
-                    fontSize: "0.8125rem",
-                    color: slippage === v ? "common.white" : "grey.200",
-                    backgroundColor: slippage === v ? "sidebar.primary" : "overlay.white04",
-                  }}
-                >
-                  {v}%
-                </ButtonBase>
-              ))}
-              <InputBase
-                value={SLIPPAGES.includes(slippage) ? "" : slippage}
-                placeholder="Custom"
-                onChange={(e) => {
-                  const v = sanitizeAmount(e.target.value);
-                  if (v != null) setSlippage(v || "0.5");
-                }}
-                inputProps={{ inputMode: "decimal", "aria-label": "Custom slippage" }}
-                sx={{ width: "4.5rem", height: "1.875rem", px: "0.625rem", borderRadius: "999rem", fontSize: "0.8125rem", backgroundColor: "overlay.white04", color: "common.black" }}
-              />
-            </Box>
-          )}
-          {!slipBad && slipNum > 5 && (
-            <Typography sx={{ fontSize: "0.75rem", color: "warning.main", textAlign: "right", mt: "0.375rem" }}>
-              High slippage: you may receive much less.
+      {/* Collapsible Details Dropdown (matches Vault & Pool ActionCard footer) */}
+      <Box>
+        <ButtonBase
+          onClick={() => setDetailsOpen((d) => !d)}
+          sx={{ width: "100%", justifyContent: "space-between", py: "0.25rem" }}
+        >
+          <Typography variant="subtitle3" color="common.black">
+            Details
+          </Typography>
+          <Box sx={{ display: "flex", alignItems: "center", gap: "0.25rem", minWidth: 0 }}>
+            <Typography variant="subtitle3" color="grey.200" sx={{ fontVariantNumeric: "tabular-nums" }} noWrap>
+              {orderMode === "market"
+                ? rate
+                  ? rate
+                  : `${slippage}% max slippage`
+                : orderMode === "limit"
+                  ? `Expires in ${fmtDuration(expirySeconds)}`
+                  : `${ordersNum} orders`}
             </Typography>
-          )}
-        </Box>
-      )}
+            <KeyboardArrowDownRoundedIcon
+              sx={{
+                fontSize: "1.125rem",
+                color: "grey.200",
+                flexShrink: 0,
+                transition: "transform .2s",
+                transform: detailsOpen ? "rotate(180deg)" : "none",
+              }}
+            />
+          </Box>
+        </ButtonBase>
+
+        <Collapse in={detailsOpen}>
+          <Box sx={{ pt: "0.625rem", display: "flex", flexDirection: "column", gap: "0.625rem" }}>
+            {orderMode === "market" && rate && (
+              <ButtonBase onClick={() => setInverted((v) => !v)} sx={{ alignSelf: "flex-start", gap: "0.375rem", fontSize: "0.8125rem", color: "grey.200" }}>
+                {rate}
+                <SwapHorizRoundedIcon sx={{ fontSize: "1rem" }} />
+              </ButtonBase>
+            )}
+
+            <DetailRows rows={details} />
+
+            {orderMode === "market" && (
+              <Box>
+                <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }}>Max slippage</Typography>
+                  <ButtonBase onClick={() => setEditSlip((v) => !v)} sx={{ gap: "0.375rem", fontSize: "0.875rem", color: "common.black" }} aria-label="Edit max slippage">
+                    {slippage}%
+                    <EditOutlinedIcon sx={{ fontSize: "0.9375rem", color: "grey.200" }} />
+                  </ButtonBase>
+                </Box>
+                {editSlip && (
+                  <Box sx={{ display: "flex", gap: "0.375rem", justifyContent: "flex-end", mt: "0.5rem" }}>
+                    {SLIPPAGES.map((v) => (
+                      <ButtonBase
+                        key={v}
+                        onClick={() => setSlippage(v)}
+                        sx={{
+                          px: "0.75rem",
+                          height: "1.875rem",
+                          borderRadius: "999rem",
+                          fontSize: "0.8125rem",
+                          color: slippage === v ? "common.white" : "grey.200",
+                          backgroundColor: slippage === v ? "sidebar.primary" : "overlay.white04",
+                        }}
+                      >
+                        {v}%
+                      </ButtonBase>
+                    ))}
+                    <InputBase
+                      value={SLIPPAGES.includes(slippage) ? "" : slippage}
+                      placeholder="Custom"
+                      onChange={(e) => {
+                        const v = sanitizeAmount(e.target.value);
+                        if (v != null) setSlippage(v || "0.5");
+                      }}
+                      inputProps={{ inputMode: "decimal", "aria-label": "Custom slippage" }}
+                      sx={{ width: "4.5rem", height: "1.875rem", px: "0.625rem", borderRadius: "999rem", fontSize: "0.8125rem", backgroundColor: "overlay.white04", color: "common.black" }}
+                    />
+                  </Box>
+                )}
+                {!slipBad && slipNum > 5 && (
+                  <Typography sx={{ fontSize: "0.75rem", color: "warning.main", textAlign: "right", mt: "0.375rem" }}>
+                    High slippage: you may receive much less.
+                  </Typography>
+                )}
+              </Box>
+            )}
+          </Box>
+        </Collapse>
+      </Box>
 
       {/* DCA Unit Dropdown Popover */}
       <Popover
@@ -1771,6 +1964,6 @@ export default function AssetTrade({
       />
       <TxDialog {...tx.dialog} />
       <TxDialog open={flow.open} title={flow.title} steps={flow.steps} error={flow.error} onClose={flow.close} />
-    </SectionCard>
+    </Box>
   );
 }
