@@ -1967,20 +1967,21 @@ export default function SwapOrderAutomations({
                     alignItems: "center",
                     gap: "0.25rem",
                     px: "0.625rem",
-                    py: "0.3125rem",
+                    py: "0.25rem",
                     borderRadius: "999rem",
                     backgroundColor: "overlay.white08",
                     border: "0.0625rem solid",
                     borderColor: "overlay.white08",
                     color: "common.black",
-                    fontSize: "0.8125rem",
-                    fontWeight: 600,
+                    fontSize: "1rem",
+                    fontWeight: 500,
+                    lineHeight: 1.4,
                     flexShrink: 0,
                     "&:hover": { backgroundColor: "overlay.white16" },
                   }}
                 >
                   {dcaUnit}
-                  <KeyboardArrowDown sx={{ fontSize: "1rem", color: "grey.200" }} />
+                  <KeyboardArrowDown sx={{ fontSize: "1.125rem", color: "grey.200" }} />
                 </ButtonBase>
               </SpaceRow>
             </Panel>
@@ -2013,27 +2014,27 @@ export default function SwapOrderAutomations({
 
           {/* Optional USD Price Range */}
           {!showPriceRange ? (
-            <Box
-              sx={{
-                pt: "0.375rem",
-                borderTop: "0.0625rem solid",
-                borderColor: "overlay.white08",
-              }}
-            >
+            <Box sx={{ display: "flex" }}>
               <ButtonBase
                 onClick={() => setShowPriceRange(true)}
                 sx={{
                   display: "inline-flex",
                   alignItems: "center",
                   gap: "0.375rem",
-                  py: "0.25rem",
+                  px: "0.875rem",
+                  py: "0.4375rem",
+                  borderRadius: "999rem",
+                  backgroundColor: "overlay.white08",
+                  border: "0.0625rem solid",
+                  borderColor: "overlay.white08",
                   fontSize: "0.875rem",
                   fontWeight: 600,
                   color: "common.black",
-                  "&:hover": { opacity: 0.85 },
+                  transition: "background-color 0.15s",
+                  "&:hover": { backgroundColor: "overlay.white16" },
                 }}
               >
-                <AddRoundedIcon sx={{ fontSize: "1.125rem" }} />
+                <AddRoundedIcon sx={{ fontSize: "1.0625rem" }} />
                 Add price range
               </ButtonBase>
             </Box>
@@ -2270,7 +2271,7 @@ export default function SwapOrderAutomations({
                 px: "0.625rem",
                 py: "0.4375rem",
                 borderRadius: "0.5rem",
-                fontSize: "0.8125rem",
+                fontSize: "1rem",
                 fontWeight: active ? 700 : 500,
                 color: active ? "common.black" : "grey.200",
                 backgroundColor: active ? "overlay.white16" : "transparent",
