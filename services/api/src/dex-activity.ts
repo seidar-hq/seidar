@@ -26,6 +26,7 @@ const WINDOW_MS = 7 * 24 * 3600_000;
 const RESCAN_MS = 5 * 60_000;
 
 type Swap = {
+  id?: string;
   at: number;
   pool: string;
   token: string;
@@ -40,9 +41,20 @@ const scanning: Partial<Record<Venue, { promise: Promise<void>; at: number }>> =
 const SCAN_MAX_MS = 45_000;
 /** Pool -> its tokens in pool order (from the board), for Soroswap / Sushi / Comet / Curve. */
 const poolTokens = new Map<string, string[]>();
+/** Known pool contract IDs per venue so targeted venues filter RPC getEvents directly by contractIds. */
+const venuePools: Record<Venue, Set<string>> = {
+  soroswap: new Set(),
+  phoenix: new Set(),
+  sushi: new Set(),
+  comet: new Set(),
+  curve: new Set(),
+};
 
-export function registerPools(rows: { address: string; assets: { contract: string }[] }[]) {
-  for (const r of rows) if (!poolTokens.has(r.address)) poolTokens.set(r.address, r.assets.map((a) => a.contract));
+export function registerPools(rows: { address: string; assets: { contract: string }[] }[], venue?: Venue) {
+  for (const r of rows) {
+    if (!poolTokens.has(r.address)) poolTokens.set(r.address, r.assets.map((a) => a.contract));
+    if (venue) venuePools[venue].add(r.address);
+  }
 }
 
 async function scan(venue: Venue): Promise<void> {
@@ -69,123 +81,167 @@ async function scan(venue: Venue): Promise<void> {
   const fresh: Swap[] = [];
   // Phoenix: fields of one swap arrive as separate events of one tx.
   const phx = new Map<string, { at: number; pool: string; f: Record<string, unknown> }>();
+
+  // Sushi's [Symbol "swap"] collides with every other DEX/router on Stellar; Comet & Curve also
+  // have small pool sets. Filtering directly by their registered contractIds (up to 5 per filter x
+  // 5 filters = 25 contracts per RPC call) avoids burning pages on unrelated contracts.
+  const useTargeted = venue === "sushi" || venue === "comet" || venue === "curve";
+  const targetContracts = useTargeted ? [...venuePools[venue]] : [];
+  type EventFilter = { type: "contract"; contractIds?: string[]; topics: string[][] };
+  const filterBatches: EventFilter[][] = [];
+  if (targetContracts.length > 0) {
+    for (let i = 0; i < targetContracts.length; i += 25) {
+      const batchContracts = targetContracts.slice(i, i + 25);
+      const filters: EventFilter[] = [];
+      for (let j = 0; j < batchContracts.length; j += 5) {
+        filters.push({ type: "contract", contractIds: batchContracts.slice(j, j + 5), topics });
+      }
+      filterBatches.push(filters);
+    }
+  } else {
+    filterBatches.push([{ type: "contract", topics }]);
+  }
+
   await withRpc(async (server) => {
     const latest = (await server.getLatestLedger()).sequence;
-    // Oldest the RPC keeps: an out-of-range start fails, so step forward.
-    let start = cursorLedger[venue] || latest - 120_000;
-    let cursor: string | undefined;
-    for (let page = 0; page < 400; page++) {
-      let r: Awaited<ReturnType<typeof server.getEvents>>;
-      try {
-        r = cursor
-          ? await server.getEvents({ cursor, filters: [{ type: "contract", topics }], limit: 1000 })
-          : await server.getEvents({ startLedger: start, filters: [{ type: "contract", topics }], limit: 1000 });
-      } catch (e) {
-        if (!cursor && page < 6) {
-          start += 20_000; // before retention: move the window up
-          continue;
-        }
-        throw e;
-      }
-      for (const ev of r.events) {
-        const pool = String(ev.contractId ?? "");
-        const at = ev.ledgerClosedAt ? Date.parse(ev.ledgerClosedAt) : Date.now();
-        const data = native(ev.value);
-        if (venue === "soroswap") {
-          const toks = poolTokens.get(pool);
-          const d = data as Record<string, unknown> | null;
-          if (!toks || !d) continue;
-          for (const k of [0, 1]) {
-            const amt = BigInt(String(d[`amount_${k}_in`] ?? 0));
-            const outAmt = BigInt(String(d[`amount_${1 - k}_out`] ?? 0));
-            if (amt > 0n) {
-              fresh.push({
-                at,
-                pool,
-                token: toks[k],
-                amount: amt,
-                ...(outAmt > 0n && toks[1 - k] ? { tokenOut: toks[1 - k], amountOut: outAmt } : {}),
-              });
+    const baseStart = cursorLedger[venue] || latest - 120_000;
+    const maxPages = targetContracts.length > 0 ? 120 : 400;
+
+    const reached = await Promise.all(
+      filterBatches.map(async (filters) => {
+        let start = baseStart;
+        let cursor: string | undefined;
+        let lastReached = baseStart;
+        for (let page = 0; page < maxPages; page++) {
+          let r: Awaited<ReturnType<typeof server.getEvents>>;
+          try {
+            r = cursor
+              ? await server.getEvents({ cursor, filters, limit: 1000 })
+              : await server.getEvents({ startLedger: start, filters, limit: 1000 });
+          } catch (e) {
+            if (!cursor && page < 6) {
+              start += 20_000; // before retention: move the window up
+              continue;
+            }
+            throw e;
+          }
+          for (const ev of r.events) {
+            const pool = String(ev.contractId ?? "");
+            const evId = typeof ev.id === "string" && ev.id ? ev.id : `${ev.txHash ?? ""}:${ev.ledger}:${pool}`;
+            const at = ev.ledgerClosedAt ? Date.parse(ev.ledgerClosedAt) : Date.now();
+            const data = native(ev.value);
+            if (venue === "soroswap") {
+              const toks = poolTokens.get(pool);
+              const d = data as Record<string, unknown> | null;
+              if (!toks || !d) continue;
+              for (const k of [0, 1]) {
+                const amt = BigInt(String(d[`amount_${k}_in`] ?? 0));
+                const outAmt = BigInt(String(d[`amount_${1 - k}_out`] ?? 0));
+                if (amt > 0n) {
+                  fresh.push({
+                    id: `${evId}:${k}`,
+                    at,
+                    pool,
+                    token: toks[k],
+                    amount: amt,
+                    ...(outAmt > 0n && toks[1 - k] ? { tokenOut: toks[1 - k], amountOut: outAmt } : {}),
+                  });
+                }
+              }
+            } else if (venue === "sushi") {
+              const toks = poolTokens.get(pool);
+              const d = data as Record<string, unknown> | null;
+              if (!toks || !d || d.amount0 == null) continue; // other contracts' "swap" events
+              const a0 = BigInt(String(d.amount0 ?? 0));
+              const a1 = BigInt(String(d.amount1 ?? 0));
+              if (a0 > 0n) {
+                fresh.push({
+                  id: evId,
+                  at,
+                  pool,
+                  token: toks[0],
+                  amount: a0,
+                  ...(a1 < 0n && toks[1] ? { tokenOut: toks[1], amountOut: -a1 } : {}),
+                });
+              } else if (a1 > 0n) {
+                fresh.push({
+                  id: evId,
+                  at,
+                  pool,
+                  token: toks[1],
+                  amount: a1,
+                  ...(a0 < 0n && toks[0] ? { tokenOut: toks[0], amountOut: -a0 } : {}),
+                });
+              }
+            } else if (venue === "comet") {
+              if (!poolTokens.has(pool)) continue;
+              const d = data as Record<string, unknown> | null;
+              if (!d || typeof d.token_in !== "string" || d.token_amount_in == null) continue;
+              const amtIn = BigInt(String(d.token_amount_in ?? 0));
+              const amtOut = d.token_amount_out != null ? BigInt(String(d.token_amount_out)) : 0n;
+              if (amtIn > 0n) {
+                fresh.push({
+                  id: evId,
+                  at,
+                  pool,
+                  token: d.token_in,
+                  amount: amtIn,
+                  ...(typeof d.token_out === "string" && amtOut > 0n ? { tokenOut: d.token_out, amountOut: amtOut } : {}),
+                });
+              }
+            } else if (venue === "curve") {
+              const toks = poolTokens.get(pool);
+              const d = data as Record<string, unknown> | null;
+              if (!toks || !d || d.tokens_sold == null) continue;
+              const soldIdx = Number(native(ev.topic[2]));
+              const boughtIdx = Number(native(ev.topic[3]));
+              const tokIn = Number.isInteger(soldIdx) ? toks[soldIdx] : undefined;
+              const tokOut = Number.isInteger(boughtIdx) ? toks[boughtIdx] : undefined;
+              const amtIn = BigInt(String(d.tokens_sold ?? 0));
+              const amtOut = d.tokens_bought != null ? BigInt(String(d.tokens_bought)) : 0n;
+              if (tokIn && amtIn > 0n) {
+                fresh.push({
+                  id: evId,
+                  at,
+                  pool,
+                  token: tokIn,
+                  amount: amtIn,
+                  ...(tokOut && amtOut > 0n ? { tokenOut: tokOut, amountOut: amtOut } : {}),
+                });
+              }
+            } else {
+              const field = native(ev.topic[1]);
+              if (typeof field !== "string") continue;
+              const key = `${ev.txHash}:${pool}`;
+              const cur = phx.get(key) ?? { at, pool, f: {} };
+              cur.f[field] = data;
+              phx.set(key, cur);
             }
           }
-        } else if (venue === "sushi") {
-          const toks = poolTokens.get(pool);
-          const d = data as Record<string, unknown> | null;
-          if (!toks || !d || d.amount0 == null) continue; // other contracts' "swap" events
-          const a0 = BigInt(String(d.amount0 ?? 0));
-          const a1 = BigInt(String(d.amount1 ?? 0));
-          if (a0 > 0n) {
-            fresh.push({
-              at,
-              pool,
-              token: toks[0],
-              amount: a0,
-              ...(a1 < 0n && toks[1] ? { tokenOut: toks[1], amountOut: -a1 } : {}),
-            });
-          } else if (a1 > 0n) {
-            fresh.push({
-              at,
-              pool,
-              token: toks[1],
-              amount: a1,
-              ...(a0 < 0n && toks[0] ? { tokenOut: toks[0], amountOut: -a0 } : {}),
-            });
+          if (!r.cursor || r.cursor === cursor) {
+            lastReached = r.latestLedger || latest;
+            break;
           }
-        } else if (venue === "comet") {
-          if (!poolTokens.has(pool)) continue;
-          const d = data as Record<string, unknown> | null;
-          if (!d || typeof d.token_in !== "string" || d.token_amount_in == null) continue;
-          const amtIn = BigInt(String(d.token_amount_in ?? 0));
-          const amtOut = d.token_amount_out != null ? BigInt(String(d.token_amount_out)) : 0n;
-          if (amtIn > 0n) {
-            fresh.push({
-              at,
-              pool,
-              token: d.token_in,
-              amount: amtIn,
-              ...(typeof d.token_out === "string" && amtOut > 0n ? { tokenOut: d.token_out, amountOut: amtOut } : {}),
-            });
+          cursor = r.cursor;
+          // Cursor = TOID: its ledger is the high 32 bits.
+          const curLedger = Number(BigInt(cursor.split("-")[0]) >> 32n);
+          lastReached = curLedger;
+          if (curLedger >= r.latestLedger) {
+            lastReached = r.latestLedger;
+            break;
           }
-        } else if (venue === "curve") {
-          const toks = poolTokens.get(pool);
-          const d = data as Record<string, unknown> | null;
-          if (!toks || !d || d.tokens_sold == null) continue;
-          const soldIdx = Number(native(ev.topic[2]));
-          const boughtIdx = Number(native(ev.topic[3]));
-          const tokIn = Number.isInteger(soldIdx) ? toks[soldIdx] : undefined;
-          const tokOut = Number.isInteger(boughtIdx) ? toks[boughtIdx] : undefined;
-          const amtIn = BigInt(String(d.tokens_sold ?? 0));
-          const amtOut = d.tokens_bought != null ? BigInt(String(d.tokens_bought)) : 0n;
-          if (tokIn && amtIn > 0n) {
-            fresh.push({
-              at,
-              pool,
-              token: tokIn,
-              amount: amtIn,
-              ...(tokOut && amtOut > 0n ? { tokenOut: tokOut, amountOut: amtOut } : {}),
-            });
-          }
-        } else {
-          const field = native(ev.topic[1]);
-          if (typeof field !== "string") continue;
-          const key = `${ev.txHash}:${pool}`;
-          const cur = phx.get(key) ?? { at, pool, f: {} };
-          cur.f[field] = data;
-          phx.set(key, cur);
         }
-      }
-      if (!r.cursor || r.cursor === cursor) break;
-      cursor = r.cursor;
-      // Cursor = TOID: its ledger is the high 32 bits.
-      const curLedger = Number(BigInt(cursor.split("-")[0]) >> 32n);
-      if (curLedger >= r.latestLedger) break;
-    }
-    cursorLedger[venue] = latest;
+        return lastReached;
+      }),
+    );
+    const minReached = reached.length ? Math.min(...reached) : latest;
+    cursorLedger[venue] = Math.max(cursorLedger[venue], minReached);
   });
-  for (const { at, pool, f } of phx.values()) {
+  for (const [key, { at, pool, f }] of phx.entries()) {
     if (typeof f.sell_token === "string" && f.offer_amount != null) {
       const amtOut = f.return_amount != null ? BigInt(String(f.return_amount)) : 0n;
       fresh.push({
+        id: `phx:${key}`,
         at,
         pool,
         token: f.sell_token,
@@ -195,7 +251,16 @@ async function scan(venue: Venue): Promise<void> {
     }
   }
   const cutoff = Date.now() - WINDOW_MS;
-  swaps[venue] = [...swaps[venue], ...fresh].filter((s) => s.at >= cutoff);
+  const seen = new Set<string>();
+  const merged: Swap[] = [];
+  for (const s of [...swaps[venue], ...fresh]) {
+    if (s.at < cutoff) continue;
+    const key = s.id ?? `${s.at}:${s.pool}:${s.token}:${s.amount}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(s);
+  }
+  swaps[venue] = merged;
   lastScan[venue] = Date.now();
 }
 

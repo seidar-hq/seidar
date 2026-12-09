@@ -83,7 +83,8 @@ export const isContract = (v: string) => /^C[A-Z2-7]{55}$/.test(v);
 const isWallet = (v: string) => /^G[A-Z2-7]{55}$/.test(v);
 /** Wallet (G) or Seidar smart account (C): Earn deposits land on the latter. */
 const isAccount = (v: string) => /^[GC][A-Z2-7]{55}$/.test(v);
-const isProto = (v: string) => v === "defindex" || v === "upshift" || v === "untangled";
+const isProto = (v: string) =>
+  v === "defindex" || v === "upshift" || v === "untangled" || v === "sentora";
 
 export interface CuratedVault {
   protocol: "upshift" | "untangled";

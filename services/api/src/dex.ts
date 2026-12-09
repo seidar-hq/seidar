@@ -448,7 +448,7 @@ export async function getDexPools(protocol: DexProtocol): Promise<{
     protocol === "comet" ||
     protocol === "curve";
   if (hasSwapScan) {
-    registerPools(v.rows);
+    registerPools(v.rows, protocol);
     refreshActivity(protocol);
   }
   // Soroswap / Phoenix / Comet / Curve: the realised fee APY, from the hourly growth of each pool's

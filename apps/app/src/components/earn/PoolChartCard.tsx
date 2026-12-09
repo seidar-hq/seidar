@@ -209,10 +209,19 @@ export default function PoolChartCard({
   // Build real time series for all 5 pool metrics from live history & price feed.
   const seriesByMetric = useMemo<Record<PoolChartMetric, ChartPoint[]>>(() => {
     const sortedHist = [...history].filter((p) => Number.isFinite(p.t)).sort((a, b) => a.t - b.t);
-    const priceSeries: ChartPoint[] = [...prices]
+    let priceSeries: ChartPoint[] = [...prices]
       .filter((p) => Number.isFinite(p.t) && Number.isFinite(p.px) && p.px > 0)
       .sort((a, b) => a.t - b.t)
       .map((p) => ({ t: p.t, v: p.px }));
+
+    // Fallback when neither SDEX nor recent swaps produced >= 2 price points: anchor to live on-chain spot.
+    if (priceSeries.length < 2 && spot != null && Number.isFinite(spot) && spot > 0) {
+      const baseTimes =
+        sortedHist.length >= 2
+          ? sortedHist.map((p) => p.t)
+          : Array.from({ length: 7 }, (_, i) => Date.now() - (6 - i) * 86_400_000);
+      priceSeries = baseTimes.map((t) => ({ t, v: spot }));
+    }
 
     let tvlSeries: ChartPoint[] = sortedHist
       .filter((p) => Number.isFinite(p.tvlUsd) && p.tvlUsd >= 0)
@@ -291,7 +300,7 @@ export default function PoolChartCard({
       tvl: tvlSeries,
       volume: volumeSeries,
     };
-  }, [history, prices, pool.feeBps, pool.rewardsApyPct, pool.apyPct, pool.tvlUsd, depositedUsd]);
+  }, [history, prices, spot, pool.feeBps, pool.rewardsApyPct, pool.apyPct, pool.tvlUsd, depositedUsd]);
 
   const [active, setActive] = useState<PoolChartMetric>(() =>
     seriesByMetric.volume.length >= 2

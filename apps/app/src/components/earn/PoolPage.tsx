@@ -30,7 +30,7 @@ import { useShared } from "@/lib/useShared";
 import { usePortfolio } from "@/portfolio/usePortfolio";
 import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
-import { Breadcrumbs, pinnedColumn, usePinnedColumn } from "./EarnUI";
+import { Breadcrumbs } from "./EarnUI";
 import { pct } from "./lendData";
 import PoolActionPanel, { type ClPosition, type PoolActionMode } from "./PoolActionPanel";
 import {
@@ -168,7 +168,6 @@ function ActionIconBtn({
 }
 
 export default function PoolPage() {
-  const pinnedColumnProps = usePinnedColumn();
   const params = useSearchParams();
   const router = useRouter();
   const alerts = useAlerts();
@@ -241,7 +240,6 @@ export default function PoolPage() {
     () => apiJson(`/api/prices/chart?asset=${encodeURIComponent(a!)}&counter=${encodeURIComponent(b!)}&range=30d`),
     300_000,
   ).value;
-  const prices = priceHist?.ok ? (priceHist.points ?? []) : [];
 
   const trades = useShared<{ trades?: Trade[] } | null>(
     pool ? `pooltrades:${protocol}:${address}` : null,
@@ -273,6 +271,38 @@ export default function PoolPage() {
       ? res[1].amount / 10 ** res[1].decimals / (res[0].amount / 10 ** res[0].decimals)
       : null;
   const spot = clInfo?.ok ? clInfo.price : reservePx;
+
+  // When Horizon SDEX has no pair price history (e.g. Soroban-only tokens like DEJAAA, SUSDE, USDE),
+  // derive the real on-chain execution price curve directly from the pool's swap trades + live spot.
+  const effectivePrices = useMemo(() => {
+    const raw = priceHist?.ok ? (priceHist.points ?? []) : [];
+    if (raw.length >= 2) return raw;
+    const tradeList = trades.value?.trades ?? [];
+    const c0 = legs[0]?.code?.toUpperCase();
+    const c1 = legs[1]?.code?.toUpperCase();
+    if (!c0 || !c1) return raw;
+    const byTime = new Map<number, number>();
+    for (const tr of tradeList) {
+      if (tr.type !== "swap" || tr.time == null || !Number.isFinite(tr.time)) continue;
+      const l0 = tr.legs.find((l) => l.code.toUpperCase() === c0);
+      const l1 = tr.legs.find((l) => l.code.toUpperCase() === c1);
+      const a0 = l0 ? Math.abs(l0.amount) : 0;
+      const a1 = l1 ? Math.abs(l1.amount) : 0;
+      if (a0 > 0 && a1 > 0 && Number.isFinite(a1 / a0)) {
+        byTime.set(tr.time, a1 / a0);
+      }
+    }
+    const pts = [...byTime.entries()]
+      .sort((x, y) => x[0] - y[0])
+      .map(([t, px]) => ({ t, px }));
+    if (spot != null && Number.isFinite(spot) && spot > 0) {
+      const now = Date.now();
+      if (!pts.length || now - pts[pts.length - 1].t > 60_000) {
+        pts.push({ t: now, px: spot });
+      }
+    }
+    return pts.length >= 2 ? pts : raw;
+  }, [priceHist, trades.value?.trades, legs, spot]);
 
   if (!pool) {
     return (
@@ -524,7 +554,7 @@ export default function PoolPage() {
             <PoolChartCard
               pool={pool}
               history={history}
-              prices={prices}
+              prices={effectivePrices}
               spot={spot}
               isConnected={isConnected}
               depositedUsd={myLp?.usd ?? 0}
@@ -749,8 +779,23 @@ export default function PoolPage() {
           </PortalsCard>
         </Box>
 
-        {/* RIGHT STICKY DEPOSIT / WITHDRAW SIDEBAR (25rem, exact match to VaultDetail) */}
-        <Box sx={{ display: "flex", flexDirection: "column", gap: "8px", ...pinnedColumn }} {...pinnedColumnProps}>
+        {/* RIGHT STICKY DEPOSIT / WITHDRAW SIDEBAR — natural height so its bottom aligns flush above Activity */}
+        <Box
+          sx={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "8px",
+            "@media (min-width: calc(75rem + 0.0625rem))": {
+              position: "sticky",
+              top: "6.5rem",
+              maxHeight: "calc(100dvh - 7.5rem)",
+              overflowY: "auto",
+              scrollbarWidth: "none",
+              "&::-webkit-scrollbar": { display: "none" },
+              "& > *": { flexShrink: 0 },
+            },
+          }}
+        >
           <PoolActionPanel
             pool={pool}
             cl={cl}

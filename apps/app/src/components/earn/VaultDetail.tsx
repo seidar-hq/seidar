@@ -29,7 +29,7 @@ import { useShared } from "@/lib/useShared";
 import { usePortfolio, useTokenCatalogue } from "@/portfolio/usePortfolio";
 import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
-import { Breadcrumbs, pinnedColumn, usePinnedColumn } from "./EarnUI";
+import { Breadcrumbs } from "./EarnUI";
 import { pct } from "./lendData";
 import { useVaultList, vaultProtocol, type VaultDetailInfo } from "./vaultData";
 import VaultActionPanel, { type VaultActionMode } from "./VaultActionPanel";
@@ -167,7 +167,6 @@ function ActionIconBtn({
 }
 
 export default function VaultDetail() {
-  const pinnedColumnProps = usePinnedColumn();
   const params = useSearchParams();
   const router = useRouter();
   const alerts = useAlerts();
@@ -280,7 +279,9 @@ export default function VaultDetail() {
         if (!prev || p.t >= prev.t) byDay.set(dayTs, p);
       }
       const daily = [...byDay.entries()].sort((a, b) => a[0] - b[0]).map(([, pt]) => pt);
-      const src = daily.length >= 2 ? daily : realTvlSnaps;
+      // Require >= 3 daily buckets so daily deltas yield >= 2 points for the chart;
+      // otherwise use the real sub-daily snapshots directly so 24h-48h vaults still chart real flows.
+      const src = daily.length >= 3 ? daily : realTvlSnaps;
       for (let i = 1; i < src.length; i++) {
         flowSeries.push({ t: src[i].t, v: src[i].v - src[i - 1].v });
       }
@@ -827,8 +828,23 @@ export default function VaultDetail() {
           </PortalsCard>
         </Box>
 
-        {/* RIGHT STICKY DEPOSIT / WITHDRAW ZAP COLUMN */}
-        <Box sx={{ display: "flex", flexDirection: "column", gap: "8px", ...pinnedColumn }} {...pinnedColumnProps}>
+        {/* RIGHT STICKY DEPOSIT / WITHDRAW ZAP COLUMN — natural height so its bottom aligns flush above Activity */}
+        <Box
+          sx={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "8px",
+            "@media (min-width: calc(75rem + 0.0625rem))": {
+              position: "sticky",
+              top: "6.5rem",
+              maxHeight: "calc(100dvh - 7.5rem)",
+              overflowY: "auto",
+              scrollbarWidth: "none",
+              "&::-webkit-scrollbar": { display: "none" },
+              "& > *": { flexShrink: 0 },
+            },
+          }}
+        >
           <VaultActionPanel
             vault={vault}
             detail={detail}
