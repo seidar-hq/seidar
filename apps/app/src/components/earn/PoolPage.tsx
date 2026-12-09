@@ -22,6 +22,7 @@ import DataTable, { type Column } from "@/components/common/DataTable";
 import Shimmer from "@/components/common/Shimmer";
 import TokenLogo, { PairLogos } from "@/components/common/TokenLogo";
 import TokenName from "@/components/common/TokenName";
+import { PoolDetailPageSkeleton } from "@/components/layout/PageSkeletons";
 import { assetHref, useMarketAssets } from "@/components/market/marketData";
 import { apiJson } from "@/lib/api";
 import { formatAmount, formatUsd, shortAddress } from "@/lib/format";
@@ -305,11 +306,12 @@ export default function PoolPage() {
   }, [priceHist, trades.value?.trades, legs, spot]);
 
   if (!pool) {
+    if (loading) return <PoolDetailPageSkeleton />;
     return (
       <PortalsCard sx={{ mt: "0.4rem", p: "1.5rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
         <Breadcrumbs trail={[{ label: "Pools", href: "/earn/pools" }, { label: "Pool" }]} />
         <Typography sx={{ color: "grey.200", fontSize: "15px" }}>
-          {loading ? "Loading pool…" : "Pool not found. Pick one from Pools."}
+          Pool not found. Pick one from Pools.
         </Typography>
       </PortalsCard>
     );

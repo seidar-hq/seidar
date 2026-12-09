@@ -20,6 +20,7 @@ import WaterDropOutlinedIcon from "@mui/icons-material/WaterDropOutlined";
 import { useAlerts } from "@/components/common/Alerts";
 import Shimmer from "@/components/common/Shimmer";
 import TokenLogo from "@/components/common/TokenLogo";
+import { EarnDetailPageSkeleton } from "@/components/layout/PageSkeletons";
 import { assetHref, useMarketAssets } from "@/components/market/marketData";
 import ActivityTable from "@/components/transactions/ActivityTable";
 import { useActivity } from "@/components/transactions/useActivity";
@@ -340,11 +341,12 @@ export default function VaultDetail() {
   }, [vault, snapResp.value]);
 
   if (!vault) {
+    if (loading) return <EarnDetailPageSkeleton />;
     return (
       <PortalsCard sx={{ mt: "0.4rem", p: "1.5rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
         <Breadcrumbs trail={[{ label: "Vaults", href: "/earn/vaults" }, { label: "Vault" }]} />
         <Typography sx={{ color: "grey.200", fontSize: "15px" }}>
-          {loading ? "Loading vault…" : "Vault not found. Pick one from Vaults."}
+          Vault not found. Pick one from Vaults.
         </Typography>
       </PortalsCard>
     );
