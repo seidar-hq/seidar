@@ -350,7 +350,8 @@ export default function PoolChartCard({
     let lo = Math.min(...vals);
     let hi = Math.max(...vals);
     const span = hi - lo;
-    const pad = span > 0 ? span * 0.14 : Math.max(Math.abs(hi) * 0.05, 0.01);
+    const flatEps = Math.max(Math.abs(hi) * 1e-6, 1e-6);
+    const pad = span > flatEps ? span * 0.14 : Math.max(Math.abs(hi) * 0.05, 0.01);
     lo = Math.max(0, lo - pad);
     hi += pad;
     const ticks = Array.from({ length: 5 }, (_, i) => hi - (i / 4) * (hi - lo));
@@ -363,7 +364,8 @@ export default function PoolChartCard({
     let lo = Math.min(...vals);
     let hi = Math.max(...vals);
     const span = hi - lo;
-    const pad = span > 0 ? span * 0.14 : Math.max(Math.abs(hi) * 0.05, 0.01);
+    const flatEps = Math.max(Math.abs(hi) * 1e-6, 1e-6);
+    const pad = span > flatEps ? span * 0.14 : Math.max(Math.abs(hi) * 0.05, 0.01);
     lo = Math.max(0, lo - pad);
     hi += pad;
     const ticks = Array.from({ length: 5 }, (_, i) => hi - (i / 4) * (hi - lo));
@@ -709,6 +711,17 @@ export default function PoolChartCard({
                 </linearGradient>
               </defs>
 
+              {/* Subtle dashed baseline (drawn beneath line so flat series stay crisp) */}
+              <line
+                x1={padLeft}
+                x2={padLeft + plotW}
+                y1={baselineY}
+                y2={baselineY}
+                stroke="rgba(255,255,255,0.16)"
+                strokeWidth="1"
+                strokeDasharray="3 5"
+              />
+
               {/* Primary split-baseline series (#37AE7F above baseline, #D48655 below) */}
               {primarySegments.map((seg, i) => (
                 <g key={i}>
@@ -726,17 +739,6 @@ export default function PoolChartCard({
                   />
                 </g>
               ))}
-
-              {/* Subtle dashed baseline */}
-              <line
-                x1={padLeft}
-                x2={padLeft + plotW}
-                y1={baselineY}
-                y2={baselineY}
-                stroke="rgba(255,255,255,0.16)"
-                strokeWidth="1"
-                strokeDasharray="3 5"
-              />
 
               {hasPinnedAxis && pinnedLine && (
                 <path d={pinnedLine} fill="none" stroke={PIN_BLUE} strokeWidth="1.75" strokeLinejoin="round" />
