@@ -153,7 +153,7 @@ function DeltaRow({
   const mag = Math.abs(value);
   const formatted = mag >= 100 ? mag.toFixed(0) : mag.toFixed(decimals);
   return (
-    <Box sx={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "4px", minWidth: 0, flexWrap: "nowrap" }}>
+    <Box sx={{ display: "inline-flex", alignItems: "center", justifyContent: "flex-start", gap: "4px", minWidth: 0, flexWrap: "nowrap" }}>
       <Box
         component="span"
         sx={{
@@ -556,12 +556,12 @@ export default function VaultChartCard({
                   height: "100%",
                   display: "flex",
                   flexDirection: "column",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  textAlign: "center",
+                  alignItems: "flex-start",
+                  justifyContent: "flex-start",
+                  textAlign: "left",
                   gap: "3px",
-                  px: "12px",
-                  py: "12px",
+                  px: "14px",
+                  py: "10px",
                   borderRadius: "12px",
                   backgroundColor: isActive ? "#171717" : "transparent",
                   border: isActive ? "1px solid rgba(255, 255, 255, 0.07)" : "1px solid transparent",
