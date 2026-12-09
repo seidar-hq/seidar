@@ -206,7 +206,7 @@ export default function VaultChartCard({
 }) {
   const uid = useId().replace(/:/g, "");
   const [active, setActive] = useState<VaultChartMetric>(() =>
-    seriesByMetric.apy.length > 1 ? "apy" : seriesByMetric.tvl.length > 1 ? "tvl" : "price",
+    seriesByMetric.apy.length > 1 ? "apy" : "tvl",
   );
   const [pinned, setPinned] = useState<VaultChartMetric | null>(null);
   const [timeframe, setTimeframe] = useState<Timeframe>("1M");
@@ -257,8 +257,6 @@ export default function VaultChartCard({
     }
     return { pct: null as number | null, usd: null as number | null };
   }, [seriesByMetric.position, timeframe, deposited, depositedUsd, sharePriceDeltaPct]);
-
-  const sharePriceCurrent = detail?.sharePrice ?? vault.sharePrice ?? (seriesByMetric.price.length ? seriesByMetric.price[seriesByMetric.price.length - 1].v : null);
 
   // Chart SVG coordinate system — flush to left card edge, tight right axis, space for hover tick ruler.
   const W = 820;
@@ -354,7 +352,7 @@ export default function VaultChartCard({
       : "Live on-chain";
 
   type MetricTabSpec = {
-    key: VaultChartMetric | "depositors";
+    key: VaultChartMetric;
     label: string;
     value: React.ReactNode;
     delta: React.ReactNode;
@@ -430,29 +428,6 @@ export default function VaultChartCard({
       hasSeries: seriesByMetric.tvl.length >= 2,
     },
     {
-      key: "price",
-      label: "Share Price",
-      value: hoveredPrimary && active === "price"
-        ? fmtMetricVal("price", hoveredPrimary.v)
-        : hoveredPinned && pinned === "price"
-          ? fmtMetricVal("price", hoveredPinned.v)
-          : (
-            <Shimmer on={detailLoading && sharePriceCurrent == null} width="4.5rem" height="1.35rem">
-              {sharePriceCurrent != null ? sharePriceCurrent.toFixed(5) : "—"}
-            </Shimmer>
-          ),
-      delta: (
-        <DeltaRow
-          value={detail?.rewardsPaidSeparately ? null : sharePriceDeltaPct}
-          suffix="%"
-          decimals={2}
-          note={detail?.rewardsPaidSeparately ? "Flat share" : undefined}
-        />
-      ),
-      chartable: true,
-      hasSeries: seriesByMetric.price.length >= 2,
-    },
-    {
       key: "flow",
       label: "1D Flow",
       value: hoveredPrimary && active === "flow"
@@ -473,29 +448,13 @@ export default function VaultChartCard({
       chartable: true,
       hasSeries: seriesByMetric.flow.length >= 2,
     },
-    {
-      key: "depositors",
-      label: "Depositors",
-      value: (
-        <Shimmer on={detailLoading && detail?.depositors == null} width="2.75rem" height="1.35rem">
-          {detail?.depositors != null ? detail.depositors.toLocaleString() : "—"}
-        </Shimmer>
-      ),
-      delta: (
-        <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.44)", lineHeight: 1.3 }}>
-          {vault.withdrawalDays ? `${vault.withdrawalDays}d queue` : "Instant"}
-        </Typography>
-      ),
-      chartable: false,
-      hasSeries: false,
-    },
   ];
 
   const activeIdx = tabs.findIndex((t) => t.key === active);
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column" }}>
-      {/* Exact Portals metric tabs row with centered vertical hairline dividers & hover/active pin buttons */}
+      {/* Metric tabs row with vertical hairline dividers & hover/active pin buttons */}
       <Box
         role="tablist"
         aria-label="Vault metrics"
@@ -503,8 +462,7 @@ export default function VaultChartCard({
           display: "grid",
           gridTemplateColumns: {
             xs: "repeat(2, minmax(0, 1fr))",
-            sm: "repeat(3, minmax(0, 1fr))",
-            md: "repeat(6, minmax(0, 1fr))",
+            md: "repeat(4, minmax(0, 1fr))",
           },
           px: "16px",
           pt: "14px",

@@ -191,7 +191,10 @@ export default function VaultDetail() {
   const detailLoading = detailResp.loading && !detail;
 
   // Fetch real historical snapshots (APY, TVL, PPS) for protocols backed by vault_snapshots
-  const snapProtocol = vault && (vault.protocol === "defindex" || vault.protocol === "upshift") ? vault.protocol : null;
+  const snapProtocol =
+    vault && (vault.protocol === "defindex" || vault.protocol === "upshift" || vault.protocol === "sentora")
+      ? vault.protocol
+      : null;
   const snapResp = useShared<SnapshotsResp | null>(
     snapProtocol ? `vaultsnaps:${snapProtocol}:${address}:90` : null,
     () => apiJson(`/api/vaults/snapshots?protocol=${snapProtocol}&address=${address}&days=90`, undefined, 30_000),
