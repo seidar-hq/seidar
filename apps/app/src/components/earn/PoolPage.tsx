@@ -393,108 +393,130 @@ export default function PoolPage() {
       <Layout>
         {/* LEFT MAIN COLUMN — matches VaultDetail open hero + 24px Portals cards */}
         <Box sx={{ display: "flex", flexDirection: "column", gap: "8px", minWidth: 0 }}>
-          {/* OPEN POOL HERO HEADER */}
-          <Box sx={{ px: "6px", pt: "4px", pb: "12px", display: "flex", flexDirection: "column", gap: "12px" }}>
-            <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px" }}>
-              <Box sx={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
-                <PairLogos legs={legs} size="64px" />
-                {meta.logo && (
-                  <Box
-                    sx={{
-                      position: "absolute",
-                      right: "-5px",
-                      bottom: "-3px",
-                      width: "22px",
-                      height: "22px",
-                      borderRadius: "16.6667%",
-                      border: "1px solid rgba(255, 255, 255, 0.10)",
-                      backgroundColor: meta.logo.endsWith(".svg") || meta.logo.includes("curve") ? "#141414" : "transparent",
-                      p: meta.logo.endsWith(".svg") || meta.logo.includes("curve") ? "2.5px" : 0,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      overflow: "hidden",
-                    }}
-                  >
-                    <Box
-                      component="img"
-                      src={meta.logo}
-                      alt={meta.name}
-                      sx={{
-                        width: "100%",
-                        height: "100%",
-                        objectFit: meta.logo.endsWith(".svg") || meta.logo.includes("curve") ? "contain" : "cover",
-                        display: "block",
-                      }}
-                    />
-                  </Box>
-                )}
-              </Box>
-
-              <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                <ActionIconBtn label={copiedAddr ? "Copied contract" : "Copy pool contract"} onClick={() => copyText(pool.address, "addr")}>
-                  {copiedAddr ? <CheckRoundedIcon sx={{ fontSize: "15px", color: GREEN }} /> : <ContentCopyOutlinedIcon sx={{ fontSize: "14px" }} />}
-                </ActionIconBtn>
-                <ActionIconBtn
-                  label={copiedUrl ? "Copied URL" : "Copy page URL"}
-                  onClick={() => copyText(typeof window !== "undefined" ? window.location.href : "", "url")}
+          {/* OPEN POOL HERO HEADER — stacked on mobile, title/meta beside pair icons on desktop */}
+          <Box
+            sx={{
+              px: "6px",
+              pt: "4px",
+              pb: "12px",
+              display: "grid",
+              gridTemplateColumns: { xs: "auto minmax(0, 1fr)", sm: "auto minmax(0, 1fr) auto" },
+              gridTemplateAreas: {
+                xs: `"icon actions" "title title" "subrow subrow"`,
+                sm: `"icon title actions" "icon subrow subrow"`,
+              },
+              columnGap: { xs: "12px", sm: "16px" },
+              rowGap: { xs: "8px", sm: "6px" },
+              alignItems: "center",
+            }}
+          >
+            <Box
+              sx={{
+                gridArea: "icon",
+                position: "relative",
+                display: "inline-flex",
+                alignItems: "center",
+                alignSelf: { xs: "start", sm: "center" },
+              }}
+            >
+              <PairLogos legs={legs} size="64px" />
+              {meta.logo && (
+                <Box
+                  sx={{
+                    position: "absolute",
+                    right: "-5px",
+                    bottom: "-3px",
+                    width: "22px",
+                    height: "22px",
+                    borderRadius: "16.6667%",
+                    border: "1px solid rgba(255, 255, 255, 0.10)",
+                    backgroundColor: meta.logo.endsWith(".svg") || meta.logo.includes("curve") ? "#141414" : "transparent",
+                    p: meta.logo.endsWith(".svg") || meta.logo.includes("curve") ? "2.5px" : 0,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    overflow: "hidden",
+                  }}
                 >
-                  {copiedUrl ? <CheckRoundedIcon sx={{ fontSize: "15px", color: GREEN }} /> : <IosShareRoundedIcon sx={{ fontSize: "14px" }} />}
-                </ActionIconBtn>
-                <ActionIconBtn label="View contract on Stellar Expert" href={`https://stellar.expert/explorer/public/contract/${pool.address}`}>
-                  <OpenInNewRoundedIcon sx={{ fontSize: "14px" }} />
-                </ActionIconBtn>
-              </Box>
+                  <Box
+                    component="img"
+                    src={meta.logo}
+                    alt={meta.name}
+                    sx={{
+                      width: "100%",
+                      height: "100%",
+                      objectFit: meta.logo.endsWith(".svg") || meta.logo.includes("curve") ? "contain" : "cover",
+                      display: "block",
+                    }}
+                  />
+                </Box>
+              )}
             </Box>
 
-            <Box sx={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-              <Typography
-                component="h1"
-                sx={{
-                  fontSize: { xs: "24px", sm: "32px" },
-                  fontWeight: 500,
-                  letterSpacing: "-0.03em",
-                  lineHeight: { xs: "28px", sm: "36px" },
-                  color: "#FFFFFF",
-                }}
-              >
-                {legs.map((l) => l.code).join(" / ")}
-              </Typography>
+            <Typography
+              component="h1"
+              sx={{
+                gridArea: "title",
+                minWidth: 0,
+                mt: { xs: "4px", sm: 0 },
+                fontSize: { xs: "24px", sm: "32px" },
+                fontWeight: 500,
+                letterSpacing: "-0.03em",
+                lineHeight: { xs: "28px", sm: "36px" },
+                color: "#FFFFFF",
+              }}
+            >
+              {legs.map((l) => l.code).join(" / ")}
+            </Typography>
 
-              <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
-                <Box sx={{ display: "inline-flex", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
-                  <Typography
-                    sx={{
-                      fontSize: "15px",
-                      fontWeight: 500,
-                      lineHeight: "20px",
-                      letterSpacing: "0.011em",
-                      color: "rgba(255,255,255,0.6)",
-                    }}
-                  >
-                    {meta.name}
-                  </Typography>
-                  {pool.feeBps != null && (
-                    <Box
-                      sx={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "4px",
-                        height: "24px",
-                        px: "9px",
-                        borderRadius: "9999px",
-                        backgroundColor: "transparent",
-                        border: "1px solid rgba(255,255,255,0.10)",
-                        fontSize: "13px",
-                        fontWeight: 500,
-                        lineHeight: "18px",
-                        color: "rgba(255,255,255,0.72)",
-                        fontVariantNumeric: "tabular-nums",
-                      }}
-                    >
-                      {feeText(pool.feeBps)}
-                    </Box>
-                  )}
+            <Box
+              sx={{
+                gridArea: "actions",
+                justifySelf: "end",
+                alignSelf: { xs: "start", sm: "center" },
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+              }}
+            >
+              <ActionIconBtn label={copiedAddr ? "Copied contract" : "Copy pool contract"} onClick={() => copyText(pool.address, "addr")}>
+                {copiedAddr ? <CheckRoundedIcon sx={{ fontSize: "15px", color: GREEN }} /> : <ContentCopyOutlinedIcon sx={{ fontSize: "14px" }} />}
+              </ActionIconBtn>
+              <ActionIconBtn
+                label={copiedUrl ? "Copied URL" : "Copy page URL"}
+                onClick={() => copyText(typeof window !== "undefined" ? window.location.href : "", "url")}
+              >
+                {copiedUrl ? <CheckRoundedIcon sx={{ fontSize: "15px", color: GREEN }} /> : <IosShareRoundedIcon sx={{ fontSize: "14px" }} />}
+              </ActionIconBtn>
+              <ActionIconBtn label="View contract on Stellar Expert" href={`https://stellar.expert/explorer/public/contract/${pool.address}`}>
+                <OpenInNewRoundedIcon sx={{ fontSize: "14px" }} />
+              </ActionIconBtn>
+            </Box>
+
+            <Box
+              sx={{
+                gridArea: "subrow",
+                minWidth: 0,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: "10px",
+              }}
+            >
+              <Box sx={{ display: "inline-flex", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                <Typography
+                  sx={{
+                    fontSize: "15px",
+                    fontWeight: 500,
+                    lineHeight: "20px",
+                    letterSpacing: "0.011em",
+                    color: "rgba(255,255,255,0.6)",
+                  }}
+                >
+                  {meta.name}
+                </Typography>
+                {pool.feeBps != null && (
                   <Box
                     sx={{
                       display: "inline-flex",
@@ -503,48 +525,67 @@ export default function PoolPage() {
                       height: "24px",
                       px: "9px",
                       borderRadius: "9999px",
-                      border: "1px solid rgba(255,255,255,0.10)",
                       backgroundColor: "transparent",
+                      border: "1px solid rgba(255,255,255,0.10)",
                       fontSize: "13px",
                       fontWeight: 500,
-                      color: "rgba(255,255,255,0.6)",
+                      lineHeight: "18px",
+                      color: "rgba(255,255,255,0.72)",
+                      fontVariantNumeric: "tabular-nums",
                     }}
                   >
-                    <WaterDropOutlinedIcon sx={{ fontSize: "12px" }} />
-                    {poolTypeLabel(pool.poolType)}
+                    {feeText(pool.feeBps)}
                   </Box>
+                )}
+                <Box
+                  sx={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    height: "24px",
+                    px: "9px",
+                    borderRadius: "9999px",
+                    border: "1px solid rgba(255,255,255,0.10)",
+                    backgroundColor: "transparent",
+                    fontSize: "13px",
+                    fontWeight: 500,
+                    color: "rgba(255,255,255,0.6)",
+                  }}
+                >
+                  <WaterDropOutlinedIcon sx={{ fontSize: "12px" }} />
+                  {poolTypeLabel(pool.poolType)}
                 </Box>
+              </Box>
 
-                {/* Underlying token chips linking to Seidar token pages */}
-                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                  {legs.map((l) => (
-                    <Box
-                      key={l.contract}
-                      component={Link}
-                      href={assetHref({ code: l.code, issuer: l.issuer, contract: l.issuer ? null : l.contract })}
-                      sx={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "6px",
-                        height: "28px",
-                        pl: "6px",
-                        pr: "11px",
-                        borderRadius: "9999px",
-                        backgroundColor: "rgba(255,255,255,0.04)",
-                        border: "1px solid rgba(255,255,255,0.10)",
-                        textDecoration: "none",
-                        color: "#FFFFFF",
-                        fontSize: "13px",
-                        fontWeight: 500,
-                        transition: "background-color 140ms ease, border-color 140ms ease",
-                        "&:hover": { backgroundColor: "rgba(255,255,255,0.08)", borderColor: "rgba(255,255,255,0.18)" },
-                      }}
-                    >
-                      <TokenLogo code={l.code} issuer={l.issuer} contract={l.contract} size="16px" />
-                      {l.code}
-                    </Box>
-                  ))}
-                </Box>
+              {/* Underlying token chips linking to Seidar token pages */}
+              <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                {legs.map((l) => (
+                  <Box
+                    key={l.contract}
+                    component={Link}
+                    href={assetHref({ code: l.code, issuer: l.issuer, contract: l.issuer ? null : l.contract })}
+                    sx={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      height: "28px",
+                      pl: "6px",
+                      pr: "11px",
+                      borderRadius: "9999px",
+                      backgroundColor: "rgba(255,255,255,0.04)",
+                      border: "1px solid rgba(255,255,255,0.10)",
+                      textDecoration: "none",
+                      color: "#FFFFFF",
+                      fontSize: "13px",
+                      fontWeight: 500,
+                      transition: "background-color 140ms ease, border-color 140ms ease",
+                      "&:hover": { backgroundColor: "rgba(255,255,255,0.08)", borderColor: "rgba(255,255,255,0.18)" },
+                    }}
+                  >
+                    <TokenLogo code={l.code} issuer={l.issuer} contract={l.contract} size="16px" />
+                    {l.code}
+                  </Box>
+                ))}
               </Box>
             </Box>
           </Box>

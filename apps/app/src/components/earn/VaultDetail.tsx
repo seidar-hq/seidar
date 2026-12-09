@@ -403,112 +403,166 @@ export default function VaultDetail() {
       <Layout>
         {/* LEFT MAIN COLUMN — open hero header directly above 24px Portals cards */}
         <Box sx={{ display: "flex", flexDirection: "column", gap: "8px", minWidth: 0 }}>
-          {/* OPEN TOKEN HERO HEADER (no card background/border behind logo and name) */}
+          {/* OPEN TOKEN HERO HEADER — stacked on mobile, title/meta beside 64px icon on desktop */}
           <Box
             sx={{
               px: "6px",
               pt: "4px",
               pb: "12px",
-              display: "flex",
-              flexDirection: "column",
-              gap: "12px",
+              display: "grid",
+              gridTemplateColumns: { xs: "auto minmax(0, 1fr)", sm: "auto minmax(0, 1fr) auto" },
+              gridTemplateAreas: {
+                xs: `"icon actions" "title title" "subrow subrow"`,
+                sm: `"icon title actions" "icon subrow subrow"`,
+              },
+              columnGap: { xs: "12px", sm: "16px" },
+              rowGap: { xs: "8px", sm: "6px" },
+              alignItems: "center",
             }}
           >
-            <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px" }}>
-              {/* 64px Token Icon + flush Portals-spec 22px rounded-square protocol badge */}
-              <Box sx={{ position: "relative", width: "64px", height: "64px", flexShrink: 0 }}>
-                <TokenLogo code={vault.assetCode} issuer={issuer} contract={vault.asset} size="64px" />
-                {meta.logo && (
+            {/* 64px Token Icon + flush 22px rounded-square protocol badge */}
+            <Box
+              sx={{
+                gridArea: "icon",
+                position: "relative",
+                width: "64px",
+                height: "64px",
+                flexShrink: 0,
+                alignSelf: { xs: "start", sm: "center" },
+              }}
+            >
+              <TokenLogo code={vault.assetCode} issuer={issuer} contract={vault.asset} size="64px" />
+              {meta.logo && (
+                <Box
+                  sx={{
+                    position: "absolute",
+                    right: "-5px",
+                    bottom: "-3px",
+                    width: "22px",
+                    height: "22px",
+                    borderRadius: "16.6667%",
+                    border: "1px solid rgba(255, 255, 255, 0.10)",
+                    backgroundColor: meta.logo.endsWith(".svg") ? "#141414" : "transparent",
+                    p: meta.logo.endsWith(".svg") ? "2.5px" : 0,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    overflow: "hidden",
+                  }}
+                >
                   <Box
+                    component="img"
+                    src={meta.logo}
+                    alt={meta.name}
                     sx={{
-                      position: "absolute",
-                      right: "-5px",
-                      bottom: "-3px",
-                      width: "22px",
-                      height: "22px",
-                      borderRadius: "16.6667%",
-                      border: "1px solid rgba(255, 255, 255, 0.10)",
-                      backgroundColor: meta.logo.endsWith(".svg") ? "#141414" : "transparent",
-                      p: meta.logo.endsWith(".svg") ? "2.5px" : 0,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      overflow: "hidden",
+                      width: "100%",
+                      height: "100%",
+                      objectFit: meta.logo.endsWith(".svg") ? "contain" : "cover",
+                      display: "block",
                     }}
-                  >
-                    <Box
-                      component="img"
-                      src={meta.logo}
-                      alt={meta.name}
-                      sx={{
-                        width: "100%",
-                        height: "100%",
-                        objectFit: meta.logo.endsWith(".svg") ? "contain" : "cover",
-                        display: "block",
-                      }}
-                    />
-                  </Box>
-                )}
-              </Box>
-
-              {/* Utility icons (all live actions) */}
-              <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                <ActionIconBtn
-                  label={copiedAddr ? "Copied contract" : "Copy vault contract"}
-                  onClick={() => copyText(vault.address, "addr")}
-                >
-                  {copiedAddr ? <CheckRoundedIcon sx={{ fontSize: "15px", color: GREEN }} /> : <ContentCopyOutlinedIcon sx={{ fontSize: "14px" }} />}
-                </ActionIconBtn>
-                <ActionIconBtn
-                  label={copiedUrl ? "Copied URL" : "Copy page URL"}
-                  onClick={() => copyText(typeof window !== "undefined" ? window.location.href : "", "url")}
-                >
-                  {copiedUrl ? <CheckRoundedIcon sx={{ fontSize: "15px", color: GREEN }} /> : <IosShareRoundedIcon sx={{ fontSize: "14px" }} />}
-                </ActionIconBtn>
-                <ActionIconBtn
-                  label="View contract on Stellar Expert"
-                  href={`https://stellar.expert/explorer/public/contract/${vault.address}`}
-                >
-                  <OpenInNewRoundedIcon sx={{ fontSize: "14px" }} />
-                </ActionIconBtn>
-              </Box>
+                  />
+                </Box>
+              )}
             </Box>
 
-            {/* Title (exact 32px / 500 weight / -0.03em) + Ticker & Pills */}
-            <Box sx={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-              <Typography
-                component="h1"
-                sx={{
-                  fontSize: { xs: "24px", sm: "32px" },
-                  fontWeight: 500,
-                  letterSpacing: "-0.03em",
-                  lineHeight: { xs: "28px", sm: "36px" },
-                  color: "#FFFFFF",
-                }}
-              >
-                {vault.name}
-              </Typography>
+            {/* Title (exact 32px / 500 weight / -0.03em) */}
+            <Typography
+              component="h1"
+              sx={{
+                gridArea: "title",
+                minWidth: 0,
+                mt: { xs: "4px", sm: 0 },
+                fontSize: { xs: "24px", sm: "32px" },
+                fontWeight: 500,
+                letterSpacing: "-0.03em",
+                lineHeight: { xs: "28px", sm: "36px" },
+                color: "#FFFFFF",
+              }}
+            >
+              {vault.name}
+            </Typography>
 
-              <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
-                <Box sx={{ display: "inline-flex", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
-                  <Typography
-                    sx={{
-                      fontSize: "15px",
-                      fontWeight: 500,
-                      lineHeight: "20px",
-                      letterSpacing: "0.011em",
-                      color: "rgba(255,255,255,0.6)",
-                    }}
-                  >
-                    {detail?.symbol || vault.assetCode}
-                  </Typography>
+            {/* Utility icons (all live actions) */}
+            <Box
+              sx={{
+                gridArea: "actions",
+                justifySelf: "end",
+                alignSelf: { xs: "start", sm: "center" },
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+              }}
+            >
+              <ActionIconBtn
+                label={copiedAddr ? "Copied contract" : "Copy vault contract"}
+                onClick={() => copyText(vault.address, "addr")}
+              >
+                {copiedAddr ? <CheckRoundedIcon sx={{ fontSize: "15px", color: GREEN }} /> : <ContentCopyOutlinedIcon sx={{ fontSize: "14px" }} />}
+              </ActionIconBtn>
+              <ActionIconBtn
+                label={copiedUrl ? "Copied URL" : "Copy page URL"}
+                onClick={() => copyText(typeof window !== "undefined" ? window.location.href : "", "url")}
+              >
+                {copiedUrl ? <CheckRoundedIcon sx={{ fontSize: "15px", color: GREEN }} /> : <IosShareRoundedIcon sx={{ fontSize: "14px" }} />}
+              </ActionIconBtn>
+              <ActionIconBtn
+                label="View contract on Stellar Expert"
+                href={`https://stellar.expert/explorer/public/contract/${vault.address}`}
+              >
+                <OpenInNewRoundedIcon sx={{ fontSize: "14px" }} />
+              </ActionIconBtn>
+            </Box>
+
+            {/* Ticker & Pills (left) + Underlying Token Pill (right end) */}
+            <Box
+              sx={{
+                gridArea: "subrow",
+                minWidth: 0,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: "10px",
+              }}
+            >
+              <Box sx={{ display: "inline-flex", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                <Typography
+                  sx={{
+                    fontSize: "15px",
+                    fontWeight: 500,
+                    lineHeight: "20px",
+                    letterSpacing: "0.011em",
+                    color: "rgba(255,255,255,0.6)",
+                  }}
+                >
+                  {detail?.symbol || vault.assetCode}
+                </Typography>
+                <Box
+                  sx={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    height: "24px",
+                    px: "8px",
+                    borderRadius: "9999px",
+                    backgroundColor: "transparent",
+                    border: "1px solid rgba(255,255,255,0.10)",
+                    fontSize: "13px",
+                    fontWeight: 500,
+                    lineHeight: "18px",
+                    color: "rgba(255,255,255,0.6)",
+                  }}
+                >
+                  <PercentRoundedIcon sx={{ fontSize: "12px", color: "rgba(255,255,255,0.6)" }} />
+                  Yield
+                </Box>
+                {vault.curator && (
                   <Box
                     sx={{
                       display: "inline-flex",
                       alignItems: "center",
-                      gap: "4px",
                       height: "24px",
-                      px: "8px",
+                      px: "9px",
                       borderRadius: "9999px",
                       backgroundColor: "transparent",
                       border: "1px solid rgba(255,255,255,0.10)",
@@ -518,74 +572,54 @@ export default function VaultDetail() {
                       color: "rgba(255,255,255,0.6)",
                     }}
                   >
-                    <PercentRoundedIcon sx={{ fontSize: "12px", color: "rgba(255,255,255,0.6)" }} />
-                    Yield
+                    Curated by {vault.curator}
                   </Box>
-                  {vault.curator && (
-                    <Box
-                      sx={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        height: "24px",
-                        px: "9px",
-                        borderRadius: "9999px",
-                        backgroundColor: "transparent",
-                        border: "1px solid rgba(255,255,255,0.10)",
-                        fontSize: "13px",
-                        fontWeight: 500,
-                        lineHeight: "18px",
-                        color: "rgba(255,255,255,0.6)",
-                      }}
-                    >
-                      Curated by {vault.curator}
-                    </Box>
-                  )}
-                  {vault.paused && (
-                    <Box
-                      sx={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        height: "24px",
-                        px: "9px",
-                        borderRadius: "9999px",
-                        backgroundColor: "rgba(212, 134, 85, 0.14)",
-                        border: "1px solid rgba(212, 134, 85, 0.32)",
-                        fontSize: "13px",
-                        fontWeight: 500,
-                        color: ORANGE,
-                      }}
-                    >
-                      Paused
-                    </Box>
-                  )}
-                </Box>
+                )}
+                {vault.paused && (
+                  <Box
+                    sx={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      height: "24px",
+                      px: "9px",
+                      borderRadius: "9999px",
+                      backgroundColor: "rgba(212, 134, 85, 0.14)",
+                      border: "1px solid rgba(212, 134, 85, 0.32)",
+                      fontSize: "13px",
+                      fontWeight: 500,
+                      color: ORANGE,
+                    }}
+                  >
+                    Paused
+                  </Box>
+                )}
+              </Box>
 
-                {/* Underlying asset chip linking to Seidar token page */}
-                <Box
-                  component={Link}
-                  href={tokenPageHref}
-                  sx={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    height: "28px",
-                    pl: "6px",
-                    pr: "11px",
-                    borderRadius: "9999px",
-                    backgroundColor: "rgba(255,255,255,0.04)",
-                    border: "1px solid rgba(255,255,255,0.10)",
-                    textDecoration: "none",
-                    color: "#FFFFFF",
-                    fontSize: "13px",
-                    fontWeight: 500,
-                    lineHeight: "18px",
-                    transition: "background-color 140ms ease, border-color 140ms ease",
-                    "&:hover": { backgroundColor: "rgba(255,255,255,0.08)", borderColor: "rgba(255,255,255,0.18)" },
-                  }}
-                >
-                  <TokenLogo code={vault.assetCode} issuer={issuer} contract={vault.asset} size="16px" />
-                  {vault.assetCode}
-                </Box>
+              {/* Underlying asset chip linking to Seidar token page */}
+              <Box
+                component={Link}
+                href={tokenPageHref}
+                sx={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  height: "28px",
+                  pl: "6px",
+                  pr: "11px",
+                  borderRadius: "9999px",
+                  backgroundColor: "rgba(255,255,255,0.04)",
+                  border: "1px solid rgba(255,255,255,0.10)",
+                  textDecoration: "none",
+                  color: "#FFFFFF",
+                  fontSize: "13px",
+                  fontWeight: 500,
+                  lineHeight: "18px",
+                  transition: "background-color 140ms ease, border-color 140ms ease",
+                  "&:hover": { backgroundColor: "rgba(255,255,255,0.08)", borderColor: "rgba(255,255,255,0.18)" },
+                }}
+              >
+                <TokenLogo code={vault.assetCode} issuer={issuer} contract={vault.asset} size="16px" />
+                {vault.assetCode}
               </Box>
             </Box>
           </Box>
