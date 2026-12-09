@@ -21,12 +21,11 @@ export async function poolHistory(protocol: string, pool: string) {
       const { getDexPools, isDexProtocol } = await import("./dex.js");
       if (!isDexProtocol(protocol) || protocol === "aqua") return { status: 200, body: { ok: true, points: [], source: null } };
       const venue = protocol;
-      const out = await withCache(`dexhist:${venue}:${pool}`, 5 * 60_000, async () => {
+      const dexAct = await import("./dex-activity.js");
+      const build = async (): Promise<{ points: HistoryPoint[] }> => {
         const [{ rows }, dailyVols, marketResp] = await Promise.all([
           getDexPools(venue).catch(() => ({ rows: [] })),
-          import("./dex-activity.js")
-            .then((m) => m.poolDailyVolume(venue, pool))
-            .catch(() => [] as { t: number; volumeUsd: number }[]),
+          dexAct.poolDailyVolume(venue, pool).catch(() => [] as { t: number; volumeUsd: number }[]),
           import("./market.js")
             .then((m) => m.getMarketAssets())
             .catch(() => null),
@@ -74,7 +73,14 @@ export async function poolHistory(protocol: string, pool: string) {
           points.push({ t: dayTs, tvlUsd: dayTvl, volumeUsd: vol });
         }
         return { points };
-      });
+      };
+      // Don't cache all-zero volume history while the venue's startup swap scan is still in flight.
+      const actStatus = await dexAct.venueActivity(venue).catch(() => ({ ready: false, byPool: new Map() }));
+      if (!actStatus.ready) {
+        const res = await build();
+        return { status: 200, body: { ok: true, points: res.points, source: "onchain" } };
+      }
+      const out = await withCache(`dexhist:${venue}:${pool}`, 5 * 60_000, build);
       return {
         status: 200,
         body: { ok: true, points: (out.value as { points: HistoryPoint[] })?.points ?? [], source: "onchain" },

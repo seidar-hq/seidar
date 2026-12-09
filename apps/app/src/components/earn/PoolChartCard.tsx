@@ -55,14 +55,14 @@ function fmtMetricVal(metric: PoolChartMetric, v: number, quoteCode?: string): s
   if (!Number.isFinite(v)) return "—";
   if (metric === "deposited") return formatUsd(v);
   if (metric === "price") return quoteCode ? `${fmtPx(v)} ${quoteCode}` : fmtPx(v);
-  if (metric === "apy") return `${v.toFixed(2)}%`;
+  if (metric === "apy") return v > 0 && v < 0.1 ? `${v.toFixed(3)}%` : `${v.toFixed(2)}%`;
   return compactUsd(v);
 }
 
 function fmtAxisTick(metric: PoolChartMetric, v: number): string {
   if (!Number.isFinite(v)) return "";
   if (metric === "deposited" || metric === "tvl" || metric === "volume") return compactUsd(v);
-  if (metric === "apy") return `${v.toFixed(1)}%`;
+  if (metric === "apy") return v > 0 && v < 0.5 ? `${v.toFixed(3)}%` : `${v.toFixed(1)}%`;
   if (v >= 100) return v.toFixed(1);
   if (v >= 1) return v.toFixed(3);
   return v.toPrecision(3);
