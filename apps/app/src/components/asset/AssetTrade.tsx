@@ -1527,23 +1527,7 @@ export default function AssetTrade({
           {!showPriceRange ? (
             <ButtonBase
               onClick={() => setShowPriceRange(true)}
-              sx={{
-                alignSelf: "flex-start",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "0.3125rem",
-                px: "0.75rem",
-                py: "0.375rem",
-                borderRadius: "999rem",
-                backgroundColor: "overlay.white08",
-                border: "0.0625rem solid",
-                borderColor: "overlay.white08",
-                fontSize: "0.8125rem",
-                fontWeight: 600,
-                color: "common.black",
-                transition: "background-color 0.15s",
-                "&:hover": { backgroundColor: "overlay.white16" },
-              }}
+              sx={{ alignSelf: "flex-start", display: "inline-flex", alignItems: "center", gap: "0.25rem", px: "0.25rem", fontSize: "0.8125rem", fontWeight: 600, color: "common.black" }}
             >
               <AddRoundedIcon sx={{ fontSize: "1rem" }} />
               Add price range

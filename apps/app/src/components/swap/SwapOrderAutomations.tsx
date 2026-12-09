@@ -2021,20 +2021,14 @@ export default function SwapOrderAutomations({
                   display: "inline-flex",
                   alignItems: "center",
                   gap: "0.375rem",
-                  px: "0.875rem",
-                  py: "0.4375rem",
-                  borderRadius: "999rem",
-                  backgroundColor: "overlay.white08",
-                  border: "0.0625rem solid",
-                  borderColor: "overlay.white08",
+                  py: "0.25rem",
                   fontSize: "0.875rem",
                   fontWeight: 600,
                   color: "common.black",
-                  transition: "background-color 0.15s",
-                  "&:hover": { backgroundColor: "overlay.white16" },
+                  "&:hover": { opacity: 0.85 },
                 }}
               >
-                <AddRoundedIcon sx={{ fontSize: "1.0625rem" }} />
+                <AddRoundedIcon sx={{ fontSize: "1.125rem" }} />
                 Add price range
               </ButtonBase>
             </Box>
