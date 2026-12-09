@@ -53,7 +53,9 @@ const DisconnectRow = styled(ButtonBase)({
   width: "100%",
   padding: "0.25rem",
   borderRadius: "999rem",
-  "&:hover": { backgroundColor: MODAL.inset },
+  backgroundColor: MODAL.inset,
+  transition: "background-color 0.15s",
+  "&:hover": { backgroundColor: MODAL.insetHover },
 });
 
 export default function HeaderWallet() {
