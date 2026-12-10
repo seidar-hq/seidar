@@ -63,10 +63,10 @@ const SpaceRow = styled(Box)({
 const TokenPill = styled(ButtonBase)(({ theme }) => ({
   display: "inline-flex",
   alignItems: "center",
-  gap: "0.5rem",
+  gap: "0.45rem",
   flexShrink: 0,
-  height: "2.5rem",
-  padding: "0.25rem 0.625rem 0.25rem 0.25rem",
+  height: "2.4375rem",
+  padding: "0.21875rem 0.625rem 0.21875rem 0.25rem",
   borderRadius: "6.25rem",
   backgroundColor: theme.palette.overlay.white08,
   border: `0.0625rem solid ${theme.palette.grey[300]}`,
@@ -727,16 +727,16 @@ export default function VaultActionPanel({
 
               {tab === "deposit" ? (
                 <TokenPill onClick={() => setPickerOpen(true)} aria-label={`Select token (${payToken.code})`}>
-                  <TokenLogo code={payToken.code} issuer={payToken.issuer} contract={payToken.contract} size="2.25rem" />
-                  <Typography variant="subtitle1" color="common.black">
+                  <TokenLogo code={payToken.code} issuer={payToken.issuer} contract={payToken.contract} size="2rem" />
+                  <Typography sx={{ fontSize: "0.96875rem", fontWeight: 600, color: "common.black" }}>
                     {payToken.code}
                   </Typography>
-                  <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1rem", color: "grey.200" }} />
+                  <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.0625rem", color: "grey.200" }} />
                 </TokenPill>
               ) : (
                 <TokenPill disabled sx={{ pr: "0.75rem" }}>
-                  <Box sx={{ position: "relative", width: "2.25rem", height: "2.25rem", flexShrink: 0 }}>
-                    <TokenLogo code={vault.assetCode} issuer={issuer} contract={vault.asset} size="2.25rem" />
+                  <Box sx={{ position: "relative", width: "2rem", height: "2rem", flexShrink: 0 }}>
+                    <TokenLogo code={vault.assetCode} issuer={issuer} contract={vault.asset} size="2rem" />
                     {meta.logo && (
                       <Box
                         component="img"
@@ -746,8 +746,8 @@ export default function VaultActionPanel({
                           position: "absolute",
                           right: "-2px",
                           bottom: "-2px",
-                          width: "14px",
-                          height: "14px",
+                          width: "13px",
+                          height: "13px",
                           borderRadius: "3px",
                           objectFit: "contain",
                           backgroundColor: "#0F0F0F",
@@ -755,7 +755,7 @@ export default function VaultActionPanel({
                       />
                     )}
                   </Box>
-                  <Typography variant="subtitle1" color="common.black" sx={{ maxWidth: "8.5rem" }} noWrap>
+                  <Typography sx={{ fontSize: "0.96875rem", fontWeight: 600, color: "common.black", maxWidth: "8.5rem" }} noWrap>
                     {vaultDisplayLabel}
                   </Typography>
                 </TokenPill>
@@ -825,8 +825,8 @@ export default function VaultActionPanel({
 
               {tab === "deposit" ? (
                 <TokenPill disabled sx={{ pr: "0.75rem" }}>
-                  <Box sx={{ position: "relative", width: "2.25rem", height: "2.25rem", flexShrink: 0 }}>
-                    <TokenLogo code={vault.assetCode} issuer={issuer} contract={vault.asset} size="2.25rem" />
+                  <Box sx={{ position: "relative", width: "2rem", height: "2rem", flexShrink: 0 }}>
+                    <TokenLogo code={vault.assetCode} issuer={issuer} contract={vault.asset} size="2rem" />
                     {meta.logo && (
                       <Box
                         component="img"
@@ -836,8 +836,8 @@ export default function VaultActionPanel({
                           position: "absolute",
                           right: "-2px",
                           bottom: "-2px",
-                          width: "14px",
-                          height: "14px",
+                          width: "13px",
+                          height: "13px",
                           borderRadius: "3px",
                           objectFit: "contain",
                           backgroundColor: "#0F0F0F",
@@ -845,17 +845,17 @@ export default function VaultActionPanel({
                       />
                     )}
                   </Box>
-                  <Typography variant="subtitle1" color="common.black" sx={{ maxWidth: "8.5rem" }} noWrap>
+                  <Typography sx={{ fontSize: "0.96875rem", fontWeight: 600, color: "common.black", maxWidth: "8.5rem" }} noWrap>
                     {vaultDisplayLabel}
                   </Typography>
                 </TokenPill>
               ) : (
                 <TokenPill onClick={() => setPickerOpen(true)} aria-label={`Select receive token (${receiveToken.code})`}>
-                  <TokenLogo code={receiveToken.code} issuer={receiveToken.issuer} contract={receiveToken.contract} size="2.25rem" />
-                  <Typography variant="subtitle1" color="common.black">
+                  <TokenLogo code={receiveToken.code} issuer={receiveToken.issuer} contract={receiveToken.contract} size="2rem" />
+                  <Typography sx={{ fontSize: "0.96875rem", fontWeight: 600, color: "common.black" }}>
                     {receiveToken.code}
                   </Typography>
-                  <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1rem", color: "grey.200" }} />
+                  <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.0625rem", color: "grey.200" }} />
                 </TokenPill>
               )}
             </SpaceRow>

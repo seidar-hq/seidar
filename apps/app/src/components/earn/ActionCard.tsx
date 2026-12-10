@@ -133,12 +133,12 @@ export function AmountBox({
           sx={{
             display: "inline-flex",
             alignItems: "center",
-            gap: "0.5rem",
+            gap: "0.45rem",
             flexShrink: 0,
             pl: "0.25rem",
             pr: onTokenClick ? "0.625rem" : "0.75rem",
-            py: "0.25rem",
-            height: "2.5rem",
+            py: "0.21875rem",
+            height: "2.4375rem",
             borderRadius: "6.25rem",
             backgroundColor: "overlay.white08",
             border: (t) => `0.0625rem solid ${t.palette.grey[300]}`,
@@ -153,14 +153,14 @@ export function AmountBox({
             code={token.code}
             issuer={token.issuer}
             contract={token.contract}
-            size="2.25rem"
+            size="2rem"
           />
-          <Typography variant="subtitle1" color="common.black">
+          <Typography sx={{ fontSize: "0.96875rem", fontWeight: 600, color: "common.black" }}>
             {token.code}
           </Typography>
           {onTokenClick && (
             <KeyboardArrowDownRoundedIcon
-              sx={{ fontSize: "1rem", color: "grey.200" }}
+              sx={{ fontSize: "1.0625rem", color: "grey.200" }}
             />
           )}
         </ButtonBase>

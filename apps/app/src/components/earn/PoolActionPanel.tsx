@@ -67,10 +67,10 @@ const SpaceRow = styled(Box)({
 const TokenPill = styled(Box)(({ theme }) => ({
   display: "inline-flex",
   alignItems: "center",
-  gap: "0.5rem",
+  gap: "0.45rem",
   flexShrink: 0,
-  height: "2.5rem",
-  padding: "0.25rem 0.75rem 0.25rem 0.25rem",
+  height: "2.4375rem",
+  padding: "0.21875rem 0.75rem 0.21875rem 0.25rem",
   borderRadius: "6.25rem",
   backgroundColor: theme.palette.overlay.white08,
   border: `0.0625rem solid ${theme.palette.grey[300]}`,
@@ -211,8 +211,8 @@ function TokenAmountRow({
         </Box>
 
         <TokenPill>
-          <TokenLogo code={leg.code} issuer={leg.issuer} contract={leg.contract} size="2.25rem" />
-          <Typography variant="subtitle1" color="common.black">
+          <TokenLogo code={leg.code} issuer={leg.issuer} contract={leg.contract} size="2rem" />
+          <Typography sx={{ fontSize: "0.96875rem", fontWeight: 600, color: "common.black" }}>
             {leg.code}
           </Typography>
         </TokenPill>
