@@ -5,20 +5,21 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
 import CircularProgress from "@mui/material/CircularProgress";
-import IconButton from "@mui/material/IconButton";
 import InputBase from "@mui/material/InputBase";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import Slider from "@mui/material/Slider";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
-import { useTheme } from "@mui/material/styles";
+import { styled, useTheme } from "@mui/material/styles";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
+import KeyboardArrowDown from "@mui/icons-material/KeyboardArrowDown";
 import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
-import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
 import { glassMenuPaperSx } from "@/components/wallet/WalletParts";
 import { DetailRows, type DetailRow } from "@/components/earn/ActionCard";
 import { pushNote } from "@/components/layout/NotificationButton";
+import Shimmer from "@/components/common/Shimmer";
+import Tabs, { GHOST_VARIANT, UNDERLINE_VARIANT } from "@/components/common/Tabs";
 import TokenLogo from "@/components/common/TokenLogo";
 import TokenSelectDialog, { type SwapToken } from "@/components/swap/TokenSelectDialog";
 import { fromBase, useSwapQuote, useTrustline } from "@/components/swap/useSwapQuote";
@@ -46,7 +47,7 @@ export const cardSx = {
   p: "1.25rem",
   borderRadius: "1.5rem",
   backgroundColor: "surfaceBg.section",
-  border: (t: { palette: { overlay: { white08: string } } }) => `0.0625rem solid ${t.palette.overlay.white08}`,
+  border: (t: { palette: { border: { main1000: string } } }) => `1px solid ${t.palette.border.main1000}`,
 } as const;
 
 /** Zenex build + sign + submit, with the TxDialog state; refreshes the account afterwards. */
@@ -77,54 +78,83 @@ export function useUsdcBalance() {
   return activeWallet ? (byAddress[activeWallet.address]?.tokens.find((t) => t.code === "USDC" && t.issuer === USDC_ISSUER)?.amount ?? 0) : 0;
 }
 
+// ---------- Swap-matched Amount panel primitives ----------
+
+const SellPanel = styled(Box)(({ theme }) => {
+  const dark = theme.palette.mode === "dark";
+  return {
+    display: "flex",
+    flexDirection: "column",
+    gap: "0.625rem",
+    width: "100%",
+    padding: "1rem",
+    borderRadius: "18px",
+    backgroundColor: dark ? theme.palette.surfaceBg.softInset : theme.palette.grey[400],
+    border: `0.0625rem solid ${dark ? theme.palette.surfaceBg.softInsetStrong : theme.palette.border.main600}`,
+  };
+});
+
+const SpaceRow = styled(Box)({ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", gap: "0.5rem" });
+
+const AmountInput = styled(InputBase)(({ theme }) => ({
+  flex: 1,
+  minWidth: 0,
+  fontSize: "1.75rem",
+  fontWeight: 500,
+  color: theme.palette.common.black,
+  "& input": { padding: 0 },
+  "& input::placeholder": { color: theme.palette.grey[200], opacity: 1 },
+}));
+
+const TokenPill = styled(ButtonBase)(({ theme }) => ({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "0.5rem",
+  flexShrink: 0,
+  height: "2.5rem",
+  padding: "0.25rem 0.625rem 0.25rem 0.25rem",
+  borderRadius: "6.25rem",
+  backgroundColor: theme.palette.overlay.white08,
+  border: `0.0625rem solid ${theme.palette.grey[300]}`,
+  "&:hover": { backgroundColor: theme.palette.overlay.white20 },
+}));
+
+const SmallPill = styled(ButtonBase)(({ theme }) => ({
+  padding: "0.25rem 0.5rem",
+  borderRadius: "999rem",
+  backgroundColor: theme.palette.overlay.white05,
+  color: theme.palette.grey[200],
+  fontSize: "0.75rem",
+  "&:hover": { color: theme.palette.common.black },
+}));
+
 function WalletGlyph() {
   return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: "block", flexShrink: 0 }}>
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: "block", flexShrink: 0 }}>
       <path d="M18 4.5H5.5a2 2 0 0 0 0 4h13a2.5 2.5 0 0 1 2.5 2.5v6.5a2.5 2.5 0 0 1-2.5 2.5H6a2.5 2.5 0 0 1-2.5-2.5V6.5" />
       <circle cx="16.75" cy="14" r="1.4" fill="currentColor" stroke="none" />
     </svg>
   );
 }
 
-const SideButton = ({ active, long, onClick }: { active: boolean; long: boolean; onClick: () => void }) => (
-  <ButtonBase
-    onClick={onClick}
-    sx={{
-      flex: 1,
-      height: "2.625rem",
-      borderRadius: "0.625rem",
-      fontSize: "0.9375rem",
-      fontWeight: 600,
-      transition: "background-color 140ms ease, color 140ms ease",
-      color: active ? (long ? LONG_ACCENT : SHORT_ACCENT) : "grey.200",
-      backgroundColor: active ? (long ? "rgba(0, 196, 107, 0.16)" : "rgba(229, 72, 77, 0.16)") : "transparent",
-      "&:hover": {
-        backgroundColor: active ? (long ? "rgba(0, 196, 107, 0.2)" : "rgba(229, 72, 77, 0.2)") : "overlay.white04",
-      },
-    }}
-  >
-    {long ? "Long/Buy" : "Short/Sell"}
-  </ButtonBase>
-);
-
 const boxSx = {
-  borderRadius: "1rem",
+  borderRadius: "18px",
   backgroundColor: "surfaceBg.softInset",
-  border: (t: { palette: { overlay: { white08: string } } }) => `0.0625rem solid ${t.palette.overlay.white08}`,
+  border: (t: { palette: { surfaceBg: { softInsetStrong: string } } }) => `0.0625rem solid ${t.palette.surfaceBg.softInsetStrong}`,
   p: "0.75rem 1rem",
   display: "flex",
   flexDirection: "column",
   gap: "0.375rem",
 } as const;
 
-function NumInput({ value, onChange, label, placeholder = "0.00", fontSize = "1.25rem" }: { value: string; onChange: (v: string) => void; label: string; placeholder?: string; fontSize?: string }) {
+function NumInput({ value, onChange, label, placeholder = "0.00" }: { value: string; onChange: (v: string) => void; label: string; placeholder?: string }) {
   return (
     <InputBase
       value={value}
       placeholder={placeholder}
       onChange={(e) => /^\d*\.?\d*$/.test(e.target.value) && onChange(e.target.value)}
       inputProps={{ inputMode: "decimal", "aria-label": label }}
-      sx={{ flex: 1, minWidth: 0, fontSize, fontWeight: 600, color: "common.black", "& input::placeholder": { color: "grey.200", opacity: 0.55 } }}
+      sx={{ flex: 1, minWidth: 0, fontSize: "1.25rem", fontWeight: 600, color: "common.black" }}
     />
   );
 }
@@ -141,7 +171,7 @@ function TpslInput({ value, onChange, label, unit, accent }: { value: string; on
         px: "0.875rem",
         borderRadius: "0.75rem",
         backgroundColor: "surfaceBg.softInset",
-        border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
+        border: (t) => `0.0625rem solid ${t.palette.surfaceBg.softInsetStrong}`,
         transition: "border-color 150ms",
         "&:focus-within": { borderColor: "primary.main" },
       }}
@@ -169,7 +199,7 @@ function Chip({ active, onClick, children, grow }: { active: boolean; onClick: (
         borderRadius: "999rem",
         fontSize: "0.75rem",
         color: active ? "sidebar.white" : "grey.200",
-        backgroundColor: active ? "sidebar.primary" : "surfaceBg.softInset",
+        backgroundColor: active ? "sidebar.primary" : "overlay.white04",
       }}
     >
       {children}
@@ -200,8 +230,8 @@ async function fetchLiveUsdcBalance(address: string): Promise<number | null> {
   }
 }
 
-/** Build evenly-spaced Jupiter-style dot marks from 1.1x up to `maxLev`. */
-function buildLevMarks(maxLev: number): { value: number; label: string }[] {
+/** Subtle dot marks along the leverage track (matches Jupiter's dot-rail slider). */
+function buildLevMarks(maxLev: number): { value: number }[] {
   const stops: number[] = [1.1];
   if (maxLev <= 10) {
     for (const v of [2, 5, 8, maxLev]) if (v > 1.1 && v <= maxLev && !stops.includes(v)) stops.push(v);
@@ -212,15 +242,15 @@ function buildLevMarks(maxLev: number): { value: number; label: string }[] {
     for (let i = 1; i <= 4; i++) stops.push(step * i);
     stops.push(maxLev);
   }
-  return stops.map((v) => ({ value: v, label: `${v}x` }));
+  return stops.map((value) => ({ value }));
 }
-
-const fmtLev = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
 
 export default function OrderEntry({ market, account }: { market: PerpsMarket | null; account: PerpsAccount | null }) {
   const { isConnected, openConnectModal, activeWallet } = useWallet();
   const me = activeWallet?.address ?? null;
-  const usdcBal = useUsdcBalance();
+  const { byAddress, refreshing: balRefreshing } = useBalances(me ? [me] : []);
+  const balBusy = !!me && ((byAddress[me]?.loading ?? true) || balRefreshing);
+  const usdcBal = me ? (byAddress[me]?.tokens.find((t) => t.code === "USDC" && t.issuer === USDC_ISSUER)?.amount ?? 0) : 0;
   const swapTokens = useSwapTokens(me);
 
   const [side, setSide] = useState<"long" | "short">("long");
@@ -229,7 +259,6 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
   const [payContract, setPayContract] = useState<string>(market?.market.collateral || USDC_CONTRACT);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [lev, setLev] = useState(5);
-  const [levInput, setLevInput] = useState("5");
   const [trigger, setTrigger] = useState("");
   const [slip, setSlip] = useState(50);
   /** Custom max slippage in percent; empty while a preset chip is chosen. */
@@ -244,7 +273,6 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
   const [slLoss, setSlLoss] = useState("");
   const [slSrc, setSlSrc] = useState<"price" | "usd">("price");
   const [expiryAnchor, setExpiryAnchor] = useState<HTMLElement | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [tx, setTx] = useState<{ open: boolean; title: string; steps: TxStep[]; error: string | null }>({ open: false, title: "", steps: [], error: null });
   const theme = useTheme();
@@ -294,12 +322,8 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
   const { quote, quoteError, quoting } = useSwapQuote(needsSwap ? payToken : null, needsSwap ? usdcToken : null, quoteInputBase, swapSlipPct);
   const { trust: usdcTrust } = useTrustline(me, needsSwap ? usdcToken : null);
 
-  // Keep leverage clamped if market config loads with a lower maxLeverage.
   useEffect(() => {
-    if (lev > maxLev) {
-      setLev(maxLev);
-      setLevInput(fmtLev(maxLev));
-    }
+    if (lev > maxLev) setLev(maxLev);
   }, [lev, maxLev]);
 
   const execFee = L?.execFee ?? 0;
@@ -312,6 +336,7 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
     : payToken.code === "XLM" && !payToken.issuer
       ? Math.max(0, Number((payBalance - 2).toFixed(7)))
       : payBalance;
+  const insufficient = isConnected && amountNum > 0 && (!needsSwap ? amountNum + execFee * orders > usdcBal + 1e-9 : amountNum > spendableMax + 1e-6);
 
   // Effective USDC margin posted to Zenex: direct USDC amount, or quoted swap output minus keeper fees.
   const quotedUsdcOut = needsSwap && quote ? fromBase(quote.amountOut, usdcToken.decimals) : 0;
@@ -324,25 +349,6 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
     : amountNum > 0
       ? amountNum
       : null;
-
-  const onLevSlider = (v: number) => {
-    const clamped = Math.min(maxLev, Math.max(1.1, Number(v.toFixed(1))));
-    setLev(clamped);
-    setLevInput(fmtLev(clamped));
-  };
-  const onLevText = (raw: string) => {
-    const clean = raw.replace(/[^0-9.]/g, "");
-    if ((clean.match(/\./g) ?? []).length > 1) return;
-    setLevInput(clean);
-    const n = Number(clean);
-    if (Number.isFinite(n) && n >= 1.1 && n <= maxLev) setLev(Number(n.toFixed(1)));
-  };
-  const onLevBlur = () => {
-    const n = Number(levInput);
-    const clamped = Number.isFinite(n) && n > 0 ? Math.min(maxLev, Math.max(1.1, Number(n.toFixed(1)))) : lev;
-    setLev(clamped);
-    setLevInput(fmtLev(clamped));
-  };
 
   const mm = L?.maintenanceMargin ?? 0;
   // Liquidation where equity meets maintenance (fees and accruals left out of the estimate).
@@ -414,13 +420,6 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
     liq,
   ]);
 
-  const handleRefresh = () => {
-    setRefreshing(true);
-    invalidateShared("zenex:market:v4");
-    if (me) invalidateShared(`zenex:acct:${me}`);
-    setTimeout(() => setRefreshing(false), 600);
-  };
-
   const resetForm = () => {
     setAmountStr("");
     setTpPrice("");
@@ -457,7 +456,7 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
         return;
       }
 
-      // 2. Any-token Swap -> Open Perp (2 sequential txs on Soroban; optional USDC trustline step first).
+      // 2. Any-token Swap -> Open Perp (2 sequential txs until seidar-zap contract is deployed on mainnet).
       if (!quote) return;
       const steps: TxStep[] = [];
       const emit = (err: string | null = null) => setTx((t) => ({ ...t, steps: steps.map((s) => ({ ...s })), error: err }));
@@ -609,94 +608,39 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
 
   const ctaLabel = !isConnected
     ? "Connect wallet"
-    : (blocker ?? `${needsSwap ? "Swap & " : ""}${type === "market" ? (isLong ? "Long" : "Short") : `Place ${type} ${side}`} ${baseCode}`);
+    : (blocker ?? `${needsSwap ? "Swap & " : ""}${type === "market" ? "Open" : `Place ${type}`} ${side}`);
 
   return (
     <Box sx={cardSx}>
-      {/* Long/Buy | Short/Sell segmented bar */}
-      <Box
-        sx={{
-          display: "flex",
-          gap: "0.25rem",
-          p: "0.25rem",
-          borderRadius: "0.875rem",
-          backgroundColor: "surfaceBg.softInset",
-          border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
-        }}
-      >
-        <SideButton long active={isLong} onClick={() => setSide("long")} />
-        <SideButton long={false} active={!isLong} onClick={() => setSide("short")} />
-      </Box>
+      {/* Long / Short Ghost Tabs (matches Token page Buy / Sell design, retaining Long=green / Short=red) */}
+      <Tabs
+        tabs={[
+          { id: "long", label: "Long", padding: "8px 12px" },
+          { id: "short", label: "Short", padding: "8px 12px" },
+        ]}
+        activeTab={side}
+        setActiveTab={(id) => setSide(id as "long" | "short")}
+        isPathProvided={false}
+        fullWidth={false}
+        variant={GHOST_VARIANT}
+        color={accent}
+      />
 
-      {/* Market | Limit | Stop underline tabs + refresh */}
-      <Box
-        sx={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          borderBottom: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
-          mt: "-0.125rem",
-        }}
-      >
-        <Box sx={{ display: "flex", alignItems: "center", gap: "1.25rem" }}>
-          {(
-            [
-              { id: "market", label: "Market" },
-              { id: "limit", label: "Limit" },
-              { id: "stop", label: "Stop" },
-            ] as const
-          ).map((t) => {
-            const active = type === t.id;
-            return (
-              <ButtonBase
-                key={t.id}
-                onClick={() => setType(t.id)}
-                sx={{
-                  position: "relative",
-                  pb: "0.625rem",
-                  pt: "0.125rem",
-                  fontSize: "0.9375rem",
-                  fontWeight: 600,
-                  color: active ? "common.black" : "grey.200",
-                  transition: "color 140ms ease",
-                  "&:hover": { color: "common.black" },
-                  "&::after": active
-                    ? {
-                        content: '""',
-                        position: "absolute",
-                        left: 0,
-                        right: 0,
-                        bottom: "-1px",
-                        height: "2px",
-                        borderRadius: "2px",
-                        backgroundColor: accent,
-                      }
-                    : undefined,
-                }}
-              >
-                {t.label}
-              </ButtonBase>
-            );
-          })}
-        </Box>
-        <IconButton
-          size="small"
-          onClick={handleRefresh}
-          aria-label="Refresh price"
-          sx={{
-            color: "grey.200",
-            mb: "0.375rem",
-            "&:hover": { color: "common.black", backgroundColor: "overlay.white04" },
-          }}
-        >
-          <RefreshRoundedIcon
-            sx={{
-              fontSize: "1.125rem",
-              transition: "transform 450ms ease",
-              transform: refreshing ? "rotate(360deg)" : "none",
-            }}
-          />
-        </IconButton>
+      {/* Market | Limit | Stop spread evenly across full width */}
+      <Box sx={{ mt: "-0.375rem" }}>
+        <Tabs
+          tabs={[
+            { id: "market", label: "Market", padding: "0 0.75rem" },
+            { id: "limit", label: "Limit", padding: "0 0.75rem" },
+            { id: "stop", label: "Stop", padding: "0 0.75rem" },
+          ]}
+          activeTab={type}
+          setActiveTab={(id) => setType(id as OrderType)}
+          isPathProvided={false}
+          fullWidth
+          variant={UNDERLINE_VARIANT}
+          color={accent}
+        />
       </Box>
 
       {/* Limit / Stop price + expiry */}
@@ -758,125 +702,124 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
         </Box>
       )}
 
-      {/* Single Jupiter-style Amount input + token picker (MAX only, no HALF) */}
-      <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
-          <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200" }}>Amount</Typography>
-          <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", color: "grey.200" }}>
+      {/* Amount panel — matches the Sell panel on SwapWidget (MAX only, no HALF) */}
+      <SellPanel>
+        <SpaceRow>
+          <Typography variant="subtitle1" color="grey.200">
+            Amount
+          </Typography>
+          <Box sx={{ display: "flex", alignItems: "center", gap: "0.4375rem" }}>
+            <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", height: "1.375rem", color: "grey.200" }}>
               <WalletGlyph />
-              <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
-                {formatAmount(payBalance, payBalance >= 1000 ? 2 : 4)} {payToken.code}
-              </Typography>
+              <Box
+                component="span"
+                sx={{
+                  fontSize: "0.875rem",
+                  fontWeight: 400,
+                  lineHeight: 1,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  color: insufficient ? "error.main" : "grey.200",
+                }}
+              >
+                <Shimmer on={balBusy} width="3rem" height="0.875rem">
+                  {formatAmount(payBalance, payBalance > 0 && payBalance < 1 ? 4 : 2)}
+                </Shimmer>
+              </Box>
             </Box>
-            <ButtonBase
-              disabled={!(spendableMax > 0)}
-              onClick={() => setAmountStr(trim(spendableMax, 4))}
-              sx={{
-                fontSize: "0.75rem",
-                fontWeight: 700,
-                letterSpacing: "0.02em",
-                color: spendableMax > 0 ? "common.black" : "grey.200",
-                opacity: spendableMax > 0 ? 1 : 0.45,
-                px: "0.25rem",
-                py: "0.125rem",
-                borderRadius: "0.375rem",
-                "&:hover": { color: accent },
-              }}
-            >
-              MAX
-            </ButtonBase>
+            {spendableMax > 0 && (
+              <SmallPill
+                onClick={() => setAmountStr(trim(spendableMax, 4))}
+                sx={{
+                  color: "primary.main",
+                  fontWeight: 600,
+                  fontSize: "0.75rem",
+                  lineHeight: 1,
+                  height: "1.375rem",
+                  px: "0.4375rem",
+                  py: 0,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                MAX
+              </SmallPill>
+            )}
           </Box>
-        </Box>
+        </SpaceRow>
 
-        <Box
-          sx={{
-            borderRadius: "1rem",
-            backgroundColor: "surfaceBg.softInset",
-            border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
-            px: "1rem",
-            py: "0.875rem",
-            display: "flex",
-            flexDirection: "column",
-            gap: "0.25rem",
-            transition: "border-color 150ms",
-            "&:focus-within": { borderColor: "overlay.white20" },
-          }}
-        >
-          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem" }}>
-            <NumInput value={amountStr} onChange={setAmountStr} label="Amount" fontSize="1.375rem" />
-            <ButtonBase
-              onClick={() => setPickerOpen(true)}
-              aria-label="Select payment token"
-              sx={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "0.45rem",
-                flexShrink: 0,
-                px: "0.5rem",
-                py: "0.3rem",
-                borderRadius: "0.625rem",
-                transition: "background-color 140ms ease",
-                "&:hover": { backgroundColor: "overlay.white08" },
-              }}
-            >
-              <TokenLogo code={payToken.code} issuer={payToken.issuer} size="1.5rem" />
-              <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black" }}>{payToken.code}</Typography>
-              <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.125rem", color: "grey.200", ml: "-0.125rem" }} />
-            </ButtonBase>
-          </Box>
-
-          {amountNum > 0 && (
-            <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", minHeight: "1.125rem" }}>
-              <Typography sx={{ fontSize: "0.75rem", color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
-                {inputUsd != null ? `≈ ${formatUsd(inputUsd)}` : ""}
+        <SpaceRow sx={{ alignItems: "center" }}>
+          <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "0.125rem" }}>
+            <AmountInput
+              placeholder="0"
+              value={amountStr}
+              inputProps={{ inputMode: "decimal", "aria-label": "Amount" }}
+              onChange={(e) => /^\d*\.?\d*$/.test(e.target.value) && setAmountStr(e.target.value)}
+            />
+            <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem", minHeight: "1.125rem" }}>
+              <Typography variant="subtitle3" color={insufficient ? "error.main" : "grey.200"}>
+                {inputUsd != null ? formatUsd(inputUsd) : "$0.00"}
               </Typography>
-              {needsSwap && (
-                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+              {needsSwap && amountNum > 0 && (
+                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
                   {quoting && <CircularProgress size={10} sx={{ color: "grey.200" }} />}
-                  <Typography sx={{ fontSize: "0.75rem", color: quoteError && !quote ? "error.main" : "grey.200", fontVariantNumeric: "tabular-nums" }}>
-                    {quote ? `≈ ${formatAmount(quotedUsdcOut, 2)} USDC` : quoting ? "Quoting swap…" : quoteError ? quoteError : ""}
+                  <Typography variant="subtitle3" color={quoteError && !quote ? "error.main" : "grey.200"}>
+                    {quote ? `· ≈ ${formatAmount(quotedUsdcOut, 2)} USDC` : quoting ? "· Quoting…" : quoteError ? `· ${quoteError}` : ""}
                   </Typography>
                 </Box>
               )}
             </Box>
-          )}
-        </Box>
-      </Box>
+          </Box>
 
-      {/* Jupiter-style Leverage Slider (dots + hollow ring thumb + editable right-hand Nx box) */}
-      <Box sx={{ display: "flex", alignItems: "center", gap: "1rem", pt: "0.25rem" }}>
-        <Box sx={{ flex: 1, minWidth: 0, px: "0.375rem", pb: "1.125rem" }}>
+          <TokenPill onClick={() => setPickerOpen(true)} aria-label="Select payment token">
+            <TokenLogo code={payToken.code} issuer={payToken.issuer} size="2.25rem" />
+            <Typography variant="subtitle1" color="common.black">
+              {payToken.code}
+            </Typography>
+            <KeyboardArrowDown sx={{ fontSize: "1rem", color: "grey.200" }} />
+          </TokenPill>
+        </SpaceRow>
+      </SellPanel>
+
+      {/* Leverage header + sleek dot-marked ring slider + preset chips */}
+      <Box>
+        <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: "0.125rem" }}>
+          <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>Leverage</Typography>
+          <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }}>{lev.toFixed(1)}x</Typography>
+        </Box>
+        <Box sx={{ px: "0.25rem", py: "0.25rem" }}>
           <Slider
             value={lev}
             min={1.1}
             max={maxLev}
             step={0.1}
             marks={levMarks}
-            onChange={(_, v) => onLevSlider(v as number)}
+            onChange={(_, v) => setLev(v as number)}
             aria-label="Leverage"
             sx={{
               color: accent,
-              height: 6,
-              padding: "10px 0",
+              height: 4,
+              py: "0.625rem",
               "& .MuiSlider-rail": {
-                height: 6,
+                height: 4,
                 borderRadius: 999,
-                backgroundColor: "rgba(255, 255, 255, 0.12)",
+                backgroundColor: "rgba(255, 255, 255, 0.14)",
                 opacity: 1,
               },
               "& .MuiSlider-track": {
-                height: 6,
+                height: 4,
                 borderRadius: 999,
                 border: "none",
                 backgroundColor: accent,
+                transition: "none",
               },
               "& .MuiSlider-mark": {
-                width: 10,
-                height: 10,
+                width: 7,
+                height: 7,
                 borderRadius: "50%",
-                backgroundColor: "#262626",
-                border: "2px solid #0F0F0F",
+                backgroundColor: "#2C2C2C",
+                border: "1.5px solid #0F0F0F",
                 transform: "translate(-50%, -50%)",
                 top: "50%",
                 opacity: 1,
@@ -887,67 +830,31 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
                 opacity: 1,
               },
               "& .MuiSlider-thumb": {
-                width: 22,
-                height: 22,
+                width: 16,
+                height: 16,
                 backgroundColor: "#0F0F0F",
-                border: `3.5px solid ${accent}`,
-                boxShadow: isLong ? "0 0 0 3px rgba(0, 196, 107, 0.18)" : "0 0 0 3px rgba(229, 72, 77, 0.18)",
+                border: `2.5px solid ${accent}`,
+                boxShadow: "none",
+                transition: "box-shadow 120ms ease",
                 "&:before": { display: "none" },
                 "&:hover, &.Mui-focusVisible": {
-                  boxShadow: isLong ? "0 0 0 5px rgba(0, 196, 107, 0.28)" : "0 0 0 5px rgba(229, 72, 77, 0.28)",
+                  boxShadow: isLong ? "0 0 0 4px rgba(0, 196, 107, 0.22)" : "0 0 0 4px rgba(229, 72, 77, 0.22)",
                 },
-              },
-              "& .MuiSlider-markLabel": {
-                fontSize: "0.75rem",
-                fontWeight: 500,
-                color: "grey.200",
-                top: "26px",
-                cursor: "pointer",
-                "&:hover": { color: "common.black" },
-              },
-              '& .MuiSlider-markLabel[data-index="0"]': {
-                transform: "translateX(-12%)",
-              },
-              [`& .MuiSlider-markLabel[data-index="${levMarks.length - 1}"]`]: {
-                transform: "translateX(-88%)",
+                "&.Mui-active": {
+                  boxShadow: isLong ? "0 0 0 6px rgba(0, 196, 107, 0.28)" : "0 0 0 6px rgba(229, 72, 77, 0.28)",
+                },
               },
             }}
           />
         </Box>
-
-        <Box
-          sx={{
-            width: "4.75rem",
-            height: "3.25rem",
-            flexShrink: 0,
-            borderRadius: "0.875rem",
-            backgroundColor: "surfaceBg.softInset",
-            border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            px: "0.5rem",
-            transition: "border-color 150ms",
-            "&:focus-within": { borderColor: accent },
-          }}
-        >
-          <InputBase
-            value={levInput}
-            onChange={(e) => onLevText(e.target.value)}
-            onBlur={onLevBlur}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-            }}
-            inputProps={{ inputMode: "decimal", "aria-label": "Leverage multiplier" }}
-            sx={{
-              width: "2.4rem",
-              fontSize: "1rem",
-              fontWeight: 700,
-              color: "common.black",
-              "& input": { p: 0, textAlign: "right", fontVariantNumeric: "tabular-nums" },
-            }}
-          />
-          <Typography sx={{ fontSize: "1rem", fontWeight: 700, color: "common.black", ml: "0.0625rem", userSelect: "none" }}>x</Typography>
+        <Box sx={{ display: "flex", gap: "0.375rem" }}>
+          {[2, 5, 10, maxLev]
+            .filter((v, i, a) => v <= maxLev && a.indexOf(v) === i)
+            .map((v) => (
+              <Chip key={v} active={lev === v} onClick={() => setLev(v)} grow>
+                {v}x
+              </Chip>
+            ))}
         </Box>
       </Box>
 
@@ -977,7 +884,7 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
                 height: "1.875rem",
                 px: "0.625rem",
                 borderRadius: "999rem",
-                backgroundColor: slipCustom ? "sidebar.primary" : "surfaceBg.softInset",
+                backgroundColor: slipCustom ? "sidebar.primary" : "overlay.white04",
                 border: (t) => `0.0625rem solid ${slipCustom ? "transparent" : t.palette.overlay.white08}`,
                 "&:focus-within": { borderColor: "primary.main" },
               }}
@@ -1097,7 +1004,7 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
 
       <Typography sx={{ fontSize: "0.75rem", color: "grey.200", lineHeight: 1.5 }}>
         {needsSwap
-          ? `Paying with ${payToken.code} runs in two steps: swap to USDC, then place your Zenex order (Soroban allows one contract call per transaction).`
+          ? `Paying with ${payToken.code} swaps to USDC and opens your Zenex order.`
           : "Orders are created on-chain and filled by Zenex keepers, usually within seconds. Take profit and stop loss go in the same transaction."}
         {activeWallet?.walletId === "watch" ? " This is a watch-only wallet: the transaction is built but not signed." : ""}
       </Typography>

@@ -5,6 +5,8 @@ members = [
   "leverage",
   "receiver",
   "fork",
+  # Atomic single-tx Zap for Vaults (ERC-4626, DeFindex, Sentora) and Zenex Perps.
+  "zap",
   # Automation: smart account + guard policy + keeper strategy (not deployed;
   # see automation/SECURITY.md and AUDIT.md "Automation contracts").
   "automation/iface",

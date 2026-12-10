@@ -52,3 +52,21 @@ node contracts/scripts/extend-ttl.mjs <contract> 120 [--send]  # keep alive (~ev
 
 Then set the printed address as `BLEND_LEVERAGE_CONTRACT` in `services/api/wrangler.toml` `[vars]`
 and deploy the Worker: Blend leverage opens and closes in one transaction.
+
+---
+
+## seidar-zap
+
+Atomic single-transaction swap + action contract for **Vaults** (ERC-4626 Upshift/Gami & Sentora Evergreen, single-asset DeFindex, Sentora principal deposit vaults) and **Zenex Perps** (Market/Limit/Stop open + optional atomic TP/SL exits).
+
+- **Entrypoints:** `zap_vault_deposit`, `zap_vault_withdraw`, `zap_zenex_open`.
+- **No admin, no fees, no upgrade path, no stored state, no DEX baked in** (`SwapCall` is passed per transaction).
+- **Never holds user funds** between calls; strict balance-delta accounting and real-auth `pulls` bounds protect stray funds.
+- **Errors:** `#1 BadArgs`, `#2 Expired`, `#3 InsufficientOutput`, `#4 InsufficientShares`, `#5 InsufficientWithdrawal`.
+- **Status:** Built and internally audited (`contracts/AUDIT.md` — `seidar-zap: internal audit`), **not yet deployed** on testnet or mainnet.
+
+```
+cd contracts
+cargo test -p seidar-zap                          # 18 unit + real-auth adversarial tests
+stellar contract build --package seidar-zap       # target/wasm32v1-none/release/seidar_zap.wasm
+```

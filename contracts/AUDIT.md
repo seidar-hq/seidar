@@ -240,3 +240,62 @@ Protocol check: both `https://mainnet.sorobanrpc.com` and `https://soroban-testn
 - Testnet live suite instantiate (`router` + `guard` + `strategy`/`receiver`): **137,852 stroops (0.0137852 XLM)**; per-user `SeidarAccount` instantiate: **132,912 stroops (0.0132912 XLM)** (`writeBytes: 864`).
 - Legacy leverage WASMs rebuilt identically (`seidar_leverage.wasm` 14,230 B `21f8cc85…ba68`, `seidar_leverage_receiver.wasm` 6,811 B `cdb667ee…1707`).
 
+
+---
+
+# seidar-zap: internal audit (2026-12-10)
+
+Scope: `contracts/zap/src/lib.rs` (`zap_vault_deposit`, `zap_vault_withdraw`, `zap_zenex_open`),
+`contracts/zap/src/tests.rs` (18 tests incl. strict real-auth adversarial tests). Not an external audit.
+**Not deployed to testnet or mainnet.**
+
+## Design summary
+
+Stateless, zero-admin, zero-fee, non-upgradeable Soroban contract that executes atomic single-transaction
+**Swap + Protocol Action** flows for both **Vaults** and **Zenex Perps** without baking in any DEX address:
+
+1. `zap_vault_deposit`: pulls exact `amount_in` of `token_in` from `user`, runs a generic `SwapCall`
+   into `vault_asset` (enforcing `received >= min_out` by balance delta, refunding unspent `token_in`),
+   and deposits into:
+   - `VaultKind::Erc4626` (Upshift/Gami `earnUSDC`/`earnXLM`, Sentora Evergreen `sentUSDC`): deposits
+     100% of dynamic `received` with `receiver = user, from = zap, operator = zap` (deterministic
+     single-tree `user` auth; no `vault_asset` trustline needed on `user`), asserts `shares_gained >= min_shares`.
+   - `VaultKind::Defindex` (single-asset DeFindex vaults): deposits 100% of dynamic `received`,
+     measures minted share delta, asserts `shares_gained >= min_shares`, and transfers all shares to `user`.
+   - `VaultKind::SentoraDeposit` (Sentora principal vaults): delivers all `received` to `user` and
+     invokes `deposit(user, min_out as u128, None)` so `user`'s auth stays deterministic while any
+     positive slippage (`received - min_out`) remains in `user`'s wallet.
+2. `zap_vault_withdraw`: withdraws from `Erc4626` (`redeem` / `withdraw`), `Defindex` (`withdraw` shares),
+   or `SentoraDeposit` (`withdraw` principal), verifies `withdrawn >= swap_in`, runs `SwapCall` into
+   `token_out` (`received >= min_out`), delivers `token_out` and refunds any surplus/unspent `vault_asset`
+   to `user`.
+3. `zap_zenex_open`: swaps `amount_in` of `token_in` -> Zenex collateral (`USDC`, `received >= min_out >= margin + exec_fee_total`),
+   delivers all received collateral to `user` (positive slippage stays in `user`'s wallet), and invokes
+   Zenex v4 `create_order` for the open order (`MarketIncrease` / `LimitIncrease` / `StopIncrease`) plus
+   up to 2 atomic TP/SL exit orders (`LimitDecrease` = 4 / `StopDecrease` = 5) in the same transaction.
+
+## Threat model & findings
+
+| # | Sev | Area | Finding / Question | Resolution & Test |
+|---|---|---|---|---|
+| Z1 | Low | Arithmetic | Balance-delta lower-bound checks (`asset_before - received`, `shares_before - withdraw_amount`) used unchecked `-` after balance updates. | **Fixed**: replaced with `checked_sub(...).unwrap_or_else(BadArgs)` across `zap_vault_deposit`, `zap_vault_withdraw`, and `run_swap`. |
+| Z2 | Medium | Slippage / Share Guard | `zap_vault_deposit` originally permitted `min_shares == 0`, which could allow a misconfigured caller or zero-mint vault to consume `received` while minting 0 shares. | **Fixed**: strictly requires `min_shares > 0` (`ZapError::BadArgs` #1); verified in `slippage_and_min_shares_and_deadline_guards_enforce_atomicity`. |
+| Z3 | Medium | Direct-Invoker & Aliasing | In Soroban, a direct contract call grants the caller's own auth to the callee. Passing `swap.contract` equal to `token_in`, `token_out`, `target`, or `seidar-zap` (or aliasing `user` to any contract role) could bypass `pulls` or create unexpected auth paths. | **Fixed**: `check_distinct_swap` rejects any aliasing across `{me, user, token_in, token_out, target, swap.contract}`; verified in `direct_invoker_bypass_targets_rejected`. |
+| Z4 | Low | Stale Perps Orders | `zap_zenex_open` checked timestamp `deadline` but did not reject already-expired Zenex `expiration_ledger` values before executing the swap. | **Fixed**: rejects `order.expiration_ledger < cur_ledger` and any `exit.expiration_ledger < cur_ledger` with `ZapError::Expired` (#2) up front; verified in `zenex_validation_rejects_bad_orders_and_underfunded_min_out`. |
+| Z5 | Critical (prevented) | Stray Funds / Malicious Swap | Could a malicious `swap` over-pull `token_in`, pull to an unauthorized address, or drain an unrelated stray token sitting in `seidar-zap`? | **Verified under real Soroban host auth** (no `mock_all_auths` on `SeidarZap`): `run_swap` pre-authorizes ONLY `pulls` of `token_in` (each > 0, sum <= `amount`). Tests `real_auth_malicious_swap_cannot_overpull_stray_token_in`, `real_auth_malicious_swap_cannot_pull_to_unauthorized_recipient`, and `real_auth_malicious_swap_cannot_steal_unrelated_stray_token` all fail at the host auth boundary. |
+| Z6 | High (prevented) | Fee-on-Transfer Input | Could a fee-on-transfer `token_in` deliver `< amount_in` and let `pulls` consume stray `token_in` held by `seidar-zap`? | **Prevented**: `pull_exact_from_user` checks `balance_after - balance_before == amount_in`, reverting `BadArgs` (#1); verified in `fee_on_transfer_input_rejected_protecting_stray_funds`. |
+| Z7 | High (prevented) | Deterministic Auth with Dynamic Slippage | Soroban signs exact sub-invocation arguments; dynamic swap output breaks `user`-signed downstream calls if not isolated. | **Verified under real host auth**: `ERC-4626` / `DeFindex` deposits isolate dynamic `received` inside `seidar-zap`'s own `authorize_as_current_contract`; `SentoraDeposit` and `ZenexOpen` pass fixed `min_out` / `margin` in `user`'s signed tree while delivering positive slippage to `user` (`real_auth_user_signs_one_tree_for_erc4626_even_with_dynamic_swap_output`, `real_auth_zenex_open_with_tpsl_succeeds_in_one_user_tree_with_positive_slippage`). |
+| Z8 | Medium (prevented) | Partial Swap / Partial Deposit Refunds | Could refunds leak stray funds sitting in `seidar-zap`? | **Prevented**: `unspent = amount - spent` and `leftover = received - consumed` are strictly bounded to this call's own balances (`stray_funds_are_never_swept_during_partial_swap_or_partial_deposit`). |
+
+## Residual risks & next steps before mainnet
+
+- **No external/professional audit yet.** Tests run against ABI-faithful mocks under real Soroban host auth (`cargo test -p seidar-zap`: **18/18 passed**), not yet against a live mainnet-fork snapshot of Upshift, DeFindex, Sentora, and Zenex v4. Run a mainnet-fork simulation + testnet dry run before mainnet deploy.
+- **Phishing front-end risk:** `vault`, `market`, and `swap` are caller-supplied (so no redeploy is needed when new vaults or DEXs launch); users must trust the front end building the transaction, as with `seidar-leverage`.
+- **Storage rent:** `seidar-zap` stores zero state and does not self-extend TTL; extend its code/instance TTL periodically with `contracts/scripts/extend-ttl.mjs`.
+- **API/App wiring:** `services/api` and `apps/app` still execute multi-token Vault and Perps zaps via the 2-step sequential fallback until `seidar-zap` is deployed and its address is configured (e.g. `SEIDAR_ZAP_CONTRACT`).
+
+## Build artifact (`stellar contract build --package seidar-zap`, 2026-12-10)
+
+| Contract | Release WASM (bytes) | SHA-256 | Exports |
+|---|---:|---|---|
+| `zap` (`seidar_zap.wasm`) | 15,073 | `0168719b6936f0e7c15a8ad564f3149415ebd0ed33bfe6d6803ffe71b71d4a63` | `zap_vault_deposit`, `zap_vault_withdraw`, `zap_zenex_open` |
