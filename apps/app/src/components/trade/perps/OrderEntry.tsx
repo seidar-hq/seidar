@@ -108,13 +108,13 @@ const AmountInput = styled(InputBase)(({ theme }) => ({
 const TokenPill = styled(ButtonBase)(({ theme }) => ({
   display: "inline-flex",
   alignItems: "center",
-  gap: "0.45rem",
+  gap: "0.5rem",
   flexShrink: 0,
-  height: "2.375rem",
-  padding: "0.25rem 0.625rem 0.25rem 0.3rem",
-  borderRadius: "9999px",
+  height: "2.5rem",
+  padding: "0.25rem 0.625rem 0.25rem 0.25rem",
+  borderRadius: "6.25rem",
   backgroundColor: theme.palette.overlay.white08,
-  border: `1px solid ${theme.palette.grey[300]}`,
+  border: `0.0625rem solid ${theme.palette.grey[300]}`,
   transition: "background-color 140ms ease",
   "&:hover": { backgroundColor: theme.palette.overlay.white20 },
 }));
@@ -773,11 +773,11 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
           </Box>
 
           <TokenPill onClick={() => setPickerOpen(true)} aria-label={`Select token (${payToken.code})`}>
-            <TokenLogo code={payToken.code} issuer={payToken.issuer} contract={payToken.contract} size="1.75rem" />
-            <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black" }}>
+            <TokenLogo code={payToken.code} issuer={payToken.issuer} contract={payToken.contract} size="2.25rem" />
+            <Typography variant="subtitle1" color="common.black">
               {payToken.code}
             </Typography>
-            <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.125rem", color: "grey.200" }} />
+            <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1rem", color: "grey.200" }} />
           </TokenPill>
         </SpaceRow>
       </SellPanel>

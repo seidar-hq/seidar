@@ -14,7 +14,7 @@ import Typography from "@mui/material/Typography";
 import { styled } from "@mui/material/styles";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
-import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
+import KeyboardArrowDown from "@mui/icons-material/KeyboardArrowDown";
 import SwapVertRoundedIcon from "@mui/icons-material/SwapVertRounded";
 import { DialogCloseButton, MODAL } from "@/components/common/GlassDialog";
 import Tabs from "@/components/common/Tabs";
@@ -95,24 +95,21 @@ const AmountInput = styled(InputBase)(({ theme }) => ({
   minWidth: 0,
   fontSize: "1.75rem",
   fontWeight: 500,
-  lineHeight: 1.15,
-  fontVariantNumeric: "tabular-nums",
   color: theme.palette.common.black,
   "& input": { padding: 0 },
-  "& input::placeholder": { color: theme.palette.grey[200], opacity: 0.7 },
+  "& input::placeholder": { color: theme.palette.grey[200], opacity: 1 },
 }));
 
 const TokenPill = styled(ButtonBase)(({ theme }) => ({
   display: "inline-flex",
   alignItems: "center",
-  gap: "0.45rem",
+  gap: "0.5rem",
   flexShrink: 0,
-  height: "2.375rem",
-  padding: "0.25rem 0.625rem 0.25rem 0.3rem",
-  borderRadius: "9999px",
+  height: "2.5rem",
+  padding: "0.25rem 0.625rem 0.25rem 0.25rem",
+  borderRadius: "6.25rem",
   backgroundColor: theme.palette.overlay.white08,
-  border: `1px solid ${theme.palette.grey[300]}`,
-  transition: "background-color 140ms ease",
+  border: `0.0625rem solid ${theme.palette.grey[300]}`,
   "&:hover": { backgroundColor: theme.palette.overlay.white20 },
 }));
 
@@ -172,17 +169,17 @@ function TokenButton({ token, onClick }: { token: SwapToken | null; onClick: () 
     <TokenPill onClick={onClick}>
       {token ? (
         <>
-          <TokenLogo code={token.code} issuer={token.issuer} contract={token.contract} size="1.75rem" />
-          <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black" }}>
+          <TokenLogo code={token.code} issuer={token.issuer} size="2.25rem" />
+          <Typography variant="subtitle1" color="common.black">
             {token.code}
           </Typography>
         </>
       ) : (
-        <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: "common.black", pl: "0.4rem" }}>
+        <Typography variant="subtitle3" color="common.black" sx={{ pl: "0.5rem" }}>
           Select Token
         </Typography>
       )}
-      <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.125rem", color: "grey.200" }} />
+      <KeyboardArrowDown sx={{ fontSize: "1rem", color: "grey.200" }} />
     </TokenPill>
   );
 }
@@ -527,7 +524,7 @@ function SwapPanel({
       <Box sx={{ position: "relative", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
         <Panel sx={{ gap: "0.625rem" }}>
           <SpaceRow>
-            <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200" }}>
+            <Typography variant="subtitle1" color="grey.200">
               Sell
             </Typography>
             <Box sx={{ display: "flex", alignItems: "center", gap: "0.4375rem" }}>
@@ -541,7 +538,6 @@ function SwapPanel({
                     lineHeight: 1,
                     display: "inline-flex",
                     alignItems: "center",
-                    fontVariantNumeric: "tabular-nums",
                     color: insufficient ? "error.main" : "grey.200",
                   }}
                 >
@@ -580,10 +576,10 @@ function SwapPanel({
             </Box>
           </SpaceRow>
           <SpaceRow sx={{ alignItems: "center" }}>
-            <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "0.2rem" }}>
+            <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "0.125rem" }}>
               <Box sx={{ display: "flex", alignItems: "baseline", gap: "0.125rem", minWidth: 0 }}>
                 {inputDenom === "usd" && (
-                  <Typography sx={{ fontSize: "1.75rem", fontWeight: 500, color: "common.black", lineHeight: 1.15 }}>
+                  <Typography sx={{ fontSize: "1.75rem", fontWeight: 500, color: "common.black", lineHeight: 1 }}>
                     $
                   </Typography>
                 )}
@@ -611,7 +607,7 @@ function SwapPanel({
                   "&.Mui-disabled": { opacity: 0.6 },
                 }}
               >
-                <Typography noWrap sx={{ fontSize: "0.8125rem", fontWeight: 400, color: "inherit", fontVariantNumeric: "tabular-nums" }}>
+                <Typography variant="subtitle3" color="inherit">
                   {inputDenom === "usd"
                     ? `${fromAmtNum > 0 ? formatAmount(fromAmtNum, 4) : "0"} ${from?.code ?? ""}`
                     : fromUsdText}
@@ -629,7 +625,7 @@ function SwapPanel({
         </Box>
         <Panel sx={{ gap: "0.625rem" }}>
           <SpaceRow>
-            <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200" }}>
+            <Typography variant="subtitle1" color="grey.200">
               Buy
             </Typography>
             <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", height: "1.375rem", color: "grey.200" }}>
@@ -642,7 +638,6 @@ function SwapPanel({
                   lineHeight: 1,
                   display: "inline-flex",
                   alignItems: "center",
-                  fontVariantNumeric: "tabular-nums",
                   color: "grey.200",
                 }}
               >
@@ -653,14 +648,14 @@ function SwapPanel({
             </Box>
           </SpaceRow>
           <SpaceRow sx={{ alignItems: "center" }}>
-            <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "0.2rem" }}>
-              <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", minWidth: 0, minHeight: "2rem" }}>
-                <Typography sx={{ fontSize: "1.75rem", fontWeight: 500, color: quote ? "common.black" : "grey.200", lineHeight: 1.15, fontVariantNumeric: "tabular-nums" }} noWrap>
+            <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "0.125rem" }}>
+              <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", minWidth: 0 }}>
+                <Typography sx={{ fontSize: "1.75rem", fontWeight: 500, color: quote ? "common.black" : "grey.200", lineHeight: 1.25 }} noWrap>
                   {quote ? formatAmount(outAmount, 6) : "0"}
                 </Typography>
                 {quoting && <CircularProgress size={16} />}
               </Box>
-              <Typography noWrap sx={{ fontSize: "0.8125rem", fontWeight: 400, color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
+              <Typography variant="subtitle3" color="grey.200">
                 {toUsdText}
               </Typography>
             </Box>
@@ -733,7 +728,7 @@ function SwapPanel({
               <Typography variant="subtitle3" color="grey.200">
                 1 {from.code} = {formatAmount(rate, 6)} {to.code}
               </Typography>
-              <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.125rem", color: "grey.200", transition: "transform .2s", transform: details ? "rotate(180deg)" : "none" }} />
+              <KeyboardArrowDown sx={{ fontSize: "1.125rem", color: "grey.200", transition: "transform .2s", transform: details ? "rotate(180deg)" : "none" }} />
             </Box>
           </ButtonBase>
           <Collapse in={details}>

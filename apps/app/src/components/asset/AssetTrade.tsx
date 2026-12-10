@@ -164,13 +164,13 @@ const SpaceRow = styled(Box)({
 const TokenPill = styled(ButtonBase)(({ theme }) => ({
   display: "inline-flex",
   alignItems: "center",
-  gap: "0.45rem",
+  gap: "0.5rem",
   flexShrink: 0,
-  height: "2.375rem",
-  padding: "0.25rem 0.625rem 0.25rem 0.3rem",
-  borderRadius: "9999px",
+  height: "2.5rem",
+  padding: "0.25rem 0.625rem 0.25rem 0.25rem",
+  borderRadius: "6.25rem",
   backgroundColor: theme.palette.overlay.white08,
-  border: `1px solid ${theme.palette.grey[300]}`,
+  border: `0.0625rem solid ${theme.palette.grey[300]}`,
   transition: "background-color 140ms ease",
   "&:hover": { backgroundColor: theme.palette.overlay.white20 },
   "&.Mui-disabled": { color: "inherit", opacity: 1 },
@@ -250,12 +250,12 @@ function TokenChip({
   onClick?: () => void;
 }) {
   return (
-    <TokenPill disabled={!onClick} onClick={onClick} aria-label={onClick ? `Select token (${token?.code ?? "token"})` : undefined}>
-      {token && <TokenLogo code={token.code} issuer={token.issuer} contract={token.contract} src={token.icon} size="1.75rem" />}
-      <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black", pr: onClick ? 0 : "0.2rem" }}>
+    <TokenPill disabled={!onClick} onClick={onClick} aria-label={onClick ? `Select token (${token?.code ?? "token"})` : undefined} sx={!onClick ? { pr: "0.75rem" } : undefined}>
+      {token && <TokenLogo code={token.code} issuer={token.issuer} contract={token.contract} src={token.icon} size="2.25rem" />}
+      <Typography variant="subtitle1" color="common.black">
         {token?.code ?? "Select"}
       </Typography>
-      {onClick && <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.125rem", color: "grey.200" }} />}
+      {onClick && <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1rem", color: "grey.200" }} />}
     </TokenPill>
   );
 }

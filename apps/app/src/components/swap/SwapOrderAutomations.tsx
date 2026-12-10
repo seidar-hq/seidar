@@ -15,7 +15,6 @@ import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import KeyboardArrowDown from "@mui/icons-material/KeyboardArrowDown";
-import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
 import SwapVertRoundedIcon from "@mui/icons-material/SwapVertRounded";
 import { useFlow } from "@/components/automations/parts";
 import {
@@ -75,26 +74,23 @@ const SpaceRow = styled(Box)({
 const AmountInput = styled(InputBase)(({ theme }) => ({
   flex: 1,
   minWidth: 0,
-  fontSize: "1.75rem",
-  fontWeight: 500,
-  lineHeight: 1.15,
-  fontVariantNumeric: "tabular-nums",
+  fontSize: "1.875rem",
+  fontWeight: 600,
   color: theme.palette.common.black,
   "& input": { padding: 0 },
-  "& input::placeholder": { color: theme.palette.grey[200], opacity: 0.7 },
+  "& input::placeholder": { color: theme.palette.grey[200], opacity: 1 },
 }));
 
 const TokenPill = styled(ButtonBase)(({ theme }) => ({
   display: "inline-flex",
   alignItems: "center",
-  gap: "0.45rem",
+  gap: "0.5rem",
   flexShrink: 0,
-  height: "2.375rem",
-  padding: "0.25rem 0.625rem 0.25rem 0.3rem",
-  borderRadius: "9999px",
+  height: "2.5rem",
+  padding: "0.25rem 0.625rem 0.25rem 0.25rem",
+  borderRadius: "6.25rem",
   backgroundColor: theme.palette.overlay.white08,
-  border: `1px solid ${theme.palette.grey[300]}`,
-  transition: "background-color 140ms ease",
+  border: `0.0625rem solid ${theme.palette.grey[300]}`,
   "&:hover": { backgroundColor: theme.palette.overlay.white20 },
 }));
 
@@ -151,30 +147,46 @@ function TokenButton({ token, onClick }: { token: SwapToken | null; onClick: () 
     <TokenPill onClick={onClick}>
       {token ? (
         <>
-          <TokenLogo code={token.code} issuer={token.issuer} contract={token.contract} size="1.75rem" />
-          <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black" }}>
+          <TokenLogo code={token.code} issuer={token.issuer} size="2.25rem" />
+          <Typography variant="subtitle1" color="common.black">
             {token.code}
           </Typography>
         </>
       ) : (
-        <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: "common.black", pl: "0.4rem" }}>
+        <Typography variant="subtitle3" color="common.black" sx={{ pl: "0.5rem" }}>
           Select Token
         </Typography>
       )}
-      <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.125rem", color: "grey.200" }} />
+      <KeyboardArrowDown sx={{ fontSize: "1rem", color: "grey.200" }} />
     </TokenPill>
   );
 }
 
 function CompactTokenButton({ token, onClick }: { token: SwapToken | null; onClick: () => void }) {
   return (
-    <TokenPill onClick={onClick}>
-      {token && <TokenLogo code={token.code} issuer={token.issuer} contract={token.contract} size="1.75rem" />}
-      <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black", pl: token ? 0 : "0.3rem" }}>
+    <ButtonBase
+      onClick={onClick}
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "0.375rem",
+        flexShrink: 0,
+        py: "0.25rem",
+        pl: "0.3125rem",
+        pr: "0.5rem",
+        borderRadius: "6.25rem",
+        backgroundColor: "overlay.white08",
+        border: "0.0625rem solid",
+        borderColor: "grey.300",
+        "&:hover": { backgroundColor: "overlay.white20" },
+      }}
+    >
+      {token && <TokenLogo code={token.code} issuer={token.issuer} size="1.375rem" />}
+      <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: "common.black" }}>
         {token?.code ?? "Select"}
       </Typography>
-      <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.125rem", color: "grey.200" }} />
-    </TokenPill>
+      <KeyboardArrowDown sx={{ fontSize: "1rem", color: "grey.200" }} />
+    </ButtonBase>
   );
 }
 
@@ -1070,7 +1082,7 @@ export default function SwapOrderAutomations({
           {/* 1. Sell / Spend Card */}
           <Panel sx={{ gap: "0.625rem" }}>
             <SpaceRow>
-              <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200" }}>
+              <Typography variant="subtitle1" color="grey.200">
                 {isBuyStrategy ? "Spend" : "Sell"}
               </Typography>
               <Box sx={{ display: "flex", alignItems: "center", gap: "0.4375rem" }}>
@@ -1126,7 +1138,7 @@ export default function SwapOrderAutomations({
               <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "0.125rem" }}>
                 <Box sx={{ display: "flex", alignItems: "baseline", gap: "0.125rem", minWidth: 0 }}>
                   {inputDenom === "usd" && (
-                    <Typography sx={{ fontSize: "1.75rem", fontWeight: 500, color: "common.black", lineHeight: 1.15 }}>
+                    <Typography sx={{ fontSize: "1.875rem", fontWeight: 600, color: "common.black", lineHeight: 1 }}>
                       $
                     </Typography>
                   )}
@@ -1809,7 +1821,7 @@ export default function SwapOrderAutomations({
           <Box sx={{ position: "relative", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
             <Panel sx={{ gap: "0.625rem" }}>
               <SpaceRow>
-                <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200" }}>
+                <Typography variant="subtitle1" color="grey.200">
                   Sell
                 </Typography>
                 <Box sx={{ display: "flex", alignItems: "center", gap: "0.4375rem" }}>
@@ -1865,7 +1877,7 @@ export default function SwapOrderAutomations({
                 <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "0.125rem" }}>
                   <Box sx={{ display: "flex", alignItems: "baseline", gap: "0.125rem", minWidth: 0 }}>
                     {inputDenom === "usd" && (
-                      <Typography sx={{ fontSize: "1.75rem", fontWeight: 500, color: "common.black", lineHeight: 1.15 }}>
+                      <Typography sx={{ fontSize: "1.875rem", fontWeight: 600, color: "common.black", lineHeight: 1 }}>
                         $
                       </Typography>
                     )}

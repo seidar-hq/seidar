@@ -67,13 +67,13 @@ const SpaceRow = styled(Box)({
 const TokenPill = styled(Box)(({ theme }) => ({
   display: "inline-flex",
   alignItems: "center",
-  gap: "0.45rem",
+  gap: "0.5rem",
   flexShrink: 0,
-  height: "2.375rem",
-  padding: "0.25rem 0.75rem 0.25rem 0.3rem",
-  borderRadius: "9999px",
+  height: "2.5rem",
+  padding: "0.25rem 0.75rem 0.25rem 0.25rem",
+  borderRadius: "6.25rem",
   backgroundColor: theme.palette.overlay.white08,
-  border: `1px solid ${theme.palette.grey[300]}`,
+  border: `0.0625rem solid ${theme.palette.grey[300]}`,
 }));
 
 function WalletGlyph() {
@@ -211,8 +211,8 @@ function TokenAmountRow({
         </Box>
 
         <TokenPill>
-          <TokenLogo code={leg.code} issuer={leg.issuer} contract={leg.contract} size="1.75rem" />
-          <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black" }}>
+          <TokenLogo code={leg.code} issuer={leg.issuer} contract={leg.contract} size="2.25rem" />
+          <Typography variant="subtitle1" color="common.black">
             {leg.code}
           </Typography>
         </TokenPill>
