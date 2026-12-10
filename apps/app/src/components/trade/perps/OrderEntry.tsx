@@ -13,7 +13,6 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { styled, useTheme } from "@mui/material/styles";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
-import KeyboardArrowDown from "@mui/icons-material/KeyboardArrowDown";
 import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
 import { glassMenuPaperSx } from "@/components/wallet/WalletParts";
 import { DetailRows, type DetailRow } from "@/components/earn/ActionCard";
@@ -109,13 +108,14 @@ const AmountInput = styled(InputBase)(({ theme }) => ({
 const TokenPill = styled(ButtonBase)(({ theme }) => ({
   display: "inline-flex",
   alignItems: "center",
-  gap: "0.5rem",
+  gap: "0.45rem",
   flexShrink: 0,
-  height: "2.5rem",
-  padding: "0.25rem 0.625rem 0.25rem 0.25rem",
-  borderRadius: "6.25rem",
+  height: "2.375rem",
+  padding: "0.25rem 0.625rem 0.25rem 0.3rem",
+  borderRadius: "9999px",
   backgroundColor: theme.palette.overlay.white08,
-  border: `0.0625rem solid ${theme.palette.grey[300]}`,
+  border: `1px solid ${theme.palette.grey[300]}`,
+  transition: "background-color 140ms ease",
   "&:hover": { backgroundColor: theme.palette.overlay.white20 },
 }));
 
@@ -772,12 +772,12 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
             </Box>
           </Box>
 
-          <TokenPill onClick={() => setPickerOpen(true)} aria-label="Select payment token">
-            <TokenLogo code={payToken.code} issuer={payToken.issuer} size="2.25rem" />
-            <Typography variant="subtitle1" color="common.black">
+          <TokenPill onClick={() => setPickerOpen(true)} aria-label={`Select token (${payToken.code})`}>
+            <TokenLogo code={payToken.code} issuer={payToken.issuer} contract={payToken.contract} size="1.75rem" />
+            <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black" }}>
               {payToken.code}
             </Typography>
-            <KeyboardArrowDown sx={{ fontSize: "1rem", color: "grey.200" }} />
+            <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.125rem", color: "grey.200" }} />
           </TokenPill>
         </SpaceRow>
       </SellPanel>

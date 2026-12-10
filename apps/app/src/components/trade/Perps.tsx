@@ -27,7 +27,7 @@ function PerpsTrading() {
       sx={{
         display: "grid",
         gap: "1rem",
-        gridTemplateColumns: "minmax(0, 1fr) 24.5rem",
+        gridTemplateColumns: "minmax(0, 1fr) 25rem",
         "@media (max-width: 75rem)": { gridTemplateColumns: "minmax(0, 1fr)" },
       }}
     >
