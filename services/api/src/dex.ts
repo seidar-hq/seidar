@@ -4,7 +4,7 @@
 // Sushi V3 via their factories / pool lens (./dex-onchain.ts). Per-leg
 // shared cache (10min, SWR).
 
-import { runInBackground, withCache, KEYS, TTL_MS } from "@seidar/cache";
+import { cacheSet, runInBackground, singleFlight, withCache, KEYS, TTL_MS } from "@seidar/cache";
 import { livePrices } from "./prices.js";
 import { sorobanView as sharedView } from "./rpc.js";
 import { tokenMetas } from "./token-meta.js";
@@ -403,41 +403,65 @@ export async function getDexPools(protocol: DexProtocol): Promise<{
   cached?: boolean;
   stale?: boolean;
 }> {
+  const cacheKey = KEYS.pool(`dex-${protocol}-v5`);
+  const loadProtocol = async () => {
+    const data =
+      protocol === "aqua"
+        ? await fetchAqua()
+        : protocol === "phoenix"
+          ? await fetchPhoenix()
+          : protocol === "soroswap"
+            ? await fetchSoroswap()
+            : protocol === "comet"
+              ? await fetchComet()
+              : protocol === "curve"
+                ? await fetchCurve()
+                : await fetchSushi();
+    // Never cache an empty pool board from a transient RPC / discovery blip;
+    // throwing lets withCache keep the previous good snapshot under SWR.
+    if (!data.rows.length) throw new Error(`${protocol} returned 0 pools`);
+    return {
+      rows: data.rows,
+      totals: data.totals,
+      sources: { [protocol]: protocol === "aqua" ? "live-rest" : "live-chain" },
+      updatedAt: Date.now(),
+    };
+  };
   const out = await withCache(
     // v2 key: row shape grew reserves + on-chain TVL (v1 rows must not
     // shadow the enriched shape for a TTL window).
-    KEYS.pool(`dex-${protocol}-v5`),
+    cacheKey,
     TTL_MS.poolsProtocol,
-    async () => {
-      const data =
-        protocol === "aqua"
-          ? await fetchAqua()
-          : protocol === "phoenix"
-            ? await fetchPhoenix()
-            : protocol === "soroswap"
-              ? await fetchSoroswap()
-              : protocol === "comet"
-                ? await fetchComet()
-                : protocol === "curve"
-                  ? await fetchCurve()
-                  : await fetchSushi();
-      return {
-        rows: data.rows,
-        totals: data.totals,
-        sources: { [protocol]: protocol === "aqua" ? "live-rest" : "live-chain" },
-        updatedAt: Date.now(),
-      };
-    },
+    loadProtocol,
     { swr: true },
   );
-  const v = out.value as {
+  type CachedBoard = {
     rows: DexPoolRow[];
     totals: DexTotals | null;
     sources: Record<string, string>;
     updatedAt: number;
-  } | null;
-  if (!v) return { rows: [], totals: null, sources: {}, updatedAt: Date.now(), cached: out.cached, stale: true };
-  if (protocol === "aqua") return { ...v, cached: out.cached, stale: out.stale || undefined };
+  };
+  let v = out.value as CachedBoard | null;
+  let cached = out.cached;
+  let stale = out.stale;
+  // Self-heal if an empty board was previously persisted in cache before the
+  // non-empty guard existed.
+  if (v && v.rows.length === 0) {
+    try {
+      const fresh = await singleFlight(`${cacheKey}:heal`, async () => {
+        const next = await loadProtocol();
+        await cacheSet(cacheKey, next, TTL_MS.poolsProtocol, 24 * 3600_000);
+        return next;
+      });
+      v = fresh;
+      cached = false;
+      stale = false;
+    } catch {
+      /* keep empty fallback if upstream is still unreachable */
+    }
+  }
+  if (!v) return { rows: [], totals: null, sources: {}, updatedAt: Date.now(), cached, stale: true };
+  if (protocol === "aqua") return { ...v, cached, stale: stale || undefined };
   // Soroswap / Phoenix / Sushi / Comet / Curve publish no combined board stats:
   // 7-day trades, 24h/7d volume, and a volume-derived fee APY from their own
   // on-chain swap events (dex-activity.ts).
@@ -501,5 +525,5 @@ export async function getDexPools(protocol: DexProtocol): Promise<{
       ...(!a && !real && vol24 == null && apy == null ? { activityPending: true } : {}),
     };
   });
-  return { ...v, rows, cached: out.cached, stale: out.stale || undefined };
+  return { ...v, rows, cached, stale: stale || undefined };
 }

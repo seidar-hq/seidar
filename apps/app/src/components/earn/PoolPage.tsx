@@ -176,7 +176,7 @@ export default function PoolPage() {
   const address = params.get("pool") ?? "";
   const { activeWallet, isConnected } = useWallet();
   const me = activeWallet?.address ?? null;
-  const { pools, loading } = usePools();
+  const { pools, loading, pending } = usePools();
   const pool = pools.find((p) => p.protocol === protocol && p.address === address);
   const cl = pool ? isConcentrated(pool) : protocol === "sushi";
   const meta = venueMeta(protocol);
@@ -306,7 +306,7 @@ export default function PoolPage() {
   }, [priceHist, trades.value?.trades, legs, spot]);
 
   if (!pool) {
-    if (loading) return <PoolDetailPageSkeleton />;
+    if (loading || pending.has(protocol)) return <PoolDetailPageSkeleton />;
     return (
       <PortalsCard sx={{ mt: "0.4rem", p: "1.5rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
         <Breadcrumbs trail={[{ label: "Pools", href: "/earn/pools" }, { label: "Pool" }]} />
