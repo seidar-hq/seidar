@@ -168,29 +168,13 @@ function TokenButton({ token, onClick }: { token: SwapToken | null; onClick: () 
 
 function CompactTokenButton({ token, onClick }: { token: SwapToken | null; onClick: () => void }) {
   return (
-    <ButtonBase
-      onClick={onClick}
-      sx={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: "0.375rem",
-        flexShrink: 0,
-        py: "0.25rem",
-        pl: "0.3125rem",
-        pr: "0.5rem",
-        borderRadius: "6.25rem",
-        backgroundColor: "overlay.white08",
-        border: "0.0625rem solid",
-        borderColor: "grey.300",
-        "&:hover": { backgroundColor: "overlay.white20" },
-      }}
-    >
-      {token && <TokenLogo code={token.code} issuer={token.issuer} size="1.375rem" />}
-      <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: "common.black" }}>
+    <TokenPill onClick={onClick}>
+      {token && <TokenLogo code={token.code} issuer={token.issuer} contract={token.contract} size="1.75rem" />}
+      <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black", pl: token ? 0 : "0.3rem" }}>
         {token?.code ?? "Select"}
       </Typography>
-      <KeyboardArrowDown sx={{ fontSize: "1rem", color: "grey.200" }} />
-    </ButtonBase>
+      <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.125rem", color: "grey.200" }} />
+    </TokenPill>
   );
 }
 

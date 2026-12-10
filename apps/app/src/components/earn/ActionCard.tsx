@@ -131,20 +131,22 @@ export function AmountBox({
           onClick={(e) => onTokenClick?.(e.currentTarget)}
           aria-label={onTokenClick ? `Change asset (${token.code})` : undefined}
           sx={{
-            display: "flex",
+            display: "inline-flex",
             alignItems: "center",
-            gap: "0.5rem",
+            gap: "0.45rem",
             flexShrink: 0,
-            pl: "0.375rem",
-            pr: onTokenClick ? "0.5rem" : "0.75rem",
-            height: "2.5rem",
-            borderRadius: "999rem",
+            pl: "0.3rem",
+            pr: onTokenClick ? "0.625rem" : "0.75rem",
+            py: "0.25rem",
+            height: "2.375rem",
+            borderRadius: "9999px",
             backgroundColor: "overlay.white08",
-            transition: "background-color 150ms",
+            border: (t) => `1px solid ${t.palette.grey[300]}`,
+            transition: "background-color 140ms ease",
             "&:hover": onTokenClick
               ? { backgroundColor: "overlay.white20" }
               : {},
-            "&.Mui-disabled": { color: "inherit" },
+            "&.Mui-disabled": { color: "inherit", opacity: 1 },
           }}
         >
           <TokenLogo

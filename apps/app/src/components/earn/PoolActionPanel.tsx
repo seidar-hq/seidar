@@ -47,9 +47,9 @@ const InputPanel = styled(Box)(({ theme }) => {
   return {
     display: "flex",
     flexDirection: "column",
-    gap: "0.5rem",
+    gap: "0.625rem",
     width: "100%",
-    padding: "0.875rem 1rem",
+    padding: "1rem",
     borderRadius: "18px",
     backgroundColor: dark ? theme.palette.surfaceBg.softInset : theme.palette.grey[400],
     border: `1px solid ${dark ? theme.palette.surfaceBg.softInsetStrong : theme.palette.border.main600}`,
@@ -69,8 +69,8 @@ const TokenPill = styled(Box)(({ theme }) => ({
   alignItems: "center",
   gap: "0.45rem",
   flexShrink: 0,
-  height: "2.25rem",
-  padding: "0.25rem 0.7rem 0.25rem 0.3rem",
+  height: "2.375rem",
+  padding: "0.25rem 0.75rem 0.25rem 0.3rem",
   borderRadius: "9999px",
   backgroundColor: theme.palette.overlay.white08,
   border: `1px solid ${theme.palette.grey[300]}`,
@@ -128,9 +128,9 @@ function TokenAmountRow({
   const n = Number(amount || 0);
   const usdVal = usdPrice != null && n > 0 ? n * usdPrice : 0;
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.4rem", opacity: disabled ? 0.45 : 1 }}>
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.625rem", opacity: disabled ? 0.45 : 1 }}>
       <SpaceRow>
-        <Typography sx={{ fontSize: "0.75rem", fontWeight: 500, color: "grey.200" }}>
+        <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200" }}>
           {note ?? leg.code}
         </Typography>
         <ButtonBase
@@ -152,7 +152,7 @@ function TokenAmountRow({
           <Box
             component="span"
             sx={{
-              fontSize: "0.8125rem",
+              fontSize: "0.875rem",
               fontWeight: 400,
               lineHeight: 1,
               display: "inline-flex",
@@ -160,7 +160,7 @@ function TokenAmountRow({
               fontVariantNumeric: "tabular-nums",
             }}
           >
-            <Shimmer on={isConnected && balLoading} width="3rem" height="0.8125rem">
+            <Shimmer on={isConnected && balLoading} width="3rem" height="0.875rem">
               {isConnected
                 ? balance == null
                   ? "N/A"
@@ -172,7 +172,7 @@ function TokenAmountRow({
       </SpaceRow>
 
       <SpaceRow sx={{ alignItems: "center" }}>
-        <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "0.15rem" }}>
+        <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "0.2rem" }}>
           <Box sx={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
             <InputBase
               placeholder="0"
@@ -186,7 +186,7 @@ function TokenAmountRow({
               sx={{
                 flex: 1,
                 minWidth: 0,
-                fontSize: "1.625rem",
+                fontSize: "1.75rem",
                 fontWeight: 500,
                 lineHeight: 1.15,
                 color: "common.black",
@@ -200,7 +200,8 @@ function TokenAmountRow({
           <Typography
             noWrap
             sx={{
-              fontSize: "0.75rem",
+              fontSize: "0.8125rem",
+              fontWeight: 400,
               color: over ? "error.main" : "grey.200",
               fontVariantNumeric: "tabular-nums",
             }}
@@ -210,8 +211,8 @@ function TokenAmountRow({
         </Box>
 
         <TokenPill>
-          <TokenLogo code={leg.code} issuer={leg.issuer} contract={leg.contract} size="1.5rem" />
-          <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: "common.black" }}>
+          <TokenLogo code={leg.code} issuer={leg.issuer} contract={leg.contract} size="1.75rem" />
+          <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black" }}>
             {leg.code}
           </Typography>
         </TokenPill>
