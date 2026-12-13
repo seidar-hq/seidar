@@ -563,12 +563,8 @@ function SearchDialogBody({
           cursor: "text",
         }}
       >
-        <Box sx={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: "1.375rem", height: "1.375rem", color: "grey.200", flexShrink: 0 }}>
-          {isSearching ? (
-            <CircularProgress size={18} thickness={4.5} sx={{ color: "inherit" }} />
-          ) : (
-            <SearchIcon size="1.375rem" />
-          )}
+        <Box sx={{ display: "inline-flex", color: "grey.200", flexShrink: 0 }}>
+          <SearchIcon size="1.375rem" />
         </Box>
 
         <Box sx={{ position: "relative", flex: 1, minWidth: 0, display: "flex", alignItems: "center" }}>

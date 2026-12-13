@@ -248,6 +248,12 @@ The fork runs at protocol 28 (soroban-sdk 28 host cap; mainnet is at 29).
 
 ## Before mainnet
 
+- **Admin-adjustable strategy fees (approved design, to implement before deploy):**
+  1. Add `admin` + `set_fee(new_fee_bps)` (and separate `set_dca_fee(new_dca_fee_bps)` so DCA can run at e.g. `0.20%` independently of `0.30%` general automations) on `seidar_strategy`, hard-capped at `<= MAX_FEE_BPS` (`100 bps` = `1.00%`) so Seidar can adjust rates for promos or pricing changes without redeploying the contract.
+  2. Existing user rules stay strictly protected by each user's signed `GuardParams.fee_bps` ceiling: lowering `strategy`'s fee automatically benefits existing rules, while raising it above what an old rule consented to causes `SeidarGuard` to reject execution on that old rule (zero rug-pull risk, contract remains non-upgradeable).
+- **Planned pre-mainnet strategy additions to evaluate before final deploy:**
+  - **Debt Switch** on Blend (flash-borrow Debt B → swap to Debt A → repay Debt A) and XOXNO (wire XOXNO's native `swap_debt` entrypoint into `seidar_guard` + `seidar_strategy`).
+  - **Multi-DEX LP Exit / Take-Profit** (extend `lp_exit` beyond Aquarius to Soroswap, Phoenix, and Sushi V3 CLMM).
 - External audit of `guard`, `strategy`, `receiver` and the OZ rev in use.
 - Re-run the fork suite on a fresh snapshot and against every pool enabled.
 - Deploy, pin WASM hashes + addresses in `configs/networks.json`.
