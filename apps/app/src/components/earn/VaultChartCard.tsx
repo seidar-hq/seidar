@@ -9,7 +9,7 @@ import NorthEastRoundedIcon from "@mui/icons-material/NorthEastRounded";
 import SouthEastRoundedIcon from "@mui/icons-material/SouthEastRounded";
 import Shimmer from "@/components/common/Shimmer";
 import { formatAmount, formatUsd } from "@/lib/format";
-import { compactUsd } from "./lendData";
+import { compactUsd, pct } from "./lendData";
 import { splitBaselineSegments } from "./chartSegments";
 import { apyText, type VaultDetailInfo, type VaultListRow } from "./vaultData";
 
@@ -44,9 +44,18 @@ function fmtDateTime(ts: number): string {
   return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
 }
 
+function fmtSignedUsd(v: number): string {
+  if (!Number.isFinite(v)) return "—";
+  if (Math.abs(v) < 0.005) return "$0.00";
+  const sign = v > 0 ? "+" : "-";
+  const abs = Math.abs(v);
+  if (abs >= 100_000) return `${sign}${compactUsd(abs)}`;
+  return `${sign}${formatUsd(abs)}`;
+}
+
 function fmtMetricVal(metric: VaultChartMetric, v: number): string {
   if (!Number.isFinite(v)) return "—";
-  if (metric === "position") return formatUsd(v);
+  if (metric === "position") return fmtSignedUsd(v);
   if (metric === "apy") return `${v.toFixed(2)}%`;
   if (metric === "tvl") return compactUsd(v);
   if (metric === "price") return v >= 10 ? v.toFixed(4) : v.toFixed(5);
@@ -54,20 +63,60 @@ function fmtMetricVal(metric: VaultChartMetric, v: number): string {
   return `${sign}${compactUsd(Math.abs(v))}`;
 }
 
-function fmtPctMove(pct: number): string {
-  if (!Number.isFinite(pct)) return "";
-  const sign = pct > 0 ? "+" : pct < 0 ? "-" : "";
-  return `${sign}${pct.toFixed(2)}%`;
+function fmtPctMove(pctVal: number): string {
+  if (!Number.isFinite(pctVal)) return "";
+  if (Math.abs(pctVal) < 0.005) return "0.00%";
+  const sign = pctVal > 0 ? "+" : "-";
+  return `${sign}${Math.abs(pctVal).toFixed(2)}%`;
 }
 
 function fmtAxisTick(metric: VaultChartMetric, v: number): string {
   if (!Number.isFinite(v)) return "";
-  if (metric === "position") return compactUsd(v);
+  if (metric === "position") {
+    if (Math.abs(v) < 0.005) return "$0";
+    const sign = v > 0 ? "+" : "-";
+    const abs = Math.abs(v);
+    return abs >= 100 ? `${sign}${compactUsd(abs)}` : `${sign}$${abs.toFixed(abs >= 1 ? 2 : 3)}`;
+  }
   if (metric === "apy") return `${v.toFixed(2)}%`;
   if (metric === "tvl") return compactUsd(v);
   if (metric === "price") return v >= 10 ? v.toFixed(3) : v.toFixed(4);
   if (Math.abs(v) < 1) return "$0";
   return `${v < 0 ? "-" : ""}${compactUsd(Math.abs(v))}`;
+}
+
+function SharePieMini({ pctVal }: { pctVal: number }) {
+  const circ = 2 * Math.PI * 4;
+  const clamped = Number.isFinite(pctVal) && pctVal > 0 ? Math.min(100, Math.max(3, pctVal)) : 0;
+  const dash = (clamped / 100) * circ;
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 16 16"
+      width="14"
+      height="14"
+      style={{
+        display: "block",
+        flexShrink: 0,
+        borderRadius: "9999px",
+        backgroundColor: "rgba(255,255,255,0.12)",
+        color: clamped > 0 ? GREEN : "#FFFFFF",
+        transform: "rotate(-90deg)",
+      }}
+    >
+      {clamped > 0 && (
+        <circle
+          cx="8"
+          cy="8"
+          r="4"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="8"
+          strokeDasharray={`${dash.toFixed(4)} ${circ.toFixed(4)}`}
+        />
+      )}
+    </svg>
+  );
 }
 
 function PinIcon({ filled }: { filled: boolean }) {
@@ -193,6 +242,8 @@ export default function VaultChartCard({
   isConnected,
   deposited,
   depositedUsd,
+  yearly,
+  sharePct,
   posLoading,
 }: {
   vault: VaultListRow;
@@ -202,6 +253,8 @@ export default function VaultChartCard({
   isConnected: boolean;
   deposited: number;
   depositedUsd: number;
+  yearly: number | null;
+  sharePct: number;
   posLoading: boolean;
 }) {
   const uid = useId().replace(/:/g, "");
@@ -212,20 +265,54 @@ export default function VaultChartCard({
   const [timeframe, setTimeframe] = useState<Timeframe>("1M");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
+  // Profit & Loss series for the "My Deposit" tab (USD P&L vs start of timeframe; flat $0.00 line when no deposit).
+  const pnlSeries = useMemo(() => {
+    const rawPos = seriesByMetric.position ?? [];
+    const filtered = filterByTimeframe(rawPos, timeframe);
+    if (deposited > 0 && depositedUsd > 0 && filtered.length >= 2) {
+      const base = filtered[0].v;
+      return {
+        points: sampleSeries(
+          filtered.map((p) => ({ t: p.t, v: p.v - base })),
+          96,
+        ),
+        baseUsd: base,
+        hasPositionData: true,
+      };
+    }
+    // Flat $0.00 baseline across the chosen timeframe when no active deposit or insufficient snapshots.
+    const days = TF_DAYS[timeframe] ?? 90;
+    const now = Date.now();
+    const start = now - days * 86_400_000;
+    const count = 32;
+    const flat: ChartPoint[] = Array.from({ length: count }, (_, i) => ({
+      t: start + Math.round((i / (count - 1)) * (now - start)),
+      v: 0,
+    }));
+    return {
+      points: flat,
+      baseUsd: deposited > 0 ? depositedUsd : 0,
+      hasPositionData: false,
+    };
+  }, [seriesByMetric.position, timeframe, deposited, depositedUsd]);
+
   const primaryPts = useMemo(() => {
+    if (active === "position") return pnlSeries.points;
     const raw = seriesByMetric[active] ?? [];
     return sampleSeries(filterByTimeframe(raw, timeframe), 96);
-  }, [seriesByMetric, active, timeframe]);
+  }, [seriesByMetric, active, timeframe, pnlSeries.points]);
 
   const pinnedPts = useMemo(() => {
     const raw = pinned ? seriesByMetric[pinned] ?? [] : [];
     if (!pinned || raw.length < 2) return [];
     const filtered = filterByTimeframe(raw, timeframe);
-    if (primaryPts.length < 2) return sampleSeries(filtered, 96);
+    const base = pinned === "position" && filtered.length ? filtered[0].v : 0;
+    const normalized = pinned === "position" ? filtered.map((p) => ({ t: p.t, v: p.v - base })) : filtered;
+    if (primaryPts.length < 2) return sampleSeries(normalized, 96);
     // Align pinned series to primary timestamps so hover & dual-axis match cleanly
     return primaryPts
       .map((p) => {
-        const v = valueAtTime(filtered, p.t);
+        const v = valueAtTime(normalized, p.t);
         return v == null ? null : { t: p.t, v };
       })
       .filter((x): x is ChartPoint => x != null);
@@ -259,13 +346,14 @@ export default function VaultChartCard({
   }, [seriesByMetric.position, timeframe, deposited, depositedUsd, sharePriceDeltaPct]);
 
   // Chart SVG coordinate system — flush to left card edge, tight right axis, space for hover tick ruler.
-  const W = 820;
-  const H = 316;
+  const isDepositTab = active === "position";
+  const W = isDepositTab ? 600 : 820;
+  const H = isDepositTab ? 256 : 316;
   const hasPinnedAxis = pinned != null && pinnedPts.length >= 2;
   const padLeft = 0;
-  const padRight = hasPinnedAxis ? 116 : 58;
-  const padTop = 16;
-  const padBottom = 46;
+  const padRight = hasPinnedAxis ? 112 : 54;
+  const padTop = 14;
+  const padBottom = 44;
   const plotW = W - padLeft - padRight;
   const plotH = H - padTop - padBottom;
 
@@ -274,16 +362,20 @@ export default function VaultChartCard({
     const vals = primaryPts.map((p) => p.v);
     let lo = Math.min(...vals);
     let hi = Math.max(...vals);
-    if (active === "flow") {
+    if (active === "flow" || active === "position") {
       lo = Math.min(lo, 0);
       hi = Math.max(hi, 0);
     }
     const span = hi - lo;
     const flatEps = Math.max(Math.abs(hi) * 1e-6, 1e-6);
-    const pad = span > flatEps ? span * 0.14 : Math.max(Math.abs(hi) * 0.05, 0.01);
+    if (active === "position" && span <= flatEps && Math.abs(hi) <= flatEps) {
+      // Centered $0.00 baseline when no deposit or flat zero P&L
+      return { lo: -1, hi: 1, ticks: [1, 0.5, 0, -0.5, -1] };
+    }
+    const pad = span > flatEps ? span * 0.16 : Math.max(Math.abs(hi) * 0.05, 0.01);
     lo -= pad;
     hi += pad;
-    if (active === "position" || active === "apy" || active === "tvl" || active === "price") {
+    if (active === "apy" || active === "tvl" || active === "price") {
       lo = Math.max(0, lo);
     }
     const ticks = Array.from({ length: 5 }, (_, i) => hi - (i / 4) * (hi - lo));
@@ -295,12 +387,16 @@ export default function VaultChartCard({
     const vals = pinnedPts.map((p) => p.v);
     let lo = Math.min(...vals);
     let hi = Math.max(...vals);
+    if (pinned === "position" || pinned === "flow") {
+      lo = Math.min(lo, 0);
+      hi = Math.max(hi, 0);
+    }
     const span = hi - lo;
     const flatEps = Math.max(Math.abs(hi) * 1e-6, 1e-6);
     const pad = span > flatEps ? span * 0.14 : Math.max(Math.abs(hi) * 0.05, 0.01);
     lo -= pad;
     hi += pad;
-    if (pinned === "position" || pinned === "apy" || pinned === "tvl" || pinned === "price") {
+    if (pinned === "apy" || pinned === "tvl" || pinned === "price") {
       lo = Math.max(0, lo);
     }
     const ticks = Array.from({ length: 5 }, (_, i) => hi - (i / 4) * (hi - lo));
@@ -320,7 +416,7 @@ export default function VaultChartCard({
   const primaryCoords = primaryPts.map((p, i) => ({ x: xOf(i, primaryPts.length), y: yOfPrimary(p.v), ...p }));
   const pinnedCoords = pinnedPts.map((p, i) => ({ x: xOf(i, pinnedPts.length), y: yOfPinned(p.v), ...p }));
 
-  const baselineVal = active === "flow" ? 0 : primaryPts.length ? primaryPts[0].v : 0;
+  const baselineVal = active === "flow" || active === "position" ? 0 : primaryPts.length ? primaryPts[0].v : 0;
   const baselineY = yOfPrimary(baselineVal);
   const primarySegments = useMemo(
     () => splitBaselineSegments(primaryCoords, baselineY),
@@ -328,7 +424,6 @@ export default function VaultChartCard({
   );
   const pinnedLine = pinnedCoords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
 
-  const firstVal = primaryPts[0]?.v ?? 0;
   const hoveredPrimary = hoverIdx != null && primaryCoords[hoverIdx] ? primaryCoords[hoverIdx] : null;
   const hoveredPinned = hoverIdx != null && pinnedCoords[hoverIdx] ? pinnedCoords[hoverIdx] : null;
   const lastPrimary = primaryCoords[primaryCoords.length - 1] ?? null;
@@ -367,11 +462,11 @@ export default function VaultChartCard({
       key: "position",
       label: "My Deposit",
       value: hoveredPrimary && active === "position"
-        ? fmtMetricVal("position", hoveredPrimary.v)
+        ? formatUsd(Math.max(0, pnlSeries.baseUsd + hoveredPrimary.v))
         : hoveredPinned && pinned === "position"
           ? fmtMetricVal("position", hoveredPinned.v)
           : !isConnected
-            ? "—"
+            ? "$0.00"
             : (
               <Shimmer on={posLoading} width="4.75rem" height="1.35rem">
                 {`${formatAmount(deposited, deposited >= 100 ? 2 : 4)} ${vault.assetCode}`}
@@ -605,24 +700,86 @@ export default function VaultChartCard({
         })}
       </Box>
 
-      {/* Contained responsive multi-series SVG chart — aligned to the 16px inset of the date-range pill & timeframe bar */}
+      {/* Chart canvas — on "My Deposit", split side-by-side: P&L chart left + vertical stats rail right */}
       <Box
         sx={{
-          position: "relative",
-          width: "100%",
-          maxWidth: "100%",
-          overflow: "hidden",
+          display: isDepositTab ? "grid" : "block",
+          gridTemplateColumns: isDepositTab ? { xs: "1fr", md: "minmax(0, 1fr) 228px" } : undefined,
+          alignItems: "stretch",
           px: "16px",
-          pt: "8px",
+          pt: isDepositTab ? "12px" : "8px",
           pb: "4px",
-          minHeight: "17.5rem",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
         }}
-        onMouseLeave={() => setHoverIdx(null)}
       >
-        {primaryCoords.length >= 2 ? (
+        <Box
+          sx={{
+            position: "relative",
+            width: "100%",
+            minWidth: 0,
+            maxWidth: "100%",
+            overflow: "hidden",
+            pr: isDepositTab ? { md: "18px" } : 0,
+            minHeight: isDepositTab ? "17.5rem" : "17.5rem",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "center",
+          }}
+          onMouseLeave={() => setHoverIdx(null)}
+        >
+          {isDepositTab && (() => {
+            const displayPnl = hoveredPrimary ? hoveredPrimary.v : (lastPrimary?.v ?? 0);
+            const displayPnlPct = pnlSeries.baseUsd > 0 ? (displayPnl / pnlSeries.baseUsd) * 100 : 0;
+            const isPos = displayPnl > 0.004;
+            const isNeg = displayPnl < -0.004;
+            const pnlColor = isPos ? GREEN : isNeg ? ORANGE : "#FFFFFF";
+            const pillBg = isPos
+              ? "rgba(55, 174, 127, 0.14)"
+              : isNeg
+                ? "rgba(212, 134, 85, 0.14)"
+                : "rgba(255, 255, 255, 0.06)";
+            const pillColor = isPos ? GREEN : isNeg ? ORANGE : "rgba(255,255,255,0.56)";
+            return (
+              <Box sx={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "12px", pb: "6px", flexWrap: "wrap" }}>
+                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                  <Typography
+                    sx={{
+                      fontSize: "22px",
+                      fontWeight: 600,
+                      lineHeight: "26px",
+                      letterSpacing: "-0.025em",
+                      fontVariantNumeric: "tabular-nums",
+                      color: pnlColor,
+                    }}
+                  >
+                    <Shimmer on={posLoading} width="5rem" height="1.5rem">
+                      {fmtSignedUsd(displayPnl)}
+                    </Shimmer>
+                  </Typography>
+                  <Box
+                    component="span"
+                    sx={{
+                      px: "8px",
+                      py: "2px",
+                      borderRadius: "9999px",
+                      backgroundColor: pillBg,
+                      color: pillColor,
+                      fontSize: "12.5px",
+                      fontWeight: 600,
+                      lineHeight: "16px",
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                  >
+                    {fmtPctMove(displayPnlPct)}
+                  </Box>
+                </Box>
+                <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.44)", lineHeight: "18px" }}>
+                  {hoveredPrimary ? fmtDateTime(hoveredPrimary.t) : `Profit & Loss · ${timeframe}`}
+                </Typography>
+              </Box>
+            );
+          })()}
+
+          {primaryCoords.length >= 2 ? (
           <Box sx={{ width: "100%", maxWidth: "100%", overflow: "hidden", position: "relative" }}>
             <svg
               viewBox={`0 0 ${W} ${H}`}
@@ -883,28 +1040,38 @@ export default function VaultChartCard({
                     sx={{
                       fontSize: "13px",
                       fontWeight: 600,
-                      color: hoveredColor,
+                      color: active === "position" && Math.abs(hoveredPrimary.v) < 0.004 ? "#FFFFFF" : hoveredColor,
                     }}
                   >
-                    {(tabs.find((x) => x.key === active)?.label ?? active).toUpperCase()}:{" "}
+                    {active === "position" ? "P&L" : (tabs.find((x) => x.key === active)?.label ?? active).toUpperCase()}:{" "}
                     {fmtMetricVal(active, hoveredPrimary.v)}
                   </Typography>
-                  {active === "position" && firstVal > 0 && (
+                  {active === "position" && (
                     <Typography
                       component="span"
                       sx={{
                         fontSize: "12px",
                         fontWeight: 600,
-                        color: hoveredPrimary.v >= firstVal ? GREEN : RED,
+                        color:
+                          hoveredPrimary.v > 0.004
+                            ? GREEN
+                            : hoveredPrimary.v < -0.004
+                              ? RED
+                              : "rgba(255,255,255,0.56)",
                       }}
                     >
-                      ({fmtPctMove(((hoveredPrimary.v - firstVal) / firstVal) * 100)})
+                      ({fmtPctMove(pnlSeries.baseUsd > 0 ? (hoveredPrimary.v / pnlSeries.baseUsd) * 100 : 0)})
                     </Typography>
                   )}
                 </Box>
+                {active === "position" && deposited > 0 && pnlSeries.baseUsd > 0 && (
+                  <Typography sx={{ fontSize: "12px", fontWeight: 500, color: "rgba(255,255,255,0.62)", lineHeight: 1.2, whiteSpace: "nowrap" }}>
+                    Value: {formatUsd(Math.max(0, pnlSeries.baseUsd + hoveredPrimary.v))}
+                  </Typography>
+                )}
                 {hoveredPinned && pinned && (
                   <Typography sx={{ fontSize: "12.5px", fontWeight: 600, color: PIN_BLUE, lineHeight: 1.2, whiteSpace: "nowrap" }}>
-                    {(tabs.find((x) => x.key === pinned)?.label ?? pinned).toUpperCase()}:{" "}
+                    {pinned === "position" ? "P&L" : (tabs.find((x) => x.key === pinned)?.label ?? pinned).toUpperCase()}:{" "}
                     {fmtMetricVal(pinned, hoveredPinned.v)}
                   </Typography>
                 )}
@@ -914,29 +1081,158 @@ export default function VaultChartCard({
         ) : (
           <Box sx={{ textAlign: "center", py: "3.5rem", px: "1.5rem", display: "flex", flexDirection: "column", alignItems: "center", gap: "6px" }}>
             <Typography sx={{ fontSize: "15px", fontWeight: 500, color: "rgba(255,255,255,0.78)" }}>
-              {active === "position"
-                ? !isConnected
-                  ? "Connect your wallet to track your deposit"
-                  : posLoading
-                    ? "Loading your deposit history…"
-                    : deposited <= 0
-                      ? `No active deposit in ${vault.name} yet`
-                      : "Accrual history will appear as snapshots record"
-                : detailLoading
-                  ? "Loading on-chain vault history…"
-                  : detail?.rewardsPaidSeparately && active === "price"
-                    ? "Rewards are paid separately on this vault, so its share price stays fixed at 1.00."
-                    : "Not enough historical snapshots yet for this metric."}
+              {detailLoading
+                ? "Loading on-chain vault history…"
+                : detail?.rewardsPaidSeparately && active === "price"
+                  ? "Rewards are paid separately on this vault, so its share price stays fixed at 1.00."
+                  : "Not enough historical snapshots yet for this metric."}
             </Typography>
-            {active === "position" && deposited <= 0 && (
-              <Typography sx={{ fontSize: "13px", color: "rgba(255,255,255,0.45)", maxWidth: "26rem" }}>
-                {!isConnected
-                  ? "Once connected, this chart tracks your balance and percentage yield accrual over time."
-                  : `Deposit any Stellar token on the right to start earning ${apyText(vault)} APY and track your percentage growth here.`}
-              </Typography>
-            )}
           </Box>
         )}
+        </Box>
+
+        {/* Right-hand vertical metrics rail for "My Deposit" tab */}
+        {isDepositTab && (() => {
+          const displayPnl = hoveredPrimary ? hoveredPrimary.v : (lastPrimary?.v ?? 0);
+          const displayPosVal = Math.max(0, pnlSeries.baseUsd + displayPnl);
+          const liveYearly = yearly != null && Number.isFinite(yearly) && yearly > 0 ? yearly : 0;
+          const dailyEst = liveYearly > 0 ? liveYearly / 365 : 0;
+          const effApy = apyText({ apyPct: vault.apyPct ?? detail?.apyPct ?? detail?.ownApy7d ?? detail?.ownApy30d ?? null });
+          const liveShare = Number.isFinite(sharePct) && sharePct > 0 ? sharePct : 0;
+
+          return (
+            <Box
+              sx={{
+                display: "flex",
+                flexDirection: { xs: "row", md: "column" },
+                justifyContent: "space-between",
+                flexWrap: { xs: "wrap", md: "nowrap" },
+                gap: { xs: "12px", md: "0px" },
+                pl: { md: "20px" },
+                pt: { xs: "14px", md: "4px" },
+                pb: { md: "8px" },
+                mt: { xs: "10px", md: 0 },
+                borderLeft: { md: "1px solid rgba(255, 255, 255, 0.07)" },
+                borderTop: { xs: "1px solid rgba(255, 255, 255, 0.07)", md: "none" },
+                minWidth: 0,
+              }}
+            >
+              {/* 1. Est. Yearly Earnings */}
+              <Box
+                sx={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "4px",
+                  flex: { xs: "1 1 130px", md: "1 1 0" },
+                  justifyContent: "center",
+                  pb: { md: "14px" },
+                  borderBottom: { md: "1px solid rgba(255, 255, 255, 0.06)" },
+                  minWidth: 0,
+                }}
+              >
+                <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.48)", lineHeight: "16px" }}>
+                  Est. Yearly Earnings
+                </Typography>
+                <Box sx={{ display: "inline-flex", alignItems: "baseline", gap: "5px" }}>
+                  <Typography
+                    sx={{
+                      fontSize: "20px",
+                      fontWeight: 600,
+                      lineHeight: "24px",
+                      letterSpacing: "-0.02em",
+                      fontVariantNumeric: "tabular-nums",
+                      color: liveYearly > 0 ? GREEN : "#FFFFFF",
+                    }}
+                  >
+                    <Shimmer on={posLoading} width="4.75rem" height="1.35rem">
+                      {liveYearly > 0 ? `+${formatUsd(liveYearly)}` : "$0.00"}
+                    </Shimmer>
+                  </Typography>
+                  <Typography component="span" sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.42)" }}>
+                    / yr
+                  </Typography>
+                </Box>
+                <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.44)", lineHeight: "17px", fontVariantNumeric: "tabular-nums" }} noWrap>
+                  {dailyEst > 0 ? `~${formatUsd(dailyEst)} / day · ${effApy} APY` : `at ${effApy} APY`}
+                </Typography>
+              </Box>
+
+              {/* 2. Share of Vault */}
+              <Box
+                sx={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "4px",
+                  flex: { xs: "1 1 130px", md: "1 1 0" },
+                  justifyContent: "center",
+                  py: { md: "14px" },
+                  borderBottom: { md: "1px solid rgba(255, 255, 255, 0.06)" },
+                  minWidth: 0,
+                }}
+              >
+                <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.48)", lineHeight: "16px" }}>
+                  Share of Vault
+                </Typography>
+                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                  <SharePieMini pctVal={liveShare} />
+                  <Typography
+                    sx={{
+                      fontSize: "20px",
+                      fontWeight: 600,
+                      lineHeight: "24px",
+                      letterSpacing: "-0.02em",
+                      fontVariantNumeric: "tabular-nums",
+                      color: "#FFFFFF",
+                    }}
+                  >
+                    <Shimmer on={posLoading} width="4rem" height="1.35rem">
+                      {pct(liveShare, liveShare > 0 && liveShare < 0.01 ? 4 : 2)}
+                    </Shimmer>
+                  </Typography>
+                </Box>
+                <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.44)", lineHeight: "17px", fontVariantNumeric: "tabular-nums" }} noWrap>
+                  of {compactUsd(vault.tvlUsd)} TVL
+                </Typography>
+              </Box>
+
+              {/* 3. Position Value */}
+              <Box
+                sx={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "4px",
+                  flex: { xs: "1 1 130px", md: "1 1 0" },
+                  justifyContent: "center",
+                  pt: { md: "14px" },
+                  minWidth: 0,
+                }}
+              >
+                <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.48)", lineHeight: "16px" }}>
+                  Position Value
+                </Typography>
+                <Typography
+                  sx={{
+                    fontSize: "20px",
+                    fontWeight: 600,
+                    lineHeight: "24px",
+                    letterSpacing: "-0.02em",
+                    fontVariantNumeric: "tabular-nums",
+                    color: "#FFFFFF",
+                  }}
+                >
+                  <Shimmer on={posLoading} width="4.5rem" height="1.35rem">
+                    {formatUsd(displayPosVal)}
+                  </Shimmer>
+                </Typography>
+                <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.44)", lineHeight: "17px", fontVariantNumeric: "tabular-nums" }} noWrap>
+                  {isConnected
+                    ? `${formatAmount(deposited, deposited >= 100 ? 2 : 4)} ${vault.assetCode}`
+                    : "Wallet not connected"}
+                </Typography>
+              </Box>
+            </Box>
+          );
+        })()}
       </Box>
 
       {/* Bottom Chart Controls Bar: date range pill + 1D / 7D / 1M / 3M / ALL pills */}

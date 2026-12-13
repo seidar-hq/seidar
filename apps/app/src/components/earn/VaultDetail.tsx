@@ -656,6 +656,8 @@ export default function VaultDetail() {
               isConnected={isConnected}
               deposited={deposited}
               depositedUsd={mine?.usd ?? 0}
+              yearly={yearly}
+              sharePct={sharePct}
               posLoading={posLoading}
             />
           </PortalsCard>
