@@ -6,8 +6,12 @@
 //            via Soroban RPC getEvents (the RPC keeps a recent window only).
 
 import { withCache } from "@seidar/cache";
+import { pricesByContract } from "./contract-price.js";
+import { livePrices } from "./prices.js";
 import { withRpc } from "./rpc.js";
 import { tokenMetas } from "./token-meta.js";
+
+const STABLES = new Set(["USDC", "USDT", "USDT0", "PYUSD", "YUSDC", "USDY", "USDE", "SUSDE", "USDS", "XUSD", "SUSD", "USDG"]);
 
 const isContract = (v: string) => /^C[A-Z2-7]{55}$/.test(v);
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 200);
@@ -127,9 +131,11 @@ export type Trade = {
   account: string | null;
   tx: string | null;
   /** Signed human amounts per token (pool -> user positive). */
-  legs: { code: string; contract?: string; amount: number }[];
+  legs: { code: string; contract?: string; amount: number; priceUsd?: number | null }[];
   /** Leg signs are the trader's view (sold < 0 < bought); false = sizes only. */
   signed: boolean;
+  /** Live USD value of this event when at least one leg is priced. */
+  usd?: number | null;
 };
 
 async function aquaTrades(pool: string, limit: number): Promise<Trade[]> {
@@ -312,6 +318,59 @@ async function rpcTrades(pool: string, tokens: string[], limit: number): Promise
   return out.reverse().slice(0, limit);
 }
 
+async function priceTrades(trades: Trade[]): Promise<Trade[]> {
+  if (!trades.length) return trades;
+  const contracts = [...new Set(trades.flatMap((t) => t.legs.map((l) => l.contract).filter((c): c is string => !!c && isContract(c))))];
+  const codes = [...new Set(trades.flatMap((t) => t.legs.map((l) => l.code.toUpperCase()).filter(Boolean)))];
+  const [byC, byCode] = await Promise.all([
+    contracts.length ? pricesByContract(contracts).catch(() => ({ prices: {} as Record<string, number | null> })) : Promise.resolve({ prices: {} as Record<string, number | null> }),
+    codes.length ? livePrices(codes).catch(() => ({ prices: {} as Record<string, number | null> })) : Promise.resolve({ prices: {} as Record<string, number | null> }),
+  ]);
+
+  const basePrice = (l: { code: string; contract?: string }): number | null => {
+    const p =
+      (l.contract ? byC.prices[l.contract] : null) ??
+      byCode.prices[l.code.toUpperCase()] ??
+      (STABLES.has(l.code.toUpperCase()) ? 1 : null);
+    return typeof p === "number" && Number.isFinite(p) && p > 0 ? p : null;
+  };
+
+  // Derive any unpriced leg from a swap in the same pool against a priced leg (e.g. exotic token / USDC).
+  const derivedByKey = new Map<string, number>();
+  for (const t of trades) {
+    if (t.type !== "swap" || t.legs.length !== 2) continue;
+    const [a, b] = t.legs;
+    const pa = basePrice(a);
+    const pb = basePrice(b);
+    const aa = Math.abs(a.amount);
+    const ab = Math.abs(b.amount);
+    if (pa != null && pb == null && aa > 0 && ab > 0) {
+      const k = b.contract ?? b.code.toUpperCase();
+      if (!derivedByKey.has(k)) derivedByKey.set(k, (aa * pa) / ab);
+    } else if (pb != null && pa == null && aa > 0 && ab > 0) {
+      const k = a.contract ?? a.code.toUpperCase();
+      if (!derivedByKey.has(k)) derivedByKey.set(k, (ab * pb) / aa);
+    }
+  }
+
+  return trades.map((t) => {
+    const legs = t.legs.map((l) => {
+      const px = basePrice(l) ?? derivedByKey.get(l.contract ?? l.code.toUpperCase()) ?? null;
+      return { ...l, priceUsd: px };
+    });
+    const legUsds = legs
+      .map((l) => (l.priceUsd != null && Math.abs(l.amount) > 0 ? Math.abs(l.amount) * l.priceUsd : null))
+      .filter((v): v is number => v != null && Number.isFinite(v) && v > 0);
+    let usd: number | null = null;
+    if (legUsds.length > 0) {
+      usd = t.type === "swap"
+        ? legUsds.reduce((s, v) => s + v, 0) / legUsds.length
+        : legUsds.reduce((s, v) => s + v, 0);
+    }
+    return { ...t, legs, usd };
+  });
+}
+
 export async function poolTrades(protocol: string, pool: string, tokens: string[], limit = 30) {
   if (!isContract(pool)) return { status: 400, body: { ok: false, error: "pool required" } };
   const n = Math.min(100, Math.max(5, limit));
@@ -324,9 +383,10 @@ export async function poolTrades(protocol: string, pool: string, tokens: string[
         tokens = row?.assets.map((a) => a.contract) ?? [];
       }
     }
-    const out = await withCache(`dextrades:${protocol}:${pool}:${n}`, 30_000, async () => ({
-      trades: protocol === "aqua" ? await aquaTrades(pool, n) : await rpcTrades(pool, tokens.filter(isContract), n),
-    }));
+    const out = await withCache(`dextrades:v2:${protocol}:${pool}:${n}`, 30_000, async () => {
+      const raw = protocol === "aqua" ? await aquaTrades(pool, n) : await rpcTrades(pool, tokens.filter(isContract), n);
+      return { trades: await priceTrades(raw) };
+    });
     return {
       status: 200,
       body: { ok: !!out.value, trades: (out.value as { trades: Trade[] } | null)?.trades ?? [], source: protocol === "aqua" ? "aqua" : "rpc-events" },

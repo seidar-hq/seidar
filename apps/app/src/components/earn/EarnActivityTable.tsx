@@ -6,17 +6,22 @@ import ButtonBase from "@mui/material/ButtonBase";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
-import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import SwapHorizRoundedIcon from "@mui/icons-material/SwapHorizRounded";
 import Shimmer from "@/components/common/Shimmer";
 import TokenLogo from "@/components/common/TokenLogo";
 import TokenName from "@/components/common/TokenName";
 import { explorerTx } from "@/lib/tx";
 
-const GREEN = "#37AE7F";
-const RED = "#EB5757";
-const BLUE = "#5B9CF6";
-const AMBER = "#D48655";
+// Exact Portals dark-theme semantic tokens (matched to portals-asset/assets/style-*.css)
+const POSITIVE = "#37AE7F";
+const POSITIVE_BG = "rgba(55, 174, 127, 0.12)";
+const NEGATIVE = "#CE3A3A";
+const NEGATIVE_BG = "rgba(206, 58, 58, 0.11)";
+const INFORMATIVE = "#75A5FF";
+const IMPORTANT = "#D48655";
+const TEXT_PRIMARY = "#FFFFFF";
+const TEXT_SECONDARY = "rgba(255, 255, 255, 0.60)";
+const TEXT_TERTIARY = "rgba(255, 255, 255, 0.44)";
 
 export type ActivityLeg = {
   code: string;
@@ -56,82 +61,134 @@ type Props = {
   pageSize?: number;
 };
 
-// ---------- Mini icons ----------
+// ---------- Lucide icons (matching Portals markup) ----------
 
-function BoltIcon() {
+function ZapIcon() {
   return (
-    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z" />
     </svg>
   );
 }
 
 function CalendarIcon() {
   return (
-    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
       <rect width="18" height="18" x="3" y="4" rx="2" />
       <path d="M16 2v4M8 2v4M3 10h18" />
     </svg>
   );
 }
 
-function ArrowUpIcon() {
+function ExternalLinkIcon() {
   return (
-    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 19V5M5 12l7-7 7 7" />
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <path d="M15 3h6v6" />
+      <path d="M10 14 21 3" />
+      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
     </svg>
   );
 }
 
-function ArrowDownIcon() {
+function ArrowUpFromLineIcon() {
   return (
-    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 5v14M19 12l-7 7-7-7" />
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <path d="m18 9-6-6-6 6" />
+      <path d="M12 3v14" />
+      <path d="M5 21h14" />
     </svg>
   );
 }
 
-/** Mini filled pie gauge matching the Size column indicator. */
-function MiniPie({ pct }: { pct: number | null }) {
-  const r = 6;
-  const cx = 7;
-  const cy = 7;
-  if (pct == null || !Number.isFinite(pct) || pct <= 0) {
-    return (
-      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style={{ flexShrink: 0 }}>
-        <circle cx={cx} cy={cy} r={r} fill="rgba(255,255,255,0.12)" />
-      </svg>
-    );
-  }
-  const clamped = Math.min(100, Math.max(pct > 0 ? 3 : 0, pct));
-  if (clamped >= 99.5) {
-    return (
-      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style={{ flexShrink: 0 }}>
-        <circle cx={cx} cy={cy} r={r} fill="#E5E5E5" />
-      </svg>
-    );
-  }
-  const angle = (clamped / 100) * 2 * Math.PI - Math.PI / 2;
-  const x = cx + r * Math.cos(angle);
-  const y = cy + r * Math.sin(angle);
-  const largeArc = clamped > 50 ? 1 : 0;
-  const d = `M ${cx} ${cy} L ${cx} ${cy - r} A ${r} ${r} 0 ${largeArc} 1 ${x.toFixed(2)} ${y.toFixed(2)} Z`;
+function ArrowDownToLineIcon() {
   return (
-    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style={{ flexShrink: 0 }}>
-      <circle cx={cx} cy={cy} r={r} fill="rgba(255,255,255,0.12)" />
-      <path d={d} fill="#E5E5E5" />
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <path d="M12 17V3" />
+      <path d="m6 11 6 6 6-6" />
+      <path d="M19 21H5" />
     </svg>
   );
 }
 
-/** Subtle radial dot indicator matching the Impact `Nx avg` secondary line. */
-function AvgDot({ mult }: { mult: number | null }) {
-  const fillRatio = mult != null && Number.isFinite(mult) && mult > 0 ? Math.min(1, mult / 5) : 0;
+function SwapDownArrow() {
   return (
-    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" style={{ flexShrink: 0 }}>
-      <circle cx="6" cy="6" r="5" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.14)" strokeWidth="0.75" />
-      {fillRatio > 0.02 && <circle cx="6" cy="6" r={Math.max(1.2, fillRatio * 3.6)} fill="rgba(255,255,255,0.58)" />}
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 4v16" />
+      <path d="m6 14 6 6 6-6" />
     </svg>
+  );
+}
+
+/** Exact Portals 16px circular pie gauge (`stroke-dasharray` over r=4, circumference 25.1327). */
+function SizePie({ pct }: { pct: number | null }) {
+  const circ = 2 * Math.PI * 4; // 25.1327412...
+  const clamped = pct != null && Number.isFinite(pct) && pct > 0 ? Math.min(100, Math.max(2.5, pct)) : 0;
+  const dash = (clamped / 100) * circ;
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 16 16"
+      width="16"
+      height="16"
+      style={{
+        display: "block",
+        flexShrink: 0,
+        borderRadius: "9999px",
+        backgroundColor: "rgba(255, 255, 255, 0.12)",
+        color: "#FFFFFF",
+        transform: "rotate(-90deg)",
+      }}
+    >
+      {clamped > 0 && (
+        <circle
+          cx="8"
+          cy="8"
+          r="4"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="8"
+          strokeDasharray={`${dash.toFixed(4)} ${circ.toFixed(4)}`}
+        />
+      )}
+    </svg>
+  );
+}
+
+/** Signal tier badge matching Portals Impact secondary indicator (`Minimal` / `Low` / `Medium` / `High`). */
+function ImpactSignalBadge({ mult }: { mult: number | null }) {
+  const tier =
+    mult == null || !Number.isFinite(mult) || mult < 0.5
+      ? { label: "Minimal", color: TEXT_SECONDARY, bars: 0 }
+      : mult < 2
+        ? { label: "Low", color: TEXT_SECONDARY, bars: 1 }
+        : mult < 5
+          ? { label: "Medium", color: IMPORTANT, bars: 2 }
+          : { label: "High", color: POSITIVE, bars: 3 };
+
+  return (
+    <Tooltip title={`${tier.label} relative impact`} arrow placement="top">
+      <Box
+        sx={{
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: "20px",
+          height: "20px",
+          borderRadius: "9999px",
+          backgroundColor: "rgba(255, 255, 255, 0.05)",
+          border: "1px solid rgba(255, 255, 255, 0.07)",
+          color: tier.color,
+          flexShrink: 0,
+        }}
+      >
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M4 20h.01" />
+          {tier.bars >= 1 && <path d="M9 20v-4" />}
+          {tier.bars >= 2 && <path d="M14 20v-9" />}
+          {tier.bars >= 3 && <path d="M19 20V6" />}
+        </svg>
+      </Box>
+    </Tooltip>
   );
 }
 
@@ -174,8 +231,7 @@ function SubscriptAmount({ value, prefix = "" }: { value: number; prefix?: strin
       </>
     );
   }
-  // Subscript-zero formatting for tiny decimals (e.g. 0.00005586 -> 0.0₄5586).
-  const exp = abs.toExponential(3); // e.g. "5.586e-5"
+  const exp = abs.toExponential(3);
   const m = exp.match(/^(\d)\.(\d+)e-(\d+)$/);
   if (m) {
     const zeros = Number(m[3]) - 1;
@@ -242,8 +298,8 @@ function fmtAvgMult(mult: number | null): string {
   if (mult == null || !Number.isFinite(mult) || mult < 0) return "—";
   if (mult === 0) return "0x avg";
   if (mult < 0.01) return "<0.01x avg";
-  if (mult < 10) return `${mult.toFixed(mult < 1 ? 2 : 1)}x avg`;
-  return `${Math.round(mult)}x avg`;
+  if (mult < 10) return `${mult.toFixed(2)}x avg`;
+  return `${mult.toFixed(1)}x avg`;
 }
 
 function describeTime(ts: number | null, now: number) {
@@ -302,25 +358,34 @@ function normalizeAction(rawType: string): NormalizedAction {
   return "other";
 }
 
-function HeaderTip({ label, tip, align = "right" }: { label: string; tip: string; align?: "left" | "right" }) {
+function HeaderTip({
+  label,
+  tip,
+  align = "right",
+}: {
+  label: string;
+  tip: string;
+  align?: "left" | "center" | "right";
+}) {
   return (
-    <Box
-      sx={{
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: align === "right" ? "flex-end" : "flex-start",
-        gap: "4px",
-      }}
-    >
-      <span>{label}</span>
-      <Tooltip title={tip} arrow placement="top">
-        <InfoOutlinedIcon sx={{ fontSize: "13px", color: "rgba(255,255,255,0.34)", cursor: "help" }} />
-      </Tooltip>
-    </Box>
+    <Tooltip title={tip} arrow placement="top">
+      <Box
+        sx={{
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: align === "right" ? "flex-end" : align === "center" ? "center" : "flex-start",
+          gap: "4px",
+          cursor: "help",
+        }}
+      >
+        <span>{label}</span>
+        <InfoOutlinedIcon sx={{ fontSize: "14px", color: "rgba(255,255,255,0.34)" }} />
+      </Box>
+    </Tooltip>
   );
 }
 
-/** Optional header toggle button for Pool Activity cards (`Base / Quote ⇄`). */
+/** Header toggle button for Pool Activity cards (`Base / Quote ⇄`), matching Portals screenshot. */
 export function BaseQuoteToggle({
   baseCode,
   quoteCode,
@@ -343,13 +408,13 @@ export function BaseQuoteToggle({
           display: "inline-flex",
           alignItems: "center",
           gap: "6px",
-          height: "32px",
-          px: "12px",
+          height: "36px",
+          px: "14px",
           borderRadius: "10px",
           backgroundColor: "rgba(255,255,255,0.03)",
           border: "1px solid rgba(255,255,255,0.09)",
           color: "rgba(255,255,255,0.78)",
-          fontSize: "12.5px",
+          fontSize: "13.5px",
           fontWeight: 500,
           transition: "background-color 140ms ease, border-color 140ms ease, color 140ms ease",
           "&:hover": {
@@ -362,28 +427,45 @@ export function BaseQuoteToggle({
         <span>
           {left} / {right}
         </span>
-        <SwapHorizRoundedIcon sx={{ fontSize: "15px", opacity: 0.72 }} />
+        <SwapHorizRoundedIcon sx={{ fontSize: "16px", opacity: 0.72 }} />
       </ButtonBase>
     </Tooltip>
   );
 }
 
-const TH_SX = {
-  py: "10px",
-  px: "12px",
-  fontSize: "12px",
+// Portals bodyS typography (15px / 20px / 500) & bodyXs (13px / 18px / 500)
+const BODY_S = {
+  fontSize: "15px",
+  lineHeight: "20px",
   fontWeight: 500,
-  color: "rgba(255,255,255,0.44)",
+  letterSpacing: "0.011em",
+  fontVariantNumeric: "tabular-nums",
+} as const;
+
+const BODY_XS = {
+  fontSize: "13px",
+  lineHeight: "18px",
+  fontWeight: 500,
+  fontVariantNumeric: "tabular-nums",
+} as const;
+
+const TH_SX = {
+  py: "12px",
+  px: "14px",
+  fontSize: "14px",
+  lineHeight: "20px",
+  fontWeight: 500,
+  color: TEXT_SECONDARY,
   borderBottom: "1px solid rgba(255,255,255,0.06)",
   whiteSpace: "nowrap",
   userSelect: "none",
 } as const;
 
 const TD_SX = {
-  py: "14px",
-  px: "12px",
+  py: "16px",
+  px: "14px",
   verticalAlign: "middle",
-  borderBottom: "1px solid rgba(255,255,255,0.055)",
+  borderBottom: "1px solid rgba(255,255,255,0.06)",
 } as const;
 
 export default function EarnActivityTable({
@@ -405,27 +487,22 @@ export default function EarnActivityTable({
   const effBase = (inverted ? quoteCode : baseCode)?.toUpperCase() ?? "";
   const effQuote = (inverted ? baseCode : quoteCode)?.toUpperCase() ?? "";
 
-  // Compute USD value per row (for swaps: average of priced legs or single priced leg; for deposit/withdraw: sum of legs).
   const enriched = useMemo(() => {
     const items = rows.map((row) => {
       const action = normalizeAction(row.type);
-      let usd = row.usd != null && Number.isFinite(row.usd) ? Math.abs(row.usd) : null;
+      let usd = row.usd != null && Number.isFinite(row.usd) && Math.abs(row.usd) > 0 ? Math.abs(row.usd) : null;
       if (usd == null && row.legs.length > 0) {
         const legUsds = row.legs
-          .map((l) => (l.priceUsd != null && Number.isFinite(l.priceUsd) ? Math.abs(l.amount) * l.priceUsd : null))
+          .map((l) => (l.priceUsd != null && Number.isFinite(l.priceUsd) && l.priceUsd > 0 ? Math.abs(l.amount) * l.priceUsd : null))
           .filter((v): v is number => v != null && Number.isFinite(v) && v > 0);
         if (legUsds.length > 0) {
-          if (action === "swap") {
-            usd = legUsds.reduce((s, v) => s + v, 0) / legUsds.length;
-          } else if (legUsds.length === row.legs.length) {
-            usd = legUsds.reduce((s, v) => s + v, 0);
-          } else {
-            usd = legUsds.reduce((s, v) => s + v, 0);
-          }
+          usd = action === "swap"
+            ? legUsds.reduce((s, v) => s + v, 0) / legUsds.length
+            : legUsds.reduce((s, v) => s + v, 0);
         }
       }
 
-      // Determine swap side (Buy vs Sell of effective Base) and ordered sold -> bought legs.
+      // Swap direction (Buy vs Sell relative to effective Base) and ordered sold -> bought legs.
       let swapSide: "buy" | "sell" | null = null;
       let soldLeg: ActivityLeg | null = null;
       let boughtLeg: ActivityLeg | null = null;
@@ -447,10 +524,8 @@ export default function EarnActivityTable({
       let execPrice: number | null = null;
       let execPairLabel = "";
       if (action === "swap" && soldLeg && boughtLeg) {
-        const baseLeg =
-          row.legs.find((l) => l.code.toUpperCase() === effBase) ?? soldLeg;
-        const quoteLeg =
-          row.legs.find((l) => l !== baseLeg) ?? boughtLeg;
+        const baseLeg = row.legs.find((l) => l.code.toUpperCase() === effBase) ?? soldLeg;
+        const quoteLeg = row.legs.find((l) => l !== baseLeg) ?? boughtLeg;
         const bAmt = Math.abs(baseLeg.amount);
         const qAmt = Math.abs(quoteLeg.amount);
         if (bAmt > 0 && qAmt > 0) {
@@ -462,7 +537,7 @@ export default function EarnActivityTable({
       return { row, action, usd, swapSide, soldLeg, boughtLeg, execPrice, execPairLabel };
     });
 
-    // Compute live average transaction USD size & fallback 24h volume across visible activity if not supplied.
+    // Live average transaction USD size & 24h volume (with fallback to 24h sum of visible activity).
     let sumUsd = 0;
     let cntUsd = 0;
     let derivedVol24 = 0;
@@ -475,7 +550,12 @@ export default function EarnActivityTable({
       }
     }
     const avgUsd = avgUsdProp != null && avgUsdProp > 0 ? avgUsdProp : cntUsd > 0 ? sumUsd / cntUsd : null;
-    const vol24 = volume24hUsd != null && volume24hUsd > 0 ? volume24hUsd : derivedVol24 > 0 ? derivedVol24 : null;
+    const vol24 =
+      volume24hUsd != null && volume24hUsd > 0
+        ? volume24hUsd
+        : derivedVol24 > 0
+          ? derivedVol24
+          : null;
     return { items, avgUsd, vol24 };
   }, [rows, effBase, avgUsdProp, volume24hUsd, now]);
 
@@ -485,22 +565,22 @@ export default function EarnActivityTable({
 
   return (
     <Box sx={{ width: "100%" }}>
-      <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", minWidth: "780px" }}>
+      <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", minWidth: "880px" }}>
         <Box component="thead">
           <Box component="tr">
             <Box component="th" sx={{ ...TH_SX, textAlign: "left", width: "18%" }}>
               Time
             </Box>
-            <Box component="th" sx={{ ...TH_SX, textAlign: "left", width: "15%" }}>
+            <Box component="th" sx={{ ...TH_SX, textAlign: "left", width: "16%" }}>
               Type
             </Box>
             <Box component="th" sx={{ ...TH_SX, textAlign: "right", width: "11%" }}>
               Value
             </Box>
-            <Box component="th" sx={{ ...TH_SX, textAlign: "left", width: "22%", pl: "20px" }}>
+            <Box component="th" sx={{ ...TH_SX, textAlign: "left", width: "22%", pl: "22px" }}>
               Tokens
             </Box>
-            <Box component="th" sx={{ ...TH_SX, textAlign: "right", width: "13%" }}>
+            <Box component="th" sx={{ ...TH_SX, textAlign: "right", width: "12%" }}>
               <HeaderTip
                 label="Price"
                 tip={
@@ -510,10 +590,11 @@ export default function EarnActivityTable({
                 }
               />
             </Box>
-            <Box component="th" sx={{ ...TH_SX, textAlign: "right", width: "10%" }}>
+            <Box component="th" sx={{ ...TH_SX, textAlign: "center", width: "10%" }}>
               <HeaderTip
                 label="Size"
-                tip={`Transaction value as a percentage of total ${mode === "pool" ? "pool" : "vault"} TVL.`}
+                align="center"
+                tip={`Transaction value as a share of total ${mode === "pool" ? "pool" : "vault"} TVL.`}
               />
             </Box>
             <Box component="th" sx={{ ...TH_SX, textAlign: "right", width: "11%" }}>
@@ -531,55 +612,60 @@ export default function EarnActivityTable({
               <Box component="tr" key={`sk-${i}`}>
                 <Box component="td" sx={TD_SX}>
                   <Box sx={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                    <Shimmer on width="4.5rem" height="0.75rem" />
-                    <Shimmer on width="7.5rem" height="0.95rem" />
-                    <Shimmer on width="8.5rem" height="0.75rem" />
+                    <Shimmer on width="4.5rem" height="0.85rem" />
+                    <Shimmer on width="8rem" height="1.05rem" />
+                    <Shimmer on width="9rem" height="0.85rem" />
                   </Box>
                 </Box>
                 <Box component="td" sx={TD_SX}>
-                  <Shimmer on width="5.5rem" height="1.6rem" />
+                  <Shimmer on width="6.5rem" height="1.75rem" />
                 </Box>
                 <Box component="td" sx={{ ...TD_SX, textAlign: "right" }}>
                   <Box sx={{ display: "inline-block" }}>
-                    <Shimmer on width="4rem" height="1rem" />
+                    <Shimmer on width="4.5rem" height="1.05rem" />
                   </Box>
                 </Box>
-                <Box component="td" sx={{ ...TD_SX, pl: "20px" }}>
-                  <Box sx={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                    <Shimmer on width="7.5rem" height="1rem" />
-                    <Shimmer on width="6.5rem" height="1rem" />
+                <Box component="td" sx={{ ...TD_SX, pl: "22px" }}>
+                  <Box sx={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                    <Shimmer on width="8.5rem" height="1.15rem" />
+                    <Shimmer on width="7.5rem" height="1.15rem" />
                   </Box>
                 </Box>
                 <Box component="td" sx={{ ...TD_SX, textAlign: "right" }}>
                   <Box sx={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: "6px" }}>
-                    <Shimmer on width="4.5rem" height="1rem" />
-                    <Shimmer on width="3.5rem" height="0.8rem" />
+                    <Shimmer on width="5rem" height="1.05rem" />
+                    <Shimmer on width="4rem" height="0.9rem" />
                   </Box>
                 </Box>
-                <Box component="td" sx={{ ...TD_SX, textAlign: "right" }}>
+                <Box component="td" sx={{ ...TD_SX, textAlign: "center" }}>
                   <Box sx={{ display: "inline-block" }}>
-                    <Shimmer on width="3.5rem" height="1rem" />
+                    <Shimmer on width="4rem" height="1.05rem" />
                   </Box>
                 </Box>
                 <Box component="td" sx={{ ...TD_SX, textAlign: "right" }}>
                   <Box sx={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: "6px" }}>
-                    <Shimmer on width="5rem" height="1rem" />
-                    <Shimmer on width="3.8rem" height="0.8rem" />
+                    <Shimmer on width="5.5rem" height="1.05rem" />
+                    <Shimmer on width="4.2rem" height="0.9rem" />
                   </Box>
                 </Box>
               </Box>
             ))
           ) : pageRows.length === 0 ? (
             <Box component="tr">
-              <Box component="td" colSpan={7} sx={{ py: "3rem", textAlign: "center" }}>
-                <Typography sx={{ fontSize: "13.5px", color: "rgba(255,255,255,0.44)" }}>{emptyText}</Typography>
+              <Box component="td" colSpan={7} sx={{ py: "3.25rem", textAlign: "center" }}>
+                <Typography sx={{ ...BODY_S, color: TEXT_TERTIARY }}>{emptyText}</Typography>
               </Box>
             </Box>
           ) : (
             pageRows.map(({ row, action, usd, swapSide, soldLeg, boughtLeg, execPrice, execPairLabel }) => {
               const tm = describeTime(row.time, now);
               const sizePct = usd != null && tvlUsd != null && tvlUsd > 0 ? (usd / tvlUsd) * 100 : null;
-              const volPct = usd != null && enriched.vol24 != null && enriched.vol24 > 0 ? (usd / enriched.vol24) * 100 : null;
+              const volPct =
+                usd != null
+                  ? enriched.vol24 != null && enriched.vol24 > 0
+                    ? (usd / enriched.vol24) * 100
+                    : 0
+                  : null;
               const avgMult = usd != null && enriched.avgUsd != null && enriched.avgUsd > 0 ? usd / enriched.avgUsd : null;
 
               const valueSign: "+" | "-" | "" =
@@ -589,7 +675,7 @@ export default function EarnActivityTable({
                     ? "-"
                     : "";
               const valueColor =
-                valueSign === "+" ? GREEN : valueSign === "-" ? RED : "#FFFFFF";
+                valueSign === "+" ? POSITIVE : valueSign === "-" ? NEGATIVE : TEXT_PRIMARY;
 
               const nonZeroLegs = row.legs.filter((l) => Math.abs(l.amount) > 0);
               const displayLegs = nonZeroLegs.length > 0 ? nonZeroLegs : row.legs;
@@ -599,104 +685,95 @@ export default function EarnActivityTable({
                   component="tr"
                   key={row.id}
                   sx={{
-                    transition: "background-color 120ms ease",
-                    "&:hover": { backgroundColor: "rgba(255,255,255,0.02)" },
+                    transition: "background-color 140ms ease",
+                    "&:hover": { backgroundColor: "rgba(255,255,255,0.035)" },
                     "&:last-of-type td": { borderBottom: "none" },
                   }}
                 >
                   {/* 1. Time */}
                   <Box component="td" sx={TD_SX}>
-                    <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                    <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
                       {tm.badge && (
                         <Box
                           sx={{
                             display: "inline-flex",
                             alignItems: "center",
-                            gap: "4px",
-                            fontSize: "11.5px",
-                            fontWeight: 500,
-                            lineHeight: "15px",
+                            gap: "5px",
+                            fontSize: "13px",
+                            lineHeight: "16px",
+                            fontWeight: 600,
                             color:
                               tm.badge === "recent"
-                                ? GREEN
+                                ? POSITIVE
                                 : tm.badge === "yesterday"
-                                  ? AMBER
-                                  : "rgba(255,255,255,0.48)",
+                                  ? IMPORTANT
+                                  : TEXT_SECONDARY,
                           }}
                         >
-                          {tm.badge === "recent" ? <BoltIcon /> : <CalendarIcon />}
+                          {tm.badge === "recent" ? <ZapIcon /> : <CalendarIcon />}
                           <span>{tm.badgeLabel}</span>
                         </Box>
                       )}
-                      <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
-                        <Typography
-                          sx={{
-                            fontSize: "13px",
-                            fontWeight: 600,
-                            lineHeight: "18px",
-                            color: "#FFFFFF",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          {tm.relative}
-                        </Typography>
-                        {row.tx && (
-                          <Tooltip title="View transaction on Stellar Expert" arrow placement="top">
+                      <Box sx={{ display: "flex", flexDirection: "column", gap: "2px", alignItems: "flex-start" }}>
+                        {row.tx ? (
+                          <Box
+                            component="a"
+                            href={explorerTx(row.tx)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            sx={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "6px",
+                              textDecoration: "none",
+                              color: TEXT_PRIMARY,
+                              "&:hover .act-rel-time": { textDecoration: "underline" },
+                              "&:hover .act-ext-icon": { opacity: 1 },
+                            }}
+                          >
+                            <Typography className="act-rel-time" component="span" sx={{ ...BODY_S, color: TEXT_PRIMARY, whiteSpace: "nowrap" }}>
+                              {tm.relative}
+                            </Typography>
                             <Box
-                              component="a"
-                              href={explorerTx(row.tx)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              aria-label="View transaction"
-                              sx={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                color: BLUE,
-                                opacity: 0.78,
-                                transition: "opacity 120ms ease",
-                                "&:hover": { opacity: 1 },
-                              }}
+                              component="span"
+                              className="act-ext-icon"
+                              sx={{ display: "inline-flex", alignItems: "center", color: INFORMATIVE, opacity: 0.85, transition: "opacity 120ms ease" }}
                             >
-                              <OpenInNewRoundedIcon sx={{ fontSize: "13px" }} />
+                              <ExternalLinkIcon />
                             </Box>
-                          </Tooltip>
+                          </Box>
+                        ) : (
+                          <Typography sx={{ ...BODY_S, color: TEXT_PRIMARY, whiteSpace: "nowrap" }}>
+                            {tm.relative}
+                          </Typography>
+                        )}
+                        {tm.exact && (
+                          <Typography sx={{ ...BODY_XS, color: TEXT_SECONDARY, whiteSpace: "nowrap" }}>
+                            {tm.exact}
+                          </Typography>
                         )}
                       </Box>
-                      {tm.exact && (
-                        <Typography
-                          sx={{
-                            fontSize: "11.5px",
-                            lineHeight: "15px",
-                            color: "rgba(255,255,255,0.40)",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          {tm.exact}
-                        </Typography>
-                      )}
                     </Box>
                   </Box>
 
-                  {/* 2. Type */}
+                  {/* 2. Type — Portals `tag__root` glow & stacked pills */}
                   <Box component="td" sx={TD_SX}>
                     {action === "deposit" ? (
                       <Box
                         sx={{
                           display: "inline-flex",
                           alignItems: "center",
-                          gap: "5px",
+                          gap: "6px",
                           px: "10px",
-                          py: "4px",
-                          borderRadius: "999px",
-                          backgroundColor: "rgba(55, 174, 127, 0.14)",
-                          color: GREEN,
-                          fontSize: "12.5px",
-                          fontWeight: 500,
-                          lineHeight: "16px",
+                          py: "3px",
+                          borderRadius: "9999px",
+                          backgroundColor: POSITIVE_BG,
+                          color: POSITIVE,
+                          ...BODY_S,
                           whiteSpace: "nowrap",
                         }}
                       >
-                        <ArrowDownIcon />
+                        <ArrowDownToLineIcon />
                         <span>Deposit</span>
                       </Box>
                     ) : action === "withdraw" ? (
@@ -704,19 +781,17 @@ export default function EarnActivityTable({
                         sx={{
                           display: "inline-flex",
                           alignItems: "center",
-                          gap: "5px",
+                          gap: "6px",
                           px: "10px",
-                          py: "4px",
-                          borderRadius: "999px",
-                          backgroundColor: "rgba(235, 87, 87, 0.14)",
-                          color: RED,
-                          fontSize: "12.5px",
-                          fontWeight: 500,
-                          lineHeight: "16px",
+                          py: "3px",
+                          borderRadius: "9999px",
+                          backgroundColor: NEGATIVE_BG,
+                          color: NEGATIVE,
+                          ...BODY_S,
                           whiteSpace: "nowrap",
                         }}
                       >
-                        <ArrowUpIcon />
+                        <ArrowUpFromLineIcon />
                         <span>Withdraw</span>
                       </Box>
                     ) : action === "swap" ? (
@@ -727,29 +802,28 @@ export default function EarnActivityTable({
                           gap: "6px",
                           pl: "10px",
                           pr: swapSide ? "3px" : "10px",
-                          py: "3px",
-                          borderRadius: "999px",
-                          backgroundColor: "rgba(91, 156, 246, 0.10)",
-                          border: "1px solid rgba(91, 156, 246, 0.16)",
+                          py: "2px",
+                          borderRadius: "9999px",
+                          backgroundColor: "rgba(255, 255, 255, 0.05)",
                           whiteSpace: "nowrap",
                         }}
                       >
-                        <Typography sx={{ fontSize: "12.5px", fontWeight: 500, lineHeight: "16px", color: BLUE }}>
+                        <Typography component="span" sx={{ ...BODY_S, color: INFORMATIVE }}>
                           Swap
                         </Typography>
                         {swapSide && (
                           <Box
+                            component="span"
                             sx={{
                               display: "inline-flex",
                               alignItems: "center",
-                              px: "7px",
+                              px: "8px",
                               py: "2px",
-                              borderRadius: "999px",
-                              fontSize: "11.5px",
-                              fontWeight: 500,
-                              lineHeight: "14px",
-                              backgroundColor: swapSide === "buy" ? "rgba(55, 174, 127, 0.16)" : "rgba(235, 87, 87, 0.16)",
-                              color: swapSide === "buy" ? GREEN : RED,
+                              borderRadius: "9999px",
+                              ...BODY_S,
+                              fontSize: "14px",
+                              backgroundColor: swapSide === "buy" ? POSITIVE_BG : NEGATIVE_BG,
+                              color: swapSide === "buy" ? POSITIVE : NEGATIVE,
                             }}
                           >
                             {swapSide === "buy" ? "+ Buy" : "− Sell"}
@@ -762,12 +836,11 @@ export default function EarnActivityTable({
                           display: "inline-flex",
                           alignItems: "center",
                           px: "10px",
-                          py: "4px",
-                          borderRadius: "999px",
+                          py: "3px",
+                          borderRadius: "9999px",
                           backgroundColor: "rgba(255,255,255,0.06)",
-                          color: "rgba(255,255,255,0.75)",
-                          fontSize: "12.5px",
-                          fontWeight: 500,
+                          color: TEXT_SECONDARY,
+                          ...BODY_S,
                           textTransform: "capitalize",
                         }}
                       >
@@ -778,105 +851,83 @@ export default function EarnActivityTable({
 
                   {/* 3. Value */}
                   <Box component="td" sx={{ ...TD_SX, textAlign: "right" }}>
-                    <Typography
-                      sx={{
-                        fontSize: "13.5px",
-                        fontWeight: 600,
-                        fontVariantNumeric: "tabular-nums",
-                        color: valueColor,
-                        whiteSpace: "nowrap",
-                      }}
-                    >
+                    <Typography sx={{ ...BODY_S, color: valueColor, whiteSpace: "nowrap" }}>
                       {fmtUsdSigned(usd, valueSign)}
                     </Typography>
                   </Box>
 
-                  {/* 4. Tokens */}
-                  <Box component="td" sx={{ ...TD_SX, pl: "20px" }}>
+                  {/* 4. Tokens — 3-column aligned grid with centered arrow in the 20px icon column */}
+                  <Box component="td" sx={{ ...TD_SX, pl: "22px" }}>
                     {action === "swap" && soldLeg && boughtLeg ? (
-                      <Box sx={{ display: "flex", flexDirection: "column", gap: "1px" }}>
-                        <Box sx={{ display: "flex", alignItems: "center", gap: "7px" }}>
-                          <TokenLogo code={soldLeg.code} issuer={soldLeg.issuer} contract={soldLeg.contract} size="18px" />
-                          <Typography
-                            component="span"
-                            sx={{
-                              fontSize: "13.5px",
-                              fontWeight: 600,
-                              color: "#FFFFFF",
-                              fontVariantNumeric: "tabular-nums",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            <SubscriptAmount value={soldLeg.amount} />
-                          </Typography>
-                          <Typography
-                            component="span"
-                            sx={{ fontSize: "12px", fontWeight: 500, color: "rgba(255,255,255,0.44)", whiteSpace: "nowrap" }}
-                          >
-                            <TokenName code={soldLeg.code} />
-                          </Typography>
-                        </Box>
+                      <Box
+                        sx={{
+                          display: "grid",
+                          gridTemplateColumns: "20px minmax(64px, auto) auto",
+                          columnGap: "8px",
+                          rowGap: "2px",
+                          alignItems: "center",
+                          justifyContent: "start",
+                          width: "fit-content",
+                        }}
+                      >
+                        <TokenLogo code={soldLeg.code} issuer={soldLeg.issuer} contract={soldLeg.contract} size="20px" />
+                        <Typography component="span" sx={{ ...BODY_S, color: TEXT_PRIMARY, whiteSpace: "nowrap" }}>
+                          <SubscriptAmount value={soldLeg.amount} />
+                        </Typography>
+                        <Typography component="span" sx={{ ...BODY_XS, color: TEXT_SECONDARY, whiteSpace: "nowrap" }}>
+                          <TokenName code={soldLeg.code} />
+                        </Typography>
+
+                        {/* Down arrow centered cleanly directly beneath the 20px top token logo */}
                         <Box
                           sx={{
-                            pl: "4px",
-                            fontSize: "10px",
-                            lineHeight: "10px",
-                            color: "rgba(255,255,255,0.40)",
-                            userSelect: "none",
+                            gridColumn: "1 / 2",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            width: "20px",
+                            height: "14px",
+                            color: TEXT_SECONDARY,
                           }}
                         >
-                          ↓
+                          <SwapDownArrow />
                         </Box>
-                        <Box sx={{ display: "flex", alignItems: "center", gap: "7px" }}>
-                          <TokenLogo code={boughtLeg.code} issuer={boughtLeg.issuer} contract={boughtLeg.contract} size="18px" />
-                          <Typography
-                            component="span"
-                            sx={{
-                              fontSize: "13.5px",
-                              fontWeight: 600,
-                              color: "#FFFFFF",
-                              fontVariantNumeric: "tabular-nums",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            <SubscriptAmount value={boughtLeg.amount} />
-                          </Typography>
-                          <Typography
-                            component="span"
-                            sx={{ fontSize: "12px", fontWeight: 500, color: "rgba(255,255,255,0.44)", whiteSpace: "nowrap" }}
-                          >
-                            <TokenName code={boughtLeg.code} />
-                          </Typography>
-                        </Box>
+                        <Box sx={{ gridColumn: "2 / 4" }} />
+
+                        <TokenLogo code={boughtLeg.code} issuer={boughtLeg.issuer} contract={boughtLeg.contract} size="20px" />
+                        <Typography component="span" sx={{ ...BODY_S, color: TEXT_PRIMARY, whiteSpace: "nowrap" }}>
+                          <SubscriptAmount value={boughtLeg.amount} />
+                        </Typography>
+                        <Typography component="span" sx={{ ...BODY_XS, color: TEXT_SECONDARY, whiteSpace: "nowrap" }}>
+                          <TokenName code={boughtLeg.code} />
+                        </Typography>
                       </Box>
                     ) : displayLegs.length > 0 ? (
-                      <Box sx={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                      <Box
+                        sx={{
+                          display: "grid",
+                          gridTemplateColumns: "20px minmax(64px, auto) auto",
+                          columnGap: "8px",
+                          rowGap: "8px",
+                          alignItems: "center",
+                          justifyContent: "start",
+                          width: "fit-content",
+                        }}
+                      >
                         {displayLegs.map((leg, idx) => (
-                          <Box key={`${leg.code}:${idx}`} sx={{ display: "flex", alignItems: "center", gap: "7px" }}>
-                            <TokenLogo code={leg.code} issuer={leg.issuer} contract={leg.contract} size="18px" />
-                            <Typography
-                              component="span"
-                              sx={{
-                                fontSize: "13.5px",
-                                fontWeight: 600,
-                                color: "#FFFFFF",
-                                fontVariantNumeric: "tabular-nums",
-                                whiteSpace: "nowrap",
-                              }}
-                            >
+                          <Box key={`${leg.code}:${idx}`} sx={{ display: "contents" }}>
+                            <TokenLogo code={leg.code} issuer={leg.issuer} contract={leg.contract} size="20px" />
+                            <Typography component="span" sx={{ ...BODY_S, color: TEXT_PRIMARY, whiteSpace: "nowrap" }}>
                               <SubscriptAmount value={leg.amount} />
                             </Typography>
-                            <Typography
-                              component="span"
-                              sx={{ fontSize: "12px", fontWeight: 500, color: "rgba(255,255,255,0.44)", whiteSpace: "nowrap" }}
-                            >
+                            <Typography component="span" sx={{ ...BODY_XS, color: TEXT_SECONDARY, whiteSpace: "nowrap" }}>
                               <TokenName code={leg.code} />
                             </Typography>
                           </Box>
                         ))}
                       </Box>
                     ) : (
-                      <Typography sx={{ fontSize: "13px", color: "rgba(255,255,255,0.40)" }}>—</Typography>
+                      <Typography sx={{ ...BODY_S, color: TEXT_TERTIARY }}>—</Typography>
                     )}
                   </Box>
 
@@ -884,37 +935,21 @@ export default function EarnActivityTable({
                   <Box component="td" sx={{ ...TD_SX, textAlign: "right" }}>
                     {action === "swap" && execPrice != null ? (
                       <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "2px" }}>
-                        <Typography
-                          sx={{
-                            fontSize: "13.5px",
-                            fontWeight: 600,
-                            color: "#FFFFFF",
-                            fontVariantNumeric: "tabular-nums",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
+                        <Typography sx={{ ...BODY_S, color: TEXT_PRIMARY, whiteSpace: "nowrap" }}>
                           {fmtExecPrice(execPrice)}
                         </Typography>
-                        <Typography
-                          sx={{
-                            fontSize: "11.5px",
-                            color: "rgba(255,255,255,0.42)",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
+                        <Typography sx={{ ...BODY_XS, color: TEXT_SECONDARY, whiteSpace: "nowrap" }}>
                           {execPairLabel || (effQuote && effBase ? `${effQuote} / ${effBase}` : "")}
                         </Typography>
                       </Box>
                     ) : (
-                      <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "6px" }}>
+                      <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "8px" }}>
                         {displayLegs.map((leg, idx) => (
                           <Typography
                             key={`px:${leg.code}:${idx}`}
                             sx={{
-                              fontSize: "13.5px",
-                              fontWeight: 600,
-                              color: leg.priceUsd != null ? "#FFFFFF" : "rgba(255,255,255,0.40)",
-                              fontVariantNumeric: "tabular-nums",
+                              ...BODY_S,
+                              color: leg.priceUsd != null ? TEXT_PRIMARY : TEXT_TERTIARY,
                               whiteSpace: "nowrap",
                             }}
                           >
@@ -925,48 +960,25 @@ export default function EarnActivityTable({
                     )}
                   </Box>
 
-                  {/* 6. Size (% of TVL) */}
-                  <Box component="td" sx={{ ...TD_SX, textAlign: "right" }}>
-                    <Box sx={{ display: "inline-flex", alignItems: "center", justifyContent: "flex-end", gap: "6px" }}>
-                      <MiniPie pct={sizePct} />
-                      <Typography
-                        sx={{
-                          fontSize: "13px",
-                          fontWeight: 500,
-                          color: "rgba(255,255,255,0.78)",
-                          fontVariantNumeric: "tabular-nums",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
+                  {/* 6. Size (% of TVL) — centered, matching Portals */}
+                  <Box component="td" sx={{ ...TD_SX, textAlign: "center" }}>
+                    <Box sx={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "8px" }}>
+                      <SizePie pct={sizePct} />
+                      <Typography sx={{ ...BODY_XS, color: TEXT_SECONDARY, whiteSpace: "nowrap", lineHeight: 1 }}>
                         {fmtSizePct(sizePct)}
                       </Typography>
                     </Box>
                   </Box>
 
-                  {/* 7. Impact (% of vol + Nx avg) */}
+                  {/* 7. Impact (% of vol + signal badge + Nx avg) */}
                   <Box component="td" sx={{ ...TD_SX, textAlign: "right" }}>
-                    <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "3px" }}>
-                      <Typography
-                        sx={{
-                          fontSize: "13px",
-                          fontWeight: 600,
-                          color: "#FFFFFF",
-                          fontVariantNumeric: "tabular-nums",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
+                    <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "4px" }}>
+                      <Typography sx={{ ...BODY_S, color: TEXT_PRIMARY, whiteSpace: "nowrap" }}>
                         {fmtVolPct(volPct)}
                       </Typography>
-                      <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
-                        <AvgDot mult={avgMult} />
-                        <Typography
-                          sx={{
-                            fontSize: "11.5px",
-                            color: "rgba(255,255,255,0.44)",
-                            fontVariantNumeric: "tabular-nums",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
+                      <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                        <ImpactSignalBadge mult={avgMult} />
+                        <Typography sx={{ ...BODY_XS, color: TEXT_SECONDARY, whiteSpace: "nowrap" }}>
                           {fmtAvgMult(avgMult)}
                         </Typography>
                       </Box>
@@ -985,12 +997,12 @@ export default function EarnActivityTable({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            pt: "12px",
+            pt: "14px",
             px: "4px",
             borderTop: "1px solid rgba(255,255,255,0.06)",
           }}
         >
-          <Typography sx={{ fontSize: "12px", color: "rgba(255,255,255,0.44)" }}>
+          <Typography sx={{ ...BODY_XS, color: TEXT_TERTIARY }}>
             Page {safePage + 1} of {totalPages} · {enriched.items.length} events
           </Typography>
           <Box sx={{ display: "flex", gap: "6px" }}>
@@ -999,12 +1011,12 @@ export default function EarnActivityTable({
               disabled={safePage === 0}
               onClick={() => setPage((p) => Math.max(0, p - 1))}
               sx={{
-                px: "10px",
-                py: "5px",
+                px: "12px",
+                py: "6px",
                 borderRadius: "8px",
-                fontSize: "12px",
+                fontSize: "13px",
                 fontWeight: 500,
-                color: safePage === 0 ? "rgba(255,255,255,0.24)" : "rgba(255,255,255,0.78)",
+                color: safePage === 0 ? "rgba(255,255,255,0.24)" : "rgba(255,255,255,0.82)",
                 backgroundColor: "rgba(255,255,255,0.04)",
                 border: "1px solid rgba(255,255,255,0.08)",
                 "&:hover:not(:disabled)": { backgroundColor: "rgba(255,255,255,0.08)" },
@@ -1017,12 +1029,12 @@ export default function EarnActivityTable({
               disabled={safePage >= totalPages - 1}
               onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
               sx={{
-                px: "10px",
-                py: "5px",
+                px: "12px",
+                py: "6px",
                 borderRadius: "8px",
-                fontSize: "12px",
+                fontSize: "13px",
                 fontWeight: 500,
-                color: safePage >= totalPages - 1 ? "rgba(255,255,255,0.24)" : "rgba(255,255,255,0.78)",
+                color: safePage >= totalPages - 1 ? "rgba(255,255,255,0.24)" : "rgba(255,255,255,0.82)",
                 backgroundColor: "rgba(255,255,255,0.04)",
                 border: "1px solid rgba(255,255,255,0.08)",
                 "&:hover:not(:disabled)": { backgroundColor: "rgba(255,255,255,0.08)" },

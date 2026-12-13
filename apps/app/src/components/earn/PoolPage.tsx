@@ -120,8 +120,9 @@ type Trade = {
   time: number | null;
   account: string | null;
   tx: string | null;
-  legs: { code: string; contract?: string; amount: number }[];
+  legs: { code: string; contract?: string; amount: number; priceUsd?: number | null }[];
   signed?: boolean;
+  usd?: number | null;
 };
 
 const ref = (l: PoolLeg) => (!l.issuer && l.code.toUpperCase() === "XLM" ? "native" : l.issuer ? `${l.code}:${l.issuer}` : null);
@@ -339,6 +340,15 @@ export default function PoolPage() {
   const fees24 = vol24 != null && pool.feeBps != null ? (vol24 * pool.feeBps) / 10_000 : null;
   const sharePct = pool.tvlUsd && pool.tvlUsd > 0 && myLp?.usd ? (myLp.usd / pool.tvlUsd) * 100 : 0;
 
+  const STABLE_SET = new Set(["USDC", "USDT", "USDT0", "PYUSD", "YUSDC", "USDY", "USDE", "SUSDE", "USDS", "XUSD", "SUSD", "USDG"]);
+  const baseUsdDirect = usd(0) ?? (legs[0] ? marketForLeg(legs[0])?.price : null) ?? (legs[0] && STABLE_SET.has(legs[0].code.toUpperCase()) ? 1 : null);
+  const quoteUsdDirect = usd(1) ?? (legs[1] ? marketForLeg(legs[1])?.price : null) ?? (legs[1] && STABLE_SET.has(legs[1].code.toUpperCase()) ? 1 : null);
+  const legPriceFallback = (idx: number, code: string): number | null => {
+    if (idx === 0) return baseUsdDirect ?? (quoteUsdDirect != null && spot != null && spot > 0 ? spot * quoteUsdDirect : null);
+    if (idx === 1) return quoteUsdDirect ?? (baseUsdDirect != null && spot != null && spot > 0 ? baseUsdDirect / spot : null);
+    return priceResp.value?.prices?.[code.toUpperCase()] ?? (STABLE_SET.has(code.toUpperCase()) ? 1 : null);
+  };
+
   const activityRows: EarnActivityRow[] = (trades.value?.trades ?? []).map((t, i) => ({
     id: `${t.tx ?? "ev"}:${t.time ?? 0}:${i}`,
     type: t.type,
@@ -346,6 +356,7 @@ export default function PoolPage() {
     account: t.account,
     tx: t.tx,
     signed: t.signed,
+    usd: t.usd ?? null,
     legs: t.legs.map((l) => {
       const idx = legs.findIndex(
         (pl) => (l.contract && pl.contract === l.contract) || pl.code.toUpperCase() === l.code.toUpperCase(),
@@ -353,7 +364,8 @@ export default function PoolPage() {
       const matched = idx >= 0 ? legs[idx] : null;
       const mkt = matched ? marketForLeg(matched) : null;
       const priceUsd =
-        (idx >= 0 ? usd(idx) : null) ??
+        l.priceUsd ??
+        legPriceFallback(idx, l.code) ??
         priceResp.value?.prices?.[l.code.toUpperCase()] ??
         mkt?.price ??
         null;
