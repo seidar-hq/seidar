@@ -22,6 +22,7 @@ export type ChartPoint = { t: number; v: number };
 const GREEN = "#37AE7F";
 const RED = "#E85B5B";
 const ORANGE = "#D48655";
+const ASH = "#8A8F98";
 const PIN_BLUE = "#75A5FF";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const TIMEFRAMES: Timeframe[] = ["1D", "7D", "1M", "3M", "ALL"];
@@ -399,11 +400,20 @@ export default function PoolChartCard({
   const primaryCoords = primaryPts.map((p, i) => ({ x: xOf(i, primaryPts.length), y: yOfPrimary(p.v), ...p }));
   const pinnedCoords = pinnedPts.map((p, i) => ({ x: xOf(i, pinnedPts.length), y: yOfPinned(p.v), ...p }));
 
+  const isFlatSeries = useMemo(() => {
+    if (primaryPts.length < 2) return false;
+    const v0 = primaryPts[0].v;
+    const eps = Math.max(Math.abs(v0) * 1e-6, 1e-6);
+    return primaryPts.every((p) => Math.abs(p.v - v0) <= eps);
+  }, [primaryPts]);
+  const isFlatZero = isFlatSeries && Math.abs(primaryPts[0]?.v ?? 0) <= 1e-6;
+
   const baselineVal = primaryPts.length ? primaryPts[0].v : 0;
   const baselineY = yOfPrimary(baselineVal);
+  const areaAnchorY = isFlatSeries ? padTop + plotH : baselineY;
   const primarySegments = useMemo(
-    () => splitBaselineSegments(primaryCoords, baselineY),
-    [primaryCoords, baselineY],
+    () => splitBaselineSegments(primaryCoords, areaAnchorY),
+    [primaryCoords, areaAnchorY],
   );
   const pinnedLine = pinnedCoords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
 
@@ -412,8 +422,8 @@ export default function PoolChartCard({
   const hoveredPinned = hoverIdx != null && pinnedCoords[hoverIdx] ? pinnedCoords[hoverIdx] : null;
   const lastPrimary = primaryCoords[primaryCoords.length - 1] ?? null;
   const lastPinned = pinnedCoords[pinnedCoords.length - 1] ?? null;
-  const latestColor = lastPrimary && lastPrimary.v < baselineVal - 1e-9 ? ORANGE : GREEN;
-  const hoveredColor = hoveredPrimary && hoveredPrimary.v < baselineVal - 1e-9 ? ORANGE : GREEN;
+  const latestColor = isFlatZero ? ASH : lastPrimary && lastPrimary.v < baselineVal - 1e-9 ? ORANGE : GREEN;
+  const hoveredColor = isFlatZero ? ASH : hoveredPrimary && hoveredPrimary.v < baselineVal - 1e-9 ? ORANGE : GREEN;
 
   const dateTicks = useMemo(() => {
     if (primaryCoords.length < 2) return [];
@@ -730,30 +740,36 @@ export default function PoolChartCard({
                   <stop offset="0%" stopColor={ORANGE} stopOpacity="0" />
                   <stop offset="100%" stopColor={ORANGE} stopOpacity="0.22" />
                 </linearGradient>
+                <linearGradient id={`${uid}-grad-ash`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={ASH} stopOpacity="0.24" />
+                  <stop offset="100%" stopColor={ASH} stopOpacity="0" />
+                </linearGradient>
               </defs>
 
-              {/* Subtle dashed baseline (drawn beneath line so flat series stay crisp) */}
-              <line
-                x1={padLeft}
-                x2={padLeft + plotW}
-                y1={baselineY}
-                y2={baselineY}
-                stroke="rgba(255,255,255,0.16)"
-                strokeWidth="1"
-                strokeDasharray="3 5"
-              />
+              {/* Subtle dashed baseline (omitted on flat lines so the solid flat stroke & area fade stay crisp) */}
+              {!isFlatSeries && (
+                <line
+                  x1={padLeft}
+                  x2={padLeft + plotW}
+                  y1={baselineY}
+                  y2={baselineY}
+                  stroke="rgba(255,255,255,0.16)"
+                  strokeWidth="1"
+                  strokeDasharray="3 5"
+                />
+              )}
 
-              {/* Primary split-baseline series (#37AE7F above baseline, #D48655 below) */}
+              {/* Primary split-baseline series (#37AE7F above baseline, #D48655 below, neutral ash when flat at 0) */}
               {primarySegments.map((seg, i) => (
                 <g key={i}>
                   <path
                     d={seg.areaPath}
-                    fill={`url(#${uid}-${seg.side === "above" ? "grad-pos" : "grad-neg"})`}
+                    fill={`url(#${uid}-${isFlatZero ? "grad-ash" : seg.side === "above" ? "grad-pos" : "grad-neg"})`}
                   />
                   <path
                     d={seg.linePath}
                     fill="none"
-                    stroke={seg.side === "above" ? GREEN : ORANGE}
+                    stroke={isFlatZero ? ASH : seg.side === "above" ? GREEN : ORANGE}
                     strokeWidth="2"
                     strokeLinejoin="round"
                     strokeLinecap="round"
