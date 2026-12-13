@@ -944,8 +944,8 @@ export function RevenueModelBentoTile({
   );
 }
 
-/** Tile 6 (2 cols): Vault Signal 0–100 score with 4-tier bar & white top-down pointer pin. */
-export function SignalBentoTile({
+/** Tile 6 (2 cols): Vault Risk assessment (Low → High) with 4-tier bar & white top-down pointer pin. */
+export function RiskBentoTile({
   vault,
   hasHistory,
 }: {
@@ -953,53 +953,62 @@ export function SignalBentoTile({
   hasHistory: boolean;
 }) {
   const { score, tierIdx, intraRatio } = useMemo(() => {
-    // Strictly live transparent formula: TVL depth (0-35) + Active APY (0-25) + Liquidity (0-20) + Health (0-20)
-    const tvlPts =
+    // Live transparent on-chain risk score (0 = lowest risk, 100 = highest risk):
+    // TVL liquidity risk (0-35) + Withdrawal lockup risk (0-25) + History depth risk (0-20) + Status/APY source risk (0-20)
+    const tvlRisk =
       vault.tvlUsd > 0
-        ? Math.min(35, Math.max(4, Math.round((Math.log10(Math.max(100, vault.tvlUsd)) - 2) * 7)))
-        : 0;
-    const apyPts =
-      vault.apyPct != null && Number.isFinite(vault.apyPct)
-        ? vault.apyPct > 0
-          ? Math.min(25, Math.round(14 + Math.min(11, vault.apyPct)))
-          : 8
-        : 4;
-    const liqPts = !vault.withdrawalDays ? 20 : vault.withdrawalDays <= 7 ? 12 : 6;
-    const healthPts = (vault.paused ? 0 : 12) + (hasHistory ? 8 : 2);
-    const total = Math.max(0, Math.min(100, tvlPts + apyPts + liqPts + healthPts));
+        ? Math.min(35, Math.max(4, Math.round(35 - (Math.log10(Math.max(100, vault.tvlUsd)) - 2) * 6.5)))
+        : 35;
+    const exitRisk = !vault.withdrawalDays ? 4 : vault.withdrawalDays <= 7 ? 14 : 24;
+    const historyRisk = hasHistory ? 5 : 16;
+    const statusRisk = vault.paused ? 20 : vault.apySource === "advertised" ? 9 : 3;
+    const total = Math.max(0, Math.min(100, tvlRisk + exitRisk + historyRisk + statusRisk));
     const tier = total >= 75 ? 3 : total >= 50 ? 2 : total >= 25 ? 1 : 0;
     const tierStart = tier * 25;
     const ratio = Math.max(0.1, Math.min(0.9, (total - tierStart) / 25));
     return { score: total, tierIdx: tier, intraRatio: ratio };
-  }, [vault.tvlUsd, vault.apyPct, vault.withdrawalDays, vault.paused, hasHistory]);
+  }, [vault.tvlUsd, vault.apySource, vault.withdrawalDays, vault.paused, hasHistory]);
 
   const TIERS = [
-    { color: "#676667", label: "Low" },
-    { color: "#B8BF3B", label: "Fair" },
-    { color: "#76BA4B", label: "Good" },
-    { color: "#3CB96A", label: "Strong" },
+    { color: "#3CB96A", label: "Low" },
+    { color: "#A3BE44", label: "Moderate" },
+    { color: "#D48655", label: "Elevated" },
+    { color: "#E85B5B", label: "High" },
   ];
+  const activeTier = TIERS[tierIdx];
 
   return (
     <BentoTile sx={{ minHeight: "172px", justifyContent: "space-between", gap: "10px" }}>
       <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
         <Tooltip
-          title="Live composite score (0–100) from vault TVL depth, active yield, withdrawal liquidity, and on-chain status."
+          title="Live on-chain risk level (Low to High) based on vault TVL liquidity, withdrawal exit terms, pause status, and tracked history."
           arrow
           placement="top"
         >
           <Box sx={{ display: "inline-flex", alignItems: "center", gap: "4px", width: "fit-content", cursor: "help" }}>
-            <Typography sx={LABEL_SX}>Signal</Typography>
+            <Typography sx={LABEL_SX}>Risk</Typography>
             <InfoOutlinedIcon sx={{ fontSize: "12px", color: "rgba(255,255,255,0.36)" }} />
           </Box>
         </Tooltip>
-        <Typography sx={VALUE_SX}>{score}</Typography>
+        <Box sx={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "8px" }}>
+          <Typography sx={{ ...VALUE_SX, fontSize: "22px" }}>{activeTier.label}</Typography>
+          <Typography
+            sx={{
+              fontSize: "12px",
+              fontWeight: 500,
+              color: "rgba(255,255,255,0.42)",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {score}/100
+          </Typography>
+        </Box>
       </Box>
 
-      {/* 4-tier bar with active expanded segment & white top-down pointer pin */}
+      {/* 4-tier bar (Low → High) with active expanded segment & white top-down pointer pin */}
       <Box
         role="img"
-        aria-label={`Vault signal ${score} out of 100 (${TIERS[tierIdx].label})`}
+        aria-label={`Vault risk ${activeTier.label} (${score} out of 100)`}
         sx={{ display: "flex", alignItems: "center", gap: "5px", height: "34px", mt: "auto" }}
       >
         {TIERS.map((tier, idx) => {
@@ -1064,7 +1073,16 @@ export function WrappingDepthBentoTile({
   return (
     <BentoTile sx={{ minHeight: "172px", p: 0, overflow: "hidden", justifyContent: "space-between" }}>
       <Box sx={{ px: "14px", pt: "14px", position: "relative", zIndex: 2 }}>
-        <Typography sx={LABEL_SX}>Wrapping depth</Typography>
+        <Tooltip
+          title="Shows how many smart-contract wrapping layers sit between the vault share token you hold and the base underlying asset."
+          arrow
+          placement="top"
+        >
+          <Box sx={{ display: "inline-flex", alignItems: "center", gap: "4px", width: "fit-content", cursor: "help" }}>
+            <Typography sx={LABEL_SX}>Wrapping depth</Typography>
+            <InfoOutlinedIcon sx={{ fontSize: "12px", color: "rgba(255,255,255,0.36)" }} />
+          </Box>
+        </Tooltip>
       </Box>
 
       {/* Concentric dark curved layers */}

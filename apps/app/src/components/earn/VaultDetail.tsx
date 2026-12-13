@@ -39,7 +39,7 @@ import {
   FlowMatrixBentoTile,
   NetFlowBentoTile,
   RevenueModelBentoTile,
-  SignalBentoTile,
+  RiskBentoTile,
   TvlBentoTile,
   WrappingDepthBentoTile,
 } from "./VaultBentoWidgets";
@@ -715,11 +715,11 @@ export default function VaultDetail() {
                 />
               </Box>
 
-              {/* ROW 3: Signal 4-Tier Bar (2 cols) + Wrapping Depth Arcs (2 cols) + Contracts Tree (3 cols) + Fee/Exit Stack (1 col) */}
+              {/* ROW 3: Risk 4-Tier Bar (2 cols) + Wrapping Depth Arcs (2 cols) + Contracts Tree (3 cols) + Fee/Exit Stack (1 col) */}
               <Box
                 sx={{ gridColumn: { xs: "span 1", sm: "span 2", md: "span 2" }, display: "flex", flexDirection: "column" }}
               >
-                <SignalBentoTile vault={vault} hasHistory={hasHistory} />
+                <RiskBentoTile vault={vault} hasHistory={hasHistory} />
               </Box>
 
               <Box sx={{ gridColumn: { xs: "span 1", sm: "span 2", md: "span 2" }, display: "flex", flexDirection: "column" }}>
