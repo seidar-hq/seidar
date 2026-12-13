@@ -290,9 +290,10 @@ export default function PoolRange({
                   py: "0.45rem",
                   px: "0.25rem",
                   borderRadius: "999rem",
-                  backgroundColor: on ? "rgba(255, 255, 255, 0.12)" : "transparent",
-                  transition: "background-color 150ms ease",
-                  "&:hover": { backgroundColor: "rgba(255, 255, 255, 0.08)" },
+                  backgroundColor: on ? "surfaceBg.section" : "transparent",
+                  border: (t) => (on ? `1px solid ${t.palette.border.main1000}` : "1px solid transparent"),
+                  transition: "background-color 150ms ease, border-color 150ms ease",
+                  "&:hover": { backgroundColor: on ? "surfaceBg.section" : "rgba(255, 255, 255, 0.04)" },
                 }}
               >
                 <Typography sx={{ fontSize: "0.75rem", fontWeight: on ? 700 : 600, color: on ? "common.black" : "grey.200", lineHeight: 1.2 }}>
