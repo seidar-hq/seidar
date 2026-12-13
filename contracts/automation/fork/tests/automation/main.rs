@@ -11,6 +11,7 @@ mod actions;
 mod baseline;
 mod exploits;
 mod fees;
+mod fourth_pass;
 mod lp;
 mod protect;
 mod second_pass;

@@ -88,10 +88,11 @@ fn limit_order_fee_comes_off_the_output_and_the_limit_still_holds() {
 fn strategy_refuses_a_fee_above_the_cap() {
     let f = load_fork();
     let e = &f.e;
+    let admin = Address::generate(e);
     let vault = Address::generate(e);
     let guard = e.register(GUARD_WASM, ());
     let receiver_hash = e.deployer().upload_contract_wasm(RECEIVER_WASM);
-    e.register(STRATEGY_WASM, (guard, vault, 101u32, receiver_hash));
+    e.register(STRATEGY_WASM, (admin, guard, vault, 101u32, 20u32, receiver_hash));
 }
 
 // ---------- user swaps through the router ----------

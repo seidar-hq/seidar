@@ -458,7 +458,7 @@ fn spent_swap_rule_fails_fast_at_arm_and_swap_clears_armed_state() {
     let e = &c.s.f.e;
     e.mock_all_auths();
     let arm_err = SeidarGuardClient::new(e, &c.s.guard)
-        .try_arm_swap(&c.s.account, &c.rule, &c.s.f.xlm, &c.s.f.usdc, &1_0000000)
+        .try_arm_swap(&c.s.account, &c.rule, &c.s.f.xlm, &c.s.f.usdc, &1_0000000, &AUTOMATION_FEE_BPS, &DCA_FEE_BPS)
         .err()
         .and_then(|x| x.ok());
     assert_eq!(arm_err, Some(soroban_sdk::Error::from_contract_error(10)), "arm_swap must fail fast with GuardError::Spent");

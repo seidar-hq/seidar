@@ -57,6 +57,7 @@ fn lp_params(s: &Setup, action: Action, trigger: Trigger) -> GuardParams {
         sell: None,
         buy: None,
         max_hf: 0,
+        lp_dex: 0,
     }
 }
 

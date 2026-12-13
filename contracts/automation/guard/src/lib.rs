@@ -74,13 +74,15 @@
 use seidar_automation_iface::{
     price, price_or_base, read_position,
     xoxno::{self, HubAssetKey, XoxnoClient},
-    AquaPoolClient, BlendPoolClient, FlashLoan, Request, HF_NONE as IFACE_HF_NONE, MAX_FEE_BPS, MAX_FLASH_DUST,
-    REQ_REPAY, REQ_SUPPLY_COLLATERAL, REQ_WITHDRAW_COLLATERAL, SCALAR_7,
+    AquaPoolClient, BlendPoolClient, CometPoolClient, CurvePoolClient, FlashLoan, PhoenixAutoUnstakeInfo,
+    PhoenixPoolClient, Request, SoroswapPairClient, HF_NONE as IFACE_HF_NONE, LP_DEX_AQUA, LP_DEX_COMET,
+    LP_DEX_CURVE, LP_DEX_MAX, LP_DEX_PHOENIX, LP_DEX_SOROSWAP, MAX_FEE_BPS, MAX_FLASH_DUST, REQ_REPAY,
+    REQ_SUPPLY_COLLATERAL, REQ_WITHDRAW_COLLATERAL, SCALAR_7, TTL_EXTEND, TTL_THRESHOLD,
 };
 use soroban_sdk::{
     auth::{Context, ContractContext},
-    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, symbol_short, token, Address,
-    Env, Map, Symbol, TryFromVal, Vec,
+    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, symbol_short, token, vec,
+    Address, Env, Map, MuxedAddress, Symbol, TryFromVal, Vec,
 };
 use stellar_accounts::{
     policies::Policy,
@@ -99,6 +101,7 @@ pub enum Action {
     Compound,
     LpExit,
     Unwind,
+    DebtSwitch,
 }
 
 /// `price` of `base` in `quote` (pool oracle, 7 decimals).
@@ -177,6 +180,10 @@ pub struct GuardParams {
     /// Repay a `min_hf` target), so a dust action can't spend the owner's
     /// single-use rule.
     pub max_hf: i128,
+    /// LP venue for `Action::LpExit` (0 = Aqua, 1 = Soroswap, 2 = Phoenix,
+    /// 3 = Comet, 4 = Curve). Must be 0 for every other action (Compound is
+    /// Aqua-only).
+    pub lp_dex: u32,
 }
 
 #[contracttype]
@@ -224,10 +231,14 @@ pub struct FlashArmed {
     pub oracle: Address,
     /// The strategy's flash receiver (the only flash contract allowed).
     pub receiver: Address,
+    /// Actual strategy fee bps for this run (checked <= GuardParams.fee_bps).
+    pub fee_bps: u32,
     /// 7 decimals; HF_NONE when debt-free.
     pub health_before: i128,
     /// Underlying collateral per asset at arm time (the one-shot Switch floor).
     pub colls: Map<Address, i128>,
+    /// Underlying liabilities per asset at arm time (DebtSwitch cap & floor).
+    pub debts: Map<Address, i128>,
     /// enforce saw the flash loan.
     pub fired: bool,
     /// What its requests pull from the account, per token: the most an
@@ -242,6 +253,8 @@ pub struct UArmed {
     pub rule_id: u32,
     pub ledger: u32,
     pub pool: Address,
+    /// Actual strategy fee bps for this run (<= GuardParams.fee_bps).
+    pub fee_bps: u32,
     /// 7 decimals (the trigger was checked against it).
     pub health_before: i128,
     pub oracle: Address,
@@ -261,16 +274,18 @@ pub struct XArmed {
     pub ledger: u32,
     pub account_id: u64,
     pub aggregator: Address,
+    /// Actual strategy fee bps for this run (<= GuardParams.fee_bps).
+    pub fee_bps: u32,
     /// 7 decimals; HF_NONE when debt-free.
     pub health_before: i128,
-    /// Tokens of the position (+ the Switch target) and the account's
-    /// wallet balances of them at arm time.
+    /// Tokens of the position (+ Switch / DebtSwitch target) priced together.
     pub tokens: Vec<Address>,
-    pub balances_before: Vec<i128>,
     /// USD (WAD): collateral - debt + those wallet balances.
     pub net_before: i128,
     /// Raw collateral per asset at arm time (one-shot Switch floor, Boost `buy`).
     pub colls_before: Map<Address, i128>,
+    /// Raw debt per asset at arm time (DebtSwitch cap, floor & decrease check).
+    pub debts_before: Map<Address, i128>,
     /// enforce saw the op: the asset and raw amount it swaps.
     pub fired: bool,
     pub moved_asset: Address,
@@ -280,13 +295,16 @@ pub struct XArmed {
     pub fee: i128,
 }
 
-/// One Aqua LP action in flight (this ledger only).
+/// One LP action in flight (this ledger only).
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
 pub struct LpArmed {
     pub rule_id: u32,
     pub action: Action,
+    pub lp_dex: u32,
     pub ledger: u32,
+    /// Actual strategy fee bps for this run (<= GuardParams.fee_bps; 0 for LpExit).
+    pub fee_bps: u32,
     /// The rule's pool and swap venue (the strategy uses these).
     pub pool: Address,
     pub router: Address,
@@ -306,7 +324,7 @@ pub struct LpArmed {
     pub pull_armed: bool,
     /// Compound: amounts the deposit may take, per pool token.
     pub deposit: Vec<i128>,
-    /// LpExit: shares the withdraw burns.
+    /// LpExit: shares the withdraw burns / transfers on a separate share token.
     pub burn: i128,
     /// enforce() saw the deposit / withdraw (settle requires it).
     pub fired: bool,
@@ -372,15 +390,18 @@ pub struct ActionSettled {
     pub health_after: i128,
 }
 
-const TTL_THRESHOLD: u32 = 17_280 * 29;
-const TTL_EXTEND: u32 = 17_280 * 30;
 const MAX_APPROVE_LEDGERS: u32 = 16;
 /// Health of a debt-free position.
 pub const HF_NONE: i128 = IFACE_HF_NONE;
 /// Swap rate scale (min_rate = out per in x 1e18, raw units).
 pub const RATE_SCALE: i128 = 1_000_000_000_000_000_000;
 
+fn extend_instance(e: &Env) {
+    e.storage().instance().extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
+}
+
 fn load(e: &Env, account: &Address, rule_id: u32) -> GuardParams {
+    extend_instance(e);
     let key = Key::Params(account.clone(), rule_id);
     let p: GuardParams = e
         .storage()
@@ -405,9 +426,15 @@ fn mul(e: &Env, a: i128, b: i128) -> i128 {
     a.checked_mul(b).unwrap_or_else(|| panic_with_error!(e, GuardError::BadArgs))
 }
 
-/// `v` minus the owner's slippage and fee allowance.
-fn keep(e: &Env, p: &GuardParams, v: i128) -> i128 {
-    mul(e, v, 10_000 - p.max_slippage_bps as i128 - p.fee_bps as i128) / 10_000
+/// `v` minus the owner's slippage allowance and the actual strategy fee (`<= p.fee_bps`).
+fn keep_fee(e: &Env, slip_bps: u32, fee_bps: u32, v: i128) -> i128 {
+    mul(e, v, 10_000 - slip_bps as i128 - fee_bps as i128) / 10_000
+}
+
+fn check_fee_cap(e: &Env, p: &GuardParams, charged_fee_bps: u32) {
+    if charged_fee_bps > p.fee_bps || charged_fee_bps > MAX_FEE_BPS {
+        panic_with_error!(e, GuardError::OverBudget);
+    }
 }
 
 /// Oracle value (oracle base units) of `amount` raw units of `asset`.
@@ -438,11 +465,14 @@ fn check_trigger(e: &Env, p: &GuardParams, health: i128, oracle: &Address) {
 }
 
 fn check_live(e: &Env, p: &GuardParams, account: &Address, rule_id: u32) {
-    if e.storage().persistent().has(&Key::Spent(account.clone(), rule_id)) {
+    let spent_key = Key::Spent(account.clone(), rule_id);
+    if e.storage().persistent().has(&spent_key) {
         panic_with_error!(e, GuardError::Spent);
     }
     let now = e.ledger().sequence();
-    if let Some(last) = e.storage().persistent().get::<_, u32>(&Key::LastFire(account.clone(), rule_id)) {
+    let lf_key = Key::LastFire(account.clone(), rule_id);
+    if let Some(last) = e.storage().persistent().get::<_, u32>(&lf_key) {
+        e.storage().persistent().extend_ttl(&lf_key, TTL_THRESHOLD, TTL_EXTEND);
         if now < last.saturating_add(p.cooldown_ledgers) {
             panic_with_error!(e, GuardError::Cooldown);
         }
@@ -457,7 +487,7 @@ fn mark_fired(e: &Env, p: &GuardParams, account: &Address, rule_id: u32) {
 }
 
 fn is_flash(a: Action) -> bool {
-    matches!(a, Action::Repay | Action::Boost | Action::Close | Action::Switch)
+    matches!(a, Action::Repay | Action::Boost | Action::Close | Action::Switch | Action::DebtSwitch)
 }
 
 /// `asset` passes an optional pin (`GuardParams.sell` / `.buy`).
@@ -543,8 +573,15 @@ fn enforce_flash(e: &Env, c: &ContractContext, p: &GuardParams, account: &Addres
         panic_with_error!(e, GuardError::NotAllowed);
     }
     // The flashed asset is what the action sells: the collateral (Repay,
-    // Close, Switch) or the debt borrowed (Boost).
-    pinned(e, &p.sell, &flash.asset);
+    // Close, Switch) or the debt borrowed (Boost). For DebtSwitch, the
+    // flashed asset is the new debt (`asset`), while `sell` is the old debt repaid.
+    if p.action == Action::DebtSwitch {
+        if flash.asset != p.asset {
+            panic_with_error!(e, GuardError::NotAllowed);
+        }
+    } else {
+        pinned(e, &p.sell, &flash.asset);
+    }
     check_live(e, p, account, rule_id);
     let age = p.max_oracle_age;
     let flash_value = value(e, &st.oracle, &flash.asset, flash.amount, age);
@@ -552,6 +589,8 @@ fn enforce_flash(e: &Env, c: &ContractContext, p: &GuardParams, account: &Addres
     let cancel = flash.amount.checked_add(MAX_FLASH_DUST).unwrap_or_else(|| panic_with_error!(e, GuardError::BadArgs));
     // Switch: raw amounts of the flashed collateral withdrawn / repaid, in total.
     let (mut sw_out, mut sw_back) = (0i128, 0i128);
+    // DebtSwitch: raw amount of old debt repaid, in total.
+    let mut ds_repay = 0i128;
     let mut pulls: Map<Address, i128> = Map::new(e);
     let mut pull = |a: &Address, amount: i128| {
         let v = pulls.get(a.clone()).unwrap_or(0);
@@ -597,6 +636,12 @@ fn enforce_flash(e: &Env, c: &ContractContext, p: &GuardParams, account: &Addres
                 supplied += value(e, &st.oracle, a, r.amount, age);
                 pull(a, r.amount);
             }
+            // DebtSwitch: flash new debt (`asset`), swap to old debt (`sell`), repay old debt.
+            (Action::DebtSwitch, REQ_REPAY) if *a != flash.asset => {
+                pinned(e, &p.sell, a);
+                ds_repay = ds_repay.checked_add(r.amount).unwrap_or_else(|| panic_with_error!(e, GuardError::BadArgs));
+                pull(a, r.amount);
+            }
             _ => panic_with_error!(e, GuardError::NotAllowed),
         }
     }
@@ -612,14 +657,39 @@ fn enforce_flash(e: &Env, c: &ContractContext, p: &GuardParams, account: &Addres
             }
             // One-shot: a dust switch must not spend the owner's rule.
             let avail = st.colls.get(flash.asset.clone()).unwrap_or(0);
-            if p.one_shot && mul(e, flash.amount, 100) < mul(e, p.max_amount.min(avail), 99) {
+            if avail <= 0 {
+                panic_with_error!(e, GuardError::BadArgs);
+            }
+            let cap = p.max_amount.min(avail);
+            if p.one_shot && (mul(e, flash.amount, 100) < mul(e, cap, 99) || (cap < 100 && flash.amount < cap)) {
                 panic_with_error!(e, GuardError::BadArgs);
             }
             (flash_value, supplied)
         }
+        Action::DebtSwitch => {
+            let old_debt = p.sell.as_ref().unwrap_or_else(|| panic_with_error!(e, GuardError::NotAllowed));
+            let avail = st.debts.get(old_debt.clone()).unwrap_or(0);
+            if avail <= 0 || ds_repay <= 0 {
+                panic_with_error!(e, GuardError::BadArgs);
+            }
+            let cap = p.max_amount.min(avail);
+            let max_repay = if avail <= p.max_amount {
+                avail.checked_add(MAX_FLASH_DUST).unwrap_or_else(|| panic_with_error!(e, GuardError::BadArgs))
+            } else {
+                p.max_amount
+            };
+            if ds_repay > max_repay {
+                panic_with_error!(e, GuardError::OverBudget);
+            }
+            let eff = ds_repay.min(avail);
+            if p.one_shot && (mul(e, eff, 100) < mul(e, cap, 99) || (cap < 100 && eff < cap)) {
+                panic_with_error!(e, GuardError::BadArgs);
+            }
+            (flash_value, value(e, &st.oracle, old_debt, eff, age))
+        }
         _ => panic_with_error!(e, GuardError::NotAllowed),
     };
-    if value_out <= 0 || value_out < keep(e, p, value_in) {
+    if value_out <= 0 || value_out < keep_fee(e, p.max_slippage_bps, st.fee_bps, value_in) {
         panic_with_error!(e, GuardError::ValueMismatch);
     }
     mark_fired(e, p, account, rule_id);
@@ -641,13 +711,16 @@ fn enforce_approve(e: &Env, c: &ContractContext, p: &GuardParams, account: &Addr
     if &from != account || spender != p.pool || amount < 0 || expiry > now.saturating_add(MAX_APPROVE_LEDGERS) {
         panic_with_error!(e, GuardError::NotAllowed);
     }
-    let st = flash_state(e, account);
+    let mut st = flash_state(e, account);
     if !st.fired || st.pool != p.pool {
         panic_with_error!(e, GuardError::NotArmed);
     }
-    if amount > st.pulls.get(c.contract.clone()).unwrap_or(0) {
+    let allowed = st.pulls.get(c.contract.clone()).unwrap_or(0);
+    if amount > allowed {
         panic_with_error!(e, GuardError::OverBudget);
     }
+    st.pulls.remove(c.contract.clone());
+    e.storage().temporary().set(&Key::Flash(account.clone()), &st);
 }
 
 // ---------- Unwind ----------
@@ -697,7 +770,7 @@ fn enforce_unwind(e: &Env, c: &ContractContext, p: &GuardParams, account: &Addre
             panic_with_error!(e, GuardError::NotAllowed);
         }
         pinned(e, &p.buy, &r.address);
-        if v <= 0 || v < keep(e, p, st.withdrawn_value) {
+        if v <= 0 || v < keep_fee(e, p.max_slippage_bps, st.fee_bps, st.withdrawn_value) {
             panic_with_error!(e, GuardError::ValueMismatch);
         }
         st.repaid = true;
@@ -792,23 +865,83 @@ fn u128_i(e: &Env, v: u128) -> i128 {
     i128::try_from(v).unwrap_or_else(|_| panic_with_error!(e, GuardError::BadArgs))
 }
 
+fn check_lp_mins_i128(e: &Env, p: &GuardParams, st: &LpArmed, share: i128, mins: &Vec<i128>) {
+    if mins.len() != st.reserves.len() || st.total_shares <= 0 {
+        panic_with_error!(e, GuardError::NotAllowed);
+    }
+    for (i, m) in mins.iter().enumerate() {
+        let r = st.reserves.get(i as u32).unwrap();
+        let due = mul(e, r, share) / st.total_shares;
+        if m < mul(e, due, 10_000 - p.max_slippage_bps as i128) / 10_000 {
+            panic_with_error!(e, GuardError::ValueMismatch);
+        }
+    }
+}
+
+/// Read `(share_token, tokens, reserves, total_shares)` from any supported LP DEX.
+fn read_lp_pool(e: &Env, dex: u32, pool: &Address) -> (Address, Vec<Address>, Vec<i128>, i128) {
+    match dex {
+        LP_DEX_AQUA => {
+            let c = AquaPoolClient::new(e, pool);
+            let share_token = c.share_id();
+            let tokens = c.get_tokens();
+            let mut reserves = Vec::new(e);
+            for r in c.get_reserves().iter() {
+                reserves.push_back(u128_i(e, r));
+            }
+            (share_token, tokens, reserves, u128_i(e, c.get_total_shares()))
+        }
+        LP_DEX_SOROSWAP => {
+            let c = SoroswapPairClient::new(e, pool);
+            let tokens = vec![e, c.token_0(), c.token_1()];
+            let (r0, r1) = c.get_reserves();
+            (pool.clone(), tokens, vec![e, r0, r1], c.total_supply())
+        }
+        LP_DEX_PHOENIX => {
+            let info = PhoenixPoolClient::new(e, pool).query_pool_info();
+            let tokens = vec![e, info.asset_a.address, info.asset_b.address];
+            let reserves = vec![e, info.asset_a.amount, info.asset_b.amount];
+            (info.asset_lp_share.address, tokens, reserves, info.asset_lp_share.amount)
+        }
+        LP_DEX_COMET => {
+            let c = CometPoolClient::new(e, pool);
+            let tokens = c.get_tokens();
+            let mut reserves = Vec::new(e);
+            for t in tokens.iter() {
+                reserves.push_back(c.get_balance(&t));
+            }
+            (pool.clone(), tokens, reserves, c.get_total_supply())
+        }
+        LP_DEX_CURVE => {
+            let c = CurvePoolClient::new(e, pool);
+            let reserves = c.get_balances();
+            let mut tokens = Vec::new(e);
+            for i in 0..reserves.len() {
+                tokens.push_back(c.coins(&i));
+            }
+            (pool.clone(), tokens, reserves, c.total_supply())
+        }
+        _ => panic_with_error!(e, GuardError::InvalidParams),
+    }
+}
+
 /// The pool's deposit / claim / withdraw and the token transfers or share
 /// burn they authorize, against what arm_lp / arm_pull / arm_deposit allowed.
 fn enforce_lp(e: &Env, c: &ContractContext, p: &GuardParams, account: &Address) {
     let mut st = lp_state(e, account);
     // Every context must belong to the armed pool's rules.
-    if st.action != p.action || st.pool != p.pool {
+    if st.action != p.action || st.pool != p.pool || st.lp_dex != p.lp_dex {
         panic_with_error!(e, GuardError::NotAllowed);
     }
     let fname = c.fn_name.clone();
     match p.action {
-        Action::Compound if c.contract == p.pool && fname == symbol_short!("claim") => {
+        Action::Compound if st.lp_dex == LP_DEX_AQUA && c.contract == p.pool && fname == symbol_short!("claim") => {
             let user: Address = arg(e, c, 0);
             if &user != account {
                 panic_with_error!(e, GuardError::NotAllowed);
             }
         }
-        Action::Compound if c.contract == p.pool && fname == symbol_short!("deposit") => {
+        Action::Compound if st.lp_dex == LP_DEX_AQUA && c.contract == p.pool && fname == symbol_short!("deposit") => {
             let user: Address = arg(e, c, 0);
             let desired: Vec<u128> = arg(e, c, 1);
             if &user != account || st.deposit.is_empty() || desired.len() != st.deposit.len() || st.fired {
@@ -821,7 +954,7 @@ fn enforce_lp(e: &Env, c: &ContractContext, p: &GuardParams, account: &Address) 
             }
             st.fired = true;
         }
-        Action::Compound if fname == symbol_short!("transfer") => {
+        Action::Compound if st.lp_dex == LP_DEX_AQUA && fname == symbol_short!("transfer") => {
             let from: Address = arg(e, c, 0);
             let to: Address = arg(e, c, 1);
             let amount: i128 = arg(e, c, 2);
@@ -846,33 +979,93 @@ fn enforce_lp(e: &Env, c: &ContractContext, p: &GuardParams, account: &Address) 
                 panic_with_error!(e, GuardError::NotAllowed);
             }
         }
-        Action::LpExit if c.contract == p.pool && fname == Symbol::new(e, "withdraw") => {
+        // Aqua LP exit: pool.withdraw(account, shares, mins) + share_token.burn(account, shares)
+        Action::LpExit if st.lp_dex == LP_DEX_AQUA && c.contract == p.pool && fname == Symbol::new(e, "withdraw") => {
             let user: Address = arg(e, c, 0);
             let share: u128 = arg(e, c, 1);
-            let mins: Vec<u128> = arg(e, c, 2);
+            let mins_u: Vec<u128> = arg(e, c, 2);
             let share = u128_i(e, share);
-            // All of it: a partial exit must not spend the one-shot rule.
-            if &user != account || share <= 0 || share != st.shares_before || mins.len() != st.reserves.len() || st.total_shares <= 0 || st.fired {
+            if &user != account || share <= 0 || share != st.shares_before || st.fired {
                 panic_with_error!(e, GuardError::NotAllowed);
             }
-            // Each minimum covers the pro-rata reserves minus slippage.
-            for (i, m) in mins.iter().enumerate() {
-                let r = st.reserves.get(i as u32).unwrap();
-                let due = mul(e, r, share) / st.total_shares;
-                if u128_i(e, m) < mul(e, due, 10_000 - p.max_slippage_bps as i128) / 10_000 {
-                    panic_with_error!(e, GuardError::ValueMismatch);
-                }
+            let mut mins = Vec::new(e);
+            for m in mins_u.iter() {
+                mins.push_back(u128_i(e, m));
             }
+            check_lp_mins_i128(e, p, &st, share, &mins);
             st.burn = share;
             st.fired = true;
         }
-        Action::LpExit if c.contract == st.share_token && fname == symbol_short!("burn") => {
+        Action::LpExit
+            if (st.lp_dex == LP_DEX_AQUA || st.lp_dex == LP_DEX_PHOENIX)
+                && c.contract == st.share_token
+                && fname == symbol_short!("burn") =>
+        {
             let from: Address = arg(e, c, 0);
             let amount: i128 = arg(e, c, 1);
             if &from != account || amount <= 0 || amount != st.burn {
                 panic_with_error!(e, GuardError::NotAllowed);
             }
             st.burn = 0;
+        }
+        // Soroswap LP exit: pair.transfer(account, pair, shares) — strategy immediately calls pair.withdraw(account),
+        // and settle_lp verifies shares_after == 0 and every token balance increased >= pro-rata minus slippage.
+        Action::LpExit if st.lp_dex == LP_DEX_SOROSWAP && c.contract == p.pool && fname == symbol_short!("transfer") => {
+            let from: Address = arg(e, c, 0);
+            let to: Address = arg(e, c, 1);
+            let amount: i128 = arg(e, c, 2);
+            if &from != account || to != p.pool || amount <= 0 || amount != st.shares_before || st.fired {
+                panic_with_error!(e, GuardError::NotAllowed);
+            }
+            st.fired = true;
+        }
+        // Phoenix LP exit: pool.withdraw_liquidity(account, shares, min_a, min_b, None, None)
+        // (+ share_token.transfer(account, pool, shares) or share_token.burn(account, shares)).
+        Action::LpExit if st.lp_dex == LP_DEX_PHOENIX && c.contract == p.pool && fname == Symbol::new(e, "withdraw_liquidity") => {
+            let sender: Address = arg(e, c, 0);
+            let share: i128 = arg(e, c, 1);
+            let min_a: i128 = arg(e, c, 2);
+            let min_b: i128 = arg(e, c, 3);
+            let auto_unstake: Option<PhoenixAutoUnstakeInfo> = arg(e, c, 5);
+            if &sender != account || share <= 0 || share != st.shares_before || auto_unstake.is_some() || st.fired {
+                panic_with_error!(e, GuardError::NotAllowed);
+            }
+            check_lp_mins_i128(e, p, &st, share, &vec![e, min_a, min_b]);
+            st.burn = share;
+            st.fired = true;
+        }
+        Action::LpExit if st.lp_dex == LP_DEX_PHOENIX && c.contract == st.share_token && fname == symbol_short!("transfer") => {
+            let from: Address = arg(e, c, 0);
+            let to: Address = arg(e, c, 1);
+            let amount: i128 = arg(e, c, 2);
+            if &from != account || to != p.pool || amount <= 0 || amount != st.burn {
+                panic_with_error!(e, GuardError::NotAllowed);
+            }
+            st.burn = 0;
+        }
+        // Comet LP exit: pool.exit_pool(shares, mins, account).
+        Action::LpExit if st.lp_dex == LP_DEX_COMET && c.contract == p.pool && fname == Symbol::new(e, "exit_pool") => {
+            let share: i128 = arg(e, c, 0);
+            let mins: Vec<i128> = arg(e, c, 1);
+            let user: Address = arg(e, c, 2);
+            if &user != account || share <= 0 || share != st.shares_before || st.fired {
+                panic_with_error!(e, GuardError::NotAllowed);
+            }
+            check_lp_mins_i128(e, p, &st, share, &mins);
+            st.fired = true;
+        }
+        // Curve LP exit: pool.remove_liquidity(account, shares, mins, MuxedAddress(account), false).
+        Action::LpExit if st.lp_dex == LP_DEX_CURVE && c.contract == p.pool && fname == Symbol::new(e, "remove_liquidity") => {
+            let caller: Address = arg(e, c, 0);
+            let share: i128 = arg(e, c, 1);
+            let mins: Vec<i128> = arg(e, c, 2);
+            let receiver: MuxedAddress = arg(e, c, 3);
+            let claim_admin_fees: bool = arg(e, c, 4);
+            if &caller != account || receiver.address() != *account || claim_admin_fees || share <= 0 || share != st.shares_before || st.fired {
+                panic_with_error!(e, GuardError::NotAllowed);
+            }
+            check_lp_mins_i128(e, p, &st, share, &mins);
+            st.fired = true;
         }
         _ => panic_with_error!(e, GuardError::NotAllowed),
     }
@@ -895,7 +1088,6 @@ type XPositions = (Map<HubAssetKey, xoxno::AccountPositionRaw>, Map<HubAssetKey,
 /// One read of an XOXNO account (see settle_x).
 struct XNet {
     net: i128,
-    bals: Vec<i128>,
     prices: Vec<(i128, u32)>,
     debt_free: bool,
     /// 7 decimals; HF_NONE when debt-free. Computed like XOXNO's own (sum of
@@ -905,6 +1097,8 @@ struct XNet {
     health: i128,
     /// Raw collateral per asset (summed over hubs).
     colls: Map<Address, i128>,
+    /// Raw debt per asset (summed over hubs).
+    debts: Map<Address, i128>,
 }
 
 /// Every position asset must be one of `tokens` (fixed at arm time), so
@@ -938,23 +1132,23 @@ fn x_net(
     }
     let mut debt_free = true;
     let mut debt_usd = 0i128;
+    let mut raw_debts: Map<Address, i128> = Map::new(e);
     for k in debts.keys().iter() {
         let d = c.get_borrow_amount(&account_id, &k);
         if d > 0 {
             debt_free = false;
         }
+        raw_debts.set(k.asset.clone(), raw_debts.get(k.asset.clone()).unwrap_or(0).checked_add(d).unwrap_or_else(|| panic_with_error!(e, GuardError::BadArgs)));
         let v = usd(&k.asset, d);
         net -= v;
         debt_usd += v;
     }
     let health = if debt_usd > 0 { mul(e, weighted, SCALAR_7) / debt_usd } else { HF_NONE };
-    let mut bals = Vec::new(e);
     for t in tokens.iter() {
         let b = token::Client::new(e, &t).balance(account);
         net += usd(&t, b);
-        bals.push_back(b);
     }
-    XNet { net, bals, prices, debt_free, health, colls: raw }
+    XNet { net, prices, debt_free, health, colls: raw, debts: raw_debts }
 }
 
 fn x_value_at(e: &Env, tokens: &Vec<Address>, n: &XNet, asset: &Address, amount: i128) -> i128 {
@@ -1013,10 +1207,31 @@ fn enforce_x(e: &Env, c: &ContractContext, p: &GuardParams, account: &Address, r
                 }
                 // One-shot: a dust switch must not spend the owner's rule.
                 let avail = st.colls_before.get(current.asset.clone()).unwrap_or(0);
-                if p.one_shot && mul(e, amount, 100) < mul(e, p.max_amount.min(avail), 99) {
+                if avail <= 0 {
+                    panic_with_error!(e, GuardError::BadArgs);
+                }
+                let cap = p.max_amount.min(avail);
+                if p.one_shot && (mul(e, amount, 100) < mul(e, cap, 99) || (cap < 100 && amount < cap)) {
                     panic_with_error!(e, GuardError::BadArgs);
                 }
                 (current.asset, amount)
+            }
+            Action::DebtSwitch if f == Symbol::new(e, "swap_debt") => {
+                let existing: HubAssetKey = arg(e, c, 2);
+                let amount: i128 = arg(e, c, 3);
+                let new_debt: HubAssetKey = arg(e, c, 4);
+                if new_debt.asset != p.asset || existing.asset == p.asset {
+                    panic_with_error!(e, GuardError::NotAllowed);
+                }
+                pinned(e, &p.sell, &existing.asset);
+                let avail = st.debts_before.get(existing.asset.clone()).unwrap_or(0);
+                if avail <= 0 {
+                    panic_with_error!(e, GuardError::BadArgs);
+                }
+                // XOXNO's `swap_debt` takes `amount` in `new_debt` units (borrowed
+                // and fed into `swap`); settle_x enforces `max_amount`, one-shot
+                // 99% floor, and no over-borrow against actual `existing` debt repaid.
+                (new_debt.asset, amount)
             }
             _ => panic_with_error!(e, GuardError::NotAllowed),
         };
@@ -1075,7 +1290,9 @@ fn target_ok(e: &Env, p: &GuardParams, target: &Address, account: &Address) -> b
         return false;
     }
     match p.action {
-        Action::Repay | Action::Boost | Action::Close | Action::Switch | Action::Unwind => target == &p.pool,
+        Action::Repay | Action::Boost | Action::Close | Action::Switch | Action::DebtSwitch | Action::Unwind => {
+            target == &p.pool
+        }
         Action::Approve => target != &p.pool,
         Action::Swap => target != &p.asset && target != &p.pool,
         // Pool, share token, reward and pool tokens; enforce_lp checks each call.
@@ -1100,10 +1317,10 @@ impl Policy for SeidarGuard {
         let p = load(e, &smart_account, context_rule.id);
         let Context::Contract(c) = context else { panic_with_error!(e, GuardError::NotAllowed) };
         match p.action {
-            Action::Repay | Action::Boost | Action::Close | Action::Switch if is_xoxno(&p) => {
+            Action::Repay | Action::Boost | Action::Close | Action::Switch | Action::DebtSwitch if is_xoxno(&p) => {
                 enforce_x(e, &c, &p, &smart_account, context_rule.id)
             }
-            Action::Repay | Action::Boost | Action::Close | Action::Switch
+            Action::Repay | Action::Boost | Action::Close | Action::Switch | Action::DebtSwitch
                 if c.contract == p.pool && c.fn_name == Symbol::new(e, "flash_loan") =>
             {
                 enforce_flash(e, &c, &p, &smart_account, context_rule.id)
@@ -1122,6 +1339,7 @@ impl Policy for SeidarGuard {
 
     fn install(e: &Env, params: GuardParams, context_rule: ContextRule, smart_account: Address) {
         smart_account.require_auth();
+        extend_instance(e);
         let me = e.current_contract_address();
         let price_trigger = matches!(params.trigger, Trigger::PriceBelow(_) | Trigger::PriceAbove(_));
         let price_ok = match &params.trigger {
@@ -1136,8 +1354,10 @@ impl Policy for SeidarGuard {
         // Asset pins only where the action sells / buys a lending asset.
         let pins_ok = match params.action {
             Action::Repay | Action::Close | Action::Boost | Action::Unwind => params.sell.is_none() || params.sell != params.buy,
-            // Switch: the source collateral is required (max_amount is in its units); it buys `asset`.
-            Action::Switch => params.buy.is_none() && params.sell.is_some() && params.sell.as_ref() != Some(&params.asset),
+            // Switch / DebtSwitch: source asset is required (max_amount is in its units); new asset is `asset`.
+            Action::Switch | Action::DebtSwitch => {
+                params.buy.is_none() && params.sell.is_some() && params.sell.as_ref() != Some(&params.asset)
+            }
             _ => params.sell.is_none() && params.buy.is_none(),
         };
         // Health ceiling: Repay / Boost / Unwind only, above the floor / target.
@@ -1149,8 +1369,14 @@ impl Policy for SeidarGuard {
                     Trigger::HealthBelow(t) => params.max_hf > t,
                     _ => true,
                 });
+        let lp_dex_ok = match params.action {
+            Action::LpExit => params.lp_dex <= LP_DEX_MAX,
+            Action::Compound => params.lp_dex == LP_DEX_AQUA,
+            _ => params.lp_dex == 0,
+        };
         let ok = target_matches
             && pins_ok
+            && lp_dex_ok
             && params.max_hf >= 0
             && ceiling_ok
             && !context_rule.signers.is_empty()
@@ -1197,7 +1423,7 @@ impl Policy for SeidarGuard {
                         }
                 }
                 Action::Close => price_trigger && params.one_shot,
-                Action::Switch => {
+                Action::Switch | Action::DebtSwitch => {
                     price_trigger
                         && params.one_shot
                         && params.max_amount > 0
@@ -1244,6 +1470,7 @@ impl Policy for SeidarGuard {
 
     fn uninstall(e: &Env, context_rule: ContextRule, smart_account: Address) {
         smart_account.require_auth();
+        extend_instance(e);
         let id = context_rule.id;
         if let Some(p) = e.storage().persistent().get::<_, GuardParams>(&Key::Params(smart_account.clone(), id)) {
             if band_of(&p, id).is_some() {
@@ -1280,12 +1507,13 @@ impl SeidarGuard {
     /// position (health, collateral) and the pool oracle for this
     /// ledger, and the strategy's flash receiver. Returns the rule's pool
     /// and swap venue, which the strategy must use.
-    pub fn arm(e: Env, account: Address, rule_id: u32, receiver: Address) -> (Address, Address) {
+    pub fn arm(e: Env, account: Address, rule_id: u32, receiver: Address, fee_bps: u32) -> (Address, Address) {
         let p = load(&e, &account, rule_id);
         p.strategy.require_auth();
         if !is_flash(p.action) || is_xoxno(&p) {
             panic_with_error!(&e, GuardError::NotAllowed);
         }
+        check_fee_cap(&e, &p, fee_bps);
         check_live(&e, &p, &account, rule_id);
         let pos = read_position(&e, &p.pool, &account, p.max_oracle_age)
             .unwrap_or_else(|| panic_with_error!(&e, GuardError::PriceUnavailable));
@@ -1302,8 +1530,10 @@ impl SeidarGuard {
                 pool: p.pool.clone(),
                 oracle: pos.oracle,
                 receiver,
+                fee_bps,
                 health_before: pos.health,
                 colls: pos.colls,
+                debts: pos.debts,
                 fired: false,
                 pulls: Map::new(&e),
             },
@@ -1350,7 +1580,7 @@ impl SeidarGuard {
                     panic_with_error!(&e, GuardError::NotClosed)
                 }
             }
-            Action::Switch => {
+            Action::Switch | Action::DebtSwitch => {
                 if after < p.min_hf {
                     panic_with_error!(&e, GuardError::BelowFloor)
                 }
@@ -1362,14 +1592,29 @@ impl SeidarGuard {
     }
 
     /// Swap phase 1, called by the rule's strategy: arm a pull of `amount`
-    /// of `token_in` for rule `rule_id`; returns the pinned aggregator and
-    /// the minimum output the strategy must deliver to the account.
-    pub fn arm_swap(e: Env, account: Address, rule_id: u32, token_in: Address, token_out: Address, amount: i128) -> (Address, i128) {
+    /// of `token_in` for rule `rule_id`; returns the pinned aggregator,
+    /// the minimum output the strategy must deliver to the account, and the
+    /// actual fee bps (`dca_fee_bps` for DCA rules, `fee_bps` for limit orders,
+    /// strictly capped by `GuardParams.fee_bps`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn arm_swap(
+        e: Env,
+        account: Address,
+        rule_id: u32,
+        token_in: Address,
+        token_out: Address,
+        amount: i128,
+        fee_bps: u32,
+        dca_fee_bps: u32,
+    ) -> (Address, i128, u32) {
         let p = load(&e, &account, rule_id);
         p.strategy.require_auth();
         if p.action != Action::Swap || token_out != p.asset || token_in == token_out || amount <= 0 {
             panic_with_error!(&e, GuardError::NotAllowed);
         }
+        let dca = p.max_fill > 0;
+        let charged = if dca { dca_fee_bps } else { fee_bps };
+        check_fee_cap(&e, &p, charged);
         check_live(&e, &p, &account, rule_id);
         if p.max_fill > 0 && amount > p.max_fill {
             panic_with_error!(&e, GuardError::OverBudget);
@@ -1381,7 +1626,6 @@ impl SeidarGuard {
             .checked_add(RATE_SCALE - 1)
             .unwrap_or_else(|| panic_with_error!(&e, GuardError::BadArgs))
             / RATE_SCALE;
-        let dca = p.max_fill > 0;
         if p.trigger != Trigger::Always || dca {
             let oracle = BlendPoolClient::new(&e, &p.pool).get_config().oracle;
             if p.trigger != Trigger::Always {
@@ -1400,7 +1644,7 @@ impl SeidarGuard {
                     .unwrap_or_else(|| panic_with_error!(&e, GuardError::PriceUnavailable));
                 let in_unit = 10i128.pow(token::Client::new(&e, &token_in).decimals());
                 let out_unit = 10i128.pow(token::Client::new(&e, &token_out).decimals());
-                let in_value = keep(&e, &p, mul(&e, in_px, amount) / in_unit);
+                let in_value = keep_fee(&e, p.max_slippage_bps, charged, mul(&e, in_px, amount) / in_unit);
                 let floor = mul(&e, in_value, out_unit)
                     .checked_add(out_px - 1)
                     .unwrap_or_else(|| panic_with_error!(&e, GuardError::BadArgs))
@@ -1414,7 +1658,7 @@ impl SeidarGuard {
             &Key::SwapArmed(account),
             &SwapArmed { token: token_in, amount, rule_id, ledger: e.ledger().sequence() },
         );
-        (p.router, min_out)
+        (p.router, min_out, charged)
     }
 
     /// Swap phase 2 (strategy only): clear any leftover `SwapArmed` record
@@ -1431,11 +1675,15 @@ impl SeidarGuard {
     /// `asset`), then record the account's shares and token balances and the
     /// pool's reserves for this ledger. `reward_token` is what Compound
     /// claims (AQUA); it only names which balance to watch.
-    pub fn arm_lp(e: Env, account: Address, rule_id: u32, reward_token: Address) -> LpArmed {
+    pub fn arm_lp(e: Env, account: Address, rule_id: u32, reward_token: Address, fee_bps: u32) -> LpArmed {
         let p = load(&e, &account, rule_id);
         p.strategy.require_auth();
         if !matches!(p.action, Action::Compound | Action::LpExit) {
             panic_with_error!(&e, GuardError::NotAllowed);
+        }
+        check_fee_cap(&e, &p, fee_bps);
+        if p.action == Action::LpExit && fee_bps != 0 {
+            panic_with_error!(&e, GuardError::OverBudget);
         }
         check_live(&e, &p, &account, rule_id);
         if let Trigger::PriceBelow(c) | Trigger::PriceAbove(c) = &p.trigger {
@@ -1447,24 +1695,26 @@ impl SeidarGuard {
                 panic_with_error!(&e, GuardError::NotTriggered);
             }
         }
-        let pool = AquaPoolClient::new(&e, &p.pool);
-        let share_token = pool.share_id();
-        let tokens = pool.get_tokens();
-        let mut reserves = Vec::new(&e);
-        for r in pool.get_reserves().iter() {
-            reserves.push_back(u128_i(&e, r));
+        let (share_token, tokens, reserves, total_shares) = read_lp_pool(&e, p.lp_dex, &p.pool);
+        if tokens.is_empty() || tokens.len() != reserves.len() || total_shares <= 0 {
+            panic_with_error!(&e, GuardError::BadArgs);
         }
         let mut balances_before = Vec::new(&e);
         for t in tokens.iter() {
             balances_before.push_back(token::Client::new(&e, &t).balance(&account));
         }
         let shares_before = token::Client::new(&e, &share_token).balance(&account);
+        if p.action == Action::LpExit && shares_before <= 0 {
+            panic_with_error!(&e, GuardError::BadArgs);
+        }
         // LpExit claims nothing: it watches the share token instead.
         let reward_token = if p.action == Action::Compound { reward_token } else { share_token.clone() };
         let st = LpArmed {
             rule_id,
             action: p.action,
+            lp_dex: p.lp_dex,
             ledger: e.ledger().sequence(),
+            fee_bps,
             pool: p.pool.clone(),
             router: p.router.clone(),
             shares_before,
@@ -1472,7 +1722,7 @@ impl SeidarGuard {
             tokens,
             balances_before,
             reserves,
-            total_shares: u128_i(&e, pool.get_total_shares()),
+            total_shares,
             reward_before: token::Client::new(&e, &reward_token).balance(&account),
             reward_token,
             claimed: 0,
@@ -1513,8 +1763,17 @@ impl SeidarGuard {
         let p = load(&e, &account, rule_id);
         p.strategy.require_auth();
         let mut st = lp_state(&e, &account);
-        if p.action != Action::Compound || st.rule_id != rule_id || st.claimed <= 0 || amounts.len() != st.tokens.len() {
+        if p.action != Action::Compound || st.rule_id != rule_id || !st.deposit.is_empty() || amounts.len() != st.tokens.len() {
             panic_with_error!(&e, GuardError::NotAllowed);
+        }
+        // When the pool holds the reward token itself and swaps was empty,
+        // read claimed rewards here so depositing claimed reward tokens works.
+        if st.claimed <= 0 {
+            let claimed = token::Client::new(&e, &st.reward_token).balance(&account) - st.reward_before;
+            if claimed <= 0 {
+                panic_with_error!(&e, GuardError::NotAllowed);
+            }
+            st.claimed = claimed;
         }
         let mut swapped_value = 0i128;
         for (i, t) in st.tokens.iter().enumerate() {
@@ -1529,7 +1788,7 @@ impl SeidarGuard {
         }
         if st.pulled > 0 {
             let pulled_value = lp_value(&e, &p.asset, &st.reward_token, st.pulled, p.max_oracle_age);
-            if swapped_value < keep(&e, &p, pulled_value) {
+            if swapped_value < keep_fee(&e, p.max_slippage_bps, st.fee_bps, pulled_value) {
                 panic_with_error!(&e, GuardError::ValueMismatch);
             }
         }
@@ -1538,7 +1797,9 @@ impl SeidarGuard {
     }
 
     /// LP last phase (strategy only): check the outcome and consume the
-    /// record. Compound: the account holds more LP shares. LpExit: none.
+    /// record. Compound: the account holds more LP shares. LpExit: zero
+    /// shares remain and every pool token landed in `account` at >= pro-rata
+    /// minus slippage.
     pub fn settle_lp(e: Env, account: Address, rule_id: u32) -> i128 {
         let st = lp_state(&e, &account);
         let p = load(&e, &account, st.rule_id);
@@ -1553,7 +1814,20 @@ impl SeidarGuard {
         }
         match st.action {
             Action::Compound if after <= st.shares_before => panic_with_error!(&e, GuardError::SharesNotGrown),
-            Action::LpExit if after != 0 || st.burn != 0 => panic_with_error!(&e, GuardError::NotClosed),
+            Action::LpExit => {
+                if after != 0 || (st.lp_dex == LP_DEX_AQUA && st.burn != 0) {
+                    panic_with_error!(&e, GuardError::NotClosed);
+                }
+                for (i, t) in st.tokens.iter().enumerate() {
+                    let r = st.reserves.get(i as u32).unwrap();
+                    let due = mul(&e, r, st.shares_before) / st.total_shares;
+                    let min_due = mul(&e, due, 10_000 - p.max_slippage_bps as i128) / 10_000;
+                    let got = token::Client::new(&e, &t).balance(&account) - st.balances_before.get(i as u32).unwrap();
+                    if got < min_due {
+                        panic_with_error!(&e, GuardError::ValueMismatch);
+                    }
+                }
+            }
             _ => {}
         }
         mark_fired(&e, &p, &account, rule_id);
@@ -1564,12 +1838,13 @@ impl SeidarGuard {
     /// Unwind phase 1, called by the rule's strategy: check the rule is live
     /// and triggered, record health + the pool oracle for this ledger.
     /// Returns the rule's pool, its aggregator and the health.
-    pub fn arm_u(e: Env, account: Address, rule_id: u32) -> (Address, Address, i128) {
+    pub fn arm_u(e: Env, account: Address, rule_id: u32, fee_bps: u32) -> (Address, Address, i128) {
         let p = load(&e, &account, rule_id);
         p.strategy.require_auth();
         if p.action != Action::Unwind {
             panic_with_error!(&e, GuardError::NotAllowed);
         }
+        check_fee_cap(&e, &p, fee_bps);
         check_live(&e, &p, &account, rule_id);
         let pos = read_position(&e, &p.pool, &account, p.max_oracle_age)
             .unwrap_or_else(|| panic_with_error!(&e, GuardError::PriceUnavailable));
@@ -1583,6 +1858,7 @@ impl SeidarGuard {
                 rule_id,
                 ledger: e.ledger().sequence(),
                 pool: p.pool.clone(),
+                fee_bps,
                 health_before: pos.health,
                 oracle: pos.oracle,
                 withdrawn_asset: p.pool.clone(),
@@ -1626,12 +1902,13 @@ impl SeidarGuard {
     /// and triggered for its XOXNO account, record the account's health and
     /// net value for this ledger. Returns the XOXNO account id the op must
     /// use, the pinned swap venue and the controller.
-    pub fn arm_x(e: Env, account: Address, rule_id: u32) -> (u64, Address, Address) {
+    pub fn arm_x(e: Env, account: Address, rule_id: u32, fee_bps: u32) -> (u64, Address, Address) {
         let p = load(&e, &account, rule_id);
         p.strategy.require_auth();
         if !is_xoxno(&p) {
             panic_with_error!(&e, GuardError::NotAllowed);
         }
+        check_fee_cap(&e, &p, fee_bps);
         check_live(&e, &p, &account, rule_id);
         let account_id = p.account_id;
         let ctl = XoxnoClient::new(&e, &p.pool);
@@ -1643,10 +1920,10 @@ impl SeidarGuard {
                 tokens.push_back(k.asset);
             }
         }
-        if p.action == Action::Switch && !tokens.contains(&p.asset) {
+        if matches!(p.action, Action::Switch | Action::DebtSwitch) && !tokens.contains(&p.asset) {
             tokens.push_back(p.asset.clone());
         }
-        if p.action == Action::Boost {
+        if matches!(p.action, Action::Boost | Action::DebtSwitch) {
             for pin in [&p.sell, &p.buy].into_iter().flatten() {
                 if !tokens.contains(pin) {
                     tokens.push_back(pin.clone());
@@ -1678,7 +1955,7 @@ impl SeidarGuard {
         if !hit {
             panic_with_error!(&e, GuardError::NotTriggered);
         }
-        let XNet { net: net_before, bals: balances_before, colls: colls_before, .. } = n;
+        let XNet { net: net_before, colls: colls_before, debts: debts_before, .. } = n;
         e.storage().temporary().set(
             &Key::X(account.clone()),
             &XArmed {
@@ -1687,11 +1964,12 @@ impl SeidarGuard {
                 ledger: e.ledger().sequence(),
                 account_id,
                 aggregator,
+                fee_bps,
                 health_before: health,
                 tokens,
-                balances_before,
                 net_before,
                 colls_before,
+                debts_before,
                 fired: false,
                 moved_asset: p.pool.clone(),
                 moved: 0,
@@ -1704,7 +1982,7 @@ impl SeidarGuard {
 
     /// XOXNO phase 3 (strategy only), after the op: health outcome per
     /// action, value lost <= slippage + fee of the value swapped, fee <=
-    /// fee_bps of it. Consumes the record. Returns health after (7 dec).
+    /// armed fee_bps of it. Consumes the record. Returns health after (7 dec).
     pub fn settle_x(e: Env, account: Address) -> i128 {
         let st = x_state(&e, &account);
         let p = load(&e, &account, st.rule_id);
@@ -1717,10 +1995,10 @@ impl SeidarGuard {
         let after = n.health;
         let moved = x_value_at(&e, &st.tokens, &n, &st.moved_asset, st.moved);
         let fee = if st.fee > 0 { x_value_at(&e, &st.tokens, &n, &st.fee_asset, st.fee) } else { 0 };
-        if fee > mul(&e, moved, p.fee_bps as i128) / 10_000 {
+        if fee > mul(&e, moved, st.fee_bps as i128) / 10_000 {
             panic_with_error!(&e, GuardError::OverBudget);
         }
-        let budget = mul(&e, moved, (p.max_slippage_bps + p.fee_bps) as i128) / 10_000;
+        let budget = mul(&e, moved, (p.max_slippage_bps + st.fee_bps) as i128) / 10_000;
         if st.net_before - n.net > budget {
             panic_with_error!(&e, GuardError::ValueLost);
         }
@@ -1754,6 +2032,31 @@ impl SeidarGuard {
             Action::Switch => {
                 if !n.debt_free && after < p.min_hf {
                     panic_with_error!(&e, GuardError::BelowFloor)
+                }
+            }
+            Action::DebtSwitch => {
+                if !n.debt_free && after < p.min_hf {
+                    panic_with_error!(&e, GuardError::BelowFloor)
+                }
+                let old_debt = p.sell.as_ref().unwrap_or_else(|| panic_with_error!(&e, GuardError::NotAllowed));
+                let avail = st.debts_before.get(old_debt.clone()).unwrap_or(0);
+                let left = n.debts.get(old_debt.clone()).unwrap_or(0);
+                let repaid = avail - left;
+                if repaid <= 0 {
+                    panic_with_error!(&e, GuardError::ValueMismatch);
+                }
+                if repaid > p.max_amount {
+                    panic_with_error!(&e, GuardError::OverBudget);
+                }
+                let cap = p.max_amount.min(avail);
+                if p.one_shot && (mul(&e, repaid, 100) < mul(&e, cap, 99) || (cap < 100 && repaid < cap)) {
+                    panic_with_error!(&e, GuardError::BadArgs);
+                }
+                // Repaid old-debt USD must cover the new debt borrowed minus slippage & fee
+                // (prevents over-borrowing new_debt beyond actual old_debt repaid).
+                let repaid_usd = x_value_at(&e, &st.tokens, &n, old_debt, repaid);
+                if repaid_usd < keep_fee(&e, p.max_slippage_bps, st.fee_bps, moved) {
+                    panic_with_error!(&e, GuardError::ValueMismatch);
                 }
             }
             _ => panic_with_error!(&e, GuardError::NotAllowed),

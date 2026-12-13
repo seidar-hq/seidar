@@ -17,8 +17,8 @@ import { XOXNO_CONTROLLER } from "./lending.js";
 type Sdk = typeof import("@stellar/stellar-sdk");
 type ScVal = import("@stellar/stellar-sdk").xdr.ScVal;
 
-export type Action = "Repay" | "Boost" | "Close" | "Switch" | "Approve" | "Swap" | "Compound" | "LpExit" | "Unwind";
-const ACTIONS: Action[] = ["Repay", "Boost", "Close", "Switch", "Approve", "Swap", "Compound", "LpExit", "Unwind"];
+export type Action = "Repay" | "Boost" | "Close" | "Switch" | "Approve" | "Swap" | "Compound" | "LpExit" | "Unwind" | "DebtSwitch";
+const ACTIONS: Action[] = ["Repay", "Boost", "Close", "Switch", "Approve", "Swap", "Compound", "LpExit", "Unwind", "DebtSwitch"];
 /** SEP-40 oracle Aqua LP rules value tokens with (Reflector's Stellar feed, base USDC). Mainnet. */
 export const LP_ORACLE = "CALI2BYU2JE6WVRUFYTS6MSBNEHGJ35P4AVCZYF3B6QOE3QKOB2PLE6M";
 /** AQUA, the token Aqua pools pay rewards in. */
@@ -62,6 +62,8 @@ export type RuleSpec = {
   validUntil?: number | null;
   /** XOXNO rules: the XOXNO account id (decimal) the rule may touch. */
   xoxnoAccount?: string;
+  /** LP Exit venue: 0 = Aqua, 1 = Soroswap, 2 = Phoenix, 3 = Comet, 4 = Curve. */
+  lpDex?: number;
 };
 
 export type Plan = {
@@ -92,7 +94,7 @@ const S7 = 1e7;
 export const HF_NONE = (1n << 127n) - 1n;
 const isC = (v: unknown): v is string => typeof v === "string" && /^C[A-Z2-7]{55}$/.test(v);
 const isUint = (v: string | undefined) => v != null && /^\d+$/.test(v);
-const FLASH: Action[] = ["Repay", "Boost", "Close", "Switch"];
+const FLASH: Action[] = ["Repay", "Boost", "Close", "Switch", "DebtSwitch"];
 const SELLS: Action[] = ["Repay", "Boost", "Close", "Unwind"];
 
 /** Addresses a keeper rule may never be installed on (the guard refuses them too). */
@@ -122,13 +124,16 @@ export function ruleProblem(s: RuleSpec, ctx: RuleContext = {}): string | null {
     return "price trigger needs two different assets and a price above 0";
   // Asset pins.
   for (const [k, v] of [["sell", s.sell], ["buy", s.buy]] as const) if (v != null && !isC(v)) return `${k} must be a contract address`;
-  if (s.action === "Switch") {
-    if (!s.sell) return "pick the collateral to switch out";
-    if (s.sell === s.asset) return "switch into a different collateral";
-    if (s.buy) return "a switch buys its new collateral, nothing else";
+  if (s.action === "Switch" || s.action === "DebtSwitch") {
+    if (!s.sell) return s.action === "DebtSwitch" ? "pick the debt to switch out" : "pick the collateral to switch out";
+    if (s.sell === s.asset) return s.action === "DebtSwitch" ? "switch into a different debt asset" : "switch into a different collateral";
+    if (s.buy) return "a switch buys its target asset, nothing else";
   } else if (SELLS.includes(s.action)) {
     if (s.sell && s.sell === s.buy) return "sell and buy must differ";
   } else if (s.sell || s.buy) return "only lending rules pin what they sell and buy";
+  const lpDex = s.lpDex ?? 0;
+  if (!Number.isInteger(lpDex) || lpDex < 0 || (s.action === "LpExit" ? lpDex > 4 : lpDex !== 0))
+    return "unsupported LP DEX venue";
   // The rule's CallContract target the guard accepts for the action.
   if ([...FLASH, "Unwind"].includes(s.action) && s.target !== s.pool) return "this rule must be installed on the pool itself";
   if (s.action === "Approve" && s.target === s.pool) return "approve rules are installed on a token, not the pool";
@@ -167,6 +172,11 @@ export function ruleProblem(s: RuleSpec, ctx: RuleContext = {}): string | null {
       if (!isC(s.asset) || s.asset === s.pool) return "pick the new collateral";
       if (!(BigInt(s.maxAmount ?? "0") > 0n)) return "amount to switch must be above 0";
       return minHf >= 1.05 ? null : "switch floor must be at least 1.05";
+    case "DebtSwitch":
+      if (!priceT || !s.oneShot) return "debt switch needs a price trigger and runs once";
+      if (!isC(s.asset) || s.asset === s.pool) return "pick the new debt asset";
+      if (!(BigInt(s.maxAmount ?? "0") > 0n)) return "amount to switch must be above 0";
+      return minHf >= 1.05 ? null : "debt switch floor must be at least 1.05";
     case "Approve":
       return t.kind === "always" ? null : "approve rules have no trigger";
     case "Swap":
@@ -218,6 +228,7 @@ const KIND_RULES: Record<string, { need: string[]; allow: string[] }> = {
   stop_loss: { need: ["close"], allow: ["debt_approve"] },
   take_profit: { need: ["close"], allow: ["debt_approve"] },
   switch: { need: ["switch"], allow: ["approve"] },
+  debt_switch: { need: ["debt_switch"], allow: ["debt_approve"] },
   limit: { need: ["swap"], allow: [] },
   limit_oco: { need: ["take_profit", "stop_loss"], allow: [] },
   limit_buy_oco: { need: ["entry", "take_profit", "stop_loss"], allow: [] },
@@ -366,8 +377,12 @@ export function guardParams(sdk: Sdk, s: RuleSpec): ScVal {
     asset: a(s.asset ?? s.target),
     buy: opt(s.buy),
     cooldown_ledgers: sdk.nativeToScVal(s.cooldownLedgers ?? 720, { type: "u32" }),
-    // The automation fee the owner accepts (fees.ts; the strategy's own).
-    fee_bps: sdk.nativeToScVal(FEES.automationBps, { type: "u32" }),
+    // The automation fee the owner accepts (fees.ts; DCA uses dcaBps).
+    fee_bps: sdk.nativeToScVal(
+      s.action === "Swap" && BigInt(s.maxFill ?? "0") > 0n ? FEES.dcaBps : FEES.automationBps,
+      { type: "u32" },
+    ),
+    lp_dex: sdk.nativeToScVal(s.lpDex ?? 0, { type: "u32" }),
     max_amount: sdk.nativeToScVal(BigInt(s.maxAmount ?? "0"), { type: "i128" }),
     max_fill: sdk.nativeToScVal(BigInt(s.maxFill ?? "0"), { type: "i128" }),
     max_hf: hf(s.maxHf),
@@ -435,6 +450,7 @@ export function parseRuleSpec(raw: unknown): RuleSpec | null {
     cooldownLedgers: num(r.cooldownLedgers),
     validUntil: r.validUntil != null ? Number(r.validUntil) : null,
     xoxnoAccount: r.xoxnoAccount != null ? String(r.xoxnoAccount) : undefined,
+    lpDex: num(r.lpDex),
   };
 }
 

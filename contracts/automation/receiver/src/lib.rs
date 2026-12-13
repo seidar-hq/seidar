@@ -15,8 +15,12 @@
 //! (a repay or a supply). It never holds funds outside a single flash loan;
 //! `pending()` lets the strategy revert when a pool never called back.
 
-use seidar_automation_iface::{swap_with_fee, Staged};
+use seidar_automation_iface::{swap_with_fee, Staged, TTL_EXTEND, TTL_THRESHOLD};
 use soroban_sdk::{contract, contracterror, contractimpl, contracttype, panic_with_error, token, Address, Env};
+
+fn extend(e: &Env) {
+    e.storage().instance().extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
+}
 
 #[contracttype]
 #[derive(Clone)]
@@ -44,7 +48,11 @@ pub struct SeidarReceiver;
 #[contractimpl]
 impl SeidarReceiver {
     pub fn __constructor(e: Env, strategy: Address) {
+        if strategy == e.current_contract_address() {
+            panic_with_error!(&e, ReceiverError::BadArgs);
+        }
         e.storage().instance().set(&Key::Strategy, &strategy);
+        extend(&e);
     }
 
     /// The strategy this receiver serves.
@@ -54,6 +62,7 @@ impl SeidarReceiver {
 
     /// Stage the next flash op. Only the pinned strategy (direct caller).
     pub fn stage(e: Env, op: Staged) {
+        extend(&e);
         let strategy: Address = e.storage().instance().get(&Key::Strategy).unwrap();
         strategy.require_auth();
         let held = token::Client::new(&e, &op.flash_asset).balance(&e.current_contract_address());
@@ -71,6 +80,7 @@ impl SeidarReceiver {
     /// Blend flash-loan callback; `caller` is the position owner (`from`).
     /// Returns nothing: Blend's FlashLoanClient decodes a unit return.
     pub fn exec_op(e: Env, caller: Address, token: Address, amount: i128, _fee: i128) {
+        extend(&e);
         let p: Staged = e
             .storage()
             .temporary()

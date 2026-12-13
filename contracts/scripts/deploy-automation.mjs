@@ -43,6 +43,7 @@ const cfg = {
 }[NET];
 
 const FEE_BPS = Number(process.env.SEIDAR_AUTOMATION_FEE_BPS || 30);
+const DCA_FEE_BPS = Number(process.env.SEIDAR_DCA_FEE_BPS || 20);
 const server = new sdk.rpc.Server(cfg.rpc);
 const wasmDir = path.join(here, "../target/wasm32v1-none/release");
 const xlm = (s) => (Number(s) / 1e7).toFixed(4);
@@ -129,9 +130,11 @@ const guard = sdk.Address.fromScVal((await create("create guard", guardW, [])).r
 const strategy = sdk.Address.fromScVal(
   (
     await create("create strategy (deploys its receiver)", strategyW, [
+      ad(admin),
       ad(guard),
       ad(router),
       sdk.nativeToScVal(FEE_BPS, { type: "u32" }),
+      sdk.nativeToScVal(DCA_FEE_BPS, { type: "u32" }),
       sdk.xdr.ScVal.scvBytes(hash(receiverW)),
     ])
   ).returnValue,

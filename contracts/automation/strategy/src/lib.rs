@@ -47,20 +47,24 @@
 
 use seidar_automation_iface::xoxno::{HubAssetKey, XoxnoClient};
 use seidar_automation_iface::{
-    flash_dust, swap_with_fee, AquaPoolClient, BlendPoolClient, FlashLoan, FlashReceiverClient, Request, Route, Staged,
-    MAX_FEE_BPS, REQ_REPAY, REQ_SUPPLY_COLLATERAL, REQ_WITHDRAW_COLLATERAL,
+    flash_dust, swap_with_fee, AquaPoolClient, BlendPoolClient, CometPoolClient, CurvePoolClient, FlashLoan,
+    FlashReceiverClient, PhoenixPoolClient, Request, Route, SoroswapPairClient, Staged, LP_DEX_AQUA, LP_DEX_COMET,
+    LP_DEX_CURVE, LP_DEX_PHOENIX, LP_DEX_SOROSWAP, MAX_FEE_BPS, REQ_REPAY, REQ_SUPPLY_COLLATERAL,
+    REQ_WITHDRAW_COLLATERAL, TTL_EXTEND, TTL_THRESHOLD,
 };
 use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
     contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token, vec, Address, Bytes,
-    BytesN, Env, IntoVal, Symbol, Val, Vec,
+    BytesN, Env, IntoVal, MuxedAddress, Symbol, Val, Vec,
 };
 
 #[contracttype]
 #[derive(Clone)]
 enum Key {
-    /// (guard, receiver, fee_to, fee_bps), fixed at deployment.
+    /// Strategy configuration (`Config`).
     Config,
+    /// Two-step admin handover target (`Address`).
+    PendingAdmin,
 }
 
 /// One compound swap: `amount_in` of the reward into `token_out`.
@@ -86,6 +90,7 @@ pub enum GuardAction {
     Compound,
     LpExit,
     Unwind,
+    DebtSwitch,
 }
 
 /// The guard's LP record, as arm_lp returns it (same field names/types).
@@ -94,7 +99,9 @@ pub enum GuardAction {
 pub struct LpArmed {
     pub rule_id: u32,
     pub action: GuardAction,
+    pub lp_dex: u32,
     pub ledger: u32,
+    pub fee_bps: u32,
     pub pool: Address,
     pub router: Address,
     pub share_token: Address,
@@ -116,13 +123,20 @@ pub struct LpArmed {
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
+    pub admin: Address,
     pub guard: Address,
     pub receiver: Address,
     pub fee_to: Address,
     pub fee_bps: u32,
+    pub dca_fee_bps: u32,
+}
+
+fn extend_ttl(e: &Env) {
+    e.storage().instance().extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
 }
 
 fn config(e: &Env) -> Config {
+    extend_ttl(e);
     e.storage().instance().get(&Key::Config).unwrap()
 }
 
@@ -135,6 +149,7 @@ pub enum StrategyError {
     InsufficientOutput = 4,
     /// The pool returned without running the staged swap.
     NotExecuted = 5,
+    NoPendingAdmin = 6,
 }
 
 #[contractevent]
@@ -146,6 +161,21 @@ pub struct Executed {
     pub amount_in: i128,
     pub amount_out: i128,
     pub health_after: i128,
+}
+
+#[contractevent]
+pub struct FeeChanged {
+    pub fee_bps: u32,
+}
+
+#[contractevent]
+pub struct DcaFeeChanged {
+    pub dca_fee_bps: u32,
+}
+
+#[contractevent]
+pub struct AdminChanged {
+    pub admin: Address,
 }
 
 fn check_route(e: &Env, routes: &Vec<Route>, from: &Address, to: &Address) {
@@ -176,7 +206,7 @@ fn run_flash(
     let (pool, aggregator): (Address, Address) = e.invoke_contract(
         &cfg.guard,
         &Symbol::new(e, "arm"),
-        (account.clone(), rule_id, cfg.receiver.clone()).into_val(e),
+        (account.clone(), rule_id, cfg.receiver.clone(), cfg.fee_bps).into_val(e),
     );
     let (staged, requests) = build(&pool, &aggregator, &cfg);
     let flash = FlashLoan { contract: cfg.receiver.clone(), asset: staged.flash_asset.clone(), amount: staged.amount };
@@ -221,8 +251,8 @@ fn staged(
     }
 }
 
-fn arm_x(e: &Env, guard: &Address, account: &Address, rule_id: u32) -> (u64, Address, Address) {
-    e.invoke_contract(guard, &Symbol::new(e, "arm_x"), (account.clone(), rule_id).into_val(e))
+fn arm_x(e: &Env, guard: &Address, account: &Address, rule_id: u32, fee_bps: u32) -> (u64, Address, Address) {
+    e.invoke_contract(guard, &Symbol::new(e, "arm_x"), (account.clone(), rule_id, fee_bps).into_val(e))
 }
 
 fn settle_x(e: &Env, guard: &Address, account: &Address) -> i128 {
@@ -231,8 +261,7 @@ fn settle_x(e: &Env, guard: &Address, account: &Address) -> i128 {
 
 /// Seidar's fee on an XOXNO op: `fee_bps` of `base` raw units of `key`,
 /// withdrawn from the position to this contract and forwarded to fee_to.
-fn x_fee(e: &Env, ctl: &XoxnoClient, account: &Address, id: u64, key: &HubAssetKey, base: i128) -> i128 {
-    let cfg = config(e);
+fn x_fee(e: &Env, cfg: &Config, ctl: &XoxnoClient, account: &Address, id: u64, key: &HubAssetKey, base: i128) -> i128 {
     let amt = base.checked_mul(cfg.fee_bps as i128).unwrap_or_else(|| panic_with_error!(e, StrategyError::BadArgs)) / 10_000;
     if amt <= 0 {
         return 0;
@@ -241,6 +270,10 @@ fn x_fee(e: &Env, ctl: &XoxnoClient, account: &Address, id: u64, key: &HubAssetK
     ctl.withdraw(account, &id, &vec![e, (key.clone(), amt)], &Some(me.clone()));
     token::Client::new(e, &key.asset).transfer(&me, &cfg.fee_to, &amt);
     amt
+}
+
+fn u128_i(e: &Env, v: u128) -> i128 {
+    i128::try_from(v).unwrap_or_else(|_| panic_with_error!(e, StrategyError::BadArgs))
 }
 
 /// Send `amount` of `token` held here to `to` (no-op for 0).
@@ -257,27 +290,109 @@ pub struct SeidarStrategy;
 impl SeidarStrategy {
     /// Deploys this strategy's own flash receiver from `receiver_wasm`, so
     /// the receiver (which only runs ops this strategy staged) can't be
-    /// swapped for another.
-    pub fn __constructor(e: Env, guard: Address, fee_to: Address, fee_bps: u32, receiver_wasm: BytesN<32>) {
-        if fee_bps > MAX_FEE_BPS {
+    /// swapped for another. `admin` can adjust `fee_bps` / `dca_fee_bps`
+    /// within `MAX_FEE_BPS` (1%) without redeploying; existing user rules
+    /// remain strictly bounded by their signed `GuardParams.fee_bps`.
+    pub fn __constructor(
+        e: Env,
+        admin: Address,
+        guard: Address,
+        fee_to: Address,
+        fee_bps: u32,
+        dca_fee_bps: u32,
+        receiver_wasm: BytesN<32>,
+    ) {
+        let me = e.current_contract_address();
+        if fee_bps > MAX_FEE_BPS
+            || dca_fee_bps > MAX_FEE_BPS
+            || admin == me
+            || guard == me
+            || fee_to == me
+            || guard == fee_to
+            || admin == guard
+        {
             panic_with_error!(&e, StrategyError::BadArgs);
         }
         let receiver = e
             .deployer()
             .with_current_contract(BytesN::from_array(&e, &[0u8; 32]))
-            .deploy_v2(receiver_wasm, (e.current_contract_address(),));
-        e.storage().instance().set(&Key::Config, &Config { guard, receiver, fee_to, fee_bps });
+            .deploy_contract(soroban_sdk::ContractExecutable::Wasm(receiver_wasm), (me,));
+        e.storage().instance().set(&Key::Config, &Config { admin, guard, receiver, fee_to, fee_bps, dca_fee_bps });
+        extend_ttl(&e);
     }
 
-    /// (guard, receiver, fee_to, fee_bps), fixed at deployment.
+    /// Strategy configuration (`admin, guard, receiver, fee_to, fee_bps, dca_fee_bps`).
     pub fn config(e: Env) -> Config {
         config(&e)
     }
 
-    /// Seidar's service fee on every swap output: (fee_to, fee_bps).
+    /// Seidar's automation service fee: `(fee_to, fee_bps)`.
     pub fn fee(e: Env) -> (Address, u32) {
         let c = config(&e);
         (c.fee_to, c.fee_bps)
+    }
+
+    /// Seidar's DCA service fee in bps (applied when a Swap rule has `max_fill > 0`).
+    pub fn dca_fee(e: Env) -> u32 {
+        config(&e).dca_fee_bps
+    }
+
+    /// Pending admin proposed via `set_admin` (awaiting `accept_admin`).
+    pub fn pending_admin(e: Env) -> Option<Address> {
+        extend_ttl(&e);
+        e.storage().instance().get(&Key::PendingAdmin)
+    }
+
+    /// Update automation fee (bps, hard-capped at `MAX_FEE_BPS` = 100 = 1.00%).
+    /// Existing user rules keep their signed `GuardParams.fee_bps` ceiling:
+    /// lowering benefits existing rules immediately; raising above a rule's cap
+    /// is refused on-chain by `SeidarGuard`.
+    pub fn set_fee(e: Env, new_fee_bps: u32) {
+        let mut c = config(&e);
+        c.admin.require_auth();
+        if new_fee_bps > MAX_FEE_BPS {
+            panic_with_error!(&e, StrategyError::BadArgs);
+        }
+        c.fee_bps = new_fee_bps;
+        e.storage().instance().set(&Key::Config, &c);
+        FeeChanged { fee_bps: new_fee_bps }.publish(&e);
+    }
+
+    /// Update DCA fee (bps, hard-capped at `MAX_FEE_BPS` = 100 = 1.00%).
+    pub fn set_dca_fee(e: Env, new_dca_fee_bps: u32) {
+        let mut c = config(&e);
+        c.admin.require_auth();
+        if new_dca_fee_bps > MAX_FEE_BPS {
+            panic_with_error!(&e, StrategyError::BadArgs);
+        }
+        c.dca_fee_bps = new_dca_fee_bps;
+        e.storage().instance().set(&Key::Config, &c);
+        DcaFeeChanged { dca_fee_bps: new_dca_fee_bps }.publish(&e);
+    }
+
+    /// Step 1 of two-step admin handover: propose `new_admin`.
+    pub fn set_admin(e: Env, new_admin: Address) {
+        let c = config(&e);
+        c.admin.require_auth();
+        if new_admin == e.current_contract_address() || new_admin == c.guard {
+            panic_with_error!(&e, StrategyError::BadArgs);
+        }
+        e.storage().instance().set(&Key::PendingAdmin, &new_admin);
+    }
+
+    /// Step 2 of two-step admin handover: pending admin accepts.
+    pub fn accept_admin(e: Env) {
+        let mut c = config(&e);
+        let pending: Address = e
+            .storage()
+            .instance()
+            .get(&Key::PendingAdmin)
+            .unwrap_or_else(|| panic_with_error!(&e, StrategyError::NoPendingAdmin));
+        pending.require_auth();
+        c.admin = pending.clone();
+        e.storage().instance().set(&Key::Config, &c);
+        e.storage().instance().remove(&Key::PendingAdmin);
+        AdminChanged { admin: pending }.publish(&e);
     }
 
     /// Repay `repay` of `debt` with `withdraw` of `collateral` (Repay rule `rule_id`).
@@ -414,6 +529,37 @@ impl SeidarStrategy {
         after
     }
 
+    /// Switch debt on Blend (DebtSwitch rule `rule_id`): flash-borrow `borrow`
+    /// of `new_debt` (which becomes the new liability), swap it to `old_debt`
+    /// on the rule's pinned aggregator and repay `repay` of `old_debt`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn debt_switch(
+        e: Env,
+        account: Address,
+        rule_id: u32,
+        new_debt: Address,
+        borrow: i128,
+        old_debt: Address,
+        repay: i128,
+        routes: Vec<Route>,
+        min_out: i128,
+        deadline: u64,
+        approve_expiry: u32,
+    ) -> i128 {
+        if borrow <= 0 || repay <= 0 || min_out < repay {
+            panic_with_error!(&e, StrategyError::BadArgs);
+        }
+        check_route(&e, &routes, &new_debt, &old_debt);
+        check_deadline(&e, deadline);
+        let after = run_flash(&e, &account, rule_id, |pool, agg, cfg| {
+            let requests = vec![&e, Request { request_type: REQ_REPAY, address: old_debt.clone(), amount: repay }];
+            (staged(cfg, &account, pool, agg, &new_debt, borrow, &old_debt, routes, min_out, repay, deadline, approve_expiry), requests)
+        });
+        Executed { account, kind: Symbol::new(&e, "debt_switch"), amount_in: borrow, amount_out: repay, health_after: after }
+            .publish(&e);
+        after
+    }
+
     /// One Unwind round (Unwind rule `rule_id`): withdraw `withdraw` of
     /// `collateral` here, swap it to `debt` along the keeper's `routes` (at
     /// least `min_out` after the fee), repay `repay` of it (fixed up front:
@@ -438,8 +584,11 @@ impl SeidarStrategy {
         check_deadline(&e, deadline);
         check_route(&e, &routes, &collateral, &debt);
         let cfg = config(&e);
-        let (pool, aggregator, _): (Address, Address, i128) =
-            e.invoke_contract(&cfg.guard, &Symbol::new(&e, "arm_u"), (account.clone(), rule_id).into_val(&e));
+        let (pool, aggregator, _): (Address, Address, i128) = e.invoke_contract(
+            &cfg.guard,
+            &Symbol::new(&e, "arm_u"),
+            (account.clone(), rule_id, cfg.fee_bps).into_val(&e),
+        );
         let me = e.current_contract_address();
         let blend = BlendPoolClient::new(&e, &pool);
         let coll = token::Client::new(&e, &collateral);
@@ -493,9 +642,12 @@ impl SeidarStrategy {
     ) -> i128 {
         check_deadline(&e, deadline);
         let cfg = config(&e);
-        let armed: LpArmed =
-            e.invoke_contract(&cfg.guard, &Symbol::new(&e, "arm_lp"), (account.clone(), rule_id, reward_token.clone()).into_val(&e));
-        if armed.action != GuardAction::Compound {
+        let armed: LpArmed = e.invoke_contract(
+            &cfg.guard,
+            &Symbol::new(&e, "arm_lp"),
+            (account.clone(), rule_id, reward_token.clone(), cfg.fee_bps).into_val(&e),
+        );
+        if armed.action != GuardAction::Compound || armed.lp_dex != LP_DEX_AQUA {
             panic_with_error!(&e, StrategyError::BadArgs);
         }
         let aqua = AquaPoolClient::new(&e, &armed.pool);
@@ -539,20 +691,73 @@ impl SeidarStrategy {
         after
     }
 
-    /// LP stop loss (LpExit rule `rule_id`): withdraw all of the account's
-    /// shares from the rule's Aqua pool once the guard's price trigger fires.
-    /// `min_amounts` (pool order) must meet the guard's pro-rata bound.
+    /// LP stop loss / take profit (LpExit rule `rule_id`): withdraw all of the
+    /// account's shares from the rule's pool (Aqua, Soroswap, Phoenix, Comet,
+    /// or Curve) once the guard's price trigger fires. `min_amounts` (pool
+    /// token order) must meet the guard's pro-rata bound.
     pub fn lp_exit(e: Env, account: Address, rule_id: u32, min_amounts: Vec<u128>) -> i128 {
         let cfg = config(&e);
         let armed: LpArmed = e.invoke_contract(
             &cfg.guard,
             &Symbol::new(&e, "arm_lp"),
-            (account.clone(), rule_id, e.current_contract_address()).into_val(&e),
+            (account.clone(), rule_id, e.current_contract_address(), 0u32).into_val(&e),
         );
         if armed.action != GuardAction::LpExit || armed.shares_before <= 0 {
             panic_with_error!(&e, StrategyError::BadArgs);
         }
-        AquaPoolClient::new(&e, &armed.pool).withdraw(&account, &(armed.shares_before as u128), &min_amounts);
+        match armed.lp_dex {
+            LP_DEX_AQUA => {
+                AquaPoolClient::new(&e, &armed.pool).withdraw(&account, &(armed.shares_before as u128), &min_amounts);
+            }
+            LP_DEX_SOROSWAP => {
+                if min_amounts.len() != 2 {
+                    panic_with_error!(&e, StrategyError::BadArgs);
+                }
+                let min0 = u128_i(&e, min_amounts.get(0).unwrap());
+                let min1 = u128_i(&e, min_amounts.get(1).unwrap());
+                token::Client::new(&e, &armed.pool).transfer(&account, &armed.pool, &armed.shares_before);
+                let (a0, a1) = SoroswapPairClient::new(&e, &armed.pool).withdraw(&account);
+                if a0 < min0 || a1 < min1 {
+                    panic_with_error!(&e, StrategyError::InsufficientOutput);
+                }
+            }
+            LP_DEX_PHOENIX => {
+                if min_amounts.len() != 2 {
+                    panic_with_error!(&e, StrategyError::BadArgs);
+                }
+                let min0 = u128_i(&e, min_amounts.get(0).unwrap());
+                let min1 = u128_i(&e, min_amounts.get(1).unwrap());
+                PhoenixPoolClient::new(&e, &armed.pool).withdraw_liquidity(
+                    &account,
+                    &armed.shares_before,
+                    &min0,
+                    &min1,
+                    &None,
+                    &None,
+                );
+            }
+            LP_DEX_COMET => {
+                let mut mins_i = Vec::new(&e);
+                for m in min_amounts.iter() {
+                    mins_i.push_back(u128_i(&e, m));
+                }
+                CometPoolClient::new(&e, &armed.pool).exit_pool(&armed.shares_before, &mins_i, &account);
+            }
+            LP_DEX_CURVE => {
+                let mut mins_i = Vec::new(&e);
+                for m in min_amounts.iter() {
+                    mins_i.push_back(u128_i(&e, m));
+                }
+                CurvePoolClient::new(&e, &armed.pool).remove_liquidity(
+                    &account,
+                    &armed.shares_before,
+                    &mins_i,
+                    &MuxedAddress::from(account.clone()),
+                    &false,
+                );
+            }
+            _ => panic_with_error!(&e, StrategyError::BadArgs),
+        }
         let after: i128 = e.invoke_contract(&cfg.guard, &Symbol::new(&e, "settle_lp"), (account.clone(), rule_id).into_val(&e));
         Executed { account, kind: Symbol::new(&e, "lp_exit"), amount_in: armed.shares_before, amount_out: 0, health_after: after }
             .publish(&e);
@@ -580,15 +785,15 @@ impl SeidarStrategy {
         check_route(&e, &routes, &token_in, &token_out);
         let cfg = config(&e);
         let me = e.current_contract_address();
-        let (aggregator, min_out): (Address, i128) = e.invoke_contract(
+        let (aggregator, min_out, charged_fee_bps): (Address, i128, u32) = e.invoke_contract(
             &cfg.guard,
             &Symbol::new(&e, "arm_swap"),
-            (account.clone(), rule_id, token_in.clone(), token_out.clone(), amount).into_val(&e),
+            (account.clone(), rule_id, token_in.clone(), token_out.clone(), amount, cfg.fee_bps, cfg.dca_fee_bps).into_val(&e),
         );
         // Pull exactly the armed amount (account auth -> guard Swap rule).
         token::Client::new(&e, &token_in).transfer(&account, &me, &amount);
         // The guard's minimum is what the account must receive, after the fee.
-        let s = swap_with_fee(&e, &aggregator, &token_in, amount, &token_out, min_out, &routes, cfg.fee_bps, &cfg.fee_to)
+        let s = swap_with_fee(&e, &aggregator, &token_in, amount, &token_out, min_out, &routes, charged_fee_bps, &cfg.fee_to)
             .unwrap_or_else(|| panic_with_error!(&e, StrategyError::BadPath));
         if s.net < min_out || s.net <= 0 {
             panic_with_error!(&e, StrategyError::InsufficientOutput);
@@ -623,10 +828,10 @@ impl SeidarStrategy {
             panic_with_error!(&e, StrategyError::BadArgs);
         }
         let cfg = config(&e);
-        let (id, _, controller) = arm_x(&e, &cfg.guard, &account, rule_id);
+        let (id, _, controller) = arm_x(&e, &cfg.guard, &account, rule_id, cfg.fee_bps);
         let ctl = XoxnoClient::new(&e, &controller);
         ctl.repay_debt_with_collateral(&account, &id, &collateral, &amount, &debt, &swap, &false);
-        x_fee(&e, &ctl, &account, id, &collateral, amount);
+        x_fee(&e, &cfg, &ctl, &account, id, &collateral, amount);
         if close {
             // XOXNO withdraws everything for an amount of 0.
             let (colls, _) = ctl.get_account_positions(&id);
@@ -663,7 +868,7 @@ impl SeidarStrategy {
         }
         check_route(&e, &routes, &debt.asset, &collateral.asset);
         let cfg = config(&e);
-        let (id, aggregator, controller) = arm_x(&e, &cfg.guard, &account, rule_id);
+        let (id, aggregator, controller) = arm_x(&e, &cfg.guard, &account, rule_id, cfg.fee_bps);
         let ctl = XoxnoClient::new(&e, &controller);
         let me = e.current_contract_address();
         ctl.borrow(&account, &id, &vec![&e, (debt.clone(), debt_amount)], &Some(me.clone()));
@@ -713,12 +918,47 @@ impl SeidarStrategy {
             panic_with_error!(&e, StrategyError::BadArgs);
         }
         let cfg = config(&e);
-        let (id, _, controller) = arm_x(&e, &cfg.guard, &account, rule_id);
+        let (id, _, controller) = arm_x(&e, &cfg.guard, &account, rule_id, cfg.fee_bps);
         let ctl = XoxnoClient::new(&e, &controller);
         ctl.swap_collateral(&account, &id, &current, &amount, &new, &swap);
-        x_fee(&e, &ctl, &account, id, &new, quoted_out);
+        x_fee(&e, &cfg, &ctl, &account, id, &new, quoted_out);
         let hf = settle_x(&e, &cfg.guard, &account);
         Executed { account, kind: Symbol::new(&e, "x_switch"), amount_in: amount, amount_out: quoted_out, health_after: hf }
+            .publish(&e);
+        hf
+    }
+
+    /// XOXNO: switch `amount` of `existing_debt` into `new_debt` (DebtSwitch
+    /// rule) via the controller's native `swap_debt`. Optional service fee is
+    /// withdrawn from a collateral leg (`fee_collateral`, `fee_amount`) and
+    /// bounded on-chain by `guard.settle_x` (`<= fee_bps` of swapped debt USD).
+    #[allow(clippy::too_many_arguments)]
+    pub fn x_debt_switch(
+        e: Env,
+        account: Address,
+        rule_id: u32,
+        existing_debt: HubAssetKey,
+        amount: i128,
+        new_debt: HubAssetKey,
+        swap: Bytes,
+        fee_collateral: Option<HubAssetKey>,
+        fee_amount: i128,
+    ) -> i128 {
+        if amount <= 0 || fee_amount < 0 || existing_debt == new_debt {
+            panic_with_error!(&e, StrategyError::BadArgs);
+        }
+        let cfg = config(&e);
+        let (id, _, controller) = arm_x(&e, &cfg.guard, &account, rule_id, cfg.fee_bps);
+        let ctl = XoxnoClient::new(&e, &controller);
+        ctl.swap_debt(&account, &id, &existing_debt, &amount, &new_debt, &swap);
+        if cfg.fee_bps > 0 && fee_amount > 0 {
+            let fc = fee_collateral.unwrap_or_else(|| panic_with_error!(&e, StrategyError::BadArgs));
+            let me = e.current_contract_address();
+            ctl.withdraw(&account, &id, &vec![&e, (fc.clone(), fee_amount)], &Some(me.clone()));
+            token::Client::new(&e, &fc.asset).transfer(&me, &cfg.fee_to, &fee_amount);
+        }
+        let hf = settle_x(&e, &cfg.guard, &account);
+        Executed { account, kind: Symbol::new(&e, "x_debt_switch"), amount_in: amount, amount_out: fee_amount, health_after: hf }
             .publish(&e);
         hf
     }

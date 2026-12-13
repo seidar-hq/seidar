@@ -248,12 +248,13 @@ The fork runs at protocol 28 (soroban-sdk 28 host cap; mainnet is at 29).
 
 ## Before mainnet
 
-- **Admin-adjustable strategy fees (approved design, to implement before deploy):**
-  1. Add `admin` + `set_fee(new_fee_bps)` (and separate `set_dca_fee(new_dca_fee_bps)` so DCA can run at e.g. `0.20%` independently of `0.30%` general automations) on `seidar_strategy`, hard-capped at `<= MAX_FEE_BPS` (`100 bps` = `1.00%`) so Seidar can adjust rates for promos or pricing changes without redeploying the contract.
-  2. Existing user rules stay strictly protected by each user's signed `GuardParams.fee_bps` ceiling: lowering `strategy`'s fee automatically benefits existing rules, while raising it above what an old rule consented to causes `SeidarGuard` to reject execution on that old rule (zero rug-pull risk, contract remains non-upgradeable).
-- **Planned pre-mainnet strategy additions to evaluate before final deploy:**
-  - **Debt Switch** on Blend (flash-borrow Debt B → swap to Debt A → repay Debt A) and XOXNO (wire XOXNO's native `swap_debt` entrypoint into `seidar_guard` + `seidar_strategy`).
-  - **Multi-DEX LP Exit / Take-Profit** (extend `lp_exit` beyond Aquarius to Soroswap, Phoenix, and Sushi V3 CLMM).
-- External audit of `guard`, `strategy`, `receiver` and the OZ rev in use.
-- Re-run the fork suite on a fresh snapshot and against every pool enabled.
-- Deploy, pin WASM hashes + addresses in `configs/networks.json`.
+- **Completed in fourth-pass pre-mainnet upgrade (2026-12-13, verified by 104 mainnet-fork tests in `contracts/AUDIT.md`):**
+  1. **Admin-adjustable strategy fees + separate DCA fee:** `seidar_strategy` now supports `admin`, `set_fee`, `set_dca_fee`, and 2-step `set_admin`/`accept_admin` hard-capped at `<= MAX_FEE_BPS` (`100 bps` = `1.00%`). Existing user rules remain strictly bounded by each owner's signed `GuardParams.fee_bps` ceiling (`SeidarGuard` refuses execution with `OverBudget` if fees are raised above a rule's signed cap, while lowering fees immediately benefits existing rules and tightens slippage bounds).
+  2. **Debt Switch (`Action::DebtSwitch`):** implemented and mainnet-fork verified on both **Blend** (`strategy::debt_switch`, 50.7M CPU) and **XOXNO** (`strategy::x_debt_switch` via XOXNO's native `swap_debt`, 74.0M CPU), with unified `GuardParams` semantics (`sell = Some(old_debt)`, `asset = new_debt`, `max_amount` in `old_debt` units, `min_hf >= 1.05`, one-shot 99% floor, and over-borrow extraction protection).
+  3. **Multi-DEX LP Exit / Take-Profit (`Action::LpExit`, `GuardParams.lp_dex`):** extended beyond Aquarius to **Soroswap (1)**, **Phoenix (2)**, **Comet (3)**, and **Curve (4)** for both Stop-Loss (`PriceBelow`) and Take-Profit (`PriceAbove`), with universal post-exit balance-delta verification in `settle_lp`. (Sushi V3 / Aqua CLMM concentrated NFT positions remain outside fungible `LpExit` scope.)
+  4. **Instance & persistent TTL extensions + self-aliasing hardening** across all 5 automation contracts (`account`, `guard`, `strategy`, `receiver`, `router`).
+- **Remaining before live mainnet deploy:**
+  - Wire off-chain keeper execution (`services/api/src/keeper.ts`, `keeper-lp.ts`) and frontend plan builders (`apps/app`) for `DebtSwitch` and non-Aqua `LpExit` venues (`services/api/src/automation-rules.ts` `GuardParams` encoding & validation are already in sync).
+  - External audit of `guard`, `strategy`, `receiver`, `router`, and the OZ rev in use.
+  - Re-run the fork suite on a fresh snapshot and against every pool enabled.
+  - Deploy (only after explicit owner sign-off), pin WASM hashes + addresses in `configs/networks.json`.

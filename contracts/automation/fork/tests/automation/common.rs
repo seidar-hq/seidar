@@ -32,6 +32,8 @@ pub const ROUTER_WASM: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR")
 
 /// Seidar's automation fee in these tests (0.3%, as on Seidar's deploys).
 pub const AUTOMATION_FEE_BPS: u32 = 30;
+/// Seidar's DCA fee in these tests (0.2%, as on Seidar's deploys).
+pub const DCA_FEE_BPS: u32 = 20;
 use soroban_ledger_snapshot::LedgerSnapshot;
 use soroban_sdk::{
     auth::{Context, CustomAccountInterface},
@@ -343,7 +345,7 @@ pub fn deploy_with(f: &Fork, w: &Wasms) -> Deployed {
     let admin = Address::generate(e);
     let vault = e.register(w.router, (admin.clone(), f.aggregator.clone()));
     let receiver_hash = e.deployer().upload_contract_wasm(w.receiver);
-    let strategy = e.register(w.strategy, (guard.clone(), vault.clone(), AUTOMATION_FEE_BPS, receiver_hash));
+    let strategy = e.register(w.strategy, (admin.clone(), guard.clone(), vault.clone(), AUTOMATION_FEE_BPS, DCA_FEE_BPS, receiver_hash));
     let receiver = SeidarStrategyClient::new(e, &strategy).config().receiver;
     Deployed { account, owner, keeper, guard, strategy, receiver, vault, admin }
 }
@@ -416,6 +418,7 @@ pub fn params(s: &Setup, action: Action, trigger: Trigger) -> GuardParams {
         sell: None,
         buy: None,
         max_hf: 0,
+        lp_dex: 0,
     }
 }
 

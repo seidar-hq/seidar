@@ -10,10 +10,22 @@
 
 use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
-    contractclient, contracttype, token, vec, Address, BytesN, Env, IntoVal, Map, Symbol, Vec,
+    contractclient, contracttype, token, vec, Address, BytesN, Env, IntoVal, Map, MuxedAddress, Symbol, Vec,
 };
 
 pub mod xoxno;
+
+/// Soroban instance / persistent TTL bump window (~29d threshold, ~30d extend).
+pub const TTL_THRESHOLD: u32 = 17_280 * 29;
+pub const TTL_EXTEND: u32 = 17_280 * 30;
+
+/// Supported fungible LP DEX identifiers for `Action::LpExit` (`GuardParams.lp_dex`).
+pub const LP_DEX_AQUA: u32 = 0;
+pub const LP_DEX_SOROSWAP: u32 = 1;
+pub const LP_DEX_PHOENIX: u32 = 2;
+pub const LP_DEX_COMET: u32 = 3;
+pub const LP_DEX_CURVE: u32 = 4;
+pub const LP_DEX_MAX: u32 = 4;
 
 /// Blend v2 RequestType values (pool/src/pool/actions.rs).
 pub const REQ_SUPPLY: u32 = 0;
@@ -149,6 +161,83 @@ pub trait AquaPool {
     fn claim(e: Env, user: Address) -> u128;
     fn deposit(e: Env, user: Address, desired_amounts: Vec<u128>, min_shares: u128) -> (Vec<u128>, u128);
     fn withdraw(e: Env, user: Address, share_amount: u128, min_amounts: Vec<u128>) -> Vec<u128>;
+}
+
+/// Soroswap pair contract (mainnet `CAM7DY53...OOABP`): LP shares are the pair
+/// itself; exiting transfers shares to the pair and calls `withdraw(to)`.
+#[contractclient(name = "SoroswapPairClient")]
+pub trait SoroswapPair {
+    fn token_0(e: Env) -> Address;
+    fn token_1(e: Env) -> Address;
+    fn get_reserves(e: Env) -> (i128, i128);
+    fn total_supply(e: Env) -> i128;
+    fn withdraw(e: Env, to: Address) -> (i128, i128);
+}
+
+/// Phoenix pool structs + withdraw ABI (mainnet `CBHCRSVX...BIZX`).
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct PhoenixAsset {
+    pub address: Address,
+    pub amount: i128,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct PhoenixPoolResponse {
+    pub asset_a: PhoenixAsset,
+    pub asset_b: PhoenixAsset,
+    pub asset_lp_share: PhoenixAsset,
+    pub stake_address: Address,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct PhoenixAutoUnstakeInfo {
+    pub stake_amount: i128,
+    pub stake_timestamp: u64,
+}
+
+#[contractclient(name = "PhoenixPoolClient")]
+pub trait PhoenixPool {
+    fn query_pool_info(e: Env) -> PhoenixPoolResponse;
+    fn withdraw_liquidity(
+        e: Env,
+        sender: Address,
+        share_amount: i128,
+        min_a: i128,
+        min_b: i128,
+        deadline: Option<u64>,
+        auto_unstake: Option<PhoenixAutoUnstakeInfo>,
+    ) -> (i128, i128);
+}
+
+/// Comet weighted pool (mainnet `CAS3FL6T...VEAM`): LP shares are the pool
+/// itself; `exit_pool` burns `user`'s LP balance directly.
+#[contractclient(name = "CometPoolClient")]
+pub trait CometPool {
+    fn get_tokens(e: Env) -> Vec<Address>;
+    fn get_balance(e: Env, token: Address) -> i128;
+    fn get_total_supply(e: Env) -> i128;
+    fn exit_pool(e: Env, pool_amount_in: i128, min_amounts_out: Vec<i128>, user: Address);
+}
+
+/// Curve StableSwap pool on Stellar (mainnet `CDBO7EYI...5NJQ`): LP shares
+/// are the pool itself; `remove_liquidity` burns `caller`'s LP balance and
+/// sends coins to `receiver`.
+#[contractclient(name = "CurvePoolClient")]
+pub trait CurvePool {
+    fn coins(e: Env, i: u32) -> Address;
+    fn get_balances(e: Env) -> Vec<i128>;
+    fn total_supply(e: Env) -> i128;
+    fn remove_liquidity(
+        e: Env,
+        caller: Address,
+        burn_amount: i128,
+        min_amounts: Vec<i128>,
+        receiver: MuxedAddress,
+        claim_admin_fees: bool,
+    ) -> Vec<i128>;
 }
 
 // Soroswap aggregator route types, field-for-field from the mainnet

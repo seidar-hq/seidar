@@ -86,14 +86,22 @@ fn set_agg(e: &Env, aggregator: &Address) {
     e.storage().instance().set(&Key::Aggregator, aggregator);
 }
 
+fn extend_ttl(e: &Env) {
+    e.storage().instance().extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
+}
+
 #[contract]
 pub struct SeidarRouter;
 
 #[contractimpl]
 impl SeidarRouter {
     pub fn __constructor(e: Env, admin: Address, aggregator: Address) {
+        if admin == e.current_contract_address() || admin == aggregator {
+            panic_with_error!(&e, RouterError::BadArgs);
+        }
         set_agg(&e, &aggregator);
         e.storage().instance().set(&Key::Admin, &admin);
+        extend_ttl(&e);
     }
 
     /// Sell `amount` of `token_in` from `user` for `token_out` along
@@ -138,11 +146,13 @@ impl SeidarRouter {
     /// Move accrued fees of `token` out (admin).
     pub fn claim(e: Env, token: Address, amount: i128, to: Address) {
         admin(&e).require_auth();
-        if amount <= 0 {
+        let me = e.current_contract_address();
+        if amount <= 0 || to == me {
             panic_with_error!(&e, RouterError::BadArgs);
         }
-        token::Client::new(&e, &token).transfer(&e.current_contract_address(), &to, &amount);
+        token::Client::new(&e, &token).transfer(&me, &to, &amount);
         Claimed { token, amount, to }.publish(&e);
+        extend_ttl(&e);
     }
 
     /// Point at a new aggregator (admin), e.g. when Soroswap redeploys it.
@@ -150,12 +160,17 @@ impl SeidarRouter {
         admin(&e).require_auth();
         set_agg(&e, &aggregator);
         AggregatorChanged { aggregator }.publish(&e);
+        extend_ttl(&e);
     }
 
     /// Propose a new admin (admin); it takes over once it calls accept_admin.
     pub fn set_admin(e: Env, new_admin: Address) {
         admin(&e).require_auth();
+        if new_admin == e.current_contract_address() {
+            panic_with_error!(&e, RouterError::BadArgs);
+        }
         e.storage().instance().set(&Key::PendingAdmin, &new_admin);
+        extend_ttl(&e);
     }
 
     /// The proposed admin accepts the role.
@@ -166,6 +181,12 @@ impl SeidarRouter {
         e.storage().instance().set(&Key::Admin, &pending);
         e.storage().instance().remove(&Key::PendingAdmin);
         AdminChanged { admin: pending }.publish(&e);
+        extend_ttl(&e);
+    }
+
+    /// Pending admin proposed via `set_admin`.
+    pub fn pending_admin(e: Env) -> Option<Address> {
+        e.storage().instance().get(&Key::PendingAdmin)
     }
 
     /// (admin, aggregator).

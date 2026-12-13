@@ -38,6 +38,9 @@ use stellar_accounts::smart_account::{
 /// The owner's Default rule (the first rule the constructor adds).
 pub const OWNER_RULE: u32 = 0;
 
+const TTL_THRESHOLD: u32 = 17_280 * 29;
+const TTL_EXTEND: u32 = 17_280 * 30;
+
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
@@ -54,6 +57,9 @@ pub struct SeidarAccount;
 #[contractimpl]
 impl SeidarAccount {
     pub fn __constructor(e: &Env, owner: Address) {
+        if owner == e.current_contract_address() {
+            panic_with_error!(e, AccountError::OwnerRule);
+        }
         let mut signers = Vec::new(e);
         signers.push_back(Signer::Delegated(owner));
         smart_account::add_context_rule(
@@ -64,6 +70,7 @@ impl SeidarAccount {
             &signers,
             &Map::new(e),
         );
+        e.storage().instance().extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
     }
 }
 
@@ -78,6 +85,7 @@ impl CustomAccountInterface for SeidarAccount {
         signatures: AuthPayload,
         auth_contexts: Vec<Context>,
     ) -> Result<(), Self::Error> {
+        e.storage().instance().extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
         smart_account::do_check_auth(&e, &signature_payload, &signatures, &auth_contexts)
     }
 }
