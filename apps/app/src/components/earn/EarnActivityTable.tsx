@@ -110,11 +110,10 @@ function ArrowDownToLineIcon() {
   );
 }
 
-function SwapDownArrow() {
+function SwapDownCaret() {
   return (
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 4v16" />
-      <path d="m6 14 6 6 6-6" />
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m6 9 6 6 6-6" />
     </svg>
   );
 }
@@ -194,8 +193,8 @@ function ImpactSignalBadge({ mult }: { mult: number | null }) {
 
 // ---------- Formatting helpers ----------
 
-/** Formats numbers cleanly, using subscript notation (e.g. `0.0₄5586`) for tiny positive values. */
-function SubscriptAmount({ value, prefix = "" }: { value: number; prefix?: string }) {
+/** Formats numbers cleanly as full decimal strings (no subscript or scientific notation). */
+function FormattedAmount({ value, prefix = "" }: { value: number; prefix?: string }) {
   if (!Number.isFinite(value)) return <>—</>;
   const abs = Math.abs(value);
   if (abs === 0) return <>{prefix}0</>;
@@ -234,24 +233,19 @@ function SubscriptAmount({ value, prefix = "" }: { value: number; prefix?: strin
   const exp = abs.toExponential(3);
   const m = exp.match(/^(\d)\.(\d+)e-(\d+)$/);
   if (m) {
-    const zeros = Number(m[3]) - 1;
+    const zeros = Math.min(12, Math.max(0, Number(m[3]) - 1));
     const sig = (m[1] + m[2]).replace(/0+$/, "").slice(0, 4);
-    if (zeros >= 3) {
-      return (
-        <>
-          {prefix}0.0
-          <Box component="sub" sx={{ fontSize: "0.72em", verticalAlign: "-0.22em", opacity: 0.9, mx: "0.5px" }}>
-            {zeros}
-          </Box>
-          {sig}
-        </>
-      );
-    }
+    return (
+      <>
+        {prefix}0.{"0".repeat(zeros)}
+        {sig}
+      </>
+    );
   }
   return (
     <>
       {prefix}
-      {abs.toPrecision(4)}
+      {abs.toFixed(8).replace(/0+$/, "").replace(/\.$/, "")}
     </>
   );
 }
@@ -271,7 +265,7 @@ function fmtTokenPrice(px: number | null | undefined): ReactNode {
   if (px >= 1000) return `$${px.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   if (px >= 1) return `$${px.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
   if (px >= 0.01) return `$${px.toFixed(4)}`;
-  return <SubscriptAmount value={px} prefix="$" />;
+  return <FormattedAmount value={px} prefix="$" />;
 }
 
 function fmtExecPrice(px: number): ReactNode {
@@ -279,7 +273,7 @@ function fmtExecPrice(px: number): ReactNode {
   if (px >= 1000) return px.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   if (px >= 1) return px.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
   if (px >= 0.001) return px.toFixed(4);
-  return <SubscriptAmount value={px} />;
+  return <FormattedAmount value={px} />;
 }
 
 function fmtSizePct(pct: number | null): string {
@@ -872,13 +866,13 @@ export default function EarnActivityTable({
                       >
                         <TokenLogo code={soldLeg.code} issuer={soldLeg.issuer} contract={soldLeg.contract} size="20px" />
                         <Typography component="span" sx={{ ...BODY_S, color: TEXT_PRIMARY, whiteSpace: "nowrap" }}>
-                          <SubscriptAmount value={soldLeg.amount} />
+                          <FormattedAmount value={soldLeg.amount} />
                         </Typography>
                         <Typography component="span" sx={{ ...BODY_XS, color: TEXT_SECONDARY, whiteSpace: "nowrap" }}>
                           <TokenName code={soldLeg.code} />
                         </Typography>
 
-                        {/* Down arrow centered cleanly directly beneath the 20px top token logo */}
+                        {/* Down caret centered cleanly directly beneath the 20px top token logo */}
                         <Box
                           sx={{
                             gridColumn: "1 / 2",
@@ -886,17 +880,17 @@ export default function EarnActivityTable({
                             alignItems: "center",
                             justifyContent: "center",
                             width: "20px",
-                            height: "14px",
+                            height: "12px",
                             color: TEXT_SECONDARY,
                           }}
                         >
-                          <SwapDownArrow />
+                          <SwapDownCaret />
                         </Box>
                         <Box sx={{ gridColumn: "2 / 4" }} />
 
                         <TokenLogo code={boughtLeg.code} issuer={boughtLeg.issuer} contract={boughtLeg.contract} size="20px" />
                         <Typography component="span" sx={{ ...BODY_S, color: TEXT_PRIMARY, whiteSpace: "nowrap" }}>
-                          <SubscriptAmount value={boughtLeg.amount} />
+                          <FormattedAmount value={boughtLeg.amount} />
                         </Typography>
                         <Typography component="span" sx={{ ...BODY_XS, color: TEXT_SECONDARY, whiteSpace: "nowrap" }}>
                           <TokenName code={boughtLeg.code} />
@@ -918,7 +912,7 @@ export default function EarnActivityTable({
                           <Box key={`${leg.code}:${idx}`} sx={{ display: "contents" }}>
                             <TokenLogo code={leg.code} issuer={leg.issuer} contract={leg.contract} size="20px" />
                             <Typography component="span" sx={{ ...BODY_S, color: TEXT_PRIMARY, whiteSpace: "nowrap" }}>
-                              <SubscriptAmount value={leg.amount} />
+                              <FormattedAmount value={leg.amount} />
                             </Typography>
                             <Typography component="span" sx={{ ...BODY_XS, color: TEXT_SECONDARY, whiteSpace: "nowrap" }}>
                               <TokenName code={leg.code} />
