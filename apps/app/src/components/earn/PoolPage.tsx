@@ -229,26 +229,31 @@ export default function PoolPage() {
         m.code.toUpperCase() === leg.code.toUpperCase(),
     ) ?? null;
 
-  const history =
-    useShared<{ points?: { t: number; tvlUsd: number; volumeUsd: number }[] } | null>(
-      pool ? `poolhist:${protocol}:${address}` : null,
-      () => apiJson(`/api/dex/pool/history?protocol=${protocol}&pool=${address}`, undefined, 60_000),
-      600_000,
-    ).value?.points ?? [];
+  const historyResp = useShared<{ points?: { t: number; tvlUsd: number; volumeUsd: number }[] } | null>(
+    pool ? `poolhist:${protocol}:${address}` : null,
+    () => apiJson(`/api/dex/pool/history?protocol=${protocol}&pool=${address}`, undefined, 60_000),
+    600_000,
+  );
+  const history = historyResp.value?.points ?? [];
+  const historyLoading = !!pool && historyResp.loading && historyResp.value == null;
 
   const a = legs[0] ? ref(legs[0]) : null;
   const b = legs[1] ? ref(legs[1]) : null;
-  const priceHist = useShared<{ ok?: boolean; points?: { t: number; px: number }[] } | null>(
+  const priceHistResp = useShared<{ ok?: boolean; points?: { t: number; px: number }[] } | null>(
     a && b ? `pair:${a}:${b}:30d` : null,
     () => apiJson(`/api/prices/chart?asset=${encodeURIComponent(a!)}&counter=${encodeURIComponent(b!)}&range=30d`),
     300_000,
-  ).value;
+  );
+  const priceHist = priceHistResp.value;
 
   const trades = useShared<{ trades?: Trade[] } | null>(
     pool ? `pooltrades:${protocol}:${address}` : null,
     () => apiJson(`/api/dex/pool/trades?protocol=${protocol}&pool=${address}&tokens=${legs.map((l) => l.contract).join(",")}&limit=40`, undefined, 90_000),
     60_000,
   );
+  const priceLoading =
+    (!!(a && b) && priceHistResp.loading && priceHistResp.value == null) ||
+    (!!pool && trades.loading && trades.value == null && !(priceHist?.ok && (priceHist.points?.length ?? 0) >= 2));
 
   // CLMM-only live data (tick, spacing, price, liquidity bins, user range positions)
   const clInfo = useShared<ClInfo | null>(
@@ -591,6 +596,7 @@ export default function PoolPage() {
           {/* CARD 1: CHART & METRIC TABS CARD (matches VaultChartCard) */}
           <PortalsCard sx={{ overflow: "hidden" }}>
             <PoolChartCard
+              key={`${protocol}:${address}`}
               pool={pool}
               history={history}
               prices={effectivePrices}
@@ -599,6 +605,8 @@ export default function PoolPage() {
               depositedUsd={myLp?.usd ?? 0}
               sharePct={sharePct}
               posLoading={portfolio.lpLoading || lpBusy}
+              historyLoading={historyLoading}
+              priceLoading={priceLoading}
             />
           </PortalsCard>
 

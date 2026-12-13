@@ -9,6 +9,7 @@ import NorthEastRoundedIcon from "@mui/icons-material/NorthEastRounded";
 import SouthEastRoundedIcon from "@mui/icons-material/SouthEastRounded";
 import Shimmer from "@/components/common/Shimmer";
 import { formatAmount, formatUsd } from "@/lib/format";
+import ChartLoadingWave from "./ChartLoadingWave";
 import { compactUsd, pct } from "./lendData";
 import { splitBaselineSegments } from "./chartSegments";
 import { apyText, type VaultDetailInfo, type VaultListRow } from "./vaultData";
@@ -238,6 +239,7 @@ export default function VaultChartCard({
   vault,
   detail,
   detailLoading,
+  historyLoading = false,
   seriesByMetric,
   isConnected,
   deposited,
@@ -249,6 +251,7 @@ export default function VaultChartCard({
   vault: VaultListRow;
   detail?: VaultDetailInfo;
   detailLoading: boolean;
+  historyLoading?: boolean;
   seriesByMetric: Record<VaultChartMetric, ChartPoint[]>;
   isConnected: boolean;
   deposited: number;
@@ -258,9 +261,7 @@ export default function VaultChartCard({
   posLoading: boolean;
 }) {
   const uid = useId().replace(/:/g, "");
-  const [active, setActive] = useState<VaultChartMetric>(() =>
-    seriesByMetric.apy.length > 1 ? "apy" : "tvl",
-  );
+  const [active, setActive] = useState<VaultChartMetric>("apy");
   const [pinned, setPinned] = useState<VaultChartMetric | null>(null);
   const [timeframe, setTimeframe] = useState<Timeframe>("1M");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -347,8 +348,11 @@ export default function VaultChartCard({
 
   // Chart SVG coordinate system — flush to left card edge, tight right axis, space for hover tick ruler.
   const isDepositTab = active === "position";
-  const W = isDepositTab ? 600 : 820;
-  const H = isDepositTab ? 256 : 316;
+  const isChartLoading = isDepositTab
+    ? posLoading || (deposited > 0 && historyLoading)
+    : historyLoading;
+  const W = isDepositTab ? 650 : 820;
+  const H = isDepositTab ? 252 : 316;
   const hasPinnedAxis = pinned != null && pinnedPts.length >= 2;
   const padLeft = 0;
   const padRight = hasPinnedAxis ? 112 : 54;
@@ -443,8 +447,9 @@ export default function VaultChartCard({
     return out;
   }, [primaryCoords]);
 
-  const dateRangeLabel =
-    primaryPts.length >= 2
+  const dateRangeLabel = isChartLoading
+    ? "Loading…"
+    : primaryPts.length >= 2
       ? `${fmtDateShort(primaryPts[0].t)} – ${fmtDateShort(primaryPts[primaryPts.length - 1].t)}`
       : "Live on-chain";
 
@@ -700,17 +705,163 @@ export default function VaultChartCard({
         })}
       </Box>
 
-      {/* Chart canvas — on "My Deposit", split side-by-side: P&L chart left + vertical stats rail right */}
+      {/* Chart canvas — on "My Deposit", split side-by-side: slim vertical stats rail LEFT + P&L chart RIGHT */}
       <Box
         sx={{
           display: isDepositTab ? "grid" : "block",
-          gridTemplateColumns: isDepositTab ? { xs: "1fr", md: "minmax(0, 1fr) 228px" } : undefined,
+          gridTemplateColumns: isDepositTab ? { xs: "1fr", md: "164px minmax(0, 1fr)" } : undefined,
           alignItems: "stretch",
           px: "16px",
           pt: isDepositTab ? "12px" : "8px",
           pb: "4px",
         }}
       >
+        {/* Left-hand vertical metrics rail for "My Deposit" tab */}
+        {isDepositTab && (() => {
+          const displayPnl = hoveredPrimary ? hoveredPrimary.v : (lastPrimary?.v ?? 0);
+          const displayPosVal = Math.max(0, pnlSeries.baseUsd + displayPnl);
+          const liveYearly = yearly != null && Number.isFinite(yearly) && yearly > 0 ? yearly : 0;
+          const dailyEst = liveYearly > 0 ? liveYearly / 365 : 0;
+          const effApy = apyText({ apyPct: vault.apyPct ?? detail?.apyPct ?? detail?.ownApy7d ?? detail?.ownApy30d ?? null });
+          const liveShare = Number.isFinite(sharePct) && sharePct > 0 ? sharePct : 0;
+
+          return (
+            <Box
+              sx={{
+                display: "flex",
+                flexDirection: { xs: "row", md: "column" },
+                justifyContent: "space-between",
+                flexWrap: { xs: "wrap", md: "nowrap" },
+                gap: { xs: "12px", md: "0px" },
+                pr: { md: "14px" },
+                pt: { xs: "2px", md: "2px" },
+                pb: { xs: "12px", md: "6px" },
+                mb: { xs: "10px", md: 0 },
+                borderRight: { md: "1px solid rgba(255, 255, 255, 0.07)" },
+                borderBottom: { xs: "1px solid rgba(255, 255, 255, 0.07)", md: "none" },
+                minWidth: 0,
+              }}
+            >
+              {/* 1. Est. Yearly Earnings */}
+              <Box
+                sx={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "3px",
+                  flex: { xs: "1 1 120px", md: "1 1 0" },
+                  justifyContent: "center",
+                  pb: { md: "11px" },
+                  borderBottom: { md: "1px solid rgba(255, 255, 255, 0.06)" },
+                  minWidth: 0,
+                }}
+              >
+                <Typography noWrap sx={{ fontSize: "12px", fontWeight: 500, color: "rgba(255,255,255,0.48)", lineHeight: "16px" }}>
+                  Est. Yearly Earnings
+                </Typography>
+                <Box sx={{ display: "inline-flex", alignItems: "baseline", gap: "4px", minWidth: 0 }}>
+                  <Typography
+                    noWrap
+                    sx={{
+                      fontSize: "17.5px",
+                      fontWeight: 600,
+                      lineHeight: "22px",
+                      letterSpacing: "-0.02em",
+                      fontVariantNumeric: "tabular-nums",
+                      color: liveYearly > 0 ? GREEN : "#FFFFFF",
+                    }}
+                  >
+                    <Shimmer on={posLoading} width="4rem" height="1.25rem">
+                      {liveYearly > 0 ? `+${formatUsd(liveYearly)}` : "$0.00"}
+                    </Shimmer>
+                  </Typography>
+                  <Typography component="span" sx={{ fontSize: "11.5px", fontWeight: 500, color: "rgba(255,255,255,0.40)", flexShrink: 0 }}>
+                    / yr
+                  </Typography>
+                </Box>
+                <Typography sx={{ fontSize: "11.5px", fontWeight: 500, color: "rgba(255,255,255,0.42)", lineHeight: "16px", fontVariantNumeric: "tabular-nums" }} noWrap>
+                  {dailyEst > 0 ? `~${formatUsd(dailyEst)}/d · ${effApy}` : `at ${effApy} APY`}
+                </Typography>
+              </Box>
+
+              {/* 2. Share of Vault */}
+              <Box
+                sx={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "3px",
+                  flex: { xs: "1 1 120px", md: "1 1 0" },
+                  justifyContent: "center",
+                  py: { md: "11px" },
+                  borderBottom: { md: "1px solid rgba(255, 255, 255, 0.06)" },
+                  minWidth: 0,
+                }}
+              >
+                <Typography noWrap sx={{ fontSize: "12px", fontWeight: 500, color: "rgba(255,255,255,0.48)", lineHeight: "16px" }}>
+                  Share of Vault
+                </Typography>
+                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+                  <SharePieMini pctVal={liveShare} />
+                  <Typography
+                    noWrap
+                    sx={{
+                      fontSize: "17.5px",
+                      fontWeight: 600,
+                      lineHeight: "22px",
+                      letterSpacing: "-0.02em",
+                      fontVariantNumeric: "tabular-nums",
+                      color: "#FFFFFF",
+                    }}
+                  >
+                    <Shimmer on={posLoading} width="3.5rem" height="1.25rem">
+                      {pct(liveShare, liveShare > 0 && liveShare < 0.01 ? 4 : 2)}
+                    </Shimmer>
+                  </Typography>
+                </Box>
+                <Typography sx={{ fontSize: "11.5px", fontWeight: 500, color: "rgba(255,255,255,0.42)", lineHeight: "16px", fontVariantNumeric: "tabular-nums" }} noWrap>
+                  of {compactUsd(vault.tvlUsd)} TVL
+                </Typography>
+              </Box>
+
+              {/* 3. Position Value */}
+              <Box
+                sx={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "3px",
+                  flex: { xs: "1 1 120px", md: "1 1 0" },
+                  justifyContent: "center",
+                  pt: { md: "11px" },
+                  minWidth: 0,
+                }}
+              >
+                <Typography noWrap sx={{ fontSize: "12px", fontWeight: 500, color: "rgba(255,255,255,0.48)", lineHeight: "16px" }}>
+                  Position Value
+                </Typography>
+                <Typography
+                  noWrap
+                  sx={{
+                    fontSize: "17.5px",
+                    fontWeight: 600,
+                    lineHeight: "22px",
+                    letterSpacing: "-0.02em",
+                    fontVariantNumeric: "tabular-nums",
+                    color: "#FFFFFF",
+                  }}
+                >
+                  <Shimmer on={posLoading} width="4rem" height="1.25rem">
+                    {formatUsd(displayPosVal)}
+                  </Shimmer>
+                </Typography>
+                <Typography sx={{ fontSize: "11.5px", fontWeight: 500, color: "rgba(255,255,255,0.42)", lineHeight: "16px", fontVariantNumeric: "tabular-nums" }} noWrap>
+                  {isConnected
+                    ? `${formatAmount(deposited, deposited >= 100 ? 2 : 4)} ${vault.assetCode}`
+                    : "Not connected"}
+                </Typography>
+              </Box>
+            </Box>
+          );
+        })()}
+
         <Box
           sx={{
             position: "relative",
@@ -718,8 +869,8 @@ export default function VaultChartCard({
             minWidth: 0,
             maxWidth: "100%",
             overflow: "hidden",
-            pr: isDepositTab ? { md: "18px" } : 0,
-            minHeight: isDepositTab ? "17.5rem" : "17.5rem",
+            pl: isDepositTab ? { md: "16px" } : 0,
+            minHeight: "17.5rem",
             display: "flex",
             flexDirection: "column",
             justifyContent: "center",
@@ -751,7 +902,7 @@ export default function VaultChartCard({
                       color: pnlColor,
                     }}
                   >
-                    <Shimmer on={posLoading} width="5rem" height="1.5rem">
+                    <Shimmer on={isChartLoading} width="5rem" height="1.5rem">
                       {fmtSignedUsd(displayPnl)}
                     </Shimmer>
                   </Typography>
@@ -769,7 +920,7 @@ export default function VaultChartCard({
                       fontVariantNumeric: "tabular-nums",
                     }}
                   >
-                    {fmtPctMove(displayPnlPct)}
+                    {isChartLoading ? "—" : fmtPctMove(displayPnlPct)}
                   </Box>
                 </Box>
                 <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.44)", lineHeight: "18px" }}>
@@ -779,7 +930,13 @@ export default function VaultChartCard({
             );
           })()}
 
-          {primaryCoords.length >= 2 ? (
+          {isChartLoading ? (
+            <ChartLoadingWave
+              width={W}
+              height={H}
+              label={`Loading ${tabs.find((x) => x.key === active)?.label ?? "live"} history…`}
+            />
+          ) : primaryCoords.length >= 2 ? (
           <Box sx={{ width: "100%", maxWidth: "100%", overflow: "hidden", position: "relative" }}>
             <svg
               viewBox={`0 0 ${W} ${H}`}
@@ -1090,149 +1247,6 @@ export default function VaultChartCard({
           </Box>
         )}
         </Box>
-
-        {/* Right-hand vertical metrics rail for "My Deposit" tab */}
-        {isDepositTab && (() => {
-          const displayPnl = hoveredPrimary ? hoveredPrimary.v : (lastPrimary?.v ?? 0);
-          const displayPosVal = Math.max(0, pnlSeries.baseUsd + displayPnl);
-          const liveYearly = yearly != null && Number.isFinite(yearly) && yearly > 0 ? yearly : 0;
-          const dailyEst = liveYearly > 0 ? liveYearly / 365 : 0;
-          const effApy = apyText({ apyPct: vault.apyPct ?? detail?.apyPct ?? detail?.ownApy7d ?? detail?.ownApy30d ?? null });
-          const liveShare = Number.isFinite(sharePct) && sharePct > 0 ? sharePct : 0;
-
-          return (
-            <Box
-              sx={{
-                display: "flex",
-                flexDirection: { xs: "row", md: "column" },
-                justifyContent: "space-between",
-                flexWrap: { xs: "wrap", md: "nowrap" },
-                gap: { xs: "12px", md: "0px" },
-                pl: { md: "20px" },
-                pt: { xs: "14px", md: "4px" },
-                pb: { md: "8px" },
-                mt: { xs: "10px", md: 0 },
-                borderLeft: { md: "1px solid rgba(255, 255, 255, 0.07)" },
-                borderTop: { xs: "1px solid rgba(255, 255, 255, 0.07)", md: "none" },
-                minWidth: 0,
-              }}
-            >
-              {/* 1. Est. Yearly Earnings */}
-              <Box
-                sx={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "4px",
-                  flex: { xs: "1 1 130px", md: "1 1 0" },
-                  justifyContent: "center",
-                  pb: { md: "14px" },
-                  borderBottom: { md: "1px solid rgba(255, 255, 255, 0.06)" },
-                  minWidth: 0,
-                }}
-              >
-                <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.48)", lineHeight: "16px" }}>
-                  Est. Yearly Earnings
-                </Typography>
-                <Box sx={{ display: "inline-flex", alignItems: "baseline", gap: "5px" }}>
-                  <Typography
-                    sx={{
-                      fontSize: "20px",
-                      fontWeight: 600,
-                      lineHeight: "24px",
-                      letterSpacing: "-0.02em",
-                      fontVariantNumeric: "tabular-nums",
-                      color: liveYearly > 0 ? GREEN : "#FFFFFF",
-                    }}
-                  >
-                    <Shimmer on={posLoading} width="4.75rem" height="1.35rem">
-                      {liveYearly > 0 ? `+${formatUsd(liveYearly)}` : "$0.00"}
-                    </Shimmer>
-                  </Typography>
-                  <Typography component="span" sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.42)" }}>
-                    / yr
-                  </Typography>
-                </Box>
-                <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.44)", lineHeight: "17px", fontVariantNumeric: "tabular-nums" }} noWrap>
-                  {dailyEst > 0 ? `~${formatUsd(dailyEst)} / day · ${effApy} APY` : `at ${effApy} APY`}
-                </Typography>
-              </Box>
-
-              {/* 2. Share of Vault */}
-              <Box
-                sx={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "4px",
-                  flex: { xs: "1 1 130px", md: "1 1 0" },
-                  justifyContent: "center",
-                  py: { md: "14px" },
-                  borderBottom: { md: "1px solid rgba(255, 255, 255, 0.06)" },
-                  minWidth: 0,
-                }}
-              >
-                <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.48)", lineHeight: "16px" }}>
-                  Share of Vault
-                </Typography>
-                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
-                  <SharePieMini pctVal={liveShare} />
-                  <Typography
-                    sx={{
-                      fontSize: "20px",
-                      fontWeight: 600,
-                      lineHeight: "24px",
-                      letterSpacing: "-0.02em",
-                      fontVariantNumeric: "tabular-nums",
-                      color: "#FFFFFF",
-                    }}
-                  >
-                    <Shimmer on={posLoading} width="4rem" height="1.35rem">
-                      {pct(liveShare, liveShare > 0 && liveShare < 0.01 ? 4 : 2)}
-                    </Shimmer>
-                  </Typography>
-                </Box>
-                <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.44)", lineHeight: "17px", fontVariantNumeric: "tabular-nums" }} noWrap>
-                  of {compactUsd(vault.tvlUsd)} TVL
-                </Typography>
-              </Box>
-
-              {/* 3. Position Value */}
-              <Box
-                sx={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "4px",
-                  flex: { xs: "1 1 130px", md: "1 1 0" },
-                  justifyContent: "center",
-                  pt: { md: "14px" },
-                  minWidth: 0,
-                }}
-              >
-                <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.48)", lineHeight: "16px" }}>
-                  Position Value
-                </Typography>
-                <Typography
-                  sx={{
-                    fontSize: "20px",
-                    fontWeight: 600,
-                    lineHeight: "24px",
-                    letterSpacing: "-0.02em",
-                    fontVariantNumeric: "tabular-nums",
-                    color: "#FFFFFF",
-                  }}
-                >
-                  <Shimmer on={posLoading} width="4.5rem" height="1.35rem">
-                    {formatUsd(displayPosVal)}
-                  </Shimmer>
-                </Typography>
-                <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.44)", lineHeight: "17px", fontVariantNumeric: "tabular-nums" }} noWrap>
-                  {isConnected
-                    ? `${formatAmount(deposited, deposited >= 100 ? 2 : 4)} ${vault.assetCode}`
-                    : "Wallet not connected"}
-                </Typography>
-              </Box>
-            </Box>
-          );
-        })()}
       </Box>
 
       {/* Bottom Chart Controls Bar: date range pill + 1D / 7D / 1M / 3M / ALL pills */}

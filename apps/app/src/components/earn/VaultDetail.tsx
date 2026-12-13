@@ -209,6 +209,8 @@ export default function VaultDetail() {
     () => apiJson(`/api/vaults/snapshots?protocol=${snapProtocol}&address=${address}&days=90`, undefined, 30_000),
     600_000,
   );
+  const snapLoading = !!snapProtocol && snapResp.loading && !snapResp.value;
+  const chartHistoryLoading = snapLoading || detailLoading;
 
   const portfolio = usePortfolio(me ? [me] : []);
   const mine = portfolio.vaults.find((v) => v.vault === address);
@@ -255,9 +257,11 @@ export default function VaultDetail() {
     return marketAssets.find((a) => a.code.toUpperCase() === base) ?? null;
   }, [vault, marketAssets]);
 
-  // Build real multi-metric chart series (100% live data: snapshots + detail history + underlying live spark)
+  // Build real multi-metric chart series (100% live data: snapshots + detail history + underlying live spark).
+  // Never emit fallback approximations while snapshots/detail are still loading — VaultChartCard shows
+  // the animated loading wave until real data resolves so charts never flash a wrong curve and snap.
   const seriesByMetric = useMemo<Record<VaultChartMetric, ChartPoint[]>>(() => {
-    if (!vault) return { position: [], apy: [], tvl: [], price: [], flow: [] };
+    if (!vault || chartHistoryLoading) return { position: [], apy: [], tvl: [], price: [], flow: [] };
     const snap = snapResp.value?.ok ? snapResp.value : null;
 
     // 1. Share price series
@@ -342,7 +346,7 @@ export default function VaultDetail() {
     }
 
     return { position: positionSeries, apy: apySeries, tvl: tvlSeries, price: priceSeries, flow: flowSeries };
-  }, [vault, detail, snapResp.value, underlyingMarket, mine?.usd]);
+  }, [vault, chartHistoryLoading, detail, snapResp.value, underlyingMarket, mine?.usd]);
 
   // Accurate 24h net flow: prefer vault.flow1dUsd from vaults-list (exact live TVL - 24h snapshot),
   // otherwise compute exact ~24h delta from real vault_snapshots when at least 18h of snapshots exist.
@@ -649,9 +653,11 @@ export default function VaultDetail() {
           {/* CARD 1: CHART & METRIC TABS CARD */}
           <PortalsCard sx={{ overflow: "hidden" }}>
             <VaultChartCard
+              key={vault.address}
               vault={vault}
               detail={detail}
               detailLoading={detailLoading}
+              historyLoading={chartHistoryLoading}
               seriesByMetric={seriesByMetric}
               isConnected={isConnected}
               deposited={deposited}

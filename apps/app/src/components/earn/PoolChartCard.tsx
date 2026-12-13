@@ -9,6 +9,7 @@ import NorthEastRoundedIcon from "@mui/icons-material/NorthEastRounded";
 import SouthEastRoundedIcon from "@mui/icons-material/SouthEastRounded";
 import Shimmer from "@/components/common/Shimmer";
 import { formatAmount, formatUsd } from "@/lib/format";
+import ChartLoadingWave from "./ChartLoadingWave";
 import { compactUsd, pct } from "./lendData";
 import { splitBaselineSegments } from "./chartSegments";
 import { feeText, type Pool } from "./poolData";
@@ -193,6 +194,8 @@ export default function PoolChartCard({
   depositedUsd,
   sharePct,
   posLoading,
+  historyLoading = false,
+  priceLoading = false,
 }: {
   pool: Pool;
   history: { t: number; tvlUsd: number; volumeUsd: number }[];
@@ -202,20 +205,28 @@ export default function PoolChartCard({
   depositedUsd: number;
   sharePct: number;
   posLoading: boolean;
+  historyLoading?: boolean;
+  priceLoading?: boolean;
 }) {
   const uid = useId().replace(/:/g, "");
   const quoteCode = pool.legs[1]?.code;
 
   // Build real time series for all 5 pool metrics from live history & price feed.
+  // Never synthesize fallback flat/derived curves while the real history or price endpoints are still
+  // loading — show ChartLoadingWave instead so charts never flash a wrong curve and snap.
   const seriesByMetric = useMemo<Record<PoolChartMetric, ChartPoint[]>>(() => {
-    const sortedHist = [...history].filter((p) => Number.isFinite(p.t)).sort((a, b) => a.t - b.t);
-    let priceSeries: ChartPoint[] = [...prices]
-      .filter((p) => Number.isFinite(p.t) && Number.isFinite(p.px) && p.px > 0)
-      .sort((a, b) => a.t - b.t)
-      .map((p) => ({ t: p.t, v: p.px }));
+    const sortedHist = historyLoading
+      ? []
+      : [...history].filter((p) => Number.isFinite(p.t)).sort((a, b) => a.t - b.t);
+    let priceSeries: ChartPoint[] = priceLoading
+      ? []
+      : [...prices]
+          .filter((p) => Number.isFinite(p.t) && Number.isFinite(p.px) && p.px > 0)
+          .sort((a, b) => a.t - b.t)
+          .map((p) => ({ t: p.t, v: p.px }));
 
-    // Fallback when neither SDEX nor recent swaps produced >= 2 price points: anchor to live on-chain spot.
-    if (priceSeries.length < 2 && spot != null && Number.isFinite(spot) && spot > 0) {
+    // Fallback when neither SDEX nor recent swaps produced >= 2 price points (only after loads settle).
+    if (!priceLoading && !historyLoading && priceSeries.length < 2 && spot != null && Number.isFinite(spot) && spot > 0) {
       const baseTimes =
         sortedHist.length >= 2
           ? sortedHist.map((p) => p.t)
@@ -228,8 +239,8 @@ export default function PoolChartCard({
       .map((p) => ({ t: p.t, v: p.tvlUsd }));
 
     // Fallback for non-Aqua pools (e.g. Sushi, Comet, Curve) when backend history is empty:
-    // derive a live mark-to-market TVL trajectory from the pair's live price curve & current on-chain TVL.
-    if (tvlSeries.length < 2 && pool.tvlUsd != null && pool.tvlUsd > 0) {
+    // derive a live mark-to-market TVL trajectory only after both history and price feeds finish loading.
+    if (!historyLoading && !priceLoading && tvlSeries.length < 2 && pool.tvlUsd != null && pool.tvlUsd > 0) {
       if (priceSeries.length >= 2) {
         const lastPx = priceSeries[priceSeries.length - 1].v;
         tvlSeries = priceSeries.map((p) => ({
@@ -262,8 +273,10 @@ export default function PoolChartCard({
             }))
         : [];
     // If all daily volume-derived points are 0 while the pool reports a live realised APY (e.g. Sushi fee_growth),
-    // anchor the APY series cleanly to the live pool.apyPct across the visible timeline.
+    // anchor the APY series cleanly to the live pool.apyPct only after history (and price fallback timeline) settle.
     if (
+      !historyLoading &&
+      (sortedHist.length >= 2 || !priceLoading) &&
       (apySeries.length < 2 || (apySeries.every((p) => p.v === 0) && (pool.apyPct ?? 0) > 0)) &&
       pool.apyPct != null &&
       Number.isFinite(pool.apyPct)
@@ -277,7 +290,7 @@ export default function PoolChartCard({
 
     // User deposited USD trajectory (projected smoothly from live pool APY / TVL over history timestamps)
     let depositedSeries: ChartPoint[] = [];
-    if (depositedUsd > 0) {
+    if (!posLoading && !historyLoading && (sortedHist.length >= 2 || !priceLoading) && depositedUsd > 0) {
       const rate = (pool.apyPct ?? 0) / 100;
       const baseTimes =
         tvlSeries.length >= 2
@@ -300,20 +313,21 @@ export default function PoolChartCard({
       tvl: tvlSeries,
       volume: volumeSeries,
     };
-  }, [history, prices, spot, pool.feeBps, pool.rewardsApyPct, pool.apyPct, pool.tvlUsd, depositedUsd]);
+  }, [history, prices, spot, pool.feeBps, pool.rewardsApyPct, pool.apyPct, pool.tvlUsd, depositedUsd, historyLoading, priceLoading, posLoading]);
 
-  const [active, setActive] = useState<PoolChartMetric>(() =>
-    seriesByMetric.volume.length >= 2
-      ? "volume"
-      : seriesByMetric.tvl.length >= 2
-        ? "tvl"
-        : seriesByMetric.price.length >= 2
-          ? "price"
-          : "tvl",
-  );
+  const [active, setActive] = useState<PoolChartMetric>("tvl");
   const [pinned, setPinned] = useState<PoolChartMetric | null>(null);
   const [timeframe, setTimeframe] = useState<Timeframe>("1M");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  const isChartLoading =
+    active === "price"
+      ? priceLoading || (prices.length < 2 && historyLoading)
+      : active === "volume"
+        ? historyLoading
+        : active === "apy" || active === "tvl"
+          ? historyLoading || (history.length < 2 && priceLoading)
+          : posLoading || (depositedUsd > 0 && (historyLoading || (history.length < 2 && priceLoading)));
 
   const primaryPts = useMemo(() => {
     const raw = seriesByMetric[active] ?? [];
@@ -413,8 +427,9 @@ export default function PoolChartCard({
     return out;
   }, [primaryCoords]);
 
-  const dateRangeLabel =
-    primaryPts.length >= 2
+  const dateRangeLabel = isChartLoading
+    ? "Loading…"
+    : primaryPts.length >= 2
       ? `${fmtDateShort(primaryPts[0].t)} – ${fmtDateShort(primaryPts[primaryPts.length - 1].t)}`
       : "Live on-chain";
 
@@ -687,7 +702,13 @@ export default function PoolChartCard({
         }}
         onMouseLeave={() => setHoverIdx(null)}
       >
-        {primaryCoords.length >= 2 ? (
+        {isChartLoading ? (
+          <ChartLoadingWave
+            width={W}
+            height={H}
+            label={`Loading ${tabs.find((x) => x.key === active)?.label ?? "live"} history…`}
+          />
+        ) : primaryCoords.length >= 2 ? (
           <Box sx={{ width: "100%", maxWidth: "100%", overflow: "hidden", position: "relative" }}>
             <svg
               viewBox={`0 0 ${W} ${H}`}
