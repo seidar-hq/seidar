@@ -125,32 +125,119 @@ export async function sizeCompound(a: LpAutomation, quote: Quote, say: Say): Pro
   };
 }
 
-export async function sizeLpExit(a: LpAutomation, say: Say): Promise<LpBuilt | null> {
+export const LP_DEX_BY_PROTOCOL: Record<string, number> = {
+  aqua: 0,
+  soroswap: 1,
+  phoenix: 2,
+  comet: 3,
+  curve: 4,
+};
+
+export function resolveLpDex(config: Record<string, unknown>): number {
+  if (typeof config.lpDex === "number" && Number.isInteger(config.lpDex) && config.lpDex >= 0 && config.lpDex <= 4) {
+    return config.lpDex;
+  }
+  const proto = String(config.protocol ?? "aqua").toLowerCase();
+  return LP_DEX_BY_PROTOCOL[proto] ?? 0;
+}
+
+export type LpExitDeps = {
+  crossPrice?: (base: string, quote: string) => Promise<number>;
+  view?: (contract: string, method: string, args?: import("@stellar/stellar-sdk").xdr.ScVal[]) => Promise<unknown>;
+};
+
+async function readLpExitState(
+  dex: number,
+  pool: string,
+  account: string,
+  view: NonNullable<LpExitDeps["view"]>,
+): Promise<{ shares: bigint; reserves: bigint[]; total: bigint }> {
+  const sdk = await import("@stellar/stellar-sdk");
+  const ad = (x: string) => sdk.Address.fromString(x).toScVal();
+  const big = (v: unknown) => BigInt(String(v ?? "0"));
+  switch (dex) {
+    case 0: {
+      // Aqua
+      const share = String(await view(pool, "share_id", []));
+      const [sharesRaw, reservesRaw, totalRaw] = await Promise.all([
+        view(share, "balance", [ad(account)]),
+        view(pool, "get_reserves", []) as Promise<unknown[]>,
+        view(pool, "get_total_shares", []),
+      ]);
+      return { shares: big(sharesRaw), reserves: reservesRaw.map(big), total: big(totalRaw) };
+    }
+    case 1: {
+      // Soroswap pair (LP token = pair itself)
+      const [sharesRaw, reservesRaw, totalRaw] = await Promise.all([
+        view(pool, "balance", [ad(account)]),
+        view(pool, "get_reserves", []) as Promise<unknown[]>,
+        view(pool, "total_supply", []),
+      ]);
+      return { shares: big(sharesRaw), reserves: [big(reservesRaw[0]), big(reservesRaw[1])], total: big(totalRaw) };
+    }
+    case 2: {
+      // Phoenix pool
+      const info = (await view(pool, "query_pool_info", [])) as {
+        asset_a: { amount: unknown };
+        asset_b: { amount: unknown };
+        asset_lp_share: { address: string; amount: unknown };
+      };
+      const share = String(info.asset_lp_share.address);
+      const sharesRaw = await view(share, "balance", [ad(account)]);
+      return {
+        shares: big(sharesRaw),
+        reserves: [big(info.asset_a.amount), big(info.asset_b.amount)],
+        total: big(info.asset_lp_share.amount),
+      };
+    }
+    case 3: {
+      // Comet weighted pool (LP token = pool itself)
+      const [sharesRaw, tokensRaw, totalRaw] = await Promise.all([
+        view(pool, "balance", [ad(account)]),
+        view(pool, "get_tokens", []) as Promise<unknown[]>,
+        view(pool, "get_total_supply", []),
+      ]);
+      const reserves = await Promise.all(tokensRaw.map((t) => view(pool, "get_balance", [ad(String(t))]).then(big)));
+      return { shares: big(sharesRaw), reserves, total: big(totalRaw) };
+    }
+    case 4: {
+      // Curve StableSwap pool (LP token = pool itself)
+      const [sharesRaw, reservesRaw, totalRaw] = await Promise.all([
+        view(pool, "balance", [ad(account)]),
+        view(pool, "get_balances", []) as Promise<unknown[]>,
+        view(pool, "total_supply", []),
+      ]);
+      return { shares: big(sharesRaw), reserves: reservesRaw.map(big), total: big(totalRaw) };
+    }
+    default:
+      throw new Error(`unsupported LP DEX ${dex}`);
+  }
+}
+
+export async function sizeLpExit(a: LpAutomation, say: Say, deps?: LpExitDeps): Promise<LpBuilt | null> {
   const sdk = await import("@stellar/stellar-sdk");
   const cfg = automationConfig();
   const ad = (x: string) => sdk.Address.fromString(x).toScVal();
   const base = String(a.config.base ?? "");
   const quoteAsset = String(a.config.quote ?? "");
   const level = Number(a.config.price);
-  const price = await lpCrossPrice(base, quoteAsset);
-  const hit = a.config.direction === "over" ? price > level : price < level;
+  const over = a.config.direction === "over";
+  const price = await (deps?.crossPrice ?? lpCrossPrice)(base, quoteAsset);
+  const hit = over ? price > level : price < level;
   if (!hit) {
-    await say(`Watching — price ${price.toPrecision(6)}, stop at ${level}`);
+    await say(`Watching — price ${price.toPrecision(6)}, ${over ? "target" : "stop"} at ${level}`);
     return null;
   }
-  const share = String(await sorobanView(a.pool, "share_id", []));
-  const shares = BigInt(String(await sorobanView(share, "balance", [ad(a.account)])));
-  if (shares <= 0n) {
+  const dex = resolveLpDex(a.config);
+  const view = deps?.view ?? ((c, m, args) => sorobanView(c, m, args ?? []));
+  const { shares, reserves, total } = await readLpExitState(dex, a.pool, a.account, view);
+  if (shares <= 0n || total <= 0n) {
     await say("Triggered, but the account holds no liquidity in this pool.");
     return null;
   }
-  const [reserves, total] = await Promise.all([
-    sorobanView(a.pool, "get_reserves", []) as Promise<unknown[]>,
-    sorobanView(a.pool, "get_total_shares", []),
-  ]);
   const slip = BigInt(Math.round(Number(a.config.maxSlippageBps ?? 150)));
   // Half the owner's bound: the guard re-reads reserves at execution.
-  const mins = reserves.map((r) => (((BigInt(String(r)) * shares) / BigInt(String(total))) * (20_000n - slip)) / 20_000n);
+  const mins = reserves.map((r) => (((r * shares) / total) * (20_000n - slip)) / 20_000n);
   const op = new sdk.Contract(cfg.strategy!).call(
     "lp_exit",
     ad(a.account),
@@ -162,6 +249,6 @@ export async function sizeLpExit(a: LpAutomation, say: Say): Promise<LpBuilt | n
     ruleIds: (_i, _t, contract) => ruleFor(a, contract),
     withdrawn: shares,
     repaid: 0n,
-    label: `LP stop loss: price ${price.toPrecision(6)} crossed ${level}, liquidity withdrawn to the account`,
+    label: `LP ${over ? "take profit" : "stop loss"}: price ${price.toPrecision(6)} crossed ${level}, liquidity withdrawn to the account`,
   };
 }

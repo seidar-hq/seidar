@@ -11,7 +11,7 @@
 // The v2 strategy takes only (account, rule_id, ...): the guard, the receiver, the swap venue and
 // the fee are pinned in the strategy and the rule, so the keeper passes none of them.
 
-import { asJson, ruleMaxAmount, rulesStillOn, type Kind } from "./automation.js";
+import { asJson, ruleFeeBps, ruleMaxAmount, rulesStillOn, type Kind } from "./automation.js";
 import { blendPosition, crossPrice, oraclePrice, reserveFactors, type Leg, type Position } from "./blend-position.js";
 import { aggregatorFeeBps, aggregatorQuote, type AggQuote } from "./aggregator-quote.js";
 import { FEES, netOf } from "./fees.js";
@@ -19,7 +19,7 @@ import { ensureSchema, getPool } from "./db.js";
 import { network } from "./net.js";
 import { networkPassphrase, sorobanView, submitAndWait, withRpc } from "./rpc.js";
 import { automationConfig, buildSmartAccountTx } from "./smart-account-tx.js";
-import { sizeCompound, sizeLpExit } from "./keeper-lp.js";
+import { sizeCompound, sizeLpExit, type LpExitDeps } from "./keeper-lp.js";
 import { notifyKeeperOwner } from "./notifications.js";
 import { hubKey, xoxnoCross, xoxnoPosition, xoxnoQuote, xoxnoPrices, type XoxnoPosition } from "./xoxno-position.js";
 
@@ -42,9 +42,12 @@ export type KeeperDeps = {
   xoxnoQuote?: typeof xoxnoQuote;
   xoxnoPriceDecimals?: (asset: string) => Promise<{ price: bigint; decimals: number }>;
   ruleMaxAmount?: (account: string, id: number) => Promise<bigint | null>;
+  ruleFeeBps?: (account: string, id: number) => Promise<number | null>;
+  strategyFeeBps?: () => Promise<number>;
   usage?: (account: string, ruleId: number) => Promise<[bigint, boolean]>;
   crossPrice?: (pool: string, base: string, quoteAsset: string) => Promise<number>;
   tokenBalance?: (token: string, account: string) => Promise<bigint>;
+  lpExit?: LpExitDeps;
 };
 
 /** Effective collateral amount to switch, clamped to both held balance (minus dust) and on-chain `max_amount`. */
@@ -92,7 +95,7 @@ export type Automation = {
 
 const log = (...a: unknown[]) => console.log(`[keeper ${new Date().toISOString()}]`, ...a);
 const num = (v: unknown) => Number(v);
-const ONE_SHOT: Kind[] = ["repay_price", "boost_price", "stop_loss", "take_profit", "switch", "lp_exit"];
+const ONE_SHOT: Kind[] = ["repay_price", "boost_price", "stop_loss", "take_profit", "switch", "debt_switch", "lp_exit"];
 const SWAP_KINDS: Kind[] = ["limit", "limit_oco", "limit_buy_oco", "limit_trailing_sl", "dca"];
 const LIMIT_KINDS: Kind[] = ["limit", "limit_oco", "limit_buy_oco", "limit_trailing_sl"];
 const LIMIT_WAIT_MS = 65_000;
@@ -123,22 +126,37 @@ export const ruleIdsFor = (a: Pick<Automation, "pool" | "rules">, poolRole?: str
   return r.id;
 };
 
-let strategyFee: { strategy: string; bps: number } | null = null;
-/** The deployed strategy's service fee (bps of each swap output), read from its config. */
+const FEE_CACHE_MS = 5 * 60_000;
+let strategyFee: { strategy: string; bps: number; at: number } | null = null;
+let strategyDcaFee: { strategy: string; bps: number; at: number } | null = null;
+/** The deployed strategy's automation fee (bps), refreshed every 5 min. */
 async function feeBps(): Promise<number> {
   const s = automationConfig().strategy!;
-  if (strategyFee?.strategy !== s) {
+  const now = Date.now();
+  if (!strategyFee || strategyFee.strategy !== s || now - strategyFee.at > FEE_CACHE_MS) {
     const bps = await sorobanView(s, "fee", [])
       .then((r) => Number((r as [string, number])[1]))
       .catch(() => FEES.automationBps);
-    strategyFee = { strategy: s, bps };
+    strategyFee = { strategy: s, bps, at: now };
   }
   return strategyFee.bps;
 }
+/** The deployed strategy's DCA fee (bps), refreshed every 5 min. */
+async function dcaFeeBps(): Promise<number> {
+  const s = automationConfig().strategy!;
+  const now = Date.now();
+  if (!strategyDcaFee || strategyDcaFee.strategy !== s || now - strategyDcaFee.at > FEE_CACHE_MS) {
+    const bps = await sorobanView(s, "dca_fee", [])
+      .then((r) => Number(r))
+      .catch(() => FEES.dcaBps);
+    strategyDcaFee = { strategy: s, bps, at: now };
+  }
+  return strategyDcaFee.bps;
+}
 
 /** Fresh aggregator route for selling `amount` of path[0]; `out` is net of Seidar's fee. */
-async function quote(amount: bigint, path: string[]): Promise<AggQuote> {
-  const [q, bps] = await Promise.all([aggregatorQuote(path[0], path[1], amount), feeBps()]);
+async function quote(amount: bigint, path: string[], bpsOverride?: number): Promise<AggQuote> {
+  const [q, bps] = await Promise.all([aggregatorQuote(path[0], path[1], amount), bpsOverride != null ? Promise.resolve(bpsOverride) : feeBps()]);
   return { ...q, out: netOf(q.out, bps) };
 }
 
@@ -199,7 +217,7 @@ async function strategyCall(fn: string, a: Automation, args: [string, unknown][]
   return { op };
 }
 /** Which keeper role a flash strategy entry point runs on. */
-const ruleRole = (fn: string) => ({ protect: "repay", boost: "boost", close: "close", switch: "switch" })[fn] ?? fn;
+const ruleRole = (fn: string) => ({ protect: "repay", boost: "boost", close: "close", switch: "switch", debt_switch: "debt_switch" })[fn] ?? fn;
 
 /** A one-shot rule must reach its target on chain (the guard refuses a partial action), so the
  *  keeper never shrinks one to fit thin liquidity: it waits instead. */
@@ -436,6 +454,54 @@ export async function sizeSwitch(a: Automation, p: Position, deps?: KeeperDeps):
     withdrawn: amount,
     repaid: supply,
     label: `Switched ${fmt(amount, f)} collateral into ${short(to)}`,
+  };
+}
+
+/** Switch Blend debt `from` (old debt repaid) -> `to` (new debt borrowed). */
+export async function sizeDebtSwitch(a: Automation, p: Position, deps?: KeeperDeps): Promise<Built> {
+  const from = String(a.config.from ?? a.debt);
+  const to = String(a.config.to ?? "");
+  const f = p.legs.find((l) => l.asset === from);
+  if (!f || f.debt <= 0n) throw new Skip("no debt left to switch");
+  const ruleMax = a.config.amount === "all" ? await (deps?.ruleMaxAmount ?? ruleMaxAmount)(a.account, rule(a, "debt_switch")) : null;
+  const targetRepay = effectiveSwitchAmount(f.debt, 0n, a.config.amount, ruleMax);
+  if (targetRepay <= 0n) throw new Skip("amount to switch is 0");
+  // On a full switch (`targetRepay === f.debt`), add flash_dust margin so Blend clears the last d-token.
+  const repay = targetRepay >= f.debt ? f.debt + dust(f) : targetRepay;
+  const path = [to, from];
+  let borrow = await (deps?.quoteIn ?? quoteIn)((repay * 1015n) / 1000n, path);
+  if (borrow <= 0n) throw new Skip("cannot quote new debt borrow amount");
+  let q = await (deps?.quote ?? quote)(borrow, path);
+  if (q.out < repay && q.out > 0n) {
+    borrow = (borrow * repay * 1010n) / (q.out * 1000n);
+    q = await (deps?.quote ?? quote)(borrow, path);
+  }
+  if (q.out < repay) throw new Skip("swap liquidity is too thin to cover the debt repay");
+  const [toPx, toRes] = await Promise.all([
+    (deps?.oraclePrice ?? oraclePrice)(p.oracle, to),
+    (deps?.reserveFactors ?? reserveFactors)(a.pool, to),
+  ]);
+  const borrowVal = (Number(borrow) / 10 ** toRes.decimals) * Number(toPx);
+  if (val(f, targetRepay) < borrowVal * floorOf(a)) throw new Skip("swap liquidity is too thin to switch debt within your slippage");
+  return {
+    ...(await strategyCall(
+      "debt_switch",
+      a,
+      [
+        ["a", to],
+        ["i", borrow],
+        ["a", from],
+        ["i", repay],
+        ["r", q.routes],
+        ["i", repay],
+      ],
+      true,
+      deps?.latestLedger,
+    )),
+    ruleIds: ruleIdsFor(a, "debt_switch"),
+    withdrawn: borrow,
+    repaid: repay,
+    label: `Switched ${fmt(targetRepay, f)} debt into ${short(to)}`,
   };
 }
 
@@ -966,7 +1032,7 @@ async function sizeDca(a: Automation): Promise<Built | null> {
       return null;
     }
   }
-  const q = await quote(amount, [sell, buy]);
+  const q = await quote(amount, [sell, buy], await dcaFeeBps());
   if (q.out <= 0n) throw new Skip("the route returned nothing for this slice");
   return swapOp(a, id, sell, buy, amount, q, dcaLabel(a, amount, q));
 }
@@ -1130,6 +1196,66 @@ export async function sizeXSwitch(a: Automation, p: XoxnoPosition, deps?: Keeper
   return { op, ruleIds: () => ruleId, withdrawn: amount, repaid: q.amountOut, label: `Switched ${fmt(amount, f)} XOXNO collateral into ${short(to)}` };
 }
 
+/** Switch XOXNO debt `from` (existing_debt repaid) -> `to` (new_debt borrowed via controller `swap_debt`). */
+export async function sizeXDebtSwitch(a: Automation, p: XoxnoPosition, deps?: KeeperDeps): Promise<Built> {
+  const sdk = await import("@stellar/stellar-sdk");
+  const from = String(a.config.from ?? a.debt);
+  const to = String(a.config.to ?? "");
+  const f = p.legs.find((l) => l.asset === from);
+  if (!f || f.debt <= 0n) throw new Skip("no XOXNO debt left to switch");
+  const ruleId = rule(a, "debt_switch");
+  const ruleMax = a.config.amount === "all" ? await (deps?.ruleMaxAmount ?? ruleMaxAmount)(a.account, ruleId) : null;
+  const targetRepay = effectiveSwitchAmount(f.debt, 0n, a.config.amount, ruleMax);
+  if (targetRepay <= 0n) throw new Skip("amount to switch is 0");
+  // XOXNO `swap_debt` takes `amount` in `new_debt` (`to`) units (borrowed & swapped `to -> from`).
+  const q = await (deps?.xoxnoQuote ?? xoxnoQuote)(to, from, { amountOut: targetRepay }, xSlip(a));
+  if (q.amountIn <= 0n) throw new Skip("XOXNO debt switch quote returned 0");
+  const { price: toPx, decimals } = deps?.xoxnoPriceDecimals
+    ? await deps.xoxnoPriceDecimals(to)
+    : await Promise.all([xoxnoPrices([to]).then((m) => m.get(to)), sorobanView(to, "decimals", []).then(Number)]).then(([price, dec]) => {
+        if (!price || price <= 0n) throw new Skip("missing XOXNO price for target debt asset");
+        return { price, decimals: dec };
+      });
+  const toScalar = 10n ** BigInt(decimals);
+  const borrowUsd = (Number(q.amountIn) / Number(toScalar)) * (Number(toPx) / 1e18);
+  if (usd(f, targetRepay) < borrowUsd * floorOf(a)) throw new Skip("swap liquidity is too thin to switch XOXNO debt within your slippage");
+  // Pick the largest collateral leg to pay Seidar's optional grandfathered service fee
+  // (with 5% integer-rounding headroom so `settle_x`'s `fee_usd <= moved_usd * fee_bps / 10_000` always holds).
+  const liveFee = await (deps?.strategyFeeBps ?? feeBps)();
+  const signedCap = await (deps?.ruleFeeBps ?? ruleFeeBps)(a.account, ruleId);
+  const effFeeBps = signedCap != null ? Math.min(liveFee, signedCap) : liveFee;
+  const bestColl = [...p.legs].filter((l) => l.collateral > 0n && l.price > 0n).sort((x, y) => (usd(y, y.collateral) > usd(x, x.collateral) ? 1 : -1))[0];
+  let feeCollVal: ScVal = sdk.xdr.ScVal.scvVoid();
+  let feeAmount = 0n;
+  if (effFeeBps > 0 && bestColl) {
+    const movedWad = (toPx * q.amountIn) / toScalar;
+    const maxFeeWad = (movedWad * BigInt(effFeeBps)) / 10_000n;
+    const rawFee = ((maxFeeWad * bestColl.scalar) / bestColl.price) * 95n / 100n;
+    if (rawFee > 0n && rawFee < bestColl.collateral) {
+      feeAmount = rawFee;
+      const collHub = Number((bestColl as { hubId?: number }).hubId ?? a.config.hubId ?? 1);
+      feeCollVal = hubKey(sdk, bestColl.asset, collHub);
+    }
+  }
+  const fromHub = Number((f as { hubId?: number }).hubId ?? a.config.hubId ?? 1);
+  const toHub = Number(a.config.toHubId ?? a.config.hubId ?? fromHub);
+  const op = await xCall("x_debt_switch", a, ruleId, [
+    hubKey(sdk, from, fromHub),
+    sdk.nativeToScVal(q.amountIn, { type: "i128" }),
+    hubKey(sdk, to, toHub),
+    sdk.xdr.ScVal.scvBytes(Buffer.from(q.routeXdr, "base64")),
+    feeCollVal,
+    sdk.nativeToScVal(feeAmount, { type: "i128" }),
+  ]);
+  return {
+    op,
+    ruleIds: () => ruleId,
+    withdrawn: q.amountIn,
+    repaid: targetRepay,
+    label: `Switched ${fmt(targetRepay, f)} XOXNO debt into ${short(to)}`,
+  };
+}
+
 /** Whether an oracle price crosses `targetPrice` in `direction` ("over" | "under") at 7-decimal precision. */
 export function priceTriggered(direction: unknown, targetPrice: unknown, currentPrice: number): boolean {
   const level = Math.round(Number(targetPrice) * 1e7) / 1e7;
@@ -1225,6 +1351,15 @@ export async function decide(a: Automation, p: Position | null, deps?: KeeperDep
       }
       return isX(a) ? sizeXSwitch(a, p as XoxnoPosition, deps) : sizeSwitch(a, p, deps);
     }
+    case "debt_switch": {
+      if (!p) return null;
+      const { hit, price } = await (deps?.priceHit ?? priceHit)(a, String(a.config.from ?? a.debt), String(a.config.to));
+      if (!hit) {
+        await note(a, `Watching — price ${price.toPrecision(6)}`);
+        return null;
+      }
+      return isX(a) ? sizeXDebtSwitch(a, p as XoxnoPosition, deps) : sizeDebtSwitch(a, p, deps);
+    }
     case "limit":
       return sizeLimit(a, deps);
     case "limit_oco":
@@ -1238,7 +1373,7 @@ export async function decide(a: Automation, p: Position | null, deps?: KeeperDep
     case "lp_compound":
       return sizeCompound(a, quote, (t) => note(a, t));
     case "lp_exit":
-      return sizeLpExit(a, (t) => note(a, t));
+      return sizeLpExit(a, (t) => note(a, t), deps?.lpExit);
   }
 }
 
@@ -1250,13 +1385,14 @@ const KIND_LABEL: Record<string, string> = {
   stop_loss: "Stop loss",
   take_profit: "Take profit",
   switch: "Collateral switch",
+  debt_switch: "Debt switch",
   limit: "Limit order",
   limit_oco: "OCO Limit",
   limit_buy_oco: "Limit Buy → OCO",
   limit_trailing_sl: "Trailing stop loss",
   dca: "DCA",
   lp_compound: "Auto-compound",
-  lp_exit: "LP stop loss",
+  lp_exit: "LP exit",
 };
 async function tell(a: Automation, text: string) {
   if (!a.owner_wallet) return;
@@ -1296,6 +1432,7 @@ const MAIN_ROLE: Partial<Record<Kind, string>> = {
   stop_loss: "close",
   take_profit: "close",
   switch: "switch",
+  debt_switch: "debt_switch",
   lp_exit: "pool",
 };
 const RULE_CHECK_MS = 10 * 60_000;

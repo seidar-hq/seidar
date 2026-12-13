@@ -431,10 +431,16 @@ fn keep_fee(e: &Env, slip_bps: u32, fee_bps: u32, v: i128) -> i128 {
     mul(e, v, 10_000 - slip_bps as i128 - fee_bps as i128) / 10_000
 }
 
-fn check_fee_cap(e: &Env, p: &GuardParams, charged_fee_bps: u32) {
-    if charged_fee_bps > p.fee_bps || charged_fee_bps > MAX_FEE_BPS {
+/// Grandfathered fee for this execution: the lesser of the strategy's live
+/// rate and the owner's signed rule ceiling (`p.fee_bps`), always <= MAX_FEE_BPS.
+/// Lowering the strategy fee immediately benefits existing rules; raising it
+/// above an older rule's cap grandfathers that rule at its signed rate so open
+/// orders and protections keep executing cleanly without rug risk.
+fn effective_fee(e: &Env, p: &GuardParams, strategy_fee_bps: u32) -> u32 {
+    if strategy_fee_bps > MAX_FEE_BPS {
         panic_with_error!(e, GuardError::OverBudget);
     }
+    strategy_fee_bps.min(p.fee_bps)
 }
 
 /// Oracle value (oracle base units) of `amount` raw units of `asset`.
@@ -1507,13 +1513,13 @@ impl SeidarGuard {
     /// position (health, collateral) and the pool oracle for this
     /// ledger, and the strategy's flash receiver. Returns the rule's pool
     /// and swap venue, which the strategy must use.
-    pub fn arm(e: Env, account: Address, rule_id: u32, receiver: Address, fee_bps: u32) -> (Address, Address) {
+    pub fn arm(e: Env, account: Address, rule_id: u32, receiver: Address, fee_bps: u32) -> (Address, Address, u32) {
         let p = load(&e, &account, rule_id);
         p.strategy.require_auth();
         if !is_flash(p.action) || is_xoxno(&p) {
             panic_with_error!(&e, GuardError::NotAllowed);
         }
-        check_fee_cap(&e, &p, fee_bps);
+        let charged = effective_fee(&e, &p, fee_bps);
         check_live(&e, &p, &account, rule_id);
         let pos = read_position(&e, &p.pool, &account, p.max_oracle_age)
             .unwrap_or_else(|| panic_with_error!(&e, GuardError::PriceUnavailable));
@@ -1530,7 +1536,7 @@ impl SeidarGuard {
                 pool: p.pool.clone(),
                 oracle: pos.oracle,
                 receiver,
-                fee_bps,
+                fee_bps: charged,
                 health_before: pos.health,
                 colls: pos.colls,
                 debts: pos.debts,
@@ -1538,7 +1544,7 @@ impl SeidarGuard {
                 pulls: Map::new(&e),
             },
         );
-        (p.pool, p.router)
+        (p.pool, p.router, charged)
     }
 
     /// Blend flash phase 3 (strategy only): check the position against what
@@ -1613,8 +1619,7 @@ impl SeidarGuard {
             panic_with_error!(&e, GuardError::NotAllowed);
         }
         let dca = p.max_fill > 0;
-        let charged = if dca { dca_fee_bps } else { fee_bps };
-        check_fee_cap(&e, &p, charged);
+        let charged = effective_fee(&e, &p, if dca { dca_fee_bps } else { fee_bps });
         check_live(&e, &p, &account, rule_id);
         if p.max_fill > 0 && amount > p.max_fill {
             panic_with_error!(&e, GuardError::OverBudget);
@@ -1681,10 +1686,10 @@ impl SeidarGuard {
         if !matches!(p.action, Action::Compound | Action::LpExit) {
             panic_with_error!(&e, GuardError::NotAllowed);
         }
-        check_fee_cap(&e, &p, fee_bps);
         if p.action == Action::LpExit && fee_bps != 0 {
             panic_with_error!(&e, GuardError::OverBudget);
         }
+        let charged = if p.action == Action::LpExit { 0 } else { effective_fee(&e, &p, fee_bps) };
         check_live(&e, &p, &account, rule_id);
         if let Trigger::PriceBelow(c) | Trigger::PriceAbove(c) = &p.trigger {
             let pb = price_or_base(&e, &p.asset, &c.base, p.max_oracle_age).unwrap_or_else(|| panic_with_error!(&e, GuardError::PriceUnavailable));
@@ -1714,7 +1719,7 @@ impl SeidarGuard {
             action: p.action,
             lp_dex: p.lp_dex,
             ledger: e.ledger().sequence(),
-            fee_bps,
+            fee_bps: charged,
             pool: p.pool.clone(),
             router: p.router.clone(),
             shares_before,
@@ -1838,13 +1843,13 @@ impl SeidarGuard {
     /// Unwind phase 1, called by the rule's strategy: check the rule is live
     /// and triggered, record health + the pool oracle for this ledger.
     /// Returns the rule's pool, its aggregator and the health.
-    pub fn arm_u(e: Env, account: Address, rule_id: u32, fee_bps: u32) -> (Address, Address, i128) {
+    pub fn arm_u(e: Env, account: Address, rule_id: u32, fee_bps: u32) -> (Address, Address, i128, u32) {
         let p = load(&e, &account, rule_id);
         p.strategy.require_auth();
         if p.action != Action::Unwind {
             panic_with_error!(&e, GuardError::NotAllowed);
         }
-        check_fee_cap(&e, &p, fee_bps);
+        let charged = effective_fee(&e, &p, fee_bps);
         check_live(&e, &p, &account, rule_id);
         let pos = read_position(&e, &p.pool, &account, p.max_oracle_age)
             .unwrap_or_else(|| panic_with_error!(&e, GuardError::PriceUnavailable));
@@ -1858,7 +1863,7 @@ impl SeidarGuard {
                 rule_id,
                 ledger: e.ledger().sequence(),
                 pool: p.pool.clone(),
-                fee_bps,
+                fee_bps: charged,
                 health_before: pos.health,
                 oracle: pos.oracle,
                 withdrawn_asset: p.pool.clone(),
@@ -1867,7 +1872,7 @@ impl SeidarGuard {
                 repaid: false,
             },
         );
-        (p.pool, p.router, pos.health)
+        (p.pool, p.router, pos.health, charged)
     }
 
     /// Unwind last phase (strategy only): both submits ran and health rose
@@ -1902,13 +1907,13 @@ impl SeidarGuard {
     /// and triggered for its XOXNO account, record the account's health and
     /// net value for this ledger. Returns the XOXNO account id the op must
     /// use, the pinned swap venue and the controller.
-    pub fn arm_x(e: Env, account: Address, rule_id: u32, fee_bps: u32) -> (u64, Address, Address) {
+    pub fn arm_x(e: Env, account: Address, rule_id: u32, fee_bps: u32) -> (u64, Address, Address, u32) {
         let p = load(&e, &account, rule_id);
         p.strategy.require_auth();
         if !is_xoxno(&p) {
             panic_with_error!(&e, GuardError::NotAllowed);
         }
-        check_fee_cap(&e, &p, fee_bps);
+        let charged = effective_fee(&e, &p, fee_bps);
         check_live(&e, &p, &account, rule_id);
         let account_id = p.account_id;
         let ctl = XoxnoClient::new(&e, &p.pool);
@@ -1964,7 +1969,7 @@ impl SeidarGuard {
                 ledger: e.ledger().sequence(),
                 account_id,
                 aggregator,
-                fee_bps,
+                fee_bps: charged,
                 health_before: health,
                 tokens,
                 net_before,
@@ -1977,7 +1982,7 @@ impl SeidarGuard {
                 fee: 0,
             },
         );
-        (account_id, p.router, p.pool)
+        (account_id, p.router, p.pool, charged)
     }
 
     /// XOXNO phase 3 (strategy only), after the op: health outcome per

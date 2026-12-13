@@ -200,15 +200,15 @@ fn run_flash(
     e: &Env,
     account: &Address,
     rule_id: u32,
-    build: impl FnOnce(&Address, &Address, &Config) -> (Staged, Vec<Request>),
+    build: impl FnOnce(&Address, &Address, &Config, u32) -> (Staged, Vec<Request>),
 ) -> i128 {
     let cfg = config(e);
-    let (pool, aggregator): (Address, Address) = e.invoke_contract(
+    let (pool, aggregator, fee_bps): (Address, Address, u32) = e.invoke_contract(
         &cfg.guard,
         &Symbol::new(e, "arm"),
         (account.clone(), rule_id, cfg.receiver.clone(), cfg.fee_bps).into_val(e),
     );
-    let (staged, requests) = build(&pool, &aggregator, &cfg);
+    let (staged, requests) = build(&pool, &aggregator, &cfg, fee_bps);
     let flash = FlashLoan { contract: cfg.receiver.clone(), asset: staged.flash_asset.clone(), amount: staged.amount };
     let rc = FlashReceiverClient::new(e, &cfg.receiver);
     rc.stage(&staged);
@@ -222,6 +222,7 @@ fn run_flash(
 #[allow(clippy::too_many_arguments)]
 fn staged(
     cfg: &Config,
+    fee_bps: u32,
     account: &Address,
     pool: &Address,
     aggregator: &Address,
@@ -246,12 +247,12 @@ fn staged(
         approve_amount,
         deadline,
         approve_expiry,
-        fee_bps: cfg.fee_bps,
+        fee_bps,
         fee_to: cfg.fee_to.clone(),
     }
 }
 
-fn arm_x(e: &Env, guard: &Address, account: &Address, rule_id: u32, fee_bps: u32) -> (u64, Address, Address) {
+fn arm_x(e: &Env, guard: &Address, account: &Address, rule_id: u32, fee_bps: u32) -> (u64, Address, Address, u32) {
     e.invoke_contract(guard, &Symbol::new(e, "arm_x"), (account.clone(), rule_id, fee_bps).into_val(e))
 }
 
@@ -259,10 +260,10 @@ fn settle_x(e: &Env, guard: &Address, account: &Address) -> i128 {
     e.invoke_contract(guard, &Symbol::new(e, "settle_x"), vec![e, account.into_val(e)])
 }
 
-/// Seidar's fee on an XOXNO op: `fee_bps` of `base` raw units of `key`,
-/// withdrawn from the position to this contract and forwarded to fee_to.
-fn x_fee(e: &Env, cfg: &Config, ctl: &XoxnoClient, account: &Address, id: u64, key: &HubAssetKey, base: i128) -> i128 {
-    let amt = base.checked_mul(cfg.fee_bps as i128).unwrap_or_else(|| panic_with_error!(e, StrategyError::BadArgs)) / 10_000;
+/// Seidar's fee on an XOXNO op: `fee_bps` (grandfathered by `guard.arm_x`) of
+/// `base` raw units of `key`, withdrawn to this contract and forwarded to fee_to.
+fn x_fee(e: &Env, cfg: &Config, fee_bps: u32, ctl: &XoxnoClient, account: &Address, id: u64, key: &HubAssetKey, base: i128) -> i128 {
+    let amt = base.checked_mul(fee_bps as i128).unwrap_or_else(|| panic_with_error!(e, StrategyError::BadArgs)) / 10_000;
     if amt <= 0 {
         return 0;
     }
@@ -346,7 +347,8 @@ impl SeidarStrategy {
     /// Update automation fee (bps, hard-capped at `MAX_FEE_BPS` = 100 = 1.00%).
     /// Existing user rules keep their signed `GuardParams.fee_bps` ceiling:
     /// lowering benefits existing rules immediately; raising above a rule's cap
-    /// is refused on-chain by `SeidarGuard`.
+    /// grandfathers that rule at its signed `GuardParams.fee_bps` rate so open
+    /// orders and protections keep executing cleanly without rug risk.
     pub fn set_fee(e: Env, new_fee_bps: u32) {
         let mut c = config(&e);
         c.admin.require_auth();
@@ -415,7 +417,7 @@ impl SeidarStrategy {
         }
         check_route(&e, &routes, &collateral, &debt);
         check_deadline(&e, deadline);
-        let after = run_flash(&e, &account, rule_id, |pool, agg, cfg| {
+        let after = run_flash(&e, &account, rule_id, |pool, agg, cfg, fee_bps| {
             let cancel = add(&e, withdraw, flash_dust(&e, pool, &collateral));
             let requests = vec![
                 &e,
@@ -423,7 +425,7 @@ impl SeidarStrategy {
                 Request { request_type: REQ_WITHDRAW_COLLATERAL, address: collateral.clone(), amount: add(&e, cancel, 1) },
                 Request { request_type: REQ_REPAY, address: collateral.clone(), amount: cancel },
             ];
-            (staged(cfg, &account, pool, agg, &collateral, withdraw, &debt, routes, min_out, repay, deadline, approve_expiry), requests)
+            (staged(cfg, fee_bps, &account, pool, agg, &collateral, withdraw, &debt, routes, min_out, repay, deadline, approve_expiry), requests)
         });
         Executed { account, kind: Symbol::new(&e, "repay"), amount_in: withdraw, amount_out: repay, health_after: after }.publish(&e);
         after
@@ -449,9 +451,9 @@ impl SeidarStrategy {
         }
         check_route(&e, &routes, &debt, &collateral);
         check_deadline(&e, deadline);
-        let after = run_flash(&e, &account, rule_id, |pool, agg, cfg| {
+        let after = run_flash(&e, &account, rule_id, |pool, agg, cfg, fee_bps| {
             let requests = vec![&e, Request { request_type: REQ_SUPPLY_COLLATERAL, address: collateral.clone(), amount: supply }];
-            (staged(cfg, &account, pool, agg, &debt, borrow, &collateral, routes, min_out, supply, deadline, approve_expiry), requests)
+            (staged(cfg, fee_bps, &account, pool, agg, &debt, borrow, &collateral, routes, min_out, supply, deadline, approve_expiry), requests)
         });
         Executed { account, kind: Symbol::new(&e, "boost"), amount_in: borrow, amount_out: supply, health_after: after }.publish(&e);
         after
@@ -479,7 +481,7 @@ impl SeidarStrategy {
         }
         check_route(&e, &routes, &collateral, &debt);
         check_deadline(&e, deadline);
-        let after = run_flash(&e, &account, rule_id, |pool, agg, cfg| {
+        let after = run_flash(&e, &account, rule_id, |pool, agg, cfg, fee_bps| {
             let cancel = add(&e, withdraw, flash_dust(&e, pool, &collateral));
             let requests = vec![
                 &e,
@@ -487,7 +489,7 @@ impl SeidarStrategy {
                 Request { request_type: REQ_WITHDRAW_COLLATERAL, address: collateral.clone(), amount: add(&e, add(&e, cancel, 1), rest) },
                 Request { request_type: REQ_REPAY, address: collateral.clone(), amount: cancel },
             ];
-            (staged(cfg, &account, pool, agg, &collateral, withdraw, &debt, routes, min_out, repay, deadline, approve_expiry), requests)
+            (staged(cfg, fee_bps, &account, pool, agg, &collateral, withdraw, &debt, routes, min_out, repay, deadline, approve_expiry), requests)
         });
         Executed { account, kind: Symbol::new(&e, "close"), amount_in: add(&e, withdraw, rest), amount_out: repay, health_after: after }
             .publish(&e);
@@ -515,7 +517,7 @@ impl SeidarStrategy {
         }
         check_route(&e, &routes, &from, &to);
         check_deadline(&e, deadline);
-        let after = run_flash(&e, &account, rule_id, |pool, agg, cfg| {
+        let after = run_flash(&e, &account, rule_id, |pool, agg, cfg, fee_bps| {
             let cancel = add(&e, amount, flash_dust(&e, pool, &from));
             let requests = vec![
                 &e,
@@ -523,7 +525,7 @@ impl SeidarStrategy {
                 Request { request_type: REQ_REPAY, address: from.clone(), amount: cancel },
                 Request { request_type: REQ_SUPPLY_COLLATERAL, address: to.clone(), amount: supply },
             ];
-            (staged(cfg, &account, pool, agg, &from, amount, &to, routes, min_out, supply, deadline, approve_expiry), requests)
+            (staged(cfg, fee_bps, &account, pool, agg, &from, amount, &to, routes, min_out, supply, deadline, approve_expiry), requests)
         });
         Executed { account, kind: Symbol::new(&e, "switch"), amount_in: amount, amount_out: supply, health_after: after }.publish(&e);
         after
@@ -551,9 +553,9 @@ impl SeidarStrategy {
         }
         check_route(&e, &routes, &new_debt, &old_debt);
         check_deadline(&e, deadline);
-        let after = run_flash(&e, &account, rule_id, |pool, agg, cfg| {
+        let after = run_flash(&e, &account, rule_id, |pool, agg, cfg, fee_bps| {
             let requests = vec![&e, Request { request_type: REQ_REPAY, address: old_debt.clone(), amount: repay }];
-            (staged(cfg, &account, pool, agg, &new_debt, borrow, &old_debt, routes, min_out, repay, deadline, approve_expiry), requests)
+            (staged(cfg, fee_bps, &account, pool, agg, &new_debt, borrow, &old_debt, routes, min_out, repay, deadline, approve_expiry), requests)
         });
         Executed { account, kind: Symbol::new(&e, "debt_switch"), amount_in: borrow, amount_out: repay, health_after: after }
             .publish(&e);
@@ -584,7 +586,7 @@ impl SeidarStrategy {
         check_deadline(&e, deadline);
         check_route(&e, &routes, &collateral, &debt);
         let cfg = config(&e);
-        let (pool, aggregator, _): (Address, Address, i128) = e.invoke_contract(
+        let (pool, aggregator, _, fee_bps): (Address, Address, i128, u32) = e.invoke_contract(
             &cfg.guard,
             &Symbol::new(&e, "arm_u"),
             (account.clone(), rule_id, cfg.fee_bps).into_val(&e),
@@ -603,7 +605,7 @@ impl SeidarStrategy {
         if got <= 0 {
             panic_with_error!(&e, StrategyError::BadArgs);
         }
-        let s = swap_with_fee(&e, &aggregator, &collateral, got, &debt, min_out, &routes, cfg.fee_bps, &cfg.fee_to)
+        let s = swap_with_fee(&e, &aggregator, &collateral, got, &debt, min_out, &routes, fee_bps, &cfg.fee_to)
             .unwrap_or_else(|| panic_with_error!(&e, StrategyError::BadPath));
         if s.net < min_out {
             panic_with_error!(&e, StrategyError::InsufficientOutput);
@@ -665,7 +667,7 @@ impl SeidarStrategy {
             let me = e.current_contract_address();
             token::Client::new(&e, &reward_token).transfer(&account, &me, &pull);
             for sw in swaps.iter() {
-                let s = swap_with_fee(&e, &armed.router, &reward_token, sw.amount_in, &sw.token_out, sw.min_out, &sw.routes, cfg.fee_bps, &cfg.fee_to)
+                let s = swap_with_fee(&e, &armed.router, &reward_token, sw.amount_in, &sw.token_out, sw.min_out, &sw.routes, armed.fee_bps, &cfg.fee_to)
                     .unwrap_or_else(|| panic_with_error!(&e, StrategyError::BadPath));
                 if s.net < sw.min_out || s.net <= 0 {
                     panic_with_error!(&e, StrategyError::InsufficientOutput);
@@ -828,10 +830,10 @@ impl SeidarStrategy {
             panic_with_error!(&e, StrategyError::BadArgs);
         }
         let cfg = config(&e);
-        let (id, _, controller) = arm_x(&e, &cfg.guard, &account, rule_id, cfg.fee_bps);
+        let (id, _, controller, fee_bps) = arm_x(&e, &cfg.guard, &account, rule_id, cfg.fee_bps);
         let ctl = XoxnoClient::new(&e, &controller);
         ctl.repay_debt_with_collateral(&account, &id, &collateral, &amount, &debt, &swap, &false);
-        x_fee(&e, &cfg, &ctl, &account, id, &collateral, amount);
+        x_fee(&e, &cfg, fee_bps, &ctl, &account, id, &collateral, amount);
         if close {
             // XOXNO withdraws everything for an amount of 0.
             let (colls, _) = ctl.get_account_positions(&id);
@@ -868,11 +870,11 @@ impl SeidarStrategy {
         }
         check_route(&e, &routes, &debt.asset, &collateral.asset);
         let cfg = config(&e);
-        let (id, aggregator, controller) = arm_x(&e, &cfg.guard, &account, rule_id, cfg.fee_bps);
+        let (id, aggregator, controller, fee_bps) = arm_x(&e, &cfg.guard, &account, rule_id, cfg.fee_bps);
         let ctl = XoxnoClient::new(&e, &controller);
         let me = e.current_contract_address();
         ctl.borrow(&account, &id, &vec![&e, (debt.clone(), debt_amount)], &Some(me.clone()));
-        let s = swap_with_fee(&e, &aggregator, &debt.asset, debt_amount, &collateral.asset, min_out, &routes, cfg.fee_bps, &cfg.fee_to)
+        let s = swap_with_fee(&e, &aggregator, &debt.asset, debt_amount, &collateral.asset, min_out, &routes, fee_bps, &cfg.fee_to)
             .unwrap_or_else(|| panic_with_error!(&e, StrategyError::BadPath));
         if s.net < min_out {
             panic_with_error!(&e, StrategyError::InsufficientOutput);
@@ -918,10 +920,10 @@ impl SeidarStrategy {
             panic_with_error!(&e, StrategyError::BadArgs);
         }
         let cfg = config(&e);
-        let (id, _, controller) = arm_x(&e, &cfg.guard, &account, rule_id, cfg.fee_bps);
+        let (id, _, controller, fee_bps) = arm_x(&e, &cfg.guard, &account, rule_id, cfg.fee_bps);
         let ctl = XoxnoClient::new(&e, &controller);
         ctl.swap_collateral(&account, &id, &current, &amount, &new, &swap);
-        x_fee(&e, &cfg, &ctl, &account, id, &new, quoted_out);
+        x_fee(&e, &cfg, fee_bps, &ctl, &account, id, &new, quoted_out);
         let hf = settle_x(&e, &cfg.guard, &account);
         Executed { account, kind: Symbol::new(&e, "x_switch"), amount_in: amount, amount_out: quoted_out, health_after: hf }
             .publish(&e);
@@ -948,10 +950,10 @@ impl SeidarStrategy {
             panic_with_error!(&e, StrategyError::BadArgs);
         }
         let cfg = config(&e);
-        let (id, _, controller) = arm_x(&e, &cfg.guard, &account, rule_id, cfg.fee_bps);
+        let (id, _, controller, fee_bps) = arm_x(&e, &cfg.guard, &account, rule_id, cfg.fee_bps);
         let ctl = XoxnoClient::new(&e, &controller);
         ctl.swap_debt(&account, &id, &existing_debt, &amount, &new_debt, &swap);
-        if cfg.fee_bps > 0 && fee_amount > 0 {
+        if fee_bps > 0 && fee_amount > 0 {
             let fc = fee_collateral.unwrap_or_else(|| panic_with_error!(&e, StrategyError::BadArgs));
             let me = e.current_contract_address();
             ctl.withdraw(&account, &id, &vec![&e, (fc.clone(), fee_amount)], &Some(me.clone()));

@@ -21,7 +21,7 @@ use crate::common::*;
 use seidar_automation_iface::{
     xoxno::{HubAssetKey, XoxnoClient},
     FlashLoan, PhoenixAsset, PhoenixAutoUnstakeInfo, PhoenixPoolResponse, Request, SoroswapPairClient, LP_DEX_COMET,
-    LP_DEX_CURVE, LP_DEX_PHOENIX, LP_DEX_SOROSWAP, REQ_REPAY,
+    LP_DEX_CURVE, LP_DEX_PHOENIX, LP_DEX_SOROSWAP, REQ_REPAY, REQ_WITHDRAW_COLLATERAL,
 };
 use seidar_guard::{Action, GuardParams, SeidarGuardClient, Trigger, RATE_SCALE};
 use seidar_router::SeidarRouterClient;
@@ -81,7 +81,7 @@ fn try_install(s: &Setup, target: &Address, p: GuardParams) -> Result<u32, sorob
 // ============================================================================
 
 #[test]
-fn strategy_admin_can_lower_fees_for_existing_rules_and_raising_above_signed_cap_is_refused() {
+fn strategy_admin_fee_changes_lower_immediately_and_grandfather_existing_rules() {
     let s = setup_position(20_000_0000000, 0);
     let e = &s.f.e;
     e.mock_all_auths();
@@ -116,15 +116,18 @@ fn strategy_admin_can_lower_fees_for_existing_rules_and_raising_above_signed_cap
     assert_eq!(fee, (net + fee) * 10 / 10_000, "existing rule pays the lowered 10 bps fee");
 
     // Admin raises fee to 50 bps (> the rule's signed 30 bps cap):
-    // existing rule MUST be refused with GuardError::OverBudget (14)!
+    // existing rule STILL EXECUTES cleanly, grandfathered at its signed 30 bps!
     e.mock_all_auths();
     strat.set_fee(&50);
+    let (v_gf, a_gf) = (usdc.balance(&s.vault), usdc.balance(&s.account));
     e.set_auths(&keeper_auths(e, &s.account, &s.keeper, vec![e, rule], root));
-    let res = strat.try_swap(
+    let net_gf = strat.swap(
         &s.account, &rule, &s.f.xlm, &s.f.usdc, &amount,
         &route(&s.f, Via::SoroswapPair, &s.f.xlm, &s.f.usdc, amount), &deadline(&s),
     );
-    assert_eq!(res.err().and_then(|x| x.ok()), Some(err(14)), "raising fee above signed rule cap must fail with OverBudget");
+    let fee_gf = usdc.balance(&s.vault) - v_gf;
+    assert_eq!(usdc.balance(&s.account) - a_gf, net_gf);
+    assert_eq!(fee_gf, (net_gf + fee_gf) * 30 / 10_000, "existing rule is grandfathered at 30 bps, not 50 bps");
 
     // A NEW rule installed at 50 bps succeeds and pays 50 bps.
     let mut p50 = params(&s, Action::Swap, Trigger::Always);
@@ -145,7 +148,7 @@ fn strategy_admin_can_lower_fees_for_existing_rules_and_raising_above_signed_cap
 }
 
 #[test]
-fn dca_uses_separate_dca_fee_bps_and_respects_signed_cap() {
+fn dca_uses_separate_dca_fee_bps_and_grandfathers_existing_rules() {
     let s = setup_position(20_000_0000000, 0);
     let e = &s.f.e;
     e.mock_all_auths();
@@ -176,15 +179,52 @@ fn dca_uses_separate_dca_fee_bps_and_respects_signed_cap() {
     assert_eq!(usdc.balance(&s.account) - a0, net);
     assert_eq!(fee, (net + fee) * DCA_FEE_BPS as i128 / 10_000, "DCA rule charges dca_fee_bps (20), not fee_bps (30)");
 
-    // Raising dca_fee_bps above the DCA rule's signed 20 bps cap fails on-chain.
+    // Raising dca_fee_bps above the DCA rule's signed 20 bps cap grandfathers it at 20 bps!
     e.mock_all_auths();
-    strat.set_dca_fee(&25);
+    strat.set_dca_fee(&40);
+    let (v1, a1) = (usdc.balance(&s.vault), usdc.balance(&s.account));
     e.set_auths(&keeper_auths(e, &s.account, &s.keeper, vec![e, dca_rule], root));
-    let res = strat.try_swap(
+    let net2 = strat.swap(
         &s.account, &dca_rule, &s.f.xlm, &s.f.usdc, &slice,
         &route(&s.f, Via::SoroswapPair, &s.f.xlm, &s.f.usdc, slice), &deadline(&s),
     );
-    assert_eq!(res.err().and_then(|x| x.ok()), Some(err(14)));
+    let fee2 = usdc.balance(&s.vault) - v1;
+    assert_eq!(usdc.balance(&s.account) - a1, net2);
+    assert_eq!(fee2, (net2 + fee2) * DCA_FEE_BPS as i128 / 10_000, "existing DCA rule is grandfathered at 20 bps, not 40 bps");
+}
+
+#[test]
+fn blend_flash_repay_grandfathers_fee_when_strategy_raises_fee() {
+    let s = setup_position(20_000_0000000, 14_000_000);
+    let e = &s.f.e;
+    let p = params(&s, Action::Repay, Trigger::HealthBelow(15_000_000)); // fee_bps = 30
+    let pool_rule = install(&s, &s.f.pool.clone(), "keeper-repay-gf", p);
+    let usdc_rule = install_approve(&s, &s.f.usdc.clone());
+
+    // Admin raises strategy fee from 30 -> 80 bps after the user already installed protection!
+    e.mock_all_auths();
+    SeidarStrategyClient::new(e, &s.strategy).set_fee(&80);
+
+    let usdc = token::Client::new(e, &s.f.usdc);
+    let withdraw = collateral_of(&s, &s.f.xlm) / 10;
+    let quote = quote_out(&s, withdraw, &vec![e, s.f.xlm.clone(), s.f.usdc.clone()]);
+    let repay = quote * 985 / 1000;
+    let requests = vec![e,
+        Request { request_type: REQ_REPAY, address: s.f.usdc.clone(), amount: repay },
+        Request { request_type: REQ_WITHDRAW_COLLATERAL, address: s.f.xlm.clone(), amount: withdraw + dust(&s, &s.f.xlm) + 1 },
+        Request { request_type: REQ_REPAY, address: s.f.xlm.clone(), amount: withdraw + dust(&s, &s.f.xlm) },
+    ];
+    let flash = FlashLoan { contract: s.receiver.clone(), asset: s.f.xlm.clone(), amount: withdraw };
+    e.set_auths(&flash_auths(&s, flash, requests, &s.f.usdc, repay, (pool_rule, usdc_rule)));
+    let (v0, a0) = (usdc.balance(&s.vault), usdc.balance(&s.account));
+    let after = SeidarStrategyClient::new(e, &s.strategy).protect(
+        &s.account, &pool_rule, &s.f.xlm, &withdraw, &s.f.usdc, &repay,
+        &route(&s.f, Via::Aqua, &s.f.xlm, &s.f.usdc, withdraw), &(quote * 99 / 100), &deadline(&s), &expiry(&s),
+    );
+    assert!(after > s.hf, "grandfathered liquidation protection must still execute");
+    let fee = usdc.balance(&s.vault) - v0;
+    let net = repay + usdc.balance(&s.account) - a0;
+    assert_eq!(fee, (net + fee) * AUTOMATION_FEE_BPS as i128 / 10_000, "grandfathered repay pays 30 bps, not 80 bps");
 }
 
 #[test]

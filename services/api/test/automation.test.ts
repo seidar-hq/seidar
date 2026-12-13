@@ -32,7 +32,8 @@ delete process.env.DATABASE_URL;
 const rules = await import("../src/automation-rules.js");
 const auto = await import("../src/automation.js");
 const { foreignAuth } = await import("../src/smart-account-tx.js");
-const { ruleIdsFor, priceTriggered, decide, sizeSwitch, sizeXSwitch, sizeLimitOco, sizeLimitBuyOco, sizeTrailingStop, effectiveSwitchAmount, xSwitchQuotedOut } = await import("../src/keeper.js");
+const { ruleIdsFor, priceTriggered, decide, sizeSwitch, sizeDebtSwitch, sizeXSwitch, sizeXDebtSwitch, sizeLimitOco, sizeLimitBuyOco, sizeTrailingStop, effectiveSwitchAmount, xSwitchQuotedOut } = await import("../src/keeper.js");
+const { sizeLpExit, resolveLpDex } = await import("../src/keeper-lp.js");
 const { keeperSecret } = await import("../src/keeper-main.js");
 const { useD1, ensureSchema, getPool } = await import("../src/db.js");
 const { withNetwork } = await import("../src/net.js");
@@ -1236,5 +1237,208 @@ describe("Trailing Stop Loss (limit_trailing_sl)", () => {
     assert.ok(built);
     assert.equal(built.ruleIds(0, 1, XLM), 302);
     assert.equal(built.withdrawn, 1_000_000_000n);
+  });
+});
+
+describe("keeper debt_switch and 5-DEX lp_exit", () => {
+  type Automation = import("../src/keeper.js").Automation;
+  type Position = import("../src/blend-position.js").Position;
+  type XoxnoPosition = import("../src/xoxno-position.js").XoxnoPosition;
+
+  const invokeFn = (op: unknown) => (op as sdk.xdr.Operation).body().invokeHostFunctionOp().hostFunction().invokeContract();
+
+  it("validates DebtSwitch and multi-DEX lpDex in automation-rules", () => {
+    const baseDs: RuleSpec = {
+      role: "debt_switch",
+      target: POOL,
+      action: "DebtSwitch",
+      trigger: { kind: "price_below", base: XLM, quote: USDC, value: 0.2 },
+      pool: POOL,
+      asset: XLM,
+      sell: USDC,
+      maxAmount: "1000000000",
+      minHf: 1.1,
+      oneShot: true,
+    };
+    assert.equal(rules.ruleProblem(baseDs), null);
+    assert.ok(rules.ruleProblem({ ...baseDs, sell: undefined }));
+    assert.ok(rules.ruleProblem({ ...baseDs, sell: XLM }));
+    assert.ok(rules.ruleProblem({ ...baseDs, oneShot: false }));
+    assert.ok(rules.ruleProblem({ ...baseDs, minHf: 1.0 }));
+
+    const baseLp: RuleSpec = {
+      role: "pool",
+      target: POOL,
+      action: "LpExit",
+      trigger: { kind: "price_above", base: XLM, quote: USDC, value: 0.25 },
+      pool: POOL,
+      asset: C(30),
+      oneShot: true,
+    };
+    for (const lpDex of [0, 1, 2, 3, 4]) {
+      assert.equal(rules.ruleProblem({ ...baseLp, lpDex }), null, `lpDex=${lpDex} should be valid`);
+      const map = rules.guardParams(sdk, { ...baseLp, lpDex }).map()!;
+      const entry = map.find((e) => e.key().sym().toString() === "lp_dex");
+      assert.equal(entry?.val().u32(), lpDex);
+    }
+    assert.ok(rules.ruleProblem({ ...baseLp, lpDex: 5 }), "lpDex=5 must be refused");
+    assert.ok(rules.ruleProblem({ ...baseDs, lpDex: 1 }), "non-LP action with lpDex != 0 must be refused");
+  });
+
+  it("sizes Blend debt_switch cleanly via decide() and builds strategy.debt_switch", async () => {
+    const pos: Position = {
+      pool: POOL,
+      account: ACCOUNT,
+      oracle: C(30),
+      oracleDecimals: 7,
+      legs: [
+        { asset: XLM, index: 0, decimals: 7, scalar: 10_000_000n, price: 2_500_000n, cf: 0.75, lf: 1, dRate: 1_000_000_000_000n, collateral: 20_000_000_000n, debt: 0n },
+        { asset: USDC, index: 1, decimals: 7, scalar: 10_000_000n, price: 10_000_000n, cf: 0.85, lf: 1, dRate: 1_000_000_000_000n, collateral: 0n, debt: 200_000_000n },
+      ],
+      collEff: 3_750_000_000n,
+      debtEff: 200_000_000n,
+      collRaw: 5_000_000_000n,
+      debtRaw: 200_000_000n,
+      health: 18.75,
+    };
+    const a: Automation = {
+      id: 401,
+      account: ACCOUNT,
+      kind: "debt_switch",
+      pool: POOL,
+      collateral: XLM,
+      debt: USDC,
+      config: { from: USDC, to: XLM, amount: "100000000", direction: "under", price: 0.3, maxSlippageBps: 200 },
+      rules: [
+        { id: 41, role: "debt_switch", target: POOL },
+        { id: 42, role: "debt_approve", target: USDC },
+      ],
+    };
+    const built = await decide(a, pos, {
+      priceHit: async () => ({ hit: true, price: 0.25 }),
+      quoteIn: async (outAmt) => outAmt * 4n,
+      quote: async (inAmt) => ({ out: inAmt / 4n, routes: sdk.xdr.ScVal.scvVoid(), via: "soroswap" }),
+      oraclePrice: async () => 2_500_000n,
+      reserveFactors: async () => ({ cf: 0.75, lf: 1, decimals: 7 }),
+      latestLedger: async () => 1000,
+    });
+    assert.ok(built);
+    const fn = invokeFn(built.op);
+    assert.equal(fn.functionName().toString(), "debt_switch");
+    assert.equal(sdk.scValToNative(fn.args()[1]), 41); // rule_id
+    assert.equal(sdk.Address.fromScVal(fn.args()[2]).toString(), XLM); // new_debt
+    assert.equal(sdk.Address.fromScVal(fn.args()[4]).toString(), USDC); // old_debt
+    assert.equal(sdk.scValToNative(fn.args()[5]), 100_000_000n); // repay
+    assert.equal(built.ruleIds(0, 2, POOL), 41);
+    assert.equal(built.ruleIds(1, 2, USDC), 42);
+  });
+
+  it("sizes XOXNO x_debt_switch with grandfathered fee cap min(strategyFee, ruleCap)", async () => {
+    const xPos: XoxnoPosition = {
+      pool: rules.XOXNO_CONTROLLER,
+      account: ACCOUNT,
+      oracle: C(31),
+      oracleDecimals: 18,
+      accountId: 9,
+      spokeId: 1,
+      legs: [
+        { asset: XLM, hubId: 1, index: 0, decimals: 7, scalar: 10_000_000n, price: 250_000_000_000_000_000n, cf: 0.75, lf: 1, dRate: 0n, collateral: 20_000_000_000n, debt: 0n },
+        { asset: USDC, hubId: 1, index: 1, decimals: 7, scalar: 10_000_000n, price: 1_000_000_000_000_000_000n, cf: 0.85, lf: 1, dRate: 0n, collateral: 0n, debt: 500_000_000n },
+      ],
+      collEff: 3_750n * 10n ** 18n,
+      debtEff: 50n * 10n ** 18n,
+      collRaw: 5_000n * 10n ** 18n,
+      debtRaw: 50n * 10n ** 18n,
+      health: 75,
+    };
+    const a: Automation = {
+      id: 402,
+      account: ACCOUNT,
+      kind: "debt_switch",
+      pool: rules.XOXNO_CONTROLLER,
+      collateral: XLM,
+      debt: USDC,
+      config: { protocol: "xoxno", from: USDC, to: XLM, amount: "200000000", direction: "under", price: 0.3, maxSlippageBps: 200 },
+      rules: [{ id: 51, role: "debt_switch", target: rules.XOXNO_CONTROLLER }],
+    };
+    // Strategy raised fee to 80 bps, but user signed rule cap 30 bps -> keeper must size fee using grandfathered 30 bps!
+    const built = await sizeXDebtSwitch(a, xPos, {
+      xoxnoQuote: async () => ({ routeXdr: Buffer.from([1, 2, 3]).toString("base64"), amountIn: 800_000_000n, amountOut: 200_000_000n, amountOutMin: 198_000_000n }),
+      xoxnoPriceDecimals: async () => ({ price: 250_000_000_000_000_000n, decimals: 7 }),
+      strategyFeeBps: async () => 80,
+      ruleFeeBps: async () => 30,
+    });
+    const fn = invokeFn(built.op);
+    assert.equal(fn.functionName().toString(), "x_debt_switch");
+    assert.equal(sdk.scValToNative(fn.args()[1]), 51);
+    assert.equal(sdk.scValToNative(fn.args()[3]), 800_000_000n); // amount in new_debt (XLM) units
+    const feeAmt = sdk.scValToNative(fn.args()[7]) as bigint;
+    // 30 bps of 800_000_000 XLM = 2_400_000, with 95% headroom = 2_280_000 (far below 80 bps = 6_400_000!)
+    assert.equal(feeAmt, 2_280_000n);
+  });
+
+  it("sizes lp_exit across all 5 fungible DEXes (Aqua, Soroswap, Phoenix, Comet, Curve) for SL and TP", async () => {
+    const shareTok = C(60);
+    const cases: { proto: string; dex: number; direction: "under" | "over"; px: number; view: (c: string, m: string) => Promise<unknown> }[] = [
+      {
+        proto: "aqua",
+        dex: 0,
+        direction: "under",
+        px: 0.15,
+        view: async (_c, m) => (m === "share_id" ? shareTok : m === "balance" ? 500n : m === "get_reserves" ? [10000n, 2000n] : 1000n),
+      },
+      {
+        proto: "soroswap",
+        dex: 1,
+        direction: "over",
+        px: 0.35,
+        view: async (_c, m) => (m === "balance" ? 500n : m === "get_reserves" ? [10000n, 2000n] : 1000n),
+      },
+      {
+        proto: "phoenix",
+        dex: 2,
+        direction: "over",
+        px: 0.35,
+        view: async (_c, m) =>
+          m === "query_pool_info"
+            ? { asset_a: { address: XLM, amount: 10000n }, asset_b: { address: USDC, amount: 2000n }, asset_lp_share: { address: shareTok, amount: 1000n } }
+            : 500n,
+      },
+      {
+        proto: "comet",
+        dex: 3,
+        direction: "under",
+        px: 0.15,
+        view: async (_c, m) => (m === "balance" ? 500n : m === "get_tokens" ? [XLM, USDC] : m === "get_balance" ? 10000n : 1000n),
+      },
+      {
+        proto: "curve",
+        dex: 4,
+        direction: "over",
+        px: 0.35,
+        view: async (_c, m) => (m === "balance" ? 500n : m === "get_balances" ? [10000n, 2000n] : 1000n),
+      },
+    ];
+    for (const tc of cases) {
+      assert.equal(resolveLpDex({ protocol: tc.proto }), tc.dex);
+      const built = await sizeLpExit(
+        {
+          id: 500 + tc.dex,
+          account: ACCOUNT,
+          pool: POOL,
+          config: { protocol: tc.proto, base: XLM, quote: USDC, direction: tc.direction, price: 0.25, maxSlippageBps: 200 },
+          rules: [{ id: 60 + tc.dex, role: "pool", target: POOL }],
+        },
+        async () => {},
+        { crossPrice: async () => tc.px, view: tc.view },
+      );
+      assert.ok(built, `${tc.proto} lp_exit should build`);
+      const fn = invokeFn(built.op);
+      assert.equal(fn.functionName().toString(), "lp_exit");
+      const mins = sdk.scValToNative(fn.args()[2]) as bigint[];
+      // pro-rata 500/1000 of 10000 = 5000, minus half of 200 bps (1%) = 4950
+      assert.equal(mins[0], 4950n, `${tc.proto} min0`);
+      assert.match(built.label, tc.direction === "over" ? /take profit/ : /stop loss/);
+    }
   });
 });

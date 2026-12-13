@@ -82,6 +82,7 @@ export const KINDS = [
   "stop_loss",
   "take_profit",
   "switch",
+  "debt_switch",
   "limit",
   "limit_oco",
   "limit_buy_oco",
@@ -163,6 +164,17 @@ export async function ruleMaxAmount(account: string, id: number, c: Chain = chai
   if (raw?.max_amount == null) return null;
   const max = BigInt(raw.max_amount as bigint | number | string);
   return max > 0n ? max : null;
+}
+
+/** Read one rule's on-chain GuardParams `fee_bps` ceiling (null if unavailable). */
+export async function ruleFeeBps(account: string, id: number, c: Chain = chain): Promise<number | null> {
+  const xdr = await c.params(account, id);
+  if (!xdr) return null;
+  const sdk = await import("@stellar/stellar-sdk");
+  const raw = sdk.scValToNative(sdk.xdr.ScVal.fromXDR(xdr, "base64")) as { fee_bps?: unknown } | null;
+  if (raw?.fee_bps == null) return null;
+  const bps = Number(raw.fee_bps);
+  return Number.isInteger(bps) && bps >= 0 ? bps : null;
 }
 
 /**
