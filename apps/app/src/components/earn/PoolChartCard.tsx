@@ -854,7 +854,7 @@ export default function PoolChartCard({
                 minWidth: 0,
               }}
             >
-              {/* 1. Pooled Tokens — per-token live amounts with logos */}
+              {/* 1. Per-token live amounts with logos */}
               <Box
                 sx={{
                   display: "flex",
@@ -864,9 +864,6 @@ export default function PoolChartCard({
                   borderBottom: { md: "1px solid rgba(255, 255, 255, 0.06)" },
                 }}
               >
-                <Typography noWrap sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.48)", lineHeight: "16px" }}>
-                  Pooled Tokens
-                </Typography>
                 <Box
                   sx={{
                     display: "grid",
