@@ -21,14 +21,12 @@ import TokenLogo from "@/components/common/TokenLogo";
 import { EarnDetailPageSkeleton } from "@/components/layout/PageSkeletons";
 import { assetHref, useMarketAssets } from "@/components/market/marketData";
 import { apiJson } from "@/lib/api";
-import { formatAmount, formatUsd } from "@/lib/format";
 import { useShared } from "@/lib/useShared";
 import { usePortfolio, useTokenCatalogue } from "@/portfolio/usePortfolio";
 import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
 import EarnActivityTable, { type EarnActivityRow } from "./EarnActivityTable";
 import { Breadcrumbs } from "./EarnUI";
-import { pct } from "./lendData";
 import { useVaultList, vaultProtocol, type VaultDetailInfo } from "./vaultData";
 import VaultActionPanel, { type VaultActionMode } from "./VaultActionPanel";
 import {
@@ -798,55 +796,33 @@ export default function VaultDetail() {
               )}
             </Box>
 
-            {/* SECTION: POSITION & PROJECTION */}
+            {/* SECTION: SHARE PRICE */}
             <Box sx={{ display: "flex", flexDirection: "column", gap: "10px", pt: "4px" }}>
               <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "#FFFFFF" }}>
                 <AccountBalanceWalletOutlinedIcon sx={{ fontSize: "16px", color: "rgba(255,255,255,0.6)" }} />
                 <Typography sx={SECTION_HEADING_SX}>Your Position</Typography>
               </Box>
-              <Box
+              <BentoTile
                 sx={{
-                  display: "grid",
-                  gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", md: "repeat(4, minmax(0, 1fr))" },
-                  gap: "8px",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                  py: "12px",
                 }}
               >
-                <BentoTile sx={{ gap: "6px" }}>
-                  <Typography sx={BENTO_LABEL_SX}>Deposited</Typography>
-                  <Typography sx={BENTO_VALUE_SX} noWrap>
-                    <Shimmer on={posLoading} width="6rem" height="1.4rem">{`${formatAmount(deposited, 4)} ${vault.assetCode}`}</Shimmer>
-                  </Typography>
-                  <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.44)", fontVariantNumeric: "tabular-nums" }}>
-                    <Shimmer on={posLoading} width="4rem" height="0.9rem">{formatUsd(mine?.usd ?? 0)}</Shimmer>
-                  </Typography>
-                </BentoTile>
-
-                <BentoTile sx={{ gap: "6px" }}>
-                  <Typography sx={BENTO_LABEL_SX}>Est. Yearly</Typography>
-                  <Typography sx={{ ...BENTO_VALUE_SX, color: yearly && !posLoading ? GREEN : "#FFFFFF" }} noWrap>
-                    <Shimmer on={posLoading} width="4.5rem" height="1.4rem">{yearly != null ? formatUsd(yearly) : "—"}</Shimmer>
-                  </Typography>
-                  <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.44)" }}>at current APY</Typography>
-                </BentoTile>
-
-                <BentoTile sx={{ gap: "6px" }}>
-                  <Typography sx={BENTO_LABEL_SX}>Share of Vault</Typography>
-                  <Typography sx={BENTO_VALUE_SX} noWrap>
-                    <Shimmer on={posLoading} width="3.5rem" height="1.4rem">{pct(sharePct, sharePct > 0 && sharePct < 0.01 ? 4 : 2)}</Shimmer>
-                  </Typography>
-                  <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.44)" }}>of total TVL</Typography>
-                </BentoTile>
-
-                <BentoTile sx={{ gap: "6px" }}>
-                  <Typography sx={BENTO_LABEL_SX}>Share Price</Typography>
+                <Typography sx={BENTO_LABEL_SX}>Share Price</Typography>
+                <Box sx={{ display: "inline-flex", alignItems: "baseline", gap: "6px" }}>
                   <Typography sx={BENTO_VALUE_SX} noWrap>
                     <Shimmer on={detailLoading && vault.sharePrice == null} width="5rem" height="1.4rem">
                       {detail?.sharePrice != null ? detail.sharePrice.toFixed(6) : vault.sharePrice != null ? vault.sharePrice.toFixed(6) : "—"}
                     </Shimmer>
                   </Typography>
-                  <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.44)" }}>in {vault.assetCode}</Typography>
-                </BentoTile>
-              </Box>
+                  <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.44)" }}>
+                    in {vault.assetCode}
+                  </Typography>
+                </Box>
+              </BentoTile>
             </Box>
           </PortalsCard>
         </Box>
