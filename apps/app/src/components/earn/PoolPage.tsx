@@ -343,7 +343,6 @@ export default function PoolPage() {
 
   const vol24 = pool.volume24hUsd ?? (pool.volume7dUsd != null ? pool.volume7dUsd / 7 : null);
   const fees24 = vol24 != null && pool.feeBps != null ? (vol24 * pool.feeBps) / 10_000 : null;
-  const sharePct = pool.tvlUsd && pool.tvlUsd > 0 && myLp?.usd ? (myLp.usd / pool.tvlUsd) * 100 : 0;
 
   const STABLE_SET = new Set(["USDC", "USDT", "USDT0", "PYUSD", "YUSDC", "USDY", "USDE", "SUSDE", "USDS", "XUSD", "SUSD", "USDG"]);
   const baseUsdDirect = usd(0) ?? (legs[0] ? marketForLeg(legs[0])?.price : null) ?? (legs[0] && STABLE_SET.has(legs[0].code.toUpperCase()) ? 1 : null);
@@ -353,6 +352,60 @@ export default function PoolPage() {
     if (idx === 1) return quoteUsdDirect ?? (baseUsdDirect != null && spot != null && spot > 0 ? baseUsdDirect / spot : null);
     return priceResp.value?.prices?.[code.toUpperCase()] ?? (STABLE_SET.has(code.toUpperCase()) ? 1 : null);
   };
+
+  // Live per-token deposited amounts (CLMM ranges summed or standard AMM LP legs)
+  const depositLegs = legs.map((leg, k) => {
+    let amount = 0;
+    if (cl) {
+      for (const p of clPositions) {
+        amount += Number(p.amounts[k] ?? 0) / 10 ** (leg.decimals ?? 7);
+      }
+    } else if (myLp?.legs?.length) {
+      const hit = myLp.legs.find(
+        (l) =>
+          (leg.issuer && l.issuer === leg.issuer && l.code.toUpperCase() === leg.code.toUpperCase()) ||
+          l.code.toUpperCase() === leg.code.toUpperCase(),
+      );
+      amount = hit?.amount ?? 0;
+    }
+    const px = legPriceFallback(k, leg.code);
+    return {
+      code: leg.code,
+      contract: leg.contract,
+      issuer: leg.issuer ?? null,
+      amount: Number.isFinite(amount) && amount > 0 ? amount : 0,
+      usd: px != null && amount > 0 ? amount * px : 0,
+    };
+  });
+
+  const uncollectedFeesUsd = cl
+    ? clPositions.reduce((sum, p) => {
+        let posSum = 0;
+        for (let k = 0; k < legs.length; k++) {
+          const feeAmt = Number(p.fees[k] ?? 0) / 10 ** (legs[k]?.decimals ?? 7);
+          const px = legPriceFallback(k, legs[k]?.code ?? "");
+          if (feeAmt > 0 && px != null) posSum += feeAmt * px;
+        }
+        return sum + posSum;
+      }, 0)
+    : 0;
+
+  const effectiveDepositedUsd =
+    myLp?.usd && myLp.usd > 0
+      ? myLp.usd
+      : depositLegs.reduce((sum, l) => sum + (l.usd ?? 0), 0);
+  const sharePct =
+    pool.tvlUsd && pool.tvlUsd > 0 && effectiveDepositedUsd > 0
+      ? (effectiveDepositedUsd / pool.tvlUsd) * 100
+      : 0;
+  const yearlyUsd =
+    pool.apyPct != null && Number.isFinite(pool.apyPct)
+      ? (effectiveDepositedUsd * pool.apyPct) / 100
+      : null;
+  const rangeSummary =
+    cl && clPositions.length > 0
+      ? { inRange: clPositions.filter((p) => p.inRange).length, total: clPositions.length }
+      : null;
 
   const activityRows: EarnActivityRow[] = (trades.value?.trades ?? []).map((t, i) => ({
     id: `${t.tx ?? "ev"}:${t.time ?? 0}:${i}`,
@@ -602,8 +655,12 @@ export default function PoolPage() {
               prices={effectivePrices}
               spot={spot}
               isConnected={isConnected}
-              depositedUsd={myLp?.usd ?? 0}
+              depositedUsd={effectiveDepositedUsd}
+              depositLegs={depositLegs}
+              yearly={yearlyUsd}
               sharePct={sharePct}
+              uncollectedFeesUsd={uncollectedFeesUsd}
+              rangeSummary={rangeSummary}
               posLoading={portfolio.lpLoading || lpBusy}
               historyLoading={historyLoading}
               priceLoading={priceLoading}

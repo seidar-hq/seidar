@@ -8,6 +8,8 @@ import Typography from "@mui/material/Typography";
 import NorthEastRoundedIcon from "@mui/icons-material/NorthEastRounded";
 import SouthEastRoundedIcon from "@mui/icons-material/SouthEastRounded";
 import Shimmer from "@/components/common/Shimmer";
+import TokenLogo from "@/components/common/TokenLogo";
+import TokenName from "@/components/common/TokenName";
 import { formatAmount, formatUsd } from "@/lib/format";
 import ChartLoadingWave from "./ChartLoadingWave";
 import { compactUsd, pct } from "./lendData";
@@ -15,6 +17,13 @@ import { splitBaselineSegments } from "./chartSegments";
 import { feeText, type Pool } from "./poolData";
 
 export type PoolChartMetric = "deposited" | "price" | "apy" | "tvl" | "volume";
+export type PoolDepositLeg = {
+  code: string;
+  contract?: string | null;
+  issuer?: string | null;
+  amount: number;
+  usd?: number | null;
+};
 type Timeframe = "1D" | "7D" | "1M" | "3M" | "ALL";
 
 export type ChartPoint = { t: number; v: number };
@@ -53,9 +62,18 @@ function fmtPx(v: number): string {
   return v.toPrecision(4);
 }
 
+function fmtSignedUsd(v: number): string {
+  if (!Number.isFinite(v)) return "—";
+  if (Math.abs(v) < 0.005) return "$0.00";
+  const sign = v > 0 ? "+" : "-";
+  const abs = Math.abs(v);
+  if (abs >= 100_000) return `${sign}${compactUsd(abs)}`;
+  return `${sign}${formatUsd(abs)}`;
+}
+
 function fmtMetricVal(metric: PoolChartMetric, v: number, quoteCode?: string): string {
   if (!Number.isFinite(v)) return "—";
-  if (metric === "deposited") return formatUsd(v);
+  if (metric === "deposited") return fmtSignedUsd(v);
   if (metric === "price") return quoteCode ? `${fmtPx(v)} ${quoteCode}` : fmtPx(v);
   if (metric === "apy") return v > 0 && v < 0.1 ? `${v.toFixed(3)}%` : `${v.toFixed(2)}%`;
   return compactUsd(v);
@@ -63,7 +81,13 @@ function fmtMetricVal(metric: PoolChartMetric, v: number, quoteCode?: string): s
 
 function fmtAxisTick(metric: PoolChartMetric, v: number): string {
   if (!Number.isFinite(v)) return "";
-  if (metric === "deposited" || metric === "tvl" || metric === "volume") return compactUsd(v);
+  if (metric === "deposited") {
+    if (Math.abs(v) < 0.005) return "$0";
+    const sign = v > 0 ? "+" : "-";
+    const abs = Math.abs(v);
+    return abs >= 100 ? `${sign}${compactUsd(abs)}` : `${sign}$${abs.toFixed(abs >= 1 ? 2 : 3)}`;
+  }
+  if (metric === "tvl" || metric === "volume") return compactUsd(v);
   if (metric === "apy") return v > 0 && v < 0.5 ? `${v.toFixed(3)}%` : `${v.toFixed(1)}%`;
   if (v >= 100) return v.toFixed(1);
   if (v >= 1) return v.toFixed(3);
@@ -72,8 +96,43 @@ function fmtAxisTick(metric: PoolChartMetric, v: number): string {
 
 function fmtPctMove(p: number): string {
   if (!Number.isFinite(p)) return "";
-  const sign = p > 0 ? "+" : p < 0 ? "-" : "";
-  return `${sign}${p.toFixed(2)}%`;
+  if (Math.abs(p) < 0.005) return "0.00%";
+  const sign = p > 0 ? "+" : "-";
+  return `${sign}${Math.abs(p).toFixed(2)}%`;
+}
+
+function SharePieMini({ pctVal }: { pctVal: number }) {
+  const circ = 2 * Math.PI * 4;
+  const clamped = Number.isFinite(pctVal) && pctVal > 0 ? Math.min(100, Math.max(3, pctVal)) : 0;
+  const dash = (clamped / 100) * circ;
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 16 16"
+      width="14"
+      height="14"
+      style={{
+        display: "block",
+        flexShrink: 0,
+        borderRadius: "9999px",
+        backgroundColor: "rgba(255,255,255,0.12)",
+        color: clamped > 0 ? GREEN : "#FFFFFF",
+        transform: "rotate(-90deg)",
+      }}
+    >
+      {clamped > 0 && (
+        <circle
+          cx="8"
+          cy="8"
+          r="4"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="8"
+          strokeDasharray={`${dash.toFixed(4)} ${circ.toFixed(4)}`}
+        />
+      )}
+    </svg>
+  );
 }
 
 function PinIcon({ filled }: { filled: boolean }) {
@@ -193,7 +252,11 @@ export default function PoolChartCard({
   spot,
   isConnected,
   depositedUsd,
+  depositLegs = [],
+  yearly = null,
   sharePct,
+  uncollectedFeesUsd = 0,
+  rangeSummary = null,
   posLoading,
   historyLoading = false,
   priceLoading = false,
@@ -204,7 +267,11 @@ export default function PoolChartCard({
   spot: number | null;
   isConnected: boolean;
   depositedUsd: number;
+  depositLegs?: PoolDepositLeg[];
+  yearly?: number | null;
   sharePct: number;
+  uncollectedFeesUsd?: number;
+  rangeSummary?: { inRange: number; total: number } | null;
   posLoading: boolean;
   historyLoading?: boolean;
   priceLoading?: boolean;
@@ -330,27 +397,61 @@ export default function PoolChartCard({
           ? historyLoading || (history.length < 2 && priceLoading)
           : posLoading || (depositedUsd > 0 && (historyLoading || (history.length < 2 && priceLoading)));
 
+  // Profit & Loss series for the "Deposited" tab (USD P&L vs start of timeframe; flat $0.00 line when no deposit).
+  const pnlSeries = useMemo(() => {
+    const rawPos = seriesByMetric.deposited ?? [];
+    const filtered = filterByTimeframe(rawPos, timeframe);
+    if (depositedUsd > 0 && filtered.length >= 2) {
+      const base = filtered[0].v;
+      return {
+        points: sampleSeries(
+          filtered.map((p) => ({ t: p.t, v: p.v - base })),
+          96,
+        ),
+        baseUsd: base,
+        hasPositionData: true,
+      };
+    }
+    const days = TF_DAYS[timeframe] ?? 90;
+    const now = Date.now();
+    const start = now - days * 86_400_000;
+    const count = 32;
+    const flat: ChartPoint[] = Array.from({ length: count }, (_, i) => ({
+      t: start + Math.round((i / (count - 1)) * (now - start)),
+      v: 0,
+    }));
+    return {
+      points: flat,
+      baseUsd: depositedUsd > 0 ? depositedUsd : 0,
+      hasPositionData: false,
+    };
+  }, [seriesByMetric.deposited, timeframe, depositedUsd]);
+
   const primaryPts = useMemo(() => {
+    if (active === "deposited") return pnlSeries.points;
     const raw = seriesByMetric[active] ?? [];
     return sampleSeries(filterByTimeframe(raw, timeframe), 96);
-  }, [seriesByMetric, active, timeframe]);
+  }, [seriesByMetric, active, timeframe, pnlSeries.points]);
 
   const pinnedPts = useMemo(() => {
     const raw = pinned ? (seriesByMetric[pinned] ?? []) : [];
     if (!pinned || raw.length < 2) return [];
     const filtered = filterByTimeframe(raw, timeframe);
-    if (primaryPts.length < 2) return sampleSeries(filtered, 96);
+    const base = pinned === "deposited" && filtered.length ? filtered[0].v : 0;
+    const normalized = pinned === "deposited" ? filtered.map((p) => ({ t: p.t, v: p.v - base })) : filtered;
+    if (primaryPts.length < 2) return sampleSeries(normalized, 96);
     return primaryPts
       .map((p) => {
-        const v = valueAtTime(filtered, p.t);
+        const v = valueAtTime(normalized, p.t);
         return v == null ? null : { t: p.t, v };
       })
       .filter((x): x is ChartPoint => x != null);
   }, [pinned, seriesByMetric, timeframe, primaryPts]);
 
   // SVG coordinate system — matches VaultChartCard (flush left, tight right, bottom hover tick ruler)
-  const W = 820;
-  const H = 316;
+  const isDepositTab = active === "deposited";
+  const W = isDepositTab ? 660 : 820;
+  const H = isDepositTab ? 284 : 316;
   const hasPinnedAxis = pinned != null && pinnedPts.length >= 2;
   const padLeft = 0;
   const padRight = hasPinnedAxis ? 116 : 58;
@@ -364,28 +465,45 @@ export default function PoolChartCard({
     const vals = primaryPts.map((p) => p.v);
     let lo = Math.min(...vals);
     let hi = Math.max(...vals);
+    if (active === "deposited") {
+      lo = Math.min(lo, 0);
+      hi = Math.max(hi, 0);
+    }
     const span = hi - lo;
     const flatEps = Math.max(Math.abs(hi) * 1e-6, 1e-6);
+    if (active === "deposited" && span <= flatEps && Math.abs(hi) <= flatEps) {
+      return { lo: -1, hi: 1, ticks: [1, 0.5, 0, -0.5, -1] };
+    }
     const pad = span > flatEps ? span * 0.14 : Math.max(Math.abs(hi) * 0.05, 0.01);
-    lo = Math.max(0, lo - pad);
+    lo -= pad;
     hi += pad;
+    if (active !== "deposited") {
+      lo = Math.max(0, lo);
+    }
     const ticks = Array.from({ length: 5 }, (_, i) => hi - (i / 4) * (hi - lo));
     return { lo, hi, ticks };
-  }, [primaryPts]);
+  }, [primaryPts, active]);
 
   const pinnedScale = useMemo(() => {
     if (!pinnedPts.length) return { lo: 0, hi: 1, ticks: [] as number[] };
     const vals = pinnedPts.map((p) => p.v);
     let lo = Math.min(...vals);
     let hi = Math.max(...vals);
+    if (pinned === "deposited") {
+      lo = Math.min(lo, 0);
+      hi = Math.max(hi, 0);
+    }
     const span = hi - lo;
     const flatEps = Math.max(Math.abs(hi) * 1e-6, 1e-6);
     const pad = span > flatEps ? span * 0.14 : Math.max(Math.abs(hi) * 0.05, 0.01);
-    lo = Math.max(0, lo - pad);
+    lo -= pad;
     hi += pad;
+    if (pinned !== "deposited") {
+      lo = Math.max(0, lo);
+    }
     const ticks = Array.from({ length: 5 }, (_, i) => hi - (i / 4) * (hi - lo));
     return { lo, hi, ticks };
-  }, [pinnedPts]);
+  }, [pinnedPts, pinned]);
 
   const xOf = (i: number, len: number) => padLeft + (len <= 1 ? plotW : (i / (len - 1)) * plotW);
   const yOfPrimary = (v: number) => {
@@ -408,7 +526,7 @@ export default function PoolChartCard({
   }, [primaryPts]);
   const isFlatZero = isFlatSeries && Math.abs(primaryPts[0]?.v ?? 0) <= 1e-6;
 
-  const baselineVal = primaryPts.length ? primaryPts[0].v : 0;
+  const baselineVal = active === "deposited" ? 0 : primaryPts.length ? primaryPts[0].v : 0;
   const baselineY = yOfPrimary(baselineVal);
   const areaAnchorY = isFlatSeries ? padTop + plotH : baselineY;
   const primarySegments = useMemo(
@@ -417,7 +535,6 @@ export default function PoolChartCard({
   );
   const pinnedLine = pinnedCoords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
 
-  const firstVal = primaryPts[0]?.v ?? 0;
   const hoveredPrimary = hoverIdx != null && primaryCoords[hoverIdx] ? primaryCoords[hoverIdx] : null;
   const hoveredPinned = hoverIdx != null && pinnedCoords[hoverIdx] ? pinnedCoords[hoverIdx] : null;
   const lastPrimary = primaryCoords[primaryCoords.length - 1] ?? null;
@@ -466,11 +583,11 @@ export default function PoolChartCard({
       label: "Deposited",
       value:
         hoveredPrimary && active === "deposited"
-          ? fmtMetricVal("deposited", hoveredPrimary.v)
+          ? formatUsd(Math.max(0, pnlSeries.baseUsd + hoveredPrimary.v))
           : hoveredPinned && pinned === "deposited"
             ? fmtMetricVal("deposited", hoveredPinned.v)
             : !isConnected
-              ? "—"
+              ? "$0.00"
               : (
                 <Shimmer on={posLoading} width="4.5rem" height="1.35rem">
                   {depositedUsd > 0 ? formatUsd(depositedUsd) : "$0.00"}
@@ -695,23 +812,245 @@ export default function PoolChartCard({
         })}
       </Box>
 
-      {/* Contained responsive SVG chart — aligned to the 16px inset of the date-range pill & timeframe bar */}
+      {/* Chart canvas — on "Deposited", split side-by-side: pool position rail LEFT + P&L chart RIGHT */}
       <Box
         sx={{
-          position: "relative",
-          width: "100%",
-          maxWidth: "100%",
-          overflow: "hidden",
+          display: isDepositTab ? "grid" : "block",
+          gridTemplateColumns: isDepositTab ? { xs: "1fr", md: "max-content minmax(0, 1fr)" } : undefined,
+          alignItems: "stretch",
           px: "16px",
-          pt: "8px",
+          pt: isDepositTab ? "10px" : "8px",
           pb: "4px",
-          minHeight: "17.5rem",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
         }}
-        onMouseLeave={() => setHoverIdx(null)}
       >
+        {/* Left-hand vertical pool position rail for "Deposited" tab */}
+        {isDepositTab && (() => {
+          const liveYearly = yearly != null && Number.isFinite(yearly) && yearly > 0 ? yearly : 0;
+          const liveShare = Number.isFinite(sharePct) && sharePct > 0 ? sharePct : 0;
+          const legsToShow: PoolDepositLeg[] =
+            depositLegs.length > 0
+              ? depositLegs
+              : pool.legs.map((l) => ({
+                  code: l.code,
+                  contract: l.contract,
+                  issuer: l.issuer ?? null,
+                  amount: 0,
+                  usd: 0,
+                }));
+
+          return (
+            <Box
+              sx={{
+                display: "flex",
+                flexDirection: { xs: "row", md: "column" },
+                justifyContent: { xs: "flex-start", md: "center" },
+                flexWrap: { xs: "wrap", md: "nowrap" },
+                gap: { xs: "20px", md: "14px" },
+                pr: { md: "16px" },
+                pt: { xs: "2px", md: "4px" },
+                pb: { xs: "12px", md: "8px" },
+                mb: { xs: "10px", md: 0 },
+                borderBottom: { xs: "1px solid rgba(255, 255, 255, 0.07)", md: "none" },
+                minWidth: 0,
+              }}
+            >
+              {/* 1. Pooled Tokens — per-token live amounts with logos */}
+              <Box
+                sx={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "6px",
+                  pb: { md: "14px" },
+                  borderBottom: { md: "1px solid rgba(255, 255, 255, 0.06)" },
+                }}
+              >
+                <Typography noWrap sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.48)", lineHeight: "16px" }}>
+                  Pooled Tokens
+                </Typography>
+                <Box
+                  sx={{
+                    display: "grid",
+                    gridTemplateColumns: "18px auto auto",
+                    columnGap: "7px",
+                    rowGap: "5px",
+                    alignItems: "center",
+                    justifyContent: "start",
+                  }}
+                >
+                  {legsToShow.map((leg, idx) => (
+                    <Box key={`${leg.code}:${idx}`} sx={{ display: "contents" }}>
+                      <TokenLogo code={leg.code} issuer={leg.issuer} contract={leg.contract} size="18px" />
+                      <Typography
+                        noWrap
+                        sx={{
+                          fontSize: "16px",
+                          fontWeight: 600,
+                          lineHeight: "20px",
+                          letterSpacing: "-0.02em",
+                          fontVariantNumeric: "tabular-nums",
+                          color: leg.amount > 0 ? "#FFFFFF" : "rgba(255,255,255,0.78)",
+                        }}
+                      >
+                        <Shimmer on={posLoading} width="3rem" height="1.15rem">
+                          {leg.amount > 0
+                            ? formatAmount(leg.amount, leg.amount >= 100 ? 2 : leg.amount < 0.01 ? 4 : 3)
+                            : "0"}
+                        </Shimmer>
+                      </Typography>
+                      <Typography
+                        noWrap
+                        sx={{
+                          fontSize: "13px",
+                          fontWeight: 500,
+                          lineHeight: "18px",
+                          color: "rgba(255,255,255,0.52)",
+                        }}
+                      >
+                        <TokenName code={leg.code} />
+                      </Typography>
+                    </Box>
+                  ))}
+                </Box>
+
+                {uncollectedFeesUsd > 0.004 ? (
+                  <Box
+                    sx={{
+                      mt: "2px",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      width: "fit-content",
+                      px: "8px",
+                      py: "2px",
+                      borderRadius: "9999px",
+                      backgroundColor: "rgba(55, 174, 127, 0.12)",
+                      fontSize: "11.5px",
+                      fontWeight: 600,
+                      color: GREEN,
+                      fontVariantNumeric: "tabular-nums",
+                    }}
+                  >
+                    +{formatUsd(uncollectedFeesUsd)} fees
+                  </Box>
+                ) : rangeSummary ? (
+                  <Box
+                    sx={{
+                      mt: "2px",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      width: "fit-content",
+                      px: "8px",
+                      py: "2px",
+                      borderRadius: "9999px",
+                      backgroundColor:
+                        rangeSummary.inRange > 0 ? "rgba(55, 174, 127, 0.12)" : "rgba(212, 134, 85, 0.14)",
+                      fontSize: "11.5px",
+                      fontWeight: 600,
+                      color: rangeSummary.inRange > 0 ? GREEN : ORANGE,
+                    }}
+                  >
+                    <Box
+                      sx={{
+                        width: "6px",
+                        height: "6px",
+                        borderRadius: "50%",
+                        backgroundColor: rangeSummary.inRange > 0 ? GREEN : ORANGE,
+                      }}
+                    />
+                    {rangeSummary.inRange > 0
+                      ? rangeSummary.total > 1
+                        ? `${rangeSummary.inRange}/${rangeSummary.total} in range`
+                        : "In range"
+                      : "Out of range"}
+                  </Box>
+                ) : null}
+              </Box>
+
+              {/* 2. Est. Yearly Earnings */}
+              <Box
+                sx={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "4px",
+                  pb: { md: "14px" },
+                  borderBottom: { md: "1px solid rgba(255, 255, 255, 0.06)" },
+                }}
+              >
+                <Typography noWrap sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.48)", lineHeight: "16px" }}>
+                  Est. Yearly Earnings
+                </Typography>
+                <Box sx={{ display: "inline-flex", alignItems: "baseline", gap: "5px" }}>
+                  <Typography
+                    noWrap
+                    sx={{
+                      fontSize: "20px",
+                      fontWeight: 600,
+                      lineHeight: "24px",
+                      letterSpacing: "-0.02em",
+                      fontVariantNumeric: "tabular-nums",
+                      color: liveYearly > 0 ? GREEN : "#FFFFFF",
+                    }}
+                  >
+                    <Shimmer on={posLoading} width="4.5rem" height="1.35rem">
+                      {liveYearly > 0 ? `+${formatUsd(liveYearly)}` : "$0.00"}
+                    </Shimmer>
+                  </Typography>
+                  <Typography component="span" sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.42)", flexShrink: 0 }}>
+                    / yr
+                  </Typography>
+                </Box>
+              </Box>
+
+              {/* 3. Share of Pool */}
+              <Box
+                sx={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "4px",
+                }}
+              >
+                <Typography noWrap sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.48)", lineHeight: "16px" }}>
+                  Share of Pool
+                </Typography>
+                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                  <SharePieMini pctVal={liveShare} />
+                  <Typography
+                    noWrap
+                    sx={{
+                      fontSize: "20px",
+                      fontWeight: 600,
+                      lineHeight: "24px",
+                      letterSpacing: "-0.02em",
+                      fontVariantNumeric: "tabular-nums",
+                      color: "#FFFFFF",
+                    }}
+                  >
+                    <Shimmer on={posLoading} width="4rem" height="1.35rem">
+                      {pct(liveShare, liveShare > 0 && liveShare < 0.01 ? 4 : 2)}
+                    </Shimmer>
+                  </Typography>
+                </Box>
+              </Box>
+            </Box>
+          );
+        })()}
+
+        <Box
+          sx={{
+            position: "relative",
+            width: "100%",
+            minWidth: 0,
+            maxWidth: "100%",
+            overflow: "hidden",
+            pl: isDepositTab ? { md: "10px" } : 0,
+            minHeight: "17.5rem",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "center",
+          }}
+          onMouseLeave={() => setHoverIdx(null)}
+        >
         {isChartLoading ? (
           <ChartLoadingWave
             width={W}
@@ -962,22 +1301,43 @@ export default function PoolChartCard({
                   {fmtDateTime(hoveredPrimary.t)}
                 </Typography>
                 <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", whiteSpace: "nowrap" }}>
-                  <Typography component="span" sx={{ fontSize: "13px", fontWeight: 600, color: hoveredColor }}>
-                    {(tabs.find((x) => x.key === active)?.label ?? active).toUpperCase()}:{" "}
+                  <Typography
+                    component="span"
+                    sx={{
+                      fontSize: "13px",
+                      fontWeight: 600,
+                      color: active === "deposited" && Math.abs(hoveredPrimary.v) < 0.004 ? "#FFFFFF" : hoveredColor,
+                    }}
+                  >
+                    {active === "deposited" ? "P&L" : (tabs.find((x) => x.key === active)?.label ?? active).toUpperCase()}:{" "}
                     {fmtMetricVal(active, hoveredPrimary.v, quoteCode)}
                   </Typography>
-                  {active === "deposited" && firstVal > 0 && (
+                  {active === "deposited" && (
                     <Typography
                       component="span"
-                      sx={{ fontSize: "12px", fontWeight: 600, color: hoveredPrimary.v >= firstVal ? GREEN : RED }}
+                      sx={{
+                        fontSize: "12px",
+                        fontWeight: 600,
+                        color:
+                          hoveredPrimary.v > 0.004
+                            ? GREEN
+                            : hoveredPrimary.v < -0.004
+                              ? RED
+                              : "rgba(255,255,255,0.56)",
+                      }}
                     >
-                      ({fmtPctMove(((hoveredPrimary.v - firstVal) / firstVal) * 100)})
+                      ({fmtPctMove(pnlSeries.baseUsd > 0 ? (hoveredPrimary.v / pnlSeries.baseUsd) * 100 : 0)})
                     </Typography>
                   )}
                 </Box>
+                {active === "deposited" && depositedUsd > 0 && pnlSeries.baseUsd > 0 && (
+                  <Typography sx={{ fontSize: "12px", fontWeight: 500, color: "rgba(255,255,255,0.62)", lineHeight: 1.2, whiteSpace: "nowrap" }}>
+                    Value: {formatUsd(Math.max(0, pnlSeries.baseUsd + hoveredPrimary.v))}
+                  </Typography>
+                )}
                 {hoveredPinned && pinned && (
                   <Typography sx={{ fontSize: "12.5px", fontWeight: 600, color: PIN_BLUE, lineHeight: 1.2, whiteSpace: "nowrap" }}>
-                    {(tabs.find((x) => x.key === pinned)?.label ?? pinned).toUpperCase()}:{" "}
+                    {pinned === "deposited" ? "P&L" : (tabs.find((x) => x.key === pinned)?.label ?? pinned).toUpperCase()}:{" "}
                     {fmtMetricVal(pinned, hoveredPinned.v, quoteCode)}
                   </Typography>
                 )}
@@ -987,25 +1347,11 @@ export default function PoolChartCard({
         ) : (
           <Box sx={{ textAlign: "center", py: "3.5rem", px: "1.5rem", display: "flex", flexDirection: "column", alignItems: "center", gap: "6px" }}>
             <Typography sx={{ fontSize: "15px", fontWeight: 500, color: "rgba(255,255,255,0.78)" }}>
-              {active === "deposited"
-                ? !isConnected
-                  ? "Connect your wallet to track your deposit"
-                  : posLoading
-                    ? "Loading your liquidity position…"
-                    : depositedUsd <= 0
-                      ? `No active deposit in ${pool.pair} yet`
-                      : "Position history will appear as snapshots record"
-                : `Not enough historical ${active} data for this pool yet.`}
+              {`Not enough historical ${active} data for this pool yet.`}
             </Typography>
-            {active === "deposited" && depositedUsd <= 0 && (
-              <Typography sx={{ fontSize: "13px", color: "rgba(255,255,255,0.45)", maxWidth: "26rem" }}>
-                {!isConnected
-                  ? "Once connected, this chart tracks your liquidity position and fee accrual over time."
-                  : `Deposit liquidity on the right to start earning ${pct(pool.apyPct)} APY on ${pool.pair}.`}
-              </Typography>
-            )}
           </Box>
         )}
+        </Box>
       </Box>
 
       {/* Bottom Chart Controls Bar */}
