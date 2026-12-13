@@ -2,7 +2,7 @@
 
 extern crate std;
 
-use crate::{Pull, SeidarZap, SeidarZapClient, SwapCall, VaultKind, ZapError, ZenexExit, ZenexOpen};
+use crate::{PoolCall, PoolPull, Pull, SeidarZap, SeidarZapClient, SwapCall, VaultKind, ZapError, ZenexExit, ZenexOpen};
 use soroban_sdk::{
     contract, contractimpl, contracttype,
     testutils::{Address as _, Ledger, MockAuth, MockAuthInvoke},
@@ -1263,4 +1263,123 @@ fn real_auth_missing_user_signature_rejected() {
     SeidarZapClient::new(e, &f.zap)
         .mock_auths(&[])
         .zap_vault_deposit(&f.user, &vault, &VaultKind::Erc4626, &f.xlm, &5_000_000_000, &f.usdc, &swap, &1_000_000_000, &1_000_000_000, &true, &1_700_001_000);
+}
+
+// ---------------------------------------------------------------------------
+// Pool zaps (add-liquidity / withdraw with swap)
+// ---------------------------------------------------------------------------
+
+#[contract]
+pub struct MockPool;
+
+#[contractimpl]
+impl MockPool {
+    /// Add-liquidity shape: pulls `amounts[i]` of `tokens[i]` from `caller` into the pool.
+    pub fn deposit(e: Env, caller: Address, tokens: Vec<Address>, amounts: Vec<i128>) -> i128 {
+        let mut total: i128 = 0;
+        for i in 0..tokens.len() {
+            let t = tokens.get(i).unwrap();
+            let a = amounts.get(i).unwrap();
+            TokenClient::new(&e, &t).transfer(&caller, &e.current_contract_address(), &a);
+            total += a;
+        }
+        total
+    }
+
+    /// Withdraw shape: releases `amount` of `token` to `to`.
+    pub fn withdraw(e: Env, to: Address, token: Address, amount: i128) -> i128 {
+        TokenClient::new(&e, &token).transfer(&e.current_contract_address(), &to, &amount);
+        amount
+    }
+}
+
+#[test]
+fn pool_deposit_splits_swap_and_refunds_leftovers() {
+    let f = setup(true);
+    let e = &f.env;
+    let pool = e.register(MockPool, ());
+
+    // Swap 500 XLM -> 105 USDC; the DEX pulls only 495 XLM, so 5 XLM stays unspent.
+    let swap = make_swap(e, &f.dex, &f.zap, &f.xlm, &f.dex, 4_950_000_000, &f.usdc, 1_050_000_000, 4_950_000_000);
+    let call = PoolCall {
+        contract: pool.clone(),
+        function: Symbol::new(e, "deposit"),
+        args: (
+            f.zap.clone(),
+            vec![e, f.xlm.clone(), f.usdc.clone()],
+            vec![e, 30_000_000i128, 1_000_000_000i128],
+        )
+            .into_val(e),
+        pulls: vec![
+            e,
+            PoolPull { token: f.xlm.clone(), to: pool.clone(), amount: 30_000_000 },
+            PoolPull { token: f.usdc.clone(), to: pool.clone(), amount: 1_000_000_000 },
+        ],
+    };
+
+    let swept = SeidarZapClient::new(e, &f.zap).zap_pool_deposit(
+        &f.user, &f.xlm, &5_000_000_000, &f.usdc, &swap, &1_000_000_000, &call, &None, &0, &1_700_001_000,
+    );
+
+    assert_eq!(swept, 0);
+    assert_eq!(TokenClient::new(e, &f.xlm).balance(&pool), 30_000_000);
+    assert_eq!(TokenClient::new(e, &f.usdc).balance(&pool), 1_000_000_000);
+    // Refunds: 5 XLM unspent - 3 XLM pulled = 2 XLM back; 105 - 100 = 5 USDC back.
+    assert_eq!(TokenClient::new(e, &f.xlm).balance(&f.user), 10_000_000_000 - 5_000_000_000 + 20_000_000);
+    assert_eq!(TokenClient::new(e, &f.usdc).balance(&f.user), 50_000_000);
+    // Nothing left on the zap.
+    assert_eq!(TokenClient::new(e, &f.xlm).balance(&f.zap), 0);
+    assert_eq!(TokenClient::new(e, &f.usdc).balance(&f.zap), 0);
+}
+
+#[test]
+fn pool_deposit_refuses_pull_beyond_what_the_call_brought_in() {
+    let f = setup(true);
+    let e = &f.env;
+    let pool = e.register(MockPool, ());
+    let swap = make_swap(e, &f.dex, &f.zap, &f.xlm, &f.dex, 5_000_000_000, &f.usdc, 1_000_000_000, 5_000_000_000);
+    // The swap pays exactly 1 USDC, but the pool tries to pull one stroop more.
+    let call = PoolCall {
+        contract: pool.clone(),
+        function: Symbol::new(e, "deposit"),
+        args: (f.zap.clone(), vec![e, f.usdc.clone()], vec![e, 1_000_000_001i128]).into_val(e),
+        pulls: vec![e, PoolPull { token: f.usdc.clone(), to: pool.clone(), amount: 1_000_000_001 }],
+    };
+
+    assert_eq!(
+        SeidarZapClient::new(e, &f.zap)
+            .try_zap_pool_deposit(
+                &f.user, &f.xlm, &5_000_000_000, &f.usdc, &swap, &1_000_000_000, &call, &None, &0, &1_700_001_000,
+            )
+            .unwrap_err()
+            .unwrap(),
+        ZapError::BadArgs.into()
+    );
+}
+
+#[test]
+fn pool_withdraw_swaps_part_and_refunds_surplus() {
+    let f = setup(true);
+    let e = &f.env;
+    let pool = e.register(MockPool, ());
+    StellarAssetClient::new(e, &f.xlm).mint(&pool, &10_000_000_000);
+    StellarAssetClient::new(e, &f.usdc).mint(&f.dex, &10_000_000_000);
+
+    // The pool pays 10 XLM to the zap; only 8 XLM are swapped, 2 XLM go back to the user.
+    let call = PoolCall {
+        contract: pool.clone(),
+        function: Symbol::new(e, "withdraw"),
+        args: (f.zap.clone(), f.xlm.clone(), 10_000_000_000i128).into_val(e),
+        pulls: vec![e],
+    };
+    let swap = make_swap(e, &f.dex, &f.zap, &f.xlm, &f.dex, 8_000_000_000, &f.usdc, 2_000_000_000, 8_000_000_000);
+
+    let received = SeidarZapClient::new(e, &f.zap).zap_pool_withdraw(
+        &f.user, &call, &f.xlm, &8_000_000_000, &f.usdc, &swap, &2_000_000_000, &1_700_001_000,
+    );
+
+    assert_eq!(received, 2_000_000_000);
+    assert_eq!(TokenClient::new(e, &f.usdc).balance(&f.user), 2_000_000_000);
+    assert_eq!(TokenClient::new(e, &f.xlm).balance(&f.user), 10_000_000_000 + 2_000_000_000);
+    assert_eq!(TokenClient::new(e, &f.xlm).balance(&f.zap), 0);
 }

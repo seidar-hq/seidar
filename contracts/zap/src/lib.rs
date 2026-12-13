@@ -1,5 +1,5 @@
 #![no_std]
-//! Seidar Zap: atomic single-transaction swap + action for Stellar Vaults and Zenex Perps.
+//! Seidar Zap: atomic single-transaction swap + action for Stellar Vaults, Pools and Zenex Perps.
 //!
 //! Supported atomic flows (one wallet signature, revert-all on any failure):
 //!   1. `zap_vault_deposit`:
@@ -16,7 +16,16 @@
 //!      Withdraw from any supported vault (`Erc4626`, `Defindex`, `SentoraDeposit`) and swap
 //!      `swap_in` of `vault_asset` -> `token_out` (`>= min_out`), sending all `token_out` and any
 //!      leftover `vault_asset` to `user`.
-//!   3. `zap_zenex_open`:
+//!   3. `zap_pool_deposit`:
+//!      Swap `amount_in` of `token_in` -> `token_out` (via generic `SwapCall`), then call a pool's
+//!      add-liquidity entry point (`PoolCall` with pre-authorized `PoolPull` transfers bounded to
+//!      what this call brought in), optionally sweeping minted LP shares to `user`. Swap input
+//!      and swap output the pool did not pull are refunded to `user`.
+//!   4. `zap_pool_withdraw`:
+//!      Call a pool's withdraw entry point (`PoolCall`, paying out to the zap), swap `swap_in` of
+//!      `swap_token` -> `token_out` (`>= min_out`), sending all `token_out` and the leftover
+//!      `swap_token` to `user`.
+//!   5. `zap_zenex_open`:
 //!      Swap `amount_in` of `token_in` -> Zenex `collateral` (USDC, `>= min_out >= margin + exec_fee_total`),
 //!      deliver all received collateral to `user`, and immediately place the Zenex `create_order`
 //!      (Market / Limit / Stop) plus optional Take-Profit and Stop-Loss exit orders in the same tx.
@@ -53,6 +62,28 @@ pub struct SwapCall {
     pub function: Symbol,
     pub args: Vec<Val>,
     pub pulls: Vec<Pull>,
+}
+
+/// One transfer of `token` from the zap to `to`, pre-authorized for a downstream pool call.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct PoolPull {
+    pub token: Address,
+    pub to: Address,
+    pub amount: i128,
+}
+
+/// Generic downstream pool call executed by `SeidarZap`: `contract.function(args...)`.
+/// Safe because the zap pre-authorizes ONLY `pulls`, each token being the swap's input or
+/// output and the per-token total bounded to what this call brought in; the pool contract
+/// is distinct from the zap, the user, both tokens and the swap contract.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct PoolCall {
+    pub contract: Address,
+    pub function: Symbol,
+    pub args: Vec<Val>,
+    pub pulls: Vec<PoolPull>,
 }
 
 /// Vault contract ABI families supported by `SeidarZap`.
@@ -493,6 +524,154 @@ impl SeidarZap {
         received
     }
 
+    /// Atomically swap `amount_in` of `token_in` into `token_out` and deposit into `pool`
+    /// (add-liquidity). Swap input and output the pool did not pull are refunded to `user`.
+    /// When `share_token` is set, the LP shares minted to the zap are checked against
+    /// `min_shares` and swept to `user`. Returns the LP shares swept (0 when unset).
+    #[allow(clippy::too_many_arguments)]
+    pub fn zap_pool_deposit(
+        e: Env,
+        user: Address,
+        token_in: Address,
+        amount_in: i128,
+        token_out: Address,
+        swap: SwapCall,
+        min_out: i128,
+        pool: PoolCall,
+        share_token: Option<Address>,
+        min_shares: i128,
+        deadline: u64,
+    ) -> i128 {
+        user.require_auth();
+        check_deadline(&e, deadline);
+        let me = e.current_contract_address();
+        if amount_in <= 0 || min_out <= 0 || min_shares < 0 || pool.pulls.is_empty() {
+            panic_with_error!(&e, ZapError::BadArgs);
+        }
+        check_distinct_swap(&e, &me, &user, &token_in, &token_out, &pool.contract, &swap);
+        if let Some(s) = &share_token {
+            if *s == me || *s == user || *s == token_in || *s == token_out {
+                panic_with_error!(&e, ZapError::BadArgs);
+            }
+        }
+
+        pull_exact_from_user(&e, &user, &me, &token_in, amount_in);
+        let (received, unspent) = run_swap(&e, &token_in, amount_in, &token_out, &swap, min_out);
+
+        // Pre-authorize the pool's pulls, bounded per token to what this call brought in.
+        let mut pulled_in: i128 = 0;
+        let mut pulled_out: i128 = 0;
+        let mut auths: Vec<InvokerContractAuthEntry> = Vec::new(&e);
+        for p in pool.pulls.iter() {
+            if p.amount <= 0 {
+                panic_with_error!(&e, ZapError::BadArgs);
+            }
+            if p.token == token_in {
+                pulled_in = pulled_in
+                    .checked_add(p.amount)
+                    .unwrap_or_else(|| panic_with_error!(&e, ZapError::BadArgs));
+            } else if p.token == token_out {
+                pulled_out = pulled_out
+                    .checked_add(p.amount)
+                    .unwrap_or_else(|| panic_with_error!(&e, ZapError::BadArgs));
+            } else {
+                panic_with_error!(&e, ZapError::BadArgs);
+            }
+            auths.push_back(InvokerContractAuthEntry::Contract(SubContractInvocation {
+                context: ContractContext {
+                    contract: p.token.clone(),
+                    fn_name: Symbol::new(&e, "transfer"),
+                    args: (me.clone(), p.to.clone(), p.amount).into_val(&e),
+                },
+                sub_invocations: Vec::new(&e),
+            }));
+        }
+        if pulled_in > unspent || pulled_out > received {
+            panic_with_error!(&e, ZapError::BadArgs);
+        }
+
+        let shares_before = share_token
+            .as_ref()
+            .map(|s| token::Client::new(&e, s).balance(&me))
+            .unwrap_or(0);
+
+        e.authorize_as_current_contract(auths);
+        e.invoke_contract::<Val>(&pool.contract, &pool.function, pool.args.clone());
+
+        // Refund everything brought in that the pool did not pull.
+        let refund_in = unspent - pulled_in;
+        if refund_in > 0 {
+            token::Client::new(&e, &token_in).transfer(&me, &user, &refund_in);
+        }
+        let refund_out = received - pulled_out;
+        if refund_out > 0 {
+            token::Client::new(&e, &token_out).transfer(&me, &user, &refund_out);
+        }
+
+        if let Some(s) = &share_token {
+            let share_client = token::Client::new(&e, s);
+            let gained = share_client.balance(&me).checked_sub(shares_before).unwrap_or(0);
+            if gained < min_shares {
+                panic_with_error!(&e, ZapError::InsufficientShares);
+            }
+            if gained > 0 {
+                share_client.transfer(&me, &user, &gained);
+            }
+            gained
+        } else {
+            0
+        }
+    }
+
+    /// Atomically withdraw from `pool` and swap `swap_in` of `swap_token` into `token_out`.
+    /// The pool call pays out to the zap; the swap output and any leftover `swap_token`
+    /// (surplus or unspent) go to `user`. Returns the `token_out` delivered to `user`.
+    pub fn zap_pool_withdraw(
+        e: Env,
+        user: Address,
+        pool: PoolCall,
+        swap_token: Address,
+        swap_in: i128,
+        token_out: Address,
+        swap: SwapCall,
+        min_out: i128,
+        deadline: u64,
+    ) -> i128 {
+        user.require_auth();
+        check_deadline(&e, deadline);
+        let me = e.current_contract_address();
+        if swap_in <= 0 || min_out <= 0 {
+            panic_with_error!(&e, ZapError::BadArgs);
+        }
+        check_distinct_swap(&e, &me, &user, &swap_token, &token_out, &pool.contract, &swap);
+        if !pool.pulls.is_empty() {
+            panic_with_error!(&e, ZapError::BadArgs);
+        }
+
+        let swap_client = token::Client::new(&e, &swap_token);
+        let before = swap_client.balance(&me);
+        e.invoke_contract::<Val>(&pool.contract, &pool.function, pool.args.clone());
+        let withdrawn = swap_client
+            .balance(&me)
+            .checked_sub(before)
+            .unwrap_or(0);
+        if withdrawn < swap_in {
+            panic_with_error!(&e, ZapError::InsufficientWithdrawal);
+        }
+
+        let (received, unspent) = run_swap(&e, &swap_token, swap_in, &token_out, &swap, min_out);
+        token::Client::new(&e, &token_out).transfer(&me, &user, &received);
+
+        let surplus = withdrawn - swap_in;
+        let total_refund = surplus
+            .checked_add(unspent)
+            .unwrap_or_else(|| panic_with_error!(&e, ZapError::BadArgs));
+        if total_refund > 0 {
+            swap_client.transfer(&me, &user, &total_refund);
+        }
+        received
+    }
+
     /// Atomically swap `amount_in` of `token_in` into Zenex `collateral` (USDC) and place a
     /// Zenex open order (Market / Limit / Stop) plus optional TP and SL exit orders.
     /// Returns the total collateral received from the swap.
@@ -599,3 +778,6 @@ impl SeidarZap {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod audit_tests;
