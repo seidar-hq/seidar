@@ -268,9 +268,9 @@ export default function PoolRange({
           sx={{
             display: "grid",
             gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-            gap: "3px",
-            p: "4px",
-            borderRadius: "16px",
+            gap: "0.25rem",
+            p: "0.25rem",
+            borderRadius: "999rem",
             backgroundColor: "surfaceBg.softInset",
             border: (t) => `1px solid ${t.palette.surfaceBg.softInsetStrong}`,
           }}
@@ -289,14 +289,13 @@ export default function PoolRange({
                   gap: "2px",
                   py: "0.45rem",
                   px: "0.25rem",
-                  borderRadius: "12px",
-                  backgroundColor: on ? "overlay.white08" : "transparent",
-                  border: on ? "1px solid rgba(255,255,255,0.12)" : "1px solid transparent",
-                  transition: "background-color 140ms ease, border-color 140ms ease",
-                  "&:hover": { backgroundColor: "overlay.white08" },
+                  borderRadius: "999rem",
+                  backgroundColor: on ? "rgba(255, 255, 255, 0.12)" : "transparent",
+                  transition: "background-color 150ms ease",
+                  "&:hover": { backgroundColor: "rgba(255, 255, 255, 0.08)" },
                 }}
               >
-                <Typography sx={{ fontSize: "0.75rem", fontWeight: 600, color: on ? "common.black" : "grey.200", lineHeight: 1.2 }}>
+                <Typography sx={{ fontSize: "0.75rem", fontWeight: on ? 700 : 600, color: on ? "common.black" : "grey.200", lineHeight: 1.2 }}>
                   {p.label}
                 </Typography>
                 <Typography sx={{ fontSize: "0.625rem", color: on ? "rgba(255,255,255,0.68)" : "rgba(255,255,255,0.42)", lineHeight: 1.15, whiteSpace: "nowrap" }}>
@@ -547,7 +546,7 @@ export default function PoolRange({
 
       {/* Min / Max price controls */}
       {!advanced ? (
-        <Box sx={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: "0.45rem", mt: "0.25rem" }}>
           <Box
             sx={{
               flex: 1,
@@ -590,11 +589,11 @@ export default function PoolRange({
           </Typography>
         </Box>
       ) : (
-        <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+        <Box sx={{ display: "flex", flexDirection: "column", gap: "0.625rem", mt: "0.5rem" }}>
           <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
             {/* Min price + % delta */}
             <Box sx={{ display: "flex", flexDirection: "column", gap: "0.25rem", minWidth: 0 }}>
-              <Typography sx={{ fontSize: "0.6875rem", color: "grey.200" }}>Min price</Typography>
+              <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }}>Min price</Typography>
               <Box sx={{ display: "flex", alignItems: "center", gap: "0.3rem" }}>
                 <Box
                   sx={{
@@ -616,12 +615,12 @@ export default function PoolRange({
                 </Box>
                 <Box
                   sx={{
-                    px: "0.45rem",
-                    py: "0.375rem",
+                    px: "0.625rem",
+                    py: "0.45rem",
                     borderRadius: "10px",
                     backgroundColor: "surfaceBg.softInset",
                     border: (t) => `1px solid ${t.palette.surfaceBg.softInsetStrong}`,
-                    fontSize: "0.6875rem",
+                    fontSize: "0.8125rem",
                     fontWeight: 500,
                     color: "grey.200",
                     fontVariantNumeric: "tabular-nums",
@@ -636,8 +635,8 @@ export default function PoolRange({
             {/* Max price + % delta */}
             <Box sx={{ display: "flex", flexDirection: "column", gap: "0.25rem", minWidth: 0 }}>
               <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <Typography sx={{ fontSize: "0.6875rem", color: "grey.200" }}>Max price</Typography>
-                <Typography sx={{ fontSize: "0.6875rem", fontWeight: 600, color: "rgba(255,255,255,0.65)", fontVariantNumeric: "tabular-nums" }}>
+                <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }}>Max price</Typography>
+                <Typography sx={{ fontSize: "0.8125rem", fontWeight: 600, color: "rgba(255,255,255,0.65)", fontVariantNumeric: "tabular-nums" }}>
                   {value.full ? "Full" : binsCount != null ? `${binsCount} ticks` : "—"}
                 </Typography>
               </Box>
@@ -662,12 +661,12 @@ export default function PoolRange({
                 </Box>
                 <Box
                   sx={{
-                    px: "0.45rem",
-                    py: "0.375rem",
+                    px: "0.625rem",
+                    py: "0.45rem",
                     borderRadius: "10px",
                     backgroundColor: "surfaceBg.softInset",
                     border: (t) => `1px solid ${t.palette.surfaceBg.softInsetStrong}`,
-                    fontSize: "0.6875rem",
+                    fontSize: "0.8125rem",
                     fontWeight: 500,
                     color: "grey.200",
                     fontVariantNumeric: "tabular-nums",
@@ -681,18 +680,20 @@ export default function PoolRange({
           </Box>
 
           {/* Quick symmetric percentage chips + Full */}
-          <Box sx={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
+          <Box sx={{ display: "flex", flexWrap: "nowrap", gap: "0.35rem", mt: "0.5rem" }}>
             {QUICK_OFFSETS.map((q) => (
               <ButtonBase
                 key={q.pct}
                 onClick={() => applySymmetricPct(q.pct)}
                 sx={{
-                  height: "1.625rem",
-                  px: "0.55rem",
+                  flex: 1,
+                  minWidth: 0,
+                  height: "2.125rem",
+                  px: "0.25rem",
                   borderRadius: "999px",
                   backgroundColor: "surfaceBg.softInset",
                   border: (t) => `1px solid ${t.palette.surfaceBg.softInsetStrong}`,
-                  fontSize: "0.6875rem",
+                  fontSize: "0.8125rem",
                   fontWeight: 500,
                   color: "grey.200",
                   "&:hover": { color: "common.black", backgroundColor: "overlay.white08" },
@@ -704,12 +705,14 @@ export default function PoolRange({
             <ButtonBase
               onClick={() => onChange({ full: true, lower: null, upper: null })}
               sx={{
-                height: "1.625rem",
-                px: "0.55rem",
+                flex: 1,
+                minWidth: 0,
+                height: "2.125rem",
+                px: "0.25rem",
                 borderRadius: "999px",
                 backgroundColor: value.full ? "overlay.white08" : "surfaceBg.softInset",
                 border: value.full ? "1px solid rgba(255,255,255,0.18)" : (t) => `1px solid ${t.palette.surfaceBg.softInsetStrong}`,
-                fontSize: "0.6875rem",
+                fontSize: "0.8125rem",
                 fontWeight: 500,
                 color: value.full ? "common.black" : "grey.200",
                 "&:hover": { color: "common.black", backgroundColor: "overlay.white08" },

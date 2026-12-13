@@ -601,16 +601,18 @@ export function TvlSplitBentoTile({
         </Typography>
       </Box>
 
-      {/* Segmented horizontal weight bar */}
-      <Box sx={{ display: "flex", alignItems: "center", gap: "4px", height: "10px", width: "100%" }}>
+      {/* Segmented weight bar (same bar design as the Vault Signal tile) */}
+      <Box sx={{ display: "flex", alignItems: "center", gap: "5px", height: "34px", width: "100%" }}>
         {legs.map((l) => (
           <Box
             key={l.leg.contract}
             sx={{
               flex: Math.max(4, l.sharePct),
-              height: "100%",
-              borderRadius: "9999px",
+              height: "30px",
+              borderRadius: "7px",
               backgroundColor: l.color,
+              opacity: 0.85,
+              transition: "flex 200ms ease",
             }}
           />
         ))}
@@ -795,32 +797,32 @@ export function PoolTokenInfoBentoTile({
         </Box>
       </Box>
 
-      {/* Multi-timeframe % change pills */}
-      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "6px", mt: "auto" }}>
+      {/* Multi-timeframe % change tiles (label on top, value below; red when negative) */}
+      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "8px", mt: "auto" }}>
         {pctCells.map((c) => {
           const valid = c.val != null && Number.isFinite(c.val);
           const pos = valid && c.val! >= 0;
-          const color = !valid ? "rgba(255,255,255,0.42)" : pos ? GREEN : ORANGE;
+          const color = !valid ? "rgba(255,255,255,0.42)" : pos ? GREEN : "error.main";
           return (
             <Box
               key={c.label}
               sx={{
                 display: "flex",
                 flexDirection: "column",
-                alignItems: "center",
-                gap: "1px",
-                py: "5px",
-                px: "4px",
-                borderRadius: "10px",
-                backgroundColor: "rgba(255, 255, 255, 0.035)",
-                border: "1px solid rgba(255, 255, 255, 0.06)",
+                alignItems: "flex-start",
+                gap: "4px",
+                py: "10px",
+                px: "12px",
+                borderRadius: "12px",
+                backgroundColor: "surfaceBg.softInset",
+                border: (t) => `1px solid ${t.palette.surfaceBg.softInsetStrong}`,
                 fontVariantNumeric: "tabular-nums",
               }}
             >
-              <Typography sx={{ fontSize: "10.5px", fontWeight: 500, color: "rgba(255,255,255,0.42)", lineHeight: "14px" }}>
+              <Typography sx={{ fontSize: "12px", fontWeight: 500, color: "rgba(255,255,255,0.48)", lineHeight: "16px" }}>
                 {c.label}
               </Typography>
-              <Typography noWrap sx={{ fontSize: "12px", fontWeight: 600, color, lineHeight: "16px" }}>
+              <Typography noWrap sx={{ fontSize: "16px", fontWeight: 600, color, lineHeight: "20px", letterSpacing: "-0.01em" }}>
                 {valid ? `${pos ? "+" : ""}${c.val!.toFixed(Math.abs(c.val!) >= 10 ? 1 : 2)}%` : "—"}
               </Typography>
             </Box>

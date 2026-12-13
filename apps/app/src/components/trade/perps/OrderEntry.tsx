@@ -13,6 +13,8 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { styled, useTheme } from "@mui/material/styles";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
+import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
 import { glassMenuPaperSx } from "@/components/wallet/WalletParts";
 import { DetailRows, type DetailRow } from "@/components/earn/ActionCard";
@@ -188,12 +190,11 @@ function TpslInput({ value, onChange, label, unit, accent }: { value: string; on
   );
 }
 
-function Chip({ active, onClick, children, grow }: { active: boolean; onClick: () => void; children: React.ReactNode; grow?: boolean }) {
+function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <ButtonBase
       onClick={onClick}
       sx={{
-        flex: grow ? 1 : undefined,
         height: "1.875rem",
         px: "0.625rem",
         borderRadius: "999rem",
@@ -259,10 +260,12 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
   const [payContract, setPayContract] = useState<string>(market?.market.collateral || USDC_CONTRACT);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [lev, setLev] = useState(5);
+  const [levStr, setLevStr] = useState("5");
   const [trigger, setTrigger] = useState("");
   const [slip, setSlip] = useState(50);
   /** Custom max slippage in percent; empty while a preset chip is chosen. */
   const [slipCustom, setSlipCustom] = useState("");
+  const [slipEdit, setSlipEdit] = useState(false);
   const [expiry, setExpiry] = useState<ExpiryId>("7d");
   const [tpsl, setTpsl] = useState(false);
   // Each TP/SL row is a price and a $ amount; whichever was typed last is the source, the other follows.
@@ -326,6 +329,18 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
     if (lev > maxLev) setLev(maxLev);
   }, [lev, maxLev]);
 
+  useEffect(() => {
+    setLevStr(String(lev));
+  }, [lev]);
+
+  /** Parse a typed leverage, clamp it to [1.1, maxLev] and round to the slider's step. */
+  const applyLevInput = (raw: string) => {
+    setLevStr(raw);
+    const n = Number(raw);
+    if (!raw || !Number.isFinite(n) || n <= 0) return;
+    setLev(Math.max(1.1, Math.min(maxLev, Math.round(n * 10) / 10)));
+  };
+
   const execFee = L?.execFee ?? 0;
   const orders = 1 + (tpsl && (tpSrc === "price" ? tpPrice : tpGain) ? 1 : 0) + (tpsl && (slSrc === "price" ? slPrice : slLoss) ? 1 : 0);
 
@@ -342,7 +357,6 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
   const quotedUsdcOut = needsSwap && quote ? fromBase(quote.amountOut, usdcToken.decimals) : 0;
   const m = !needsSwap ? amountNum : Math.max(0, quotedUsdcOut - execFee * orders);
   const notional = m * lev;
-  const sizeBase = entry > 0 && notional > 0 ? notional / entry : 0;
 
   const inputUsd = needsSwap
     ? (quote?.amountInUsd ?? (payToken.price != null && amountNum > 0 ? amountNum * payToken.price : null))
@@ -584,19 +598,9 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
   };
 
   const details: DetailRow[] = [
-    {
-      label: "Position size",
-      value: notional > 0 ? `${formatAmount(sizeBase, 2)} ${baseCode} (${formatUsd(notional)})` : "—",
-    },
-    ...(needsSwap
-      ? [
-          {
-            label: "Collateral (after swap)",
-            value: m > 0 ? `≈ ${formatAmount(m, 2)} USDC` : quoting ? "Quoting…" : "—",
-          },
-        ]
+    ...(type !== "market"
+      ? [{ label: type === "limit" ? "Limit price" : "Stop price", value: entry > 0 ? `$${fmtPx(entry)}` : "—" }]
       : []),
-    { label: type === "market" ? "Entry (est.)" : `${type === "limit" ? "Limit" : "Stop"} price`, value: entry > 0 ? `$${fmtPx(entry)}` : "—" },
     { label: "Liquidation price (est.)", value: liq != null && liq > 0 ? `$${fmtPx(liq)}` : "—", color: "orange.main" },
     { label: "Trading fee (est.)", value: notional > 0 ? `${formatUsd(tradeFee)} (${(feeRate * 100).toFixed(3)}% + impact)` : "—" },
     { label: `Keeper fee${orders > 1 ? ` x${orders}` : ""}`, value: `${formatAmount(execFee * orders, 2)} USDC` },
@@ -764,9 +768,11 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
               {needsSwap && amountNum > 0 && (
                 <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
                   {quoting && <CircularProgress size={10} sx={{ color: "grey.200" }} />}
-                  <Typography variant="subtitle3" color={quoteError && !quote ? "error.main" : "grey.200"}>
-                    {quote ? `· ≈ ${formatAmount(quotedUsdcOut, 2)} USDC` : quoting ? "· Quoting…" : quoteError ? `· ${quoteError}` : ""}
-                  </Typography>
+                  {(quote || (quoteError && !quoting)) && (
+                    <Typography variant="subtitle3" color={quoteError && !quote ? "error.main" : "grey.200"}>
+                      {quote ? formatAmount(quotedUsdcOut, 2) + " USDC" : quoteError}
+                    </Typography>
+                  )}
                 </Box>
               )}
             </Box>
@@ -782,11 +788,33 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
         </SpaceRow>
       </SellPanel>
 
-      {/* Leverage header + sleek dot-marked ring slider + preset chips */}
+      {/* Leverage header + dot-marked ring slider; the value on the right is editable */}
       <Box>
         <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: "0.125rem" }}>
           <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>Leverage</Typography>
-          <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }}>{lev.toFixed(1)}x</Typography>
+          <Box
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              gap: "0.125rem",
+              width: "4.5rem",
+              height: "1.875rem",
+              px: "0.625rem",
+              borderRadius: "999rem",
+              backgroundColor: "overlay.white04",
+              border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`,
+              "&:focus-within": { borderColor: "primary.main" },
+            }}
+          >
+            <InputBase
+              value={levStr}
+              onChange={(e) => /^\d*\.?\d*$/.test(e.target.value) && applyLevInput(e.target.value)}
+              onBlur={() => setLevStr(String(lev))}
+              inputProps={{ inputMode: "decimal", "aria-label": "Leverage", style: { textAlign: "right", padding: 0 } }}
+              sx={{ flex: 1, minWidth: 0, fontSize: "0.9375rem", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }}
+            />
+            <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black" }}>x</Typography>
+          </Box>
         </Box>
         <Box sx={{ px: "0.25rem", py: "0.25rem" }}>
           <Slider
@@ -847,70 +875,73 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
             }}
           />
         </Box>
-        <Box sx={{ display: "flex", gap: "0.375rem" }}>
-          {[2, 5, 10, maxLev]
-            .filter((v, i, a) => v <= maxLev && a.indexOf(v) === i)
-            .map((v) => (
-              <Chip key={v} active={lev === v} onClick={() => setLev(v)} grow>
-                {v}x
-              </Chip>
-            ))}
-        </Box>
       </Box>
 
-      {/* Max slippage */}
+      {/* Max slippage: current value + edit toggle, presets revealed when editing */}
       {type === "market" && (
-        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
-          <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>Max slippage</Typography>
-          <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
-            {[30, 50, 100].map((v) => (
-              <Chip
-                key={v}
-                active={!slipCustom && slip === v}
-                onClick={() => {
-                  setSlipCustom("");
-                  setSlip(v);
+        <Box>
+          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
+            <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>Max slippage</Typography>
+            <ButtonBase
+              onClick={() => setSlipEdit((v) => !v)}
+              aria-label="Edit max slippage"
+              sx={{ gap: "0.375rem", fontSize: "0.8125rem", color: "common.black" }}
+            >
+              {slipCustom || (slip / 100).toFixed(1)}%
+              <EditOutlinedIcon sx={{ fontSize: "0.9375rem", color: "grey.200" }} />
+            </ButtonBase>
+          </Box>
+          {slipEdit && (
+            <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem", justifyContent: "flex-end", mt: "0.5rem" }}>
+              {[30, 50, 100].map((v) => (
+                <Chip
+                  key={v}
+                  active={!slipCustom && slip === v}
+                  onClick={() => {
+                    setSlipCustom("");
+                    setSlip(v);
+                  }}
+                >
+                  {(v / 100).toFixed(1)}%
+                </Chip>
+              ))}
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.125rem",
+                  width: "4.5rem",
+                  height: "1.875rem",
+                  px: "0.625rem",
+                  borderRadius: "999rem",
+                  backgroundColor: slipCustom ? "sidebar.primary" : "overlay.white04",
+                  border: (t) => `0.0625rem solid ${slipCustom ? "transparent" : t.palette.overlay.white08}`,
+                  "&:focus-within": { borderColor: "primary.main" },
                 }}
               >
-                {(v / 100).toFixed(1)}%
-              </Chip>
-            ))}
-            <Box
-              sx={{
-                display: "flex",
-                alignItems: "center",
-                gap: "0.125rem",
-                width: "4.5rem",
-                height: "1.875rem",
-                px: "0.625rem",
-                borderRadius: "999rem",
-                backgroundColor: slipCustom ? "sidebar.primary" : "overlay.white04",
-                border: (t) => `0.0625rem solid ${slipCustom ? "transparent" : t.palette.overlay.white08}`,
-                "&:focus-within": { borderColor: "primary.main" },
-              }}
-            >
-              <InputBase
-                value={slipCustom}
-                placeholder="Custom"
-                onChange={(e) => {
-                  const v = e.target.value;
-                  if (!/^\d*\.?\d*$/.test(v) || Number(v || 0) > 10) return;
-                  setSlipCustom(v);
-                  if (Number(v) > 0) setSlip(Math.round(Number(v) * 100));
-                }}
-                inputProps={{ inputMode: "decimal", "aria-label": "Custom max slippage (%)" }}
-                sx={{
-                  flex: 1,
-                  minWidth: 0,
-                  fontSize: "0.75rem",
-                  color: slipCustom ? "sidebar.white" : "common.black",
-                  "& input": { p: 0, textAlign: "right" },
-                  "& input::placeholder": { color: "grey.200", opacity: 1, textAlign: "center" },
-                }}
-              />
-              {slipCustom && <Typography sx={{ fontSize: "0.75rem", color: "sidebar.white" }}>%</Typography>}
+                <InputBase
+                  value={slipCustom}
+                  placeholder="Custom"
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (!/^\d*\.?\d*$/.test(v) || Number(v || 0) > 10) return;
+                    setSlipCustom(v);
+                    if (Number(v) > 0) setSlip(Math.round(Number(v) * 100));
+                  }}
+                  inputProps={{ inputMode: "decimal", "aria-label": "Custom max slippage (%)" }}
+                  sx={{
+                    flex: 1,
+                    minWidth: 0,
+                    fontSize: "0.75rem",
+                    color: slipCustom ? "sidebar.white" : "common.black",
+                    "& input": { p: 0, textAlign: "right" },
+                    "& input::placeholder": { color: "grey.200", opacity: 1, textAlign: "center" },
+                  }}
+                />
+                {slipCustom && <Typography sx={{ fontSize: "0.75rem", color: "sidebar.white" }}>%</Typography>}
+              </Box>
             </Box>
-          </Box>
+          )}
         </Box>
       )}
       {type === "market" && slipCustom && Number(slipCustom) > 5 && Number(slipCustom) <= 10 && (
@@ -920,17 +951,16 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
       {/* Take profit / Stop loss */}
       <Box>
         <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem" }}>
-          <Tooltip
-            arrow
-            placement="top-start"
-            title="Close the position automatically: take profit when the price reaches your target, stop loss before losses grow. Enter a price, or the $ you want to gain or can afford to lose. Both orders go in the same transaction as the trade."
-          >
-            <Typography
-              sx={{ fontSize: "0.9375rem", color: "common.black", cursor: "help", textDecoration: "underline dotted", textDecorationColor: (t) => t.palette.grey[200], textUnderlineOffset: "0.25rem" }}
+          <Box sx={{ display: "flex", alignItems: "center", gap: "0.375rem" }}>
+            <Typography sx={{ fontSize: "0.9375rem", color: "common.black" }}>Take profit / Stop loss</Typography>
+            <Tooltip
+              arrow
+              placement="top-start"
+              title="Close the position automatically: take profit when the price reaches your target, stop loss before losses grow. Enter a price, or the $ you want to gain or can afford to lose. Both orders go in the same transaction as the trade."
             >
-              Take profit / Stop loss
-            </Typography>
-          </Tooltip>
+              <InfoOutlinedIcon sx={{ fontSize: "0.9375rem", color: "grey.200", cursor: "help" }} aria-label="About take profit and stop loss" />
+            </Tooltip>
+          </Box>
           <ButtonBase
             role="switch"
             aria-checked={tpsl}
@@ -1002,12 +1032,11 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
         {ctaLabel}
       </Button>
 
-      <Typography sx={{ fontSize: "0.75rem", color: "grey.200", lineHeight: 1.5 }}>
-        {needsSwap
-          ? `Paying with ${payToken.code} swaps to USDC and opens your Zenex order.`
-          : "Orders are created on-chain and filled by Zenex keepers, usually within seconds. Take profit and stop loss go in the same transaction."}
-        {activeWallet?.walletId === "watch" ? " This is a watch-only wallet: the transaction is built but not signed." : ""}
-      </Typography>
+      {activeWallet?.walletId === "watch" && (
+        <Typography sx={{ fontSize: "0.75rem", color: "grey.200", lineHeight: 1.5 }}>
+          This is a watch-only wallet: the transaction is built but not signed.
+        </Typography>
+      )}
 
       <TokenSelectDialog
         open={pickerOpen}

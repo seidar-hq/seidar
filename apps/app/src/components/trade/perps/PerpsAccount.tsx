@@ -222,9 +222,6 @@ export const AccountCard = memo(function AccountCard({ account, loading }: { acc
               Claim
             </Button>
           </Box>
-          <Typography sx={{ fontSize: "0.75rem", color: "grey.200", lineHeight: 1.5 }}>
-            Margin is posted per position: add or withdraw it from a position&apos;s Manage menu. Claimable credit is USDC Zenex owes you: funding your positions earned (credited when a position settles) and any payout that couldn&apos;t reach your wallet, for example without a USDC trustline. Claim sends it to your wallet; Zenex charges no fee.
-          </Typography>
         </>
       )}
       {dialog}

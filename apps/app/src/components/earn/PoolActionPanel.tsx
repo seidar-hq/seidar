@@ -12,9 +12,9 @@ import Switch from "@mui/material/Switch";
 import Typography from "@mui/material/Typography";
 import { styled } from "@mui/material/styles";
 import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
-import SwapVertRoundedIcon from "@mui/icons-material/SwapVertRounded";
 import Shimmer from "@/components/common/Shimmer";
 import TokenLogo from "@/components/common/TokenLogo";
+import TokenSelectDialog, { type SwapToken } from "@/components/swap/TokenSelectDialog";
 import TxDialog from "@/components/tx/TxDialog";
 import { floorAmount, formatAmount, formatUsd } from "@/lib/format";
 import { postJson, runBuilt, toBase, type TxStep } from "@/lib/tx";
@@ -64,7 +64,7 @@ const SpaceRow = styled(Box)({
   gap: "0.5rem",
 });
 
-const TokenPill = styled(Box)(({ theme }) => ({
+const TokenPill = styled(ButtonBase)(({ theme }) => ({
   display: "inline-flex",
   alignItems: "center",
   gap: "0.45rem",
@@ -111,6 +111,7 @@ function TokenAmountRow({
   quoting,
   note,
   onMax,
+  onTokenClick,
 }: {
   leg: PoolLeg;
   amount: string;
@@ -124,6 +125,8 @@ function TokenAmountRow({
   quoting?: boolean;
   note?: string;
   onMax?: () => void;
+  /** Makes the token pill a picker button. */
+  onTokenClick?: () => void;
 }) {
   const n = Number(amount || 0);
   const usdVal = usdPrice != null && n > 0 ? n * usdPrice : 0;
@@ -162,9 +165,7 @@ function TokenAmountRow({
           >
             <Shimmer on={isConnected && balLoading} width="3rem" height="0.875rem">
               {isConnected
-                ? balance == null
-                  ? "N/A"
-                  : formatAmount(balance, balance > 0 && balance < 1 ? 4 : 2)
+                ? formatAmount(balance ?? 0, (balance ?? 0) > 0 && (balance ?? 0) < 1 ? 4 : 2)
                 : "0"}
             </Shimmer>
           </Box>
@@ -210,11 +211,12 @@ function TokenAmountRow({
           </Typography>
         </Box>
 
-        <TokenPill>
+        <TokenPill onClick={onTokenClick} disabled={!onTokenClick} aria-label={onTokenClick ? `Change token (${leg.code})` : undefined}>
           <TokenLogo code={leg.code} issuer={leg.issuer} contract={leg.contract} size="2rem" />
           <Typography sx={{ fontSize: "0.96875rem", fontWeight: 600, color: "common.black" }}>
             {leg.code}
           </Typography>
+          {onTokenClick && <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.0625rem", color: "grey.200" }} />}
         </TokenPill>
       </SpaceRow>
     </Box>
@@ -265,6 +267,7 @@ export default function PoolActionPanel({
   const [quotingSide, setQuotingSide] = useState<number | null>(null);
   const [advanced, setAdvanced] = useState(false);
   const [simplePrimary, setSimplePrimary] = useState<0 | 1>(0);
+  const [tokenPickerOpen, setTokenPickerOpen] = useState(false);
   const [range, setRange] = useState<RangeValue>({ full: false, lower: null, upper: null });
   const [rangeSeeded, setRangeSeeded] = useState(false);
   const [pctOut, setPctOut] = useState(100);
@@ -571,7 +574,11 @@ export default function PoolActionPanel({
 
   const activeBlocker = tab === "supply" ? depositBlocker : withdrawBlocker;
 
-  const secondaryLegIdx: 0 | 1 = simplePrimary === 0 ? 1 : 0;
+  const pickerTokens: SwapToken[] = legs.map((l, i) => {
+    const b = bal(l) ?? 0;
+    const px = usd(i);
+    return { code: l.code, contract: l.contract, decimals: l.decimals, name: null, issuer: l.issuer, balance: b, usd: px != null ? b * px : 0, price: px };
+  });
 
   return (
     <>
@@ -598,21 +605,6 @@ export default function PoolActionPanel({
                   Concentrated Range
                 </Typography>
                 <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
-                  {!advanced && legs.length >= 2 && !rangeAboveSpot && !rangeBelowSpot && (
-                    <ButtonBase
-                      onClick={() => setSimplePrimary((p) => (p === 0 ? 1 : 0))}
-                      aria-label="Switch primary token"
-                      sx={{
-                        width: "1.75rem",
-                        height: "1.75rem",
-                        borderRadius: "999px",
-                        color: "grey.200",
-                        "&:hover": { color: "common.black", backgroundColor: "overlay.white08" },
-                      }}
-                    >
-                      <SwapVertRoundedIcon sx={{ fontSize: "1.05rem" }} />
-                    </ButtonBase>
-                  )}
                   <Typography
                     component="label"
                     htmlFor="pool-cl-advanced"
@@ -626,7 +618,9 @@ export default function PoolActionPanel({
                     checked={advanced}
                     onChange={(_, v) => setAdvanced(v)}
                     sx={{
+                      "& .MuiSwitch-switchBase": { color: "grey.200" },
                       "& .MuiSwitch-switchBase.Mui-checked": { color: "#FFFFFF" },
+                      "& .MuiSwitch-track": { backgroundColor: "overlay.white20", opacity: 1 },
                       "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track": { backgroundColor: GREEN, opacity: 1 },
                     }}
                   />
@@ -636,8 +630,8 @@ export default function PoolActionPanel({
 
             {/* Token inputs */}
             {cl && !advanced && legs.length >= 2 ? (
-              /* CLMM Simple mode: single primary input card + live paired amount line */
-              <InputPanel sx={overLeg(simplePrimary) || overLeg(secondaryLegIdx) ? { borderColor: "error.main" } : undefined}>
+              /* CLMM Simple mode: single primary input card */
+              <InputPanel sx={overLeg(simplePrimary) ? { borderColor: "error.main" } : undefined}>
                 <TokenAmountRow
                   leg={legs[simplePrimary]}
                   amount={amounts[simplePrimary]}
@@ -649,95 +643,59 @@ export default function PoolActionPanel({
                   over={overLeg(simplePrimary)}
                   disabled={legDisabled(simplePrimary)}
                   quoting={quotingSide === simplePrimary}
-                  note={`Deposit ${legs[simplePrimary].code}`}
+                  note="Deposit"
+                  onTokenClick={() => setTokenPickerOpen(true)}
                   onMax={
                     spendableMax(legs[simplePrimary]) != null
                       ? () => setLegAmount(simplePrimary, floorAmount(spendableMax(legs[simplePrimary])!, 7))
                       : undefined
                   }
                 />
-                {!legDisabled(secondaryLegIdx) && (
-                  <Box
-                    sx={{
-                      pt: "0.55rem",
-                      mt: "0.15rem",
-                      borderTop: "1px solid rgba(255,255,255,0.07)",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: "0.5rem",
-                    }}
-                  >
-                    <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", minWidth: 0 }}>
-                      <TokenLogo
-                        code={legs[secondaryLegIdx].code}
-                        issuer={legs[secondaryLegIdx].issuer}
-                        contract={legs[secondaryLegIdx].contract}
-                        size="1.125rem"
-                      />
-                      <Typography sx={{ fontSize: "0.75rem", color: overLeg(secondaryLegIdx) ? "error.main" : "grey.200" }} noWrap>
-                        Paired {legs[secondaryLegIdx].code}
-                      </Typography>
-                    </Box>
-                    <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
-                      {quotingSide === secondaryLegIdx && <CircularProgress size={11} sx={{ color: "grey.200" }} />}
-                      <Typography
-                        sx={{
-                          fontSize: "0.8125rem",
-                          fontWeight: 600,
-                          color: overLeg(secondaryLegIdx) ? "error.main" : "common.black",
-                          fontVariantNumeric: "tabular-nums",
-                        }}
-                      >
-                        {Number(amounts[secondaryLegIdx] || 0) > 0
-                          ? `${formatAmount(Number(amounts[secondaryLegIdx]), 4)} ${legs[secondaryLegIdx].code}`
-                          : `0 ${legs[secondaryLegIdx].code}`}
-                      </Typography>
-                    </Box>
-                  </Box>
-                )}
               </InputPanel>
             ) : cl && legs.length >= 2 ? (
-              /* CLMM Advanced mode: unified dual-token input card with divider */
-              <InputPanel sx={overIdx >= 0 ? { borderColor: "error.main" } : undefined}>
-                <TokenAmountRow
-                  leg={legs[0]}
-                  amount={amounts[0] ?? ""}
-                  onAmount={(v) => setLegAmount(0, v)}
-                  balance={bal(legs[0])}
-                  balLoading={balLoading}
-                  usdPrice={usd(0)}
-                  isConnected={isConnected}
-                  over={overLeg(0)}
-                  disabled={legDisabled(0)}
-                  quoting={quotingSide === 0}
-                  note={legDisabled(0) ? `${legs[0].code} (not needed in this range)` : legs[0].code}
-                  onMax={
-                    spendableMax(legs[0]) != null
-                      ? () => setLegAmount(0, floorAmount(spendableMax(legs[0])!, 7))
-                      : undefined
-                  }
-                />
-                <Box sx={{ height: "1px", backgroundColor: "rgba(255,255,255,0.07)", my: "0.25rem" }} />
-                <TokenAmountRow
-                  leg={legs[1]}
-                  amount={amounts[1] ?? ""}
-                  onAmount={(v) => setLegAmount(1, v)}
-                  balance={bal(legs[1])}
-                  balLoading={balLoading}
-                  usdPrice={usd(1)}
-                  isConnected={isConnected}
-                  over={overLeg(1)}
-                  disabled={legDisabled(1)}
-                  quoting={quotingSide === 1}
-                  note={legDisabled(1) ? `${legs[1].code} (not needed in this range)` : legs[1].code}
-                  onMax={
-                    spendableMax(legs[1]) != null
-                      ? () => setLegAmount(1, floorAmount(spendableMax(legs[1])!, 7))
-                      : undefined
-                  }
-                />
-              </InputPanel>
+              /* CLMM Advanced mode: one card per token */
+              <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                <InputPanel sx={overLeg(0) ? { borderColor: "error.main" } : undefined}>
+                  <TokenAmountRow
+                    leg={legs[0]}
+                    amount={amounts[0] ?? ""}
+                    onAmount={(v) => setLegAmount(0, v)}
+                    balance={bal(legs[0])}
+                    balLoading={balLoading}
+                    usdPrice={usd(0)}
+                    isConnected={isConnected}
+                    over={overLeg(0)}
+                    disabled={legDisabled(0)}
+                    quoting={quotingSide === 0}
+                    note={legDisabled(0) ? `${legs[0].code} (not needed in this range)` : legs[0].code}
+                    onMax={
+                      spendableMax(legs[0]) != null
+                        ? () => setLegAmount(0, floorAmount(spendableMax(legs[0])!, 7))
+                        : undefined
+                    }
+                  />
+                </InputPanel>
+                <InputPanel sx={overLeg(1) ? { borderColor: "error.main" } : undefined}>
+                  <TokenAmountRow
+                    leg={legs[1]}
+                    amount={amounts[1] ?? ""}
+                    onAmount={(v) => setLegAmount(1, v)}
+                    balance={bal(legs[1])}
+                    balLoading={balLoading}
+                    usdPrice={usd(1)}
+                    isConnected={isConnected}
+                    over={overLeg(1)}
+                    disabled={legDisabled(1)}
+                    quoting={quotingSide === 1}
+                    note={legDisabled(1) ? `${legs[1].code} (not needed in this range)` : legs[1].code}
+                    onMax={
+                      spendableMax(legs[1]) != null
+                        ? () => setLegAmount(1, floorAmount(spendableMax(legs[1])!, 7))
+                        : undefined
+                    }
+                  />
+                </InputPanel>
+              </Box>
             ) : (
               /* Non-CLMM (Soroswap, Phoenix, Aquarius, Comet, Curve): Vault-style InputPanels for every pool coin */
               <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
@@ -803,8 +761,29 @@ export default function PoolActionPanel({
                   <Shimmer on width="100%" height="3.25rem" />
                 </InputPanel>
               ) : clPositions.length === 0 ? (
-                <InputPanel>
-                  <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }}>
+                <InputPanel sx={{ opacity: 0.55 }}>
+                  <SpaceRow>
+                    <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: "common.black" }}>
+                      No position
+                    </Typography>
+                    <Box
+                      sx={{
+                        px: "0.5rem",
+                        py: "0.15rem",
+                        borderRadius: "999px",
+                        fontSize: "0.6875rem",
+                        fontWeight: 600,
+                        color: "grey.200",
+                        backgroundColor: "overlay.white08",
+                      }}
+                    >
+                      Nothing to withdraw
+                    </Box>
+                  </SpaceRow>
+                  <Typography sx={{ fontSize: "0.75rem", color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
+                    No range · 0 {legs[0]?.code} + 0 {legs[1]?.code}
+                  </Typography>
+                  <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>
                     You have no active range positions in this pool.
                   </Typography>
                 </InputPanel>
@@ -886,27 +865,14 @@ export default function PoolActionPanel({
                   })}
                 </Box>
               )
-            ) : !myLp?.shares ? (
-              lpLoading || lpBusy ? (
-                <InputPanel>
-                  <Shimmer on width="7rem" height="0.875rem" />
-                  <Shimmer on width="100%" height="3.25rem" />
-                </InputPanel>
-              ) : (
-                <InputPanel>
-                  <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }}>
-                    You have no liquidity in this pool.
-                  </Typography>
-                </InputPanel>
-              )
             ) : (
-              /* Non-CLMM Withdraw */
-              <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+              /* Non-CLMM Withdraw: the full card, disabled while there is nothing to withdraw */
+              <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem", opacity: myLp?.shares ? 1 : 0.55 }}>
                 <InputPanel>
                   <SpaceRow>
                     <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>Withdraw amount</Typography>
                     <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
-                      <Shimmer on={lpBusy} width="4rem">{formatUsd(myLp.usd)}</Shimmer>
+                      {myLp?.shares ? <Shimmer on={lpBusy} width="4rem">{formatUsd(myLp.usd)}</Shimmer> : formatUsd(0)}
                     </Typography>
                   </SpaceRow>
                   <Typography sx={{ fontSize: "1.75rem", fontWeight: 600, color: "common.black", lineHeight: 1.1, fontVariantNumeric: "tabular-nums" }}>
@@ -916,6 +882,7 @@ export default function PoolActionPanel({
                     value={pctOut}
                     min={1}
                     max={100}
+                    disabled={!myLp?.shares || lpBusy}
                     onChange={(_, v) => setPctOut(v as number)}
                     sx={{ color: GREEN, py: "0.4rem" }}
                   />
@@ -923,6 +890,7 @@ export default function PoolActionPanel({
                     {[25, 50, 75, 100].map((v) => (
                       <ButtonBase
                         key={v}
+                        disabled={!myLp?.shares || lpBusy}
                         onClick={() => setPctOut(v)}
                         sx={{
                           height: "1.875rem",
@@ -932,18 +900,24 @@ export default function PoolActionPanel({
                           color: pctOut === v ? "#0A0A0A" : "common.black",
                           backgroundColor: pctOut === v ? "#FFFFFF" : "overlay.white08",
                           transition: "background-color 140ms ease",
+                          "&.Mui-disabled": { color: "grey.200" },
                         }}
                       >
                         {v}%
                       </ButtonBase>
                     ))}
                   </Box>
+                  {!myLp?.shares && !(lpLoading || lpBusy) && (
+                    <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>
+                      You have no liquidity in this pool.
+                    </Typography>
+                  )}
                 </InputPanel>
 
                 <InputPanel>
                   <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>You receive (est.)</Typography>
                   <Box sx={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
-                    {(myLp.legs ?? []).map((l) => (
+                    {(myLp?.legs ?? legs.map((l) => ({ code: l.code, issuer: l.issuer, amount: 0 }))).map((l) => (
                       <SpaceRow key={l.code}>
                         <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}>
                           <TokenLogo code={l.code} issuer={l.issuer} size="1.375rem" />
@@ -990,6 +964,17 @@ export default function PoolActionPanel({
         steps={tx.steps}
         error={tx.error}
         onClose={() => setTx((t) => ({ ...t, open: false }))}
+      />
+
+      <TokenSelectDialog
+        open={tokenPickerOpen}
+        onClose={() => setTokenPickerOpen(false)}
+        tokens={pickerTokens}
+        selected={legs[simplePrimary]?.contract ?? null}
+        onSelect={(t) => {
+          const idx = legs.findIndex((l) => l.contract === t.contract);
+          if (idx === 0 || idx === 1) setSimplePrimary(idx);
+        }}
       />
     </>
   );

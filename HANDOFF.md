@@ -158,6 +158,33 @@ they disagree with §0, §0 wins.
    `AssetTables.tsx` `readOnly`, `Transactions.tsx` `addresses`; API `profiles.ts` search/follows
    incl. `getFollowing`, `index.ts` routes and `db.ts` `follows` table; `globals.css` navbar
    scroll-lock fix. `FollowButton.tsx` was deleted. Details and verification in §0.
+7. **Zap contract pool rules + pool zap wiring (in progress, 2026-12-12).** `contracts/zap`
+   (`SeidarZap`) now also has `zap_pool_deposit` / `zap_pool_withdraw`: swap then a generic
+   `PoolCall` (pool contract + function + args + pre-authorized `PoolPull` transfers bounded per
+   token to what the call brought in), refunds of swap input/output the pool did not take, and an
+   optional LP-share sweep to the user (`share_token`, `min_shares`). `cargo test -p seidar-zap`
+   21/21. Build: `stellar contract build --package seidar-zap` (plain `cargo build` refuses;
+   needs stellar-cli). Testnet deploy 2026-12-12: `node contracts/scripts/deploy-zap.mjs testnet`
+   → `CDKWZSZJZ4FNWH5PHNLHR3AQFMJLX3PTS2FVWLGPCYKWLXL5R4XRQQN5` (verified live: Expired with a
+   stale deadline, BadArgs with `swap_in = 0`). **Not on mainnet. The owner will run deep audits
+   first (contracts/zap perps, vault and pool functions) and then wants the UI/API wired
+   completely.** What remains:
+   - API: `/dex/cl/build` (`cl_deposit`) and `/dex/liquidity/build` (`deposit`) accept a zap mode
+     (single `token` + `amount`, plus the swap quote sent by the app) and build **one** transaction
+     calling `zap_pool_deposit(user, token_in, amount_in, token_out, SwapCall, min_out, PoolCall,
+     share_token, min_shares, deadline)`; withdraw builds `zap_pool_withdraw(PoolCall paying out
+     to the zap, swap_token, swap_in, token_out, SwapCall, min_out, deadline)`. The inner swap and
+     pool ops are already built by `dex-liquidity.ts` / `aqua-cl.ts` / `sushi-cl.ts` / `swap.ts`:
+     decompose a built op into (contract address, fn name, args ScVals) and embed them as the
+     zap's `SwapCall` / `PoolCall`. Configure `ZAP_CONTRACT` on the API.
+   - App `PoolActionPanel.tsx`: the pay / withdraw token picker lists ALL wallet tokens
+     (`TokenSelectDialog`), not just the pool legs; live quote (`useSwapQuote`) between the chosen
+     token and the relevant pool leg; submit goes through the zap build. Configure
+     `NEXT_PUBLIC_ZAP_CONTRACT`.
+   - **Requirement from the owner: pools must be ONE transaction through the contract** - do NOT
+     copy the vault panel's two-transaction (swap tx, then deposit tx) pattern.
+   - Until it is wired, the picker stays limited to the pool's own tokens so there are no
+     dead-end choices.
 
 ### Product direction (owner, 2026-11-11/12)
 Stay an aggregator, add quiet protection for leveraged positions (automations), and give the app life:
