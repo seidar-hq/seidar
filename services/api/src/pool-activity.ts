@@ -127,7 +127,7 @@ export type Trade = {
   account: string | null;
   tx: string | null;
   /** Signed human amounts per token (pool -> user positive). */
-  legs: { code: string; amount: number }[];
+  legs: { code: string; contract?: string; amount: number }[];
   /** Leg signs are the trader's view (sold < 0 < bought); false = sizes only. */
   signed: boolean;
 };
@@ -140,19 +140,26 @@ async function aquaTrades(pool: string, limit: number): Promise<Trade[]> {
   };
   const items = j.items ?? [];
   const metas = await tokenMetas([...new Set(items.flatMap((i) => i.tokens ?? []))]);
-  return items.map((i) => ({
-    type: i.event_type,
-    time: Date.parse(i.ledger_close_at_str.replace(" ", "T") + "Z") || null,
-    account: i.account_address || null,
-    tx: i.transaction_hash || null,
-    legs: (i.tokens ?? []).map((t, k) => {
-      const m = metas[t];
-      // Aqua amounts are base units with a ".0000000" tail.
-      return { code: m?.code ?? `${t.slice(0, 4)}…`, amount: Math.abs(Number(i.amounts?.[k] ?? 0)) / 10 ** (m?.decimals ?? 7) };
-    }),
-    // Aqua's feed doesn't say which side the trader sold: sizes only.
-    signed: false,
-  }));
+  return items.map((i) => {
+    const rawNums = (i.tokens ?? []).map((_, k) => Number(i.amounts?.[k] ?? 0));
+    const hasMixedSigns = i.event_type === "swap" && rawNums.some((n) => n > 0) && rawNums.some((n) => n < 0);
+    return {
+      type: i.event_type,
+      time: Date.parse(i.ledger_close_at_str.replace(" ", "T") + "Z") || null,
+      account: i.account_address || null,
+      tx: i.transaction_hash || null,
+      legs: (i.tokens ?? []).map((t, k) => {
+        const m = metas[t];
+        const dec = 10 ** (m?.decimals ?? 7);
+        const raw = rawNums[k];
+        // Aqua swap amounts are pool-view (positive = into pool / trader sold, negative = out of pool / trader bought).
+        // Negate them to match our trader-view convention (sold < 0 < bought).
+        const amount = hasMixedSigns ? -raw / dec : Math.abs(raw) / dec;
+        return { code: m?.code ?? `${t.slice(0, 4)}…`, contract: t, amount };
+      }),
+      signed: hasMixedSigns,
+    };
+  });
 }
 
 /** Pool contract events from Soroban RPC (recent window), decoded generically. */
@@ -206,10 +213,10 @@ async function rpcTrades(pool: string, tokens: string[], limit: number): Promise
   const flushPhx = () => {
     if (!phx) return;
     const f = phx.f;
-    const legs: { code: string; amount: number }[] = [];
+    const legs: { code: string; contract?: string; amount: number }[] = [];
     if (phx.type === "swap" && typeof f.sell_token === "string" && typeof f.buy_token === "string") {
-      legs.push({ code: code(f.sell_token), amount: -human(f.sell_token, f.offer_amount) });
-      legs.push({ code: code(f.buy_token), amount: human(f.buy_token, f.return_amount) });
+      legs.push({ code: code(f.sell_token), contract: f.sell_token, amount: -human(f.sell_token, f.offer_amount) });
+      legs.push({ code: code(f.buy_token), contract: f.buy_token, amount: human(f.buy_token, f.return_amount) });
     }
     out.push({ type: phx.type, time: phx.time, account: typeof f.sender === "string" ? f.sender : null, tx: phx.tx, legs, signed: true });
     phx = null;
@@ -226,8 +233,8 @@ async function rpcTrades(pool: string, tokens: string[], limit: number): Promise
       const n = (k: string) => Number(d[k] ?? 0);
       const legs =
         t1 === "swap"
-          ? [0, 1].map((k) => ({ code: code(tokens[k]), amount: human(tokens[k], n(`amount_${k}_out`) - n(`amount_${k}_in`)) }))
-          : [0, 1].map((k) => ({ code: code(tokens[k]), amount: (t1 === "deposit" ? -1 : 1) * human(tokens[k], n(`amount_${k}`)) }));
+          ? [0, 1].map((k) => ({ code: code(tokens[k]), contract: tokens[k], amount: human(tokens[k], n(`amount_${k}_out`) - n(`amount_${k}_in`)) }))
+          : [0, 1].map((k) => ({ code: code(tokens[k]), contract: tokens[k], amount: (t1 === "deposit" ? -1 : 1) * human(tokens[k], n(`amount_${k}`)) }));
       out.push({ type: t1, time, account: typeof d.to === "string" ? d.to : null, tx: ev.txHash ?? null, legs, signed: true });
       continue;
     }
@@ -243,12 +250,12 @@ async function rpcTrades(pool: string, tokens: string[], limit: number): Promise
     // Comet: topics [Symbol "POOL", Symbol "swap"], data { caller, token_in, token_out, token_amount_in, token_amount_out }.
     if (t0 === "POOL" && t1 === "swap" && data && typeof data === "object" && !Array.isArray(data)) {
       const d = data as Record<string, unknown>;
-      const legs: { code: string; amount: number }[] = [];
+      const legs: { code: string; contract?: string; amount: number }[] = [];
       if (typeof d.token_in === "string" && d.token_amount_in != null) {
-        legs.push({ code: code(d.token_in), amount: -human(d.token_in, d.token_amount_in) });
+        legs.push({ code: code(d.token_in), contract: d.token_in, amount: -human(d.token_in, d.token_amount_in) });
       }
       if (typeof d.token_out === "string" && d.token_amount_out != null) {
-        legs.push({ code: code(d.token_out), amount: human(d.token_out, d.token_amount_out) });
+        legs.push({ code: code(d.token_out), contract: d.token_out, amount: human(d.token_out, d.token_amount_out) });
       }
       out.push({
         type: "swap",
@@ -266,12 +273,12 @@ async function rpcTrades(pool: string, tokens: string[], limit: number): Promise
       const d = data as Record<string, unknown>;
       const soldIdx = Number(topics[2]);
       const boughtIdx = Number(topics[3]);
-      const legs: { code: string; amount: number }[] = [];
+      const legs: { code: string; contract?: string; amount: number }[] = [];
       if (Number.isInteger(soldIdx) && tokens[soldIdx] && d.tokens_sold != null) {
-        legs.push({ code: code(tokens[soldIdx]), amount: -human(tokens[soldIdx], d.tokens_sold) });
+        legs.push({ code: code(tokens[soldIdx]), contract: tokens[soldIdx], amount: -human(tokens[soldIdx], d.tokens_sold) });
       }
       if (Number.isInteger(boughtIdx) && tokens[boughtIdx] && d.tokens_bought != null) {
-        legs.push({ code: code(tokens[boughtIdx]), amount: human(tokens[boughtIdx], d.tokens_bought) });
+        legs.push({ code: code(tokens[boughtIdx]), contract: tokens[boughtIdx], amount: human(tokens[boughtIdx], d.tokens_bought) });
       }
       out.push({
         type: "swap",
@@ -287,13 +294,13 @@ async function rpcTrades(pool: string, tokens: string[], limit: number): Promise
     const names = topics.filter((x): x is string => typeof x === "string").map((x) => x.toLowerCase());
     const type = names.find((x) => ["swap", "mint", "burn", "collect", "deposit", "withdraw"].includes(x));
     if (!type) continue;
-    const legs: { code: string; amount: number }[] = [];
+    const legs: { code: string; contract?: string; amount: number }[] = [];
     let account: string | null = null;
     if (data && typeof data === "object" && !Array.isArray(data)) {
       const d = data as Record<string, unknown>;
       for (const k of [0, 1]) {
         const v = d[`amount${k}`] ?? d[`amount_${k}`];
-        if (v != null && tokens[k]) legs.push({ code: code(tokens[k]), amount: -human(tokens[k], v) });
+        if (v != null && tokens[k]) legs.push({ code: code(tokens[k]), contract: tokens[k], amount: -human(tokens[k], v) });
       }
       // Sushi V3: the trader is the swap's sender (recipient may be a router).
       const who = d.sender ?? d.owner ?? d.recipient;

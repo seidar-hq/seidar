@@ -5,32 +5,27 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
-import MuiLink from "@mui/material/Link";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { styled } from "@mui/material/styles";
 import AccountBalanceWalletOutlinedIcon from "@mui/icons-material/AccountBalanceWalletOutlined";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
-import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import IosShareRoundedIcon from "@mui/icons-material/IosShareRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
-import PercentRoundedIcon from "@mui/icons-material/PercentRounded";
 import WaterDropOutlinedIcon from "@mui/icons-material/WaterDropOutlined";
 import { useAlerts } from "@/components/common/Alerts";
-import DataTable, { type Column } from "@/components/common/DataTable";
 import Shimmer from "@/components/common/Shimmer";
 import TokenLogo, { PairLogos } from "@/components/common/TokenLogo";
-import TokenName from "@/components/common/TokenName";
 import { PoolDetailPageSkeleton } from "@/components/layout/PageSkeletons";
 import { assetHref, useMarketAssets } from "@/components/market/marketData";
 import { apiJson } from "@/lib/api";
-import { formatAmount, formatUsd, shortAddress } from "@/lib/format";
-import { explorerTx } from "@/lib/tx";
+import { formatAmount, formatUsd } from "@/lib/format";
 import { useShared } from "@/lib/useShared";
 import { usePortfolio } from "@/portfolio/usePortfolio";
 import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
+import EarnActivityTable, { BaseQuoteToggle, type EarnActivityRow } from "./EarnActivityTable";
 import { Breadcrumbs } from "./EarnUI";
 import { pct } from "./lendData";
 import PoolActionPanel, { type ClPosition, type PoolActionMode } from "./PoolActionPanel";
@@ -120,8 +115,14 @@ const BENTO_VALUE_SX = {
   fontVariantNumeric: "tabular-nums",
 } as const;
 
-type SectionKey = "overview" | "position" | "about";
-type Trade = { type: string; time: number | null; account: string | null; tx: string | null; legs: { code: string; amount: number }[] };
+type Trade = {
+  type: string;
+  time: number | null;
+  account: string | null;
+  tx: string | null;
+  legs: { code: string; contract?: string; amount: number }[];
+  signed?: boolean;
+};
 
 const ref = (l: PoolLeg) => (!l.issuer && l.code.toUpperCase() === "XLM" ? "native" : l.issuer ? `${l.code}:${l.issuer}` : null);
 
@@ -182,9 +183,9 @@ export default function PoolPage() {
   const meta = venueMeta(protocol);
 
   const [tab, setTab] = useState<PoolActionMode>(params.get("tab") === "withdraw" ? "withdraw" : "supply");
-  const [activeSection, setActiveSection] = useState<SectionKey>("overview");
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [invertPair, setInvertPair] = useState(false);
 
   const legs = useMemo(() => pool?.legs ?? [], [pool?.legs]);
   const { assets: marketAssets } = useMarketAssets();
@@ -334,54 +335,37 @@ export default function PoolPage() {
     );
   };
 
-  const jumpToSection = (key: SectionKey) => {
-    setActiveSection(key);
-    const el = document.getElementById(`pool-sec-${key}`);
-    el?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
-
   const vol24 = pool.volume24hUsd ?? (pool.volume7dUsd != null ? pool.volume7dUsd / 7 : null);
   const fees24 = vol24 != null && pool.feeBps != null ? (vol24 * pool.feeBps) / 10_000 : null;
   const sharePct = pool.tvlUsd && pool.tvlUsd > 0 && myLp?.usd ? (myLp.usd / pool.tvlUsd) * 100 : 0;
 
-  const tradeCols: Column<Trade>[] = [
-    { id: "time", header: "Time", cell: (t) => <Typography sx={{ fontSize: "0.875rem", color: "common.black" }}>{t.time ? new Date(t.time).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "—"}</Typography> },
-    { id: "type", header: "Type", cell: (t) => <Typography sx={{ fontSize: "0.875rem", color: "common.black", textTransform: "capitalize" }}>{t.type.replace(/_/g, " ")}</Typography> },
-    {
-      id: "legs",
-      header: "Amounts",
-      cell: (t) =>
-        t.legs.length ? (
-          <Box>
-            {t.legs.map((l, i) => (
-              <Typography key={i} sx={{ fontSize: "0.8125rem", color: l.amount < 0 ? "error.main" : "green.main" }}>
-                {l.amount > 0 ? "+" : ""}
-                {formatAmount(l.amount, 4)} <TokenName code={l.code} />
-              </Typography>
-            ))}
-          </Box>
-        ) : (
-          <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>—</Typography>
-        ),
-    },
-    { id: "account", header: "Account", cell: (t) => <Typography sx={{ fontSize: "0.875rem", color: "primary.main" }}>{t.account ? shortAddress(t.account) : "—"}</Typography> },
-    {
-      id: "tx",
-      header: "Transaction",
-      cell: (t) =>
-        t.tx ? (
-          <MuiLink href={explorerTx(t.tx)} target="_blank" rel="noreferrer" sx={{ fontSize: "0.875rem" }}>
-            {t.tx.slice(0, 6)}…{t.tx.slice(-4)}
-          </MuiLink>
-        ) : null,
-    },
-  ];
-
-  const sectionTabs: { id: SectionKey; label: string; icon: React.ReactNode }[] = [
-    { id: "overview", label: "Overview", icon: <PercentRoundedIcon sx={{ fontSize: "15px" }} /> },
-    { id: "position", label: "Position", icon: <AccountBalanceWalletOutlinedIcon sx={{ fontSize: "15px" }} /> },
-    { id: "about", label: "About", icon: <InfoOutlinedIcon sx={{ fontSize: "15px" }} /> },
-  ];
+  const activityRows: EarnActivityRow[] = (trades.value?.trades ?? []).map((t, i) => ({
+    id: `${t.tx ?? "ev"}:${t.time ?? 0}:${i}`,
+    type: t.type,
+    time: t.time,
+    account: t.account,
+    tx: t.tx,
+    signed: t.signed,
+    legs: t.legs.map((l) => {
+      const idx = legs.findIndex(
+        (pl) => (l.contract && pl.contract === l.contract) || pl.code.toUpperCase() === l.code.toUpperCase(),
+      );
+      const matched = idx >= 0 ? legs[idx] : null;
+      const mkt = matched ? marketForLeg(matched) : null;
+      const priceUsd =
+        (idx >= 0 ? usd(idx) : null) ??
+        priceResp.value?.prices?.[l.code.toUpperCase()] ??
+        mkt?.price ??
+        null;
+      return {
+        code: matched?.code ?? l.code,
+        contract: l.contract ?? matched?.contract ?? null,
+        issuer: matched?.issuer ?? null,
+        amount: l.amount,
+        priceUsd,
+      };
+    }),
+  }));
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", width: "100%", pb: "3rem" }}>
@@ -608,46 +592,8 @@ export default function PoolPage() {
 
           {/* CARD 2: 8-COLUMN POOL BENTO OVERVIEW (TVL / Liquidity Dist / Volume / TVL Split / 24h Fees / Token Info / About & Contracts / Position) */}
           <PortalsCard sx={{ p: "16px", display: "flex", flexDirection: "column", gap: "18px" }}>
-            <Box
-              sx={{
-                display: "flex",
-                alignItems: "center",
-                gap: "4px",
-                flexWrap: "wrap",
-              }}
-            >
-              {sectionTabs.map((s) => {
-                const on = activeSection === s.id;
-                return (
-                  <ButtonBase
-                    key={s.id}
-                    onClick={() => jumpToSection(s.id)}
-                    sx={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "6px",
-                      height: "34px",
-                      px: "13px",
-                      borderRadius: "10px",
-                      fontSize: "13.5px",
-                      fontWeight: on ? 600 : 500,
-                      color: on ? "#FFFFFF" : "rgba(255,255,255,0.52)",
-                      backgroundColor: on ? "#171717" : "transparent",
-                      border: on ? "1px solid rgba(255,255,255,0.08)" : "1px solid transparent",
-                      transition: "all 130ms ease",
-                      "&:hover": { color: "#FFFFFF" },
-                    }}
-                  >
-                    {s.icon}
-                    {s.label}
-                  </ButtonBase>
-                );
-              })}
-            </Box>
-
             {/* 8-COLUMN POOL BENTO MOSAIC */}
             <Box
-              id="pool-sec-overview"
               sx={{
                 display: "grid",
                 gridTemplateColumns: {
@@ -657,7 +603,6 @@ export default function PoolPage() {
                 },
                 gap: "8px",
                 alignItems: "stretch",
-                scrollMarginTop: "5.5rem",
               }}
             >
               {/* ROW 1: TVL Line Chart (4 cols) + Liquidity Distribution Histogram (4 cols) */}
@@ -713,8 +658,7 @@ export default function PoolPage() {
 
               {/* ROW 4: Pool Revenue Model (5 cols) + Contracts Tree (3 cols) */}
               <Box
-                id="pool-sec-about"
-                sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 5" }, display: "flex", flexDirection: "column", scrollMarginTop: "5.5rem" }}
+                sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 5" }, display: "flex", flexDirection: "column" }}
               >
                 <PoolRevenueModelTile pool={pool} cl={cl} />
               </Box>
@@ -725,7 +669,7 @@ export default function PoolPage() {
             </Box>
 
             {/* SECTION: YOUR POSITION */}
-            <Box id="pool-sec-position" sx={{ display: "flex", flexDirection: "column", gap: "10px", scrollMarginTop: "5.5rem", pt: "4px" }}>
+            <Box sx={{ display: "flex", flexDirection: "column", gap: "10px", pt: "4px" }}>
               <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "#FFFFFF" }}>
                 <AccountBalanceWalletOutlinedIcon sx={{ fontSize: "16px", color: "rgba(255,255,255,0.6)" }} />
                 <Typography sx={SECTION_HEADING_SX}>Your Position</Typography>
@@ -907,15 +851,26 @@ export default function PoolPage() {
             <ActivityGlyph />
             Activity
           </Box>
+          {legs.length >= 2 && (
+            <BaseQuoteToggle
+              baseCode={legs[0].code}
+              quoteCode={legs[1].code}
+              inverted={invertPair}
+              onToggle={() => setInvertPair((v) => !v)}
+            />
+          )}
         </Box>
         <Box sx={{ px: "16px", pb: "16px", width: "100%", overflowX: "auto" }}>
-          <DataTable
-            skeletonId="pool-trades"
-            columns={tradeCols}
-            rows={trades.value?.trades ?? []}
-            isLoading={trades.loading}
-            emptyDataText="No recent trades in this pool"
-            getRowId={(t, i) => `${t.tx}:${i}`}
+          <EarnActivityTable
+            mode="pool"
+            rows={activityRows}
+            loading={trades.loading}
+            emptyText="No recent activity in this pool"
+            tvlUsd={pool.tvlUsd}
+            volume24hUsd={vol24}
+            baseCode={legs[0]?.code}
+            quoteCode={legs[1]?.code}
+            inverted={invertPair}
             pageSize={10}
           />
         </Box>

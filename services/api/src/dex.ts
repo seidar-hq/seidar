@@ -4,7 +4,7 @@
 // Sushi V3 via their factories / pool lens (./dex-onchain.ts). Per-leg
 // shared cache (10min, SWR).
 
-import { cacheSet, runInBackground, singleFlight, withCache, KEYS, TTL_MS } from "@seidar/cache";
+import { cacheGet, cacheSet, runInBackground, singleFlight, withCache, KEYS, TTL_MS } from "@seidar/cache";
 import { livePrices } from "./prices.js";
 import { sorobanView as sharedView } from "./rpc.js";
 import { tokenMetas } from "./token-meta.js";
@@ -216,17 +216,19 @@ async function fetchAqua(): Promise<{ rows: DexPoolRow[]; totals: DexTotals | nu
       updatedAt: now,
     });
   }
-  // Aqua's app API publishes per-pool APY (fees + rewards) and 24h USD
-  // volume (amounts x1e7) in one unpaged list; the external v2 list has neither.
+  // Aqua's app API publishes per-pool APY (fees + rewards), 24h USD volume,
+  // reserves (base units), and liquidity_usd (amounts x1e7) in one list;
+  // the external v2 list has none of those.
+  const statsByAddr = new Map<string, Record<string, unknown>>();
   try {
     const stats = (await fetchJson("https://amm-api.aqua.network/pools/?size=1000")) as { items?: Record<string, unknown>[] };
-    const by = new Map((stats?.items ?? []).map((x) => [String(x.address), x]));
+    for (const x of stats?.items ?? []) statsByAddr.set(String(x.address), x);
     const pctOf = (v: unknown) => {
       const n = typeof v === "string" ? Number(v) : toNum(v);
       return n != null && Number.isFinite(n) ? n * 100 : null;
     };
     for (const r of rows) {
-      const x = by.get(r.address);
+      const x = statsByAddr.get(r.address);
       if (!x) continue;
       r.apyPct = pctOf(x.total_apy);
       r.feeApyPct = pctOf(x.apy);
@@ -237,11 +239,6 @@ async function fetchAqua(): Promise<{ rows: DexPoolRow[]; totals: DexTotals | nu
   } catch {
     /* yield / volume are enrichment */
   }
-  // On-chain reserves -> real per-pool TVL. The REST list carries no
-  // reserves, but every pool contract answers get_reserves with
-  // [reserve_a, reserve_b] in pool token order (verified live). Chunked
-  // and cached: one loader pays this per 10min window, every client reads
-  // cached rows. Pools that fail keep tvlUsd null (honest unknown).
   const allContracts = [...new Set(rows.flatMap((r) => r.assets.map((a) => a.contract)))];
   const metas = await tokenMetas(allContracts);
   for (const r of rows) {
@@ -250,6 +247,41 @@ async function fetchAqua(): Promise<{ rows: DexPoolRow[]; totals: DexTotals | nu
   }
   try {
     const { prices: byContract } = await pricesByContract(allContracts.filter((c) => metas[c]));
+    // First populate reserves & TVL from Aqua's /pools/ payload (fast, zero RPC burst),
+    // verifying token order matches r.assets, and pricing with our contract prices (falling
+    // back to Aqua's liquidity_usd / 1e7 only when a leg is unpriced in our oracle).
+    for (const r of rows) {
+      const x = statsByAddr.get(r.address);
+      if (!x) continue;
+      const rawRes = Array.isArray(x.reserves) ? x.reserves : null;
+      const rawAddrs = Array.isArray(x.tokens_addresses) ? x.tokens_addresses : null;
+      if (rawRes && rawRes.length >= r.assets.length) {
+        const orderMatches =
+          !rawAddrs ||
+          (rawAddrs.length >= r.assets.length && r.assets.every((a, k) => String(rawAddrs[k]) === a.contract));
+        if (orderMatches) {
+          const parsed = rawRes.slice(0, r.assets.length).map((v) => (typeof v === "string" ? Number(v) : toNum(v)));
+          if (parsed.every((n): n is number => n != null && Number.isFinite(n) && n >= 0)) {
+            const reserves = r.assets.map((a, k) => ({
+              code: a.code,
+              amount: parsed[k],
+              decimals: metas[a.contract]?.decimals ?? 7,
+            }));
+            r.reserves = reserves;
+            r.tvlUsd = poolTvl(
+              r.assets.map((a, k) => ({ amount: reserves[k].amount, decimals: reserves[k].decimals, priceUsd: byContract[a.contract] ?? null })),
+              r.poolType,
+            );
+          }
+        }
+      }
+      if (r.tvlUsd == null) {
+        const liq = typeof x.liquidity_usd === "string" ? Number(x.liquidity_usd) : toNum(x.liquidity_usd);
+        if (liq != null && Number.isFinite(liq) && liq >= 0) r.tvlUsd = liq / 1e7;
+      }
+    }
+    // On-chain get_reserves fallback only for pools missing from the app API payload.
+    const missing = rows.filter((r) => r.reserves == null);
     const enrich = async (r: DexPoolRow): Promise<void> => {
       try {
         const raw = (await withRetry(() =>
@@ -271,15 +303,13 @@ async function fetchAqua(): Promise<{ rows: DexPoolRow[]; totals: DexTotals | nu
         /* row keeps list-level data; tvl stays unknown */
       }
     };
-    for (let i = 0; i < rows.length; i += 10) {
-      await Promise.all(rows.slice(i, i + 10).map(enrich));
-      if (i + 10 < rows.length) await new Promise((r) => setTimeout(r, 500));
+    for (let i = 0; i < missing.length; i += 10) {
+      await Promise.all(missing.slice(i, i + 10).map(enrich));
+      if (i + 10 < missing.length) await new Promise((r) => setTimeout(r, 500));
     }
-    // Second-chance sweep: burst 429s fail transiently, so failed pools
-    // get one more pass in smaller chunks before this loader resolves.
     const failed = () => rows.filter((r) => r.reserves == null);
-    if (failed().length > 0) {
-      await new Promise((r) => setTimeout(r, 3000));
+    if (failed().length > 0 && failed().length <= 40) {
+      await new Promise((r) => setTimeout(r, 2000));
       const retry = failed();
       for (let i = 0; i < retry.length; i += 8) {
         await Promise.all(retry.slice(i, i + 8).map(enrich));
@@ -420,6 +450,21 @@ export async function getDexPools(protocol: DexProtocol): Promise<{
     // Never cache an empty pool board from a transient RPC / discovery blip;
     // throwing lets withCache keep the previous good snapshot under SWR.
     if (!data.rows.length) throw new Error(`${protocol} returned 0 pools`);
+    // A network blip can also leave the list intact but every get_reserves call failed
+    // (2026-12-13: all 388 Aqua rows cached with tvlUsd null, so the TVL filter in the app
+    // hid every Aquarius pool for the whole cache window). Rows whose reserves failed keep
+    // the last good reserves/TVL, and a board with no reserves at all is never cached.
+    const prev = await cacheGet<{ rows?: DexPoolRow[] }>(cacheKey).catch(() => null);
+    const before = new Map((prev?.rows ?? []).map((r) => [r.address, r]));
+    for (const r of data.rows) {
+      if (r.reserves != null) continue;
+      const p = before.get(r.address);
+      if (p?.reserves != null) {
+        r.reserves = p.reserves;
+        r.tvlUsd = p.tvlUsd;
+      }
+    }
+    if (protocol === "aqua" && !data.rows.some((r) => r.reserves != null)) throw new Error(`${protocol} returned no reserves`);
     return {
       rows: data.rows,
       totals: data.totals,
@@ -444,9 +489,12 @@ export async function getDexPools(protocol: DexProtocol): Promise<{
   let v = out.value as CachedBoard | null;
   let cached = out.cached;
   let stale = out.stale;
-  // Self-heal if an empty board was previously persisted in cache before the
-  // non-empty guard existed.
-  if (v && v.rows.length === 0) {
+  // Self-heal if an empty board (or an Aqua board with all-null TVL from an earlier
+  // RPC outage) was previously persisted in cache before these guards existed.
+  const needsHeal =
+    v != null &&
+    (v.rows.length === 0 || (protocol === "aqua" && !v.rows.some((r) => r.tvlUsd != null && r.tvlUsd > 0)));
+  if (needsHeal) {
     try {
       const fresh = await singleFlight(`${cacheKey}:heal`, async () => {
         const next = await loadProtocol();

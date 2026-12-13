@@ -23,6 +23,7 @@ out/
 # Soroban build output
 contracts/target/
 contracts/fork/test_snapshots/
+contracts/zap/test_snapshots/
 
 # Local debug screenshots
 interceptor-screenshot-*.png

@@ -17,6 +17,7 @@ import { getDexPools, type DexProtocol } from "./dex.js";
 import { getPositions } from "./positions.js";
 import { getBalance, getBalances } from "./balances.js";
 import { getVaults } from "./vaults-list.js";
+import { vaultActivity } from "./vault-activity.js";
 import {
   buildVaultTx,
   deleteWatch,
@@ -332,6 +333,11 @@ app.get("/vaults", async (c) => {
     (protocol || undefined) as "defindex" | "upshift" | "untangled" | "sentora" | undefined,
   );
   return c.json({ ok: true, ...data });
+});
+
+app.get("/vaults/activity", async (c) => {
+  const r = await vaultActivity(c.req.query("address") ?? "", Number(c.req.query("limit") ?? 50));
+  return c.json(r.body, r.status as 200);
 });
 
 app.get("/vaults/detail", async (c) => {

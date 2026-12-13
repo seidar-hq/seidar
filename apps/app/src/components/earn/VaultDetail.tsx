@@ -12,24 +12,21 @@ import AccountBalanceWalletOutlinedIcon from "@mui/icons-material/AccountBalance
 import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
-import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import IosShareRoundedIcon from "@mui/icons-material/IosShareRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import PercentRoundedIcon from "@mui/icons-material/PercentRounded";
-import WaterDropOutlinedIcon from "@mui/icons-material/WaterDropOutlined";
 import { useAlerts } from "@/components/common/Alerts";
 import Shimmer from "@/components/common/Shimmer";
 import TokenLogo from "@/components/common/TokenLogo";
 import { EarnDetailPageSkeleton } from "@/components/layout/PageSkeletons";
 import { assetHref, useMarketAssets } from "@/components/market/marketData";
-import ActivityTable from "@/components/transactions/ActivityTable";
-import { useActivity } from "@/components/transactions/useActivity";
 import { apiJson } from "@/lib/api";
 import { formatAmount, formatUsd } from "@/lib/format";
 import { useShared } from "@/lib/useShared";
 import { usePortfolio, useTokenCatalogue } from "@/portfolio/usePortfolio";
 import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
+import EarnActivityTable, { type EarnActivityRow } from "./EarnActivityTable";
 import { Breadcrumbs } from "./EarnUI";
 import { pct } from "./lendData";
 import { useVaultList, vaultProtocol, type VaultDetailInfo } from "./vaultData";
@@ -113,7 +110,19 @@ const BENTO_VALUE_SX = {
   fontVariantNumeric: "tabular-nums",
 } as const;
 
-type SectionKey = "potential" | "liquidity" | "position" | "about";
+type VaultActivityResp = {
+  ok?: boolean;
+  events?: {
+    type: "deposit" | "withdraw";
+    time: number | null;
+    account: string | null;
+    tx: string | null;
+    legs: { code: string; contract: string; amount: number; priceUsd: number | null }[];
+    usd: number | null;
+  }[];
+  volume24hUsd?: number;
+  avgUsd?: number | null;
+};
 
 type SnapshotsResp = {
   ok?: boolean;
@@ -179,7 +188,6 @@ export default function VaultDetail() {
   const { byContract } = useTokenCatalogue();
   const vault = rows.find((r) => r.address === address);
   const [tab, setTab] = useState<VaultActionMode>(params.get("mode") === "withdraw" ? "withdraw" : "deposit");
-  const [activeSection, setActiveSection] = useState<SectionKey>("potential");
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
@@ -215,8 +223,30 @@ export default function VaultDetail() {
     300_000,
   );
   const price = held?.price ?? (vault ? priceResp.value?.prices?.[vault.assetCode.toUpperCase()] : null) ?? null;
-  const activity = useActivity(me ? [me] : [], "positions");
-  const vaultActivity = useMemo(() => activity.items.filter((i) => i.counterparty === address), [activity.items, address]);
+  // Live public activity across everyone using this vault (deposits & withdrawals on-chain).
+  const vaultActResp = useShared<VaultActivityResp | null>(
+    vault ? `vaultact:${address}` : null,
+    () => apiJson(`/api/vaults/activity?address=${address}&limit=50`, undefined, 60_000),
+    60_000,
+  );
+  const vaultActivityRows = useMemo<EarnActivityRow[]>(() => {
+    const evs = vaultActResp.value?.events ?? [];
+    return evs.map((e, i) => ({
+      id: `${e.tx ?? "v"}:${e.time ?? 0}:${i}`,
+      type: e.type,
+      time: e.time,
+      account: e.account,
+      tx: e.tx,
+      usd: e.usd,
+      legs: e.legs.map((l) => ({
+        code: l.code,
+        contract: l.contract,
+        issuer: byContract.get(l.contract)?.issuer ?? (l.contract === vault?.asset ? issuer : null),
+        amount: l.amount,
+        priceUsd: l.priceUsd ?? (l.code.toUpperCase() === vault?.assetCode.toUpperCase() ? price : null),
+      })),
+    }));
+  }, [vaultActResp.value, byContract, vault?.asset, vault?.assetCode, issuer, price]);
 
   // Match underlying token in market list for token link and mark-to-market TVL fallback when snapshots are sparse
   const underlyingMarket = useMemo(() => {
@@ -379,19 +409,6 @@ export default function VaultDetail() {
       () => alerts.errorAlert({ message: "Could not copy to clipboard" }),
     );
   };
-
-  const jumpToSection = (key: SectionKey) => {
-    setActiveSection(key);
-    const el = document.getElementById(`vault-sec-${key}`);
-    el?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
-
-  const sectionTabs: { id: SectionKey; label: string; icon: React.ReactNode }[] = [
-    { id: "potential", label: "Potential", icon: <PercentRoundedIcon sx={{ fontSize: "15px" }} /> },
-    { id: "liquidity", label: "Liquidity", icon: <WaterDropOutlinedIcon sx={{ fontSize: "15px" }} /> },
-    { id: "about", label: "About", icon: <InfoOutlinedIcon sx={{ fontSize: "15px" }} /> },
-    { id: "position", label: "Position", icon: <AccountBalanceWalletOutlinedIcon sx={{ fontSize: "15px" }} /> },
-  ];
 
   const hasHistory =
     seriesByMetric.apy.length >= 2 || seriesByMetric.tvl.length >= 2 || seriesByMetric.price.length >= 2;
@@ -645,44 +662,6 @@ export default function VaultDetail() {
 
           {/* CARD 3: 8-COLUMN BENTO OVERVIEW (APY / TVL / Flow / Revenue / Signal / Depth / Contracts / Position) */}
           <PortalsCard sx={{ p: "16px", display: "flex", flexDirection: "column", gap: "18px" }}>
-            {/* Section nav bar (no bottom horizontal rule) */}
-            <Box
-              sx={{
-                display: "flex",
-                alignItems: "center",
-                gap: "4px",
-                flexWrap: "wrap",
-              }}
-            >
-              {sectionTabs.map((s) => {
-                const on = activeSection === s.id;
-                return (
-                  <ButtonBase
-                    key={s.id}
-                    onClick={() => jumpToSection(s.id)}
-                    sx={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "6px",
-                      height: "34px",
-                      px: "13px",
-                      borderRadius: "10px",
-                      fontSize: "13.5px",
-                      fontWeight: on ? 600 : 500,
-                      color: on ? "#FFFFFF" : "rgba(255,255,255,0.52)",
-                      backgroundColor: on ? "#171717" : "transparent",
-                      border: on ? "1px solid rgba(255,255,255,0.08)" : "1px solid transparent",
-                      transition: "all 130ms ease",
-                      "&:hover": { color: "#FFFFFF" },
-                    }}
-                  >
-                    {s.icon}
-                    {s.label}
-                  </ButtonBase>
-                );
-              })}
-            </Box>
-
             {/* ROW 1 + ROW 2 + ROW 3: 8-COLUMN BENTO MOSAIC */}
             <Box
               sx={{
@@ -698,15 +677,13 @@ export default function VaultDetail() {
             >
               {/* ROW 1: APY Gauge (4 cols) + TVL Baseline Mini-Chart (4 cols) */}
               <Box
-                id="vault-sec-potential"
-                sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column", scrollMarginTop: "5.5rem" }}
+                sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column" }}
               >
                 <ApyBentoTile vault={vault} detail={detail} apySeries={seriesByMetric.apy} />
               </Box>
 
               <Box
-                id="vault-sec-liquidity"
-                sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column", scrollMarginTop: "5.5rem" }}
+                sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column" }}
               >
                 <TvlBentoTile vault={vault} tvlSeries={seriesByMetric.tvl} protocolName={meta.name} />
               </Box>
@@ -732,8 +709,7 @@ export default function VaultDetail() {
 
               {/* ROW 3: Signal 4-Tier Bar (2 cols) + Wrapping Depth Arcs (2 cols) + Contracts Tree (3 cols) + Fee/Exit Stack (1 col) */}
               <Box
-                id="vault-sec-about"
-                sx={{ gridColumn: { xs: "span 1", sm: "span 2", md: "span 2" }, display: "flex", flexDirection: "column", scrollMarginTop: "5.5rem" }}
+                sx={{ gridColumn: { xs: "span 1", sm: "span 2", md: "span 2" }, display: "flex", flexDirection: "column" }}
               >
                 <SignalBentoTile vault={vault} hasHistory={hasHistory} />
               </Box>
@@ -815,7 +791,7 @@ export default function VaultDetail() {
             </Box>
 
             {/* SECTION: POSITION & PROJECTION */}
-            <Box id="vault-sec-position" sx={{ display: "flex", flexDirection: "column", gap: "10px", scrollMarginTop: "5.5rem", pt: "4px" }}>
+            <Box sx={{ display: "flex", flexDirection: "column", gap: "10px", pt: "4px" }}>
               <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "#FFFFFF" }}>
                 <AccountBalanceWalletOutlinedIcon sx={{ fontSize: "16px", color: "rgba(255,255,255,0.6)" }} />
                 <Typography sx={SECTION_HEADING_SX}>Your Position</Typography>
@@ -950,7 +926,16 @@ export default function VaultDetail() {
           </Box>
         </Box>
         <Box sx={{ px: "16px", pb: "16px", width: "100%", overflowX: "auto" }}>
-          <ActivityTable items={vaultActivity} loading={activity.loading && vaultActivity.length === 0} multi={false} />
+          <EarnActivityTable
+            mode="vault"
+            rows={vaultActivityRows}
+            loading={vaultActResp.loading}
+            emptyText="No recent activity in this vault"
+            tvlUsd={vault.tvlUsd}
+            volume24hUsd={vaultActResp.value?.volume24hUsd ?? null}
+            avgUsd={vaultActResp.value?.avgUsd ?? null}
+            pageSize={10}
+          />
         </Box>
       </PortalsCard>
     </Box>
