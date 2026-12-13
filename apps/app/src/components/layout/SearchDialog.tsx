@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
+import CircularProgress from "@mui/material/CircularProgress";
 import Dialog from "@mui/material/Dialog";
 import InputBase from "@mui/material/InputBase";
 import IconButton from "@mui/material/IconButton";
@@ -537,6 +538,7 @@ function SearchDialogBody({
   const showPredict = tab === "all" || tab === "predict";
   const showLend = tab === "all" || tab === "lend";
   const showTraders = tab === "all" || tab === "traders";
+  const isSearching = (predictBusy && showPredict) || (peopleBusy && showTraders);
 
   const hasAnyResults =
     (showTokens && matchedTokens.length > 0) ||
@@ -561,8 +563,12 @@ function SearchDialogBody({
           cursor: "text",
         }}
       >
-        <Box sx={{ display: "inline-flex", color: "grey.200", flexShrink: 0 }}>
-          <SearchIcon size="1.375rem" />
+        <Box sx={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: "1.375rem", height: "1.375rem", color: "grey.200", flexShrink: 0 }}>
+          {isSearching ? (
+            <CircularProgress size={18} thickness={4.5} sx={{ color: "inherit" }} />
+          ) : (
+            <SearchIcon size="1.375rem" />
+          )}
         </Box>
 
         <Box sx={{ position: "relative", flex: 1, minWidth: 0, display: "flex", alignItems: "center" }}>
@@ -1223,18 +1229,23 @@ function SearchDialogBody({
             )}
 
             {!hasAnyResults && (
-              <Box sx={{ display: "flex", justifyContent: "center", py: "2.5rem" }}>
-                <Typography sx={{ fontSize: "1rem", color: "grey.200" }}>
-                  {predictBusy && showPredict
-                    ? "Searching prediction markets…"
-                    : peopleBusy
-                      ? "Searching traders…"
-                      : tab === "traders" && !term
-                        ? "Type a username or Stellar address to find traders."
-                        : term
-                          ? `No results for "${term}"`
-                          : "Nothing in this category yet."}
-                </Typography>
+              <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "0.625rem", py: "2.5rem" }}>
+                {isSearching ? (
+                  <>
+                    <CircularProgress size={18} thickness={4.5} sx={{ color: "grey.200", flexShrink: 0 }} />
+                    <Typography sx={{ fontSize: "1rem", color: "grey.200" }}>
+                      {term ? `Searching "${term}"…` : "Searching…"}
+                    </Typography>
+                  </>
+                ) : (
+                  <Typography sx={{ fontSize: "1rem", color: "grey.200" }}>
+                    {tab === "traders" && !term
+                      ? "Type a username or Stellar address to find traders."
+                      : term
+                        ? `No results for "${term}"`
+                        : "Nothing in this category yet."}
+                  </Typography>
+                )}
               </Box>
             )}
           </>
