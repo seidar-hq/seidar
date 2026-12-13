@@ -248,7 +248,7 @@ impl MockSentoraDeposit {
         e.storage().persistent().get(&VKey::Bal(user)).unwrap_or(0)
     }
 
-    pub fn deposit(e: Env, depositor: Address, amount: u128, _referrer: Option<Address>) {
+    pub fn deposit(e: Env, depositor: Address, amount: u128, _referrer: Option<soroban_sdk::String>) {
         depositor.require_auth();
         let asset: Address = e.storage().instance().get(&VKey::Asset).unwrap();
         TokenClient::new(&e, &asset).transfer(&depositor, &e.current_contract_address(), &(amount as i128));
@@ -1365,11 +1365,12 @@ fn pool_withdraw_swaps_part_and_refunds_surplus() {
     StellarAssetClient::new(e, &f.xlm).mint(&pool, &10_000_000_000);
     StellarAssetClient::new(e, &f.usdc).mint(&f.dex, &10_000_000_000);
 
-    // The pool pays 10 XLM to the zap; only 8 XLM are swapped, 2 XLM go back to the user.
+    // The pool pays 10 XLM directly to the user; 8 XLM are pulled and swapped into 2 USDC,
+    // leaving the 2 XLM surplus safely in the user's wallet and 0 on the zap.
     let call = PoolCall {
         contract: pool.clone(),
         function: Symbol::new(e, "withdraw"),
-        args: (f.zap.clone(), f.xlm.clone(), 10_000_000_000i128).into_val(e),
+        args: (f.user.clone(), f.xlm.clone(), 10_000_000_000i128).into_val(e),
         pulls: vec![e],
     };
     let swap = make_swap(e, &f.dex, &f.zap, &f.xlm, &f.dex, 8_000_000_000, &f.usdc, 2_000_000_000, 8_000_000_000);

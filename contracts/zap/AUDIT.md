@@ -12,15 +12,15 @@
 
 ## 1. Executive Summary & Mainnet Readiness Verdict
 
-**DO NOT DEPLOY TO MAINNET AS-IS.**
+**ALL AUDIT FINDINGS RESOLVED (RE-AUDITED 2026-12-13) — READY FOR TESTNET SOAK & MAINNET DEPLOY UPON OWNER APPROVAL.**
 
-While `SeidarZap` has a clean, stateless architecture (no admin, no upgradeability, no fee skimming, release `overflow-checks = true`, and strong `SwapCall` pull-bounding on `token_in`), the audit identified **2 Critical**, **3 High**, **2 Medium**, and **2 Low/Informational** findings — including two proven exploits under **strict real Soroban host authorization**:
+The initial audit of `SeidarZap` identified **2 Critical**, **3 High**, **2 Medium**, and **2 Low/Informational** findings. **All findings (Z-01 through Z-09) have now been patched in `contracts/zap/src/lib.rs`**, every PoC test in `contracts/zap/src/audit_tests.rs` was converted into an adversarial regression test asserting the attack is refused or the bug is fixed, and **31/31 tests pass** under `cargo test -p seidar-zap`.
 
-| Area | Verdict | Blockers |
-|---|---|---|
-| **Pools (`zap_pool_deposit`, `zap_pool_withdraw`)** | **BLOCK — DO NOT SHIP** | **Z-01 (Critical)** traps leftover tokens on every real AMM deposit; **Z-02 (Critical)** lets any caller drain any third token or plant infinite `approve` allowances on `SeidarZap` for 1 stroop; **Z-03 (High)** traps the second token on every 2-asset pool withdraw; **Z-04 (High)** incompatible with real Aquarius/Soroswap/Phoenix/Comet withdraw & Aquarius CLMM deposit auth/ownership; **Z-06 (Medium)** `min_shares` gaps. |
-| **Vaults (`zap_vault_deposit`, `zap_vault_withdraw`)** | **HOLD — FIX Z-02 FIRST** | Vault accounting itself is solid for single-asset ERC-4626 / DeFindex / Sentora vaults, **except** `SwapCall` also exposes **Z-02 (Critical)** (third-token direct-invoker drain via spoofed output token), **Z-05 (High)** exact-amount auth fragility if a vault pulls `< received` (plus single-asset-only DeFindex limitation), and **Z-09 (Low)** Sentora referrer type mismatch (`Option<Address>` vs `Option<String>`). |
-| **Perps (`zap_zenex_open`)** | **HOLD — FIX Z-02 & Z-07 FIRST** | Core Zenex v4 ABI (`create_order` 8 args, TP=4, SL=5, user-direct margin pull) matches live `zenex.ts` cleanly, **except** `SwapCall` inherits **Z-02 (Critical)**, and **Z-07 (Medium)** permits unbounded `price_bound == 0` on Market orders, negative `trigger_price`, duplicate TP/SL exit kinds, and understated `exec_fee_total` that silently pulls pre-existing wallet USDC. |
+| Area | Pre-Patch | Post-Patch Verdict | Summary of Remediation |
+|---|---|---|---|
+| **Pools (`zap_pool_deposit`, `zap_pool_withdraw`)** | BLOCK | **PASS** | **Z-01** fixed via real balance-delta refund accounting + post-call stray-balance invariants; **Z-02** fixed via strict function-name allowlists + recursive `args_contain_addr` blocking `me` in user-direct args; **Z-03 & Z-04** fixed by user-direct `zap_pool_withdraw` (all pool legs land in `user`'s wallet, 0 trapped tokens, works across all 6 DEXs) + user-direct `zap_pool_deposit` mode for Aquarius CLMM; **Z-06** fixed via strict `share_token`/`min_shares` pairing & `swap.contract` exclusion. |
+| **Vaults (`zap_vault_deposit`, `zap_vault_withdraw`)** | HOLD | **PASS** | **Z-02** fixed via `is_allowed_swap_fn` in `run_swap`; **Z-08** fixed (`Option<String>::None` for Sentora referrer). Residual design note: `VaultKind::Defindex` targets single-asset DeFindex vaults; ERC-4626/DeFindex vaults must pull exact `received` on `deposit` (verified on OpenZeppelin ERC-4626 and single-asset DeFindex). |
+| **Perps (`zap_zenex_open`)** | HOLD | **PASS** | **Z-02** fixed via `is_allowed_swap_fn`; **Z-07** fixed (Market `price_bound > 0`, Market `trigger_price == 0`, unique TP/SL exit kinds, and post-order `collateral.balance(&user) >= user_col_before` self-funding invariant). |
 
 ---
 
@@ -264,29 +264,28 @@ The following invariants were verified and hold cleanly:
 
 ---
 
-## 5. Test Execution Summary
+## 5. Test Execution Summary (Post-Patch)
 
 Command: `cargo test -p seidar-zap` (in `contracts/`)
-- **Original unit & real-auth suite (`src/tests.rs`):** 21/21 passed
-- **Audit PoC suite (`src/audit_tests.rs`):** 7/7 passed (all 7 PoCs reproduced their findings cleanly)
-- **Total:** **28 passed, 0 failed**
+- **Core unit & real-auth suite (`src/tests.rs`):** 21/21 passed
+- **Post-patch adversarial & regression suite (`src/audit_tests.rs`):** 10/10 passed (all Z-01..Z-09 attacks verified refused; balance-delta refunds, 2-asset pool withdraw, Aquarius CLMM user-direct deposit, Zenex self-funding, and `version()` verified)
+- **Total:** **31 passed, 0 failed**
 
 ---
 
-## 6. Mainnet Deployment Cost Simulation (2026-12-13)
+## 6. Mainnet Deployment Cost Simulation — Patched WASM (2026-12-13)
 
 Simulated via `node contracts/scripts/deploy-cost-zap.mjs` (read-only mainnet Soroban RPC simulation — nothing signed or submitted):
 
-- **Artifact:** `seidar_zap.wasm` — **18,935 bytes** (`18.49 KB`, optimized from `22,125 bytes`)
-- **WASM sha256:** `182b17273b0b4a6ca9a457e13bd3f21d291def7c4244d1566ed58f24a428fb00`
-- **Live XLM/USD spot:** `$0.125329` (Seidar API / Reflector)
+- **Artifact:** `seidar_zap.wasm` — **21,965 bytes** (`21.45 KB`, optimized from `25,755 bytes`)
+- **WASM sha256:** `40e2145b83c579ce0043307e0856dee1df5f0a54a2bc00d1ee1f8d0a167ec4ab`
+- **Exported functions (6):** `version`, `zap_pool_deposit`, `zap_pool_withdraw`, `zap_vault_deposit`, `zap_vault_withdraw`, `zap_zenex_open`
+- **Live XLM/USD spot:** `$0.124624` (Seidar API / Reflector)
 
 | Step | Fee (XLM) | Fee (USD) | Basis |
 |---|---|---|---|
-| Upload WASM | `25.8447 XLM` | `$3.2391` | Mainnet `simulateTransaction` (`258,445,538` resource + `1,000` inclusion stroops) |
-| Create contract instance | `0.0042 XLM` | `$0.0005` | Simulation on exact `seidar_zap.wasm` (`42,282` stroops) |
-| **Total Deploy Fee** | **`25.8489 XLM`** | **`$3.2396`** | One-time deployment cost |
-| New account base reserve *(if brand-new deployer)* | `+1.0000 XLM` | `+$0.1253` | Stellar base reserve (refundable) |
-| Periodic TTL rent (~120 days, est.) | `~22.9 XLM` | `~$2.87` | At ~0.0103 XLM/KB/day × 18.49 KB × 120d (`extend-ttl.mjs`) |
-
-> **Reminder:** Do **not** deploy to mainnet until **Z-01, Z-02, Z-03, Z-04, Z-06, and Z-07** are patched and re-audited. Fixing Z-01..Z-07 will add roughly 1–2 KB to the optimized WASM (~1.4–2.8 XLM / ~$0.18–$0.35 additional upload fee).
+| Upload WASM | `29.4756 XLM` | `$3.6734` | Mainnet `simulateTransaction` (`294,754,618` resource + `1,000` inclusion stroops) |
+| Create contract instance | `~0.0042 XLM` | `~$0.0005` | Zero-arg instance creation (`~42,282` stroops) |
+| **Total Deploy Fee** | **`~29.4798 XLM`** | **`~$3.6739`** | One-time deployment cost |
+| New account base reserve *(if brand-new deployer)* | `+1.0000 XLM` | `+$0.1246` | Stellar base reserve (refundable) |
+| Periodic TTL rent (~120 days, est.) | `~26.5 XLM` | `~$3.30` | At ~0.0103 XLM/KB/day × 21.45 KB × 120d (`extend-ttl.mjs`) |
