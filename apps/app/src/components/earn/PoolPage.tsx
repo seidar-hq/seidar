@@ -8,31 +8,26 @@ import ButtonBase from "@mui/material/ButtonBase";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { styled } from "@mui/material/styles";
-import AccountBalanceWalletOutlinedIcon from "@mui/icons-material/AccountBalanceWalletOutlined";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
 import IosShareRoundedIcon from "@mui/icons-material/IosShareRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import WaterDropOutlinedIcon from "@mui/icons-material/WaterDropOutlined";
 import { useAlerts } from "@/components/common/Alerts";
-import Shimmer from "@/components/common/Shimmer";
 import TokenLogo, { PairLogos } from "@/components/common/TokenLogo";
 import { PoolDetailPageSkeleton } from "@/components/layout/PageSkeletons";
 import { assetHref, useMarketAssets } from "@/components/market/marketData";
 import { apiJson } from "@/lib/api";
-import { formatAmount, formatUsd } from "@/lib/format";
 import { useShared } from "@/lib/useShared";
 import { usePortfolio } from "@/portfolio/usePortfolio";
 import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
 import EarnActivityTable, { BaseQuoteToggle, type EarnActivityRow } from "./EarnActivityTable";
 import { Breadcrumbs } from "./EarnUI";
-import { pct } from "./lendData";
 import PoolActionPanel, { type ClPosition, type PoolActionMode } from "./PoolActionPanel";
 import {
   Fees24hBentoTile,
   LiquidityDistBentoTile,
-  PoolBentoTile,
   PoolContractsTreeTile,
   PoolRevenueModelTile,
   PoolTokenInfoBentoTile,
@@ -45,7 +40,6 @@ import type { ClInfo } from "./PoolRange";
 import { feeText, isConcentrated, poolTypeLabel, usePools, venueMeta, type PoolLeg } from "./poolData";
 
 const GREEN = "#37AE7F";
-const ORANGE = "#D48655";
 
 function ActivityGlyph() {
   return (
@@ -68,13 +62,6 @@ function ActivityGlyph() {
   );
 }
 
-function fmtPx(v: number): string {
-  if (!Number.isFinite(v)) return "—";
-  if (v >= 1000) return formatAmount(v, 2);
-  if (v >= 1) return v.toFixed(4);
-  return v.toPrecision(4);
-}
-
 const Layout = styled(Box)({
   display: "grid",
   gap: "1rem",
@@ -91,29 +78,6 @@ const PortalsCard = styled(Box)(({ theme }) => ({
   border: `1px solid ${theme.palette.border.main1000}`,
   minWidth: 0,
 }));
-
-const SECTION_HEADING_SX = {
-  fontSize: "15.5px",
-  fontWeight: 500,
-  lineHeight: "20px",
-  color: "#FFFFFF",
-} as const;
-
-const BENTO_LABEL_SX = {
-  fontSize: "13.5px",
-  fontWeight: 500,
-  lineHeight: "18px",
-  color: "rgba(255,255,255,0.48)",
-} as const;
-
-const BENTO_VALUE_SX = {
-  fontSize: "20px",
-  fontWeight: 500,
-  lineHeight: "24px",
-  letterSpacing: "-0.025em",
-  color: "#FFFFFF",
-  fontVariantNumeric: "tabular-nums",
-} as const;
 
 type Trade = {
   type: string;
@@ -667,7 +631,7 @@ export default function PoolPage() {
             />
           </PortalsCard>
 
-          {/* CARD 2: 8-COLUMN POOL BENTO OVERVIEW (TVL / Liquidity Dist / Volume / TVL Split / 24h Fees / Token Info / About & Contracts / Position) */}
+          {/* CARD 2: 8-COLUMN POOL BENTO OVERVIEW (TVL / Liquidity Dist / Volume / TVL Split / 24h Fees / Token Info / About & Contracts) */}
           <PortalsCard sx={{ p: "16px", display: "flex", flexDirection: "column", gap: "18px" }}>
             {/* 8-COLUMN POOL BENTO MOSAIC */}
             <Box
@@ -743,102 +707,6 @@ export default function PoolPage() {
               <Box sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 3" }, display: "flex", flexDirection: "column" }}>
                 <PoolContractsTreeTile pool={pool} onCopyAddress={(addr) => copyText(addr, "addr")} />
               </Box>
-            </Box>
-
-            {/* SECTION: YOUR POSITION */}
-            <Box sx={{ display: "flex", flexDirection: "column", gap: "10px", pt: "4px" }}>
-              <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "#FFFFFF" }}>
-                <AccountBalanceWalletOutlinedIcon sx={{ fontSize: "16px", color: "rgba(255,255,255,0.6)" }} />
-                <Typography sx={SECTION_HEADING_SX}>Your Position</Typography>
-              </Box>
-
-              {!isConnected ? (
-                <PoolBentoTile>
-                  <Typography sx={{ fontSize: "14px", color: "rgba(255,255,255,0.56)" }}>
-                    Connect your wallet in the action panel to view your active liquidity in this pool.
-                  </Typography>
-                </PoolBentoTile>
-              ) : cl ? (
-                clPos == null ? (
-                  <PoolBentoTile>
-                    <Shimmer on width="8rem" height="1rem" />
-                    <Shimmer on width="14rem" height="1.5rem" />
-                  </PoolBentoTile>
-                ) : clPositions.length === 0 ? (
-                  <PoolBentoTile>
-                    <Typography sx={{ fontSize: "14px", color: "rgba(255,255,255,0.56)" }}>
-                      No active concentrated ranges in this pool yet.
-                    </Typography>
-                  </PoolBentoTile>
-                ) : (
-                  <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: "8px" }}>
-                    {clPositions.map((p, i) => (
-                      <PoolBentoTile key={p.tokenId ?? `${p.tickLower}:${p.tickUpper}`} sx={{ gap: "8px" }}>
-                        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-                          <Typography sx={{ fontSize: "15px", fontWeight: 600, color: "#FFFFFF" }}>
-                            {p.tokenId != null ? `Position #${p.tokenId}` : `Range ${i + 1}`}
-                          </Typography>
-                          <Typography sx={{ fontSize: "12px", fontWeight: 600, color: p.inRange ? GREEN : ORANGE }}>
-                            {p.inRange ? "In range" : "Out of range"}
-                          </Typography>
-                        </Box>
-                        <Typography sx={{ fontSize: "13px", color: "rgba(255,255,255,0.52)", fontVariantNumeric: "tabular-nums" }}>
-                          {fmtPx(p.priceLower)} → {p.priceUpper > 1e30 ? "∞" : fmtPx(p.priceUpper)} {legs[1]?.code} per {legs[0]?.code}
-                        </Typography>
-                        <Typography sx={{ fontSize: "15px", fontWeight: 500, color: "#FFFFFF", fontVariantNumeric: "tabular-nums" }}>
-                          <Shimmer on={lpBusy} width="9rem">
-                            {p.amounts.map((x, k) => `${formatAmount(Number(x) / 10 ** (legs[k]?.decimals ?? 7), 4)} ${legs[k]?.code}`).join(" + ")}
-                          </Shimmer>
-                        </Typography>
-                        {p.fees.some((f) => Number(f) > 0) && (
-                          <Typography sx={{ fontSize: "13px", color: GREEN, fontVariantNumeric: "tabular-nums" }}>
-                            Uncollected fees: {p.fees.map((x, k) => `${formatAmount(Number(x) / 10 ** (legs[k]?.decimals ?? 7), 6)} ${legs[k]?.code}`).join(" + ")}
-                          </Typography>
-                        )}
-                      </PoolBentoTile>
-                    ))}
-                  </Box>
-                )
-              ) : (
-                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, minmax(0, 1fr))" }, gap: "8px" }}>
-                  <PoolBentoTile sx={{ gap: "6px" }}>
-                    <Typography sx={BENTO_LABEL_SX}>Liquidity Value</Typography>
-                    <Typography sx={BENTO_VALUE_SX}>
-                      <Shimmer on={portfolio.lpLoading || lpBusy} width="5rem" height="1.4rem">
-                        {formatUsd(myLp?.usd ?? 0)}
-                      </Shimmer>
-                    </Typography>
-                    <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.44)" }}>
-                      {myLp?.shares ? "Active LP position" : "No liquidity supplied"}
-                    </Typography>
-                  </PoolBentoTile>
-
-                  <PoolBentoTile sx={{ gap: "6px" }}>
-                    <Typography sx={BENTO_LABEL_SX}>Pool Share</Typography>
-                    <Typography sx={BENTO_VALUE_SX}>
-                      <Shimmer on={portfolio.lpLoading || lpBusy} width="4rem" height="1.4rem">
-                        {pct(sharePct, sharePct > 0 && sharePct < 0.01 ? 4 : 2)}
-                      </Shimmer>
-                    </Typography>
-                    <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.44)" }}>of total TVL</Typography>
-                  </PoolBentoTile>
-
-                  <PoolBentoTile sx={{ gap: "6px" }}>
-                    <Typography sx={BENTO_LABEL_SX}>Underlying Assets</Typography>
-                    {myLp?.legs?.length ? (
-                      <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                        {myLp.legs.map((l) => (
-                          <Typography key={l.code} sx={{ fontSize: "14px", fontWeight: 500, color: "#FFFFFF", fontVariantNumeric: "tabular-nums" }}>
-                            {formatAmount(l.amount, 4)} {l.code}
-                          </Typography>
-                        ))}
-                      </Box>
-                    ) : (
-                      <Typography sx={{ fontSize: "14px", color: "rgba(255,255,255,0.44)" }}>—</Typography>
-                    )}
-                  </PoolBentoTile>
-                </Box>
-              )}
             </Box>
           </PortalsCard>
         </Box>
