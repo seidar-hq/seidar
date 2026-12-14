@@ -20,8 +20,10 @@ use base64::Engine;
 use crate::common::*;
 use seidar_automation_iface::{
     xoxno::{HubAssetKey, XoxnoClient},
-    FlashLoan, PhoenixAsset, PhoenixAutoUnstakeInfo, PhoenixPoolResponse, Request, SoroswapPairClient, LP_DEX_COMET,
-    LP_DEX_CURVE, LP_DEX_PHOENIX, LP_DEX_SOROSWAP, REQ_REPAY, REQ_WITHDRAW_COLLATERAL,
+    AquaClPositionData, FlashLoan, PhoenixAsset, PhoenixAutoUnstakeInfo, PhoenixPoolResponse, Request,
+    SoroswapPairClient, SushiCollectParams, SushiDecreaseLiquidityParams, SushiPositionInfo, SushiSlot0,
+    LP_DEX_AQUA_CLMM, LP_DEX_COMET, LP_DEX_CURVE, LP_DEX_PHOENIX, LP_DEX_SOROSWAP, LP_DEX_SUSHI_V3, REQ_REPAY,
+    REQ_WITHDRAW_COLLATERAL,
 };
 use seidar_guard::{Action, GuardParams, SeidarGuardClient, Trigger, RATE_SCALE};
 use seidar_router::SeidarRouterClient;
@@ -29,7 +31,7 @@ use seidar_strategy::SeidarStrategyClient;
 use soroban_sdk::{
     contract, contractimpl,
     testutils::Address as _,
-    token, vec, Address, Bytes, Env, IntoVal, Map, MuxedAddress, String, Symbol, Val, Vec,
+    token, vec, Address, Bytes, Env, IntoVal, Map, MuxedAddress, String, Symbol, Val, Vec, U256,
 };
 
 /// Minimal Soroswap factory stand-in (`fees_enabled() -> false`) because
@@ -444,6 +446,9 @@ fn keeper_switches_xoxno_debt_and_enforces_fee_and_dust_bounds() {
         buy: None,
         max_hf: 0,
         lp_dex: 0,
+        lp_tick_lower: 0,
+        lp_tick_upper: 0,
+        lp_token_id: 0,
     };
     let r_id = install(&s, &controller, "keeper-x-ds", p.clone());
 
@@ -523,6 +528,9 @@ fn lp_exit_params(s: &Setup, pool: &Address, dex: u32, trigger: Trigger) -> Guar
         buy: None,
         max_hf: 0,
         lp_dex: dex,
+        lp_tick_lower: 0,
+        lp_tick_upper: 0,
+        lp_token_id: 0,
     }
 }
 
@@ -765,7 +773,7 @@ fn keeper_exits_phoenix_comet_and_curve_lp_and_refuses_bad_dex_params() {
     let trigger = Trigger::PriceBelow(price_cond(&s.f.xlm, &s.f.usdc, px * 105 / 100));
 
     // Invalid lp_dex values refused at install:
-    assert_eq!(try_install(&s, &s.f.aqua_pool, lp_exit_params(&s, &s.f.aqua_pool, 5, trigger.clone())), Err(err(8)));
+    assert_eq!(try_install(&s, &s.f.aqua_pool, lp_exit_params(&s, &s.f.aqua_pool, 7, trigger.clone())), Err(err(8)));
     let mut comp_bad = lp_exit_params(&s, &s.f.aqua_pool, LP_DEX_SOROSWAP, Trigger::Always);
     comp_bad.action = Action::Compound;
     comp_bad.one_shot = false;
@@ -883,4 +891,403 @@ fn router_refuses_self_admin_and_self_claim() {
     let router = SeidarRouterClient::new(e, &s.vault);
     assert!(router.try_set_admin(&s.vault).is_err(), "router must not set admin to itself");
     assert!(router.try_claim(&s.f.usdc, &100, &s.vault).is_err(), "router must not claim to itself");
+}
+
+// ============================================================================
+// 6. Concentrated Liquidity Action::LpExit (Aqua CLMM = 5, Sushi V3 = 6)
+// ============================================================================
+
+/// ABI-exact Aqua CLMM pool mock matching live mainnet `CBIDXEOP...G3CW`.
+#[contract]
+pub struct MockAquaClPool;
+#[contractimpl]
+impl MockAquaClPool {
+    pub fn init(e: Env, t0: Address, t1: Address) {
+        e.storage().instance().set(&0u32, &(t0, t1));
+    }
+    pub fn set_position(
+        e: Env,
+        owner: Address,
+        tick_lower: i32,
+        tick_upper: i32,
+        liquidity: u128,
+        out0: u128,
+        out1: u128,
+        fee0: u128,
+        fee1: u128,
+    ) {
+        e.storage().instance().set(&(owner, tick_lower, tick_upper), &(liquidity, out0, out1, fee0, fee1));
+    }
+    pub fn get_tokens(e: Env) -> Vec<Address> {
+        let (t0, t1): (Address, Address) = e.storage().instance().get(&0u32).unwrap();
+        vec![&e, t0, t1]
+    }
+    pub fn get_position(e: Env, recipient: Address, tick_lower: i32, tick_upper: i32) -> AquaClPositionData {
+        let (liquidity, _, _, fee0, fee1): (u128, u128, u128, u128, u128) =
+            e.storage().instance().get(&(recipient, tick_lower, tick_upper)).unwrap_or((0, 0, 0, 0, 0));
+        AquaClPositionData {
+            fee_growth_inside_0_last_x128: U256::from_u32(&e, 0),
+            fee_growth_inside_1_last_x128: U256::from_u32(&e, 0),
+            liquidity,
+            tokens_owed_0: fee0,
+            tokens_owed_1: fee1,
+        }
+    }
+    pub fn estimate_withdraw_position(e: Env, owner: Address, tick_lower: i32, tick_upper: i32, amount: u128) -> Vec<u128> {
+        let (liq, out0, out1, _, _): (u128, u128, u128, u128, u128) =
+            e.storage().instance().get(&(owner, tick_lower, tick_upper)).unwrap_or((0, 0, 0, 0, 0));
+        if liq == 0 {
+            return vec![&e, 0, 0];
+        }
+        vec![&e, out0 * amount / liq, out1 * amount / liq]
+    }
+    pub fn get_position_fees(e: Env, owner: Address, tick_lower: i32, tick_upper: i32) -> Vec<u128> {
+        let (_, _, _, fee0, fee1): (u128, u128, u128, u128, u128) =
+            e.storage().instance().get(&(owner, tick_lower, tick_upper)).unwrap_or((0, 0, 0, 0, 0));
+        vec![&e, fee0, fee1]
+    }
+    pub fn withdraw_position(
+        e: Env,
+        owner: Address,
+        tick_lower: i32,
+        tick_upper: i32,
+        amount: u128,
+        min_amounts: Vec<u128>,
+    ) -> Vec<u128> {
+        owner.require_auth();
+        let (liq, out0, out1, fee0, fee1): (u128, u128, u128, u128, u128) =
+            e.storage().instance().get(&(owner.clone(), tick_lower, tick_upper)).unwrap();
+        assert!(amount > 0 && amount <= liq);
+        let a0 = out0 * amount / liq;
+        let a1 = out1 * amount / liq;
+        assert!(a0 >= min_amounts.get(0).unwrap() && a1 >= min_amounts.get(1).unwrap());
+        e.storage().instance().set(&(owner.clone(), tick_lower, tick_upper), &(liq - amount, out0 - a0, out1 - a1, fee0, fee1));
+        let (t0, t1): (Address, Address) = e.storage().instance().get(&0u32).unwrap();
+        let me = e.current_contract_address();
+        if a0 > 0 {
+            token::Client::new(&e, &t0).transfer(&me, &owner, &(a0 as i128));
+        }
+        if a1 > 0 {
+            token::Client::new(&e, &t1).transfer(&me, &owner, &(a1 as i128));
+        }
+        vec![&e, a0, a1]
+    }
+    pub fn claim_position_fees(e: Env, owner: Address, tick_lower: i32, tick_upper: i32) -> Vec<u128> {
+        owner.require_auth();
+        let (liq, out0, out1, fee0, fee1): (u128, u128, u128, u128, u128) =
+            e.storage().instance().get(&(owner.clone(), tick_lower, tick_upper)).unwrap();
+        e.storage().instance().set(&(owner.clone(), tick_lower, tick_upper), &(liq, out0, out1, 0u128, 0u128));
+        let (t0, t1): (Address, Address) = e.storage().instance().get(&0u32).unwrap();
+        let me = e.current_contract_address();
+        if fee0 > 0 {
+            token::Client::new(&e, &t0).transfer(&me, &owner, &(fee0 as i128));
+        }
+        if fee1 > 0 {
+            token::Client::new(&e, &t1).transfer(&me, &owner, &(fee1 as i128));
+        }
+        vec![&e, fee0, fee1]
+    }
+}
+
+/// ABI-exact Sushi V3 Pool / Factory / PositionManager mocks matching mainnet
+/// `CCR2CH...H2MQ`, `CD3KRK...GLYF`, and `CARTUL5A...UQZ4`.
+#[contract]
+pub struct MockSushiPool;
+#[contractimpl]
+impl MockSushiPool {
+    pub fn init(e: Env, sqrt_price_x96: U256, tick: i32) {
+        e.storage().instance().set(&0u32, &(sqrt_price_x96, tick));
+    }
+    pub fn slot0(e: Env) -> SushiSlot0 {
+        let (sqrt_price_x96, tick): (U256, i32) = e.storage().instance().get(&0u32).unwrap();
+        SushiSlot0 { sqrt_price_x96, tick }
+    }
+}
+
+#[contract]
+pub struct MockSushiFactory;
+#[contractimpl]
+impl MockSushiFactory {
+    pub fn set_pool(e: Env, token_a: Address, token_b: Address, fee: u32, pool: Address) {
+        e.storage().instance().set(&(token_a, token_b, fee), &pool);
+    }
+    pub fn get_pool(e: Env, token_a: Address, token_b: Address, fee: u32) -> Option<Address> {
+        e.storage().instance().get(&(token_a, token_b, fee))
+    }
+}
+
+#[contract]
+pub struct MockSushiPositionManager;
+#[contractimpl]
+impl MockSushiPositionManager {
+    pub fn init(e: Env, factory: Address) {
+        e.storage().instance().set(&0u32, &factory);
+    }
+    pub fn set_nft(
+        e: Env,
+        token_id: u32,
+        owner: Address,
+        token0: Address,
+        token1: Address,
+        fee: u32,
+        liquidity: u128,
+        p0: u128,
+        p1: u128,
+        owed0: u128,
+        owed1: u128,
+    ) {
+        e.storage().instance().set(&token_id, &(owner, token0, token1, fee, liquidity, p0, p1, owed0, owed1));
+    }
+    pub fn owner_of(e: Env, token_id: u32) -> Address {
+        let (owner, _, _, _, _, _, _, _, _): (Address, Address, Address, u32, u128, u128, u128, u128, u128) =
+            e.storage().instance().get(&token_id).unwrap();
+        owner
+    }
+    pub fn get_factory(e: Env) -> Address {
+        e.storage().instance().get(&0u32).unwrap()
+    }
+    pub fn get_position_with_fees(e: Env, token_id: u32) -> SushiPositionInfo {
+        let (_, token0, token1, fee, liquidity, _, _, owed0, owed1): (
+            Address, Address, Address, u32, u128, u128, u128, u128, u128,
+        ) = e.storage().instance().get(&token_id).unwrap();
+        SushiPositionInfo {
+            fee,
+            fee_growth_inside0_last_x128: U256::from_u32(&e, 0),
+            fee_growth_inside1_last_x128: U256::from_u32(&e, 0),
+            liquidity,
+            nonce: 0,
+            tick_lower: -600,
+            tick_upper: 600,
+            token0,
+            token1,
+            token_id,
+            tokens_owed0: owed0,
+            tokens_owed1: owed1,
+        }
+    }
+    pub fn position_principal(e: Env, token_id: u32, _sqrt_price_x96: U256) -> (u128, u128) {
+        let (_, _, _, _, _, p0, p1, _, _): (Address, Address, Address, u32, u128, u128, u128, u128, u128) =
+            e.storage().instance().get(&token_id).unwrap();
+        (p0, p1)
+    }
+    pub fn position_total(e: Env, token_id: u32, _sqrt_price_x96: U256) -> (u128, u128) {
+        let (_, _, _, _, _, p0, p1, owed0, owed1): (Address, Address, Address, u32, u128, u128, u128, u128, u128) =
+            e.storage().instance().get(&token_id).unwrap();
+        (p0 + owed0, p1 + owed1)
+    }
+    pub fn decrease_liquidity(e: Env, params: SushiDecreaseLiquidityParams) -> (u128, u128) {
+        params.operator.require_auth();
+        assert!(params.deadline >= e.ledger().timestamp());
+        let (owner, t0, t1, fee, liq, p0, p1, owed0, owed1): (
+            Address, Address, Address, u32, u128, u128, u128, u128, u128,
+        ) = e.storage().instance().get(&params.token_id).unwrap();
+        assert_eq!(params.operator, owner);
+        assert!(params.liquidity > 0 && params.liquidity <= liq);
+        let a0 = p0 * params.liquidity / liq;
+        let a1 = p1 * params.liquidity / liq;
+        assert!(a0 >= params.amount0_min && a1 >= params.amount1_min);
+        e.storage()
+            .instance()
+            .set(&params.token_id, &(owner, t0, t1, fee, liq - params.liquidity, p0 - a0, p1 - a1, owed0 + a0, owed1 + a1));
+        (a0, a1)
+    }
+    pub fn collect(e: Env, params: SushiCollectParams) -> (u128, u128) {
+        params.operator.require_auth();
+        let (owner, t0, t1, fee, liq, p0, p1, owed0, owed1): (
+            Address, Address, Address, u32, u128, u128, u128, u128, u128,
+        ) = e.storage().instance().get(&params.token_id).unwrap();
+        assert_eq!(params.operator, owner);
+        let c0 = owed0.min(params.amount0_max);
+        let c1 = owed1.min(params.amount1_max);
+        e.storage().instance().set(&params.token_id, &(owner, t0.clone(), t1.clone(), fee, liq, p0, p1, owed0 - c0, owed1 - c1));
+        let me = e.current_contract_address();
+        if c0 > 0 {
+            token::Client::new(&e, &t0).transfer(&me, &params.recipient, &(c0 as i128));
+        }
+        if c1 > 0 {
+            token::Client::new(&e, &t1).transfer(&me, &params.recipient, &(c1 as i128));
+        }
+        (c0, c1)
+    }
+}
+
+#[test]
+fn keeper_exits_aqua_clmm_with_fees_and_out_of_range_and_refuses_bad_installs() {
+    let s = setup_bare();
+    let e = &s.f.e;
+    let px = xlm_usdc_px(&s);
+    let trigger = Trigger::PriceBelow(price_cond(&s.f.xlm, &s.f.usdc, px * 105 / 100));
+
+    e.mock_all_auths();
+    let cl_pool = e.register(MockAquaClPool, ());
+    MockAquaClPoolClient::new(e, &cl_pool).init(&s.f.xlm, &s.f.usdc);
+    token::Client::new(e, &s.f.xlm).transfer(&s.f.whale, &cl_pool, &2_000_0000000);
+    token::Client::new(e, &s.f.usdc).transfer(&s.f.whale, &cl_pool, &400_0000000);
+
+    // Invalid installs refused:
+    let mut bad = lp_exit_params(&s, &cl_pool, LP_DEX_AQUA_CLMM, trigger.clone());
+    // tick_lower == tick_upper == 0
+    assert_eq!(try_install(&s, &cl_pool, bad.clone()), Err(err(8)));
+    bad.lp_tick_lower = 100;
+    bad.lp_tick_upper = -100;
+    assert_eq!(try_install(&s, &cl_pool, bad.clone()), Err(err(8)));
+    bad.lp_tick_lower = -600;
+    bad.lp_tick_upper = 600;
+    bad.lp_token_id = 1; // forbidden on Aqua CLMM
+    assert_eq!(try_install(&s, &cl_pool, bad.clone()), Err(err(8)));
+    bad.lp_token_id = 0;
+    // Target must be the pool itself
+    assert_eq!(try_install(&s, &s.f.xlm, bad.clone()), Err(err(8)));
+
+    // 1) In-range position with accrued fees: withdraw_position + claim_position_fees
+    MockAquaClPoolClient::new(e, &cl_pool).set_position(
+        &s.account, &-600, &600, &500_0000000u128, &500_0000000u128, &100_0000000u128, &5_0000000u128, &1_0000000u128,
+    );
+    let rule = install(&s, &cl_pool, "keeper-aqua-cl", bad.clone());
+    let (x0, u0) = (token::Client::new(e, &s.f.xlm).balance(&s.account), token::Client::new(e, &s.f.usdc).balance(&s.account));
+
+    // Adversarial: low min_amounts refused by enforce_lp
+    let bad_inv = invocation(
+        &cl_pool, "withdraw_position",
+        std::vec![sv(e, s.account.clone()), sv(e, -600i32), sv(e, 600i32), sv(e, 500_0000000u128), sv(e, vec![e, 1u128, 1u128])],
+        std::vec![],
+    );
+    e.set_auths(&keeper_auths(e, &s.account, &s.keeper, vec![e, rule], bad_inv));
+    assert!(SeidarStrategyClient::new(e, &s.strategy).try_lp_exit(&s.account, &rule, &vec![e, 1u128, 1u128]).is_err());
+
+    // Valid execution: withdraws principal AND auto-claims accrued fees
+    let w_inv = invocation(
+        &cl_pool, "withdraw_position",
+        std::vec![sv(e, s.account.clone()), sv(e, -600i32), sv(e, 600i32), sv(e, 500_0000000u128), sv(e, vec![e, 490_0000000u128, 98_0000000u128])],
+        std::vec![],
+    );
+    let f_inv = invocation(
+        &cl_pool, "claim_position_fees",
+        std::vec![sv(e, s.account.clone()), sv(e, -600i32), sv(e, 600i32)],
+        std::vec![],
+    );
+    let mut auths = std::vec::Vec::new();
+    auths.extend(keeper_auths(e, &s.account, &s.keeper, vec![e, rule], w_inv));
+    auths.extend(keeper_auths(e, &s.account, &s.keeper, vec![e, rule], f_inv));
+    e.set_auths(&auths);
+    let after = SeidarStrategyClient::new(e, &s.strategy).lp_exit(&s.account, &rule, &vec![e, 490_0000000u128, 98_0000000u128]);
+    assert_eq!(after, 0);
+    assert_eq!(token::Client::new(e, &s.f.xlm).balance(&s.account) - x0, 505_0000000);
+    assert_eq!(token::Client::new(e, &s.f.usdc).balance(&s.account) - u0, 101_0000000);
+    let (_, spent) = SeidarGuardClient::new(e, &s.guard).usage(&s.account, &rule);
+    assert!(spent, "one-shot Aqua CLMM rule is spent");
+
+    // 2) Out-of-range position (single-sided: token0 = 300 XLM, token1 = 0 USDC, no fees)
+    e.mock_all_auths();
+    MockAquaClPoolClient::new(e, &cl_pool).set_position(
+        &s.account, &1200, &2400, &300_0000000u128, &300_0000000u128, &0u128, &0u128, &0u128,
+    );
+    let mut oor = bad;
+    oor.lp_tick_lower = 1200;
+    oor.lp_tick_upper = 2400;
+    let oor_rule = install(&s, &cl_pool, "keeper-aqua-oor", oor);
+    let (x1, u1) = (token::Client::new(e, &s.f.xlm).balance(&s.account), token::Client::new(e, &s.f.usdc).balance(&s.account));
+    let oor_inv = invocation(
+        &cl_pool, "withdraw_position",
+        std::vec![sv(e, s.account.clone()), sv(e, 1200i32), sv(e, 2400i32), sv(e, 300_0000000u128), sv(e, vec![e, 294_0000000u128, 0u128])],
+        std::vec![],
+    );
+    e.set_auths(&keeper_auths(e, &s.account, &s.keeper, vec![e, oor_rule], oor_inv));
+    let oor_after = SeidarStrategyClient::new(e, &s.strategy).lp_exit(&s.account, &oor_rule, &vec![e, 294_0000000u128, 0u128]);
+    assert_eq!(oor_after, 0);
+    assert_eq!(token::Client::new(e, &s.f.xlm).balance(&s.account) - x1, 300_0000000);
+    assert_eq!(token::Client::new(e, &s.f.usdc).balance(&s.account) - u1, 0);
+}
+
+#[test]
+fn keeper_exits_sushi_v3_nft_atomically_and_blocks_wrong_owner_or_recipient() {
+    let s = setup_bare();
+    let e = &s.f.e;
+    let px = xlm_usdc_px(&s);
+    let trigger = Trigger::PriceAbove(price_cond(&s.f.xlm, &s.f.usdc, px * 95 / 100));
+
+    e.mock_all_auths();
+    let v3_pool = e.register(MockSushiPool, ());
+    MockSushiPoolClient::new(e, &v3_pool).init(&U256::from_u128(e, 1u128 << 96), &0);
+    let factory = e.register(MockSushiFactory, ());
+    MockSushiFactoryClient::new(e, &factory).set_pool(&s.f.xlm, &s.f.usdc, &3000u32, &v3_pool);
+    let pm = e.register(MockSushiPositionManager, ());
+    MockSushiPositionManagerClient::new(e, &pm).init(&factory);
+    token::Client::new(e, &s.f.xlm).transfer(&s.f.whale, &pm, &1_000_0000000);
+    token::Client::new(e, &s.f.usdc).transfer(&s.f.whale, &pm, &200_0000000);
+
+    // NFT #42 owned by smart account (principal 400 XLM + 80 USDC, accrued fees 4 XLM + 2 USDC)
+    MockSushiPositionManagerClient::new(e, &pm).set_nft(
+        &42u32, &s.account, &s.f.xlm, &s.f.usdc, &3000u32, &800_0000000u128, &400_0000000u128, &80_0000000u128, &4_0000000u128, &2_0000000u128,
+    );
+    // NFT #99 owned by someone else
+    let stranger = Address::generate(e);
+    MockSushiPositionManagerClient::new(e, &pm).set_nft(
+        &99u32, &stranger, &s.f.xlm, &s.f.usdc, &3000u32, &100_0000000u128, &50_0000000u128, &10_0000000u128, &0u128, &0u128,
+    );
+
+    // Invalid installs refused:
+    let mut bad = lp_exit_params(&s, &pm, LP_DEX_SUSHI_V3, trigger.clone());
+    bad.lp_token_id = 42;
+    bad.lp_tick_lower = -600; // forbidden on Sushi V3
+    assert_eq!(try_install(&s, &pm, bad.clone()), Err(err(8)));
+    bad.lp_tick_lower = 0;
+    assert_eq!(try_install(&s, &s.f.xlm, bad.clone()), Err(err(8))); // target must be PM
+
+    // Wrong owner NFT #99 refused at arm_lp (NotAllowed = 2)
+    let mut p99 = bad.clone();
+    p99.lp_token_id = 99;
+    let r99 = install(&s, &pm, "keeper-sushi-99", p99);
+    e.mock_all_auths_allowing_non_root_auth();
+    assert_eq!(
+        SeidarStrategyClient::new(e, &s.strategy).try_lp_exit(&s.account, &r99, &vec![e, 49_0000000u128, 9_8000000u128]),
+        Err(Ok(err(2)))
+    );
+
+    // Install valid Sushi V3 rule for NFT #42
+    e.mock_all_auths();
+    let rule = install(&s, &pm, "keeper-sushi-42", bad);
+    let (x0, u0) = (token::Client::new(e, &s.f.xlm).balance(&s.account), token::Client::new(e, &s.f.usdc).balance(&s.account));
+
+    // Adversarial: low min_amounts refused by enforce_lp
+    let ts = e.ledger().timestamp();
+    let bad_dec = invocation(
+        &pm, "decrease_liquidity",
+        std::vec![sv(e, SushiDecreaseLiquidityParams {
+            amount0_min: 1, amount1_min: 1, deadline: ts, liquidity: 800_0000000, operator: s.account.clone(), token_id: 42,
+        })],
+        std::vec![],
+    );
+    e.set_auths(&keeper_auths(e, &s.account, &s.keeper, vec![e, rule], bad_dec));
+    assert!(SeidarStrategyClient::new(e, &s.strategy).try_lp_exit(&s.account, &rule, &vec![e, 1u128, 1u128]).is_err());
+
+    // Valid atomic execution: decrease_liquidity + collect to account
+    let dec_inv = invocation(
+        &pm, "decrease_liquidity",
+        std::vec![sv(e, SushiDecreaseLiquidityParams {
+            amount0_min: 392_0000000, amount1_min: 78_4000000, deadline: ts, liquidity: 800_0000000, operator: s.account.clone(), token_id: 42,
+        })],
+        std::vec![],
+    );
+    let col_inv = invocation(
+        &pm, "collect",
+        std::vec![sv(e, SushiCollectParams {
+            amount0_max: u128::MAX, amount1_max: u128::MAX, operator: s.account.clone(), recipient: s.account.clone(), token_id: 42,
+        })],
+        std::vec![],
+    );
+    let mut auths = std::vec::Vec::new();
+    auths.extend(keeper_auths(e, &s.account, &s.keeper, vec![e, rule], dec_inv));
+    auths.extend(keeper_auths(e, &s.account, &s.keeper, vec![e, rule], col_inv));
+    e.set_auths(&auths);
+    let after = SeidarStrategyClient::new(e, &s.strategy).lp_exit(&s.account, &rule, &vec![e, 392_0000000u128, 78_4000000u128]);
+    assert_eq!(after, 0);
+    assert_eq!(token::Client::new(e, &s.f.xlm).balance(&s.account) - x0, 404_0000000);
+    assert_eq!(token::Client::new(e, &s.f.usdc).balance(&s.account) - u0, 82_0000000);
+    let pos_after = MockSushiPositionManagerClient::new(e, &pm).get_position_with_fees(&42u32);
+    assert_eq!(pos_after.liquidity, 0);
+    assert_eq!(pos_after.tokens_owed0, 0);
+    assert_eq!(pos_after.tokens_owed1, 0);
+    let (_, spent) = SeidarGuardClient::new(e, &s.guard).usage(&s.account, &rule);
+    assert!(spent, "one-shot Sushi V3 rule is spent");
 }

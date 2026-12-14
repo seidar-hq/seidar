@@ -10,7 +10,7 @@
 
 use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
-    contractclient, contracttype, token, vec, Address, BytesN, Env, IntoVal, Map, MuxedAddress, Symbol, Vec,
+    contractclient, contracttype, token, vec, Address, BytesN, Env, IntoVal, Map, MuxedAddress, Symbol, Vec, U256,
 };
 
 pub mod xoxno;
@@ -19,13 +19,20 @@ pub mod xoxno;
 pub const TTL_THRESHOLD: u32 = 17_280 * 29;
 pub const TTL_EXTEND: u32 = 17_280 * 30;
 
-/// Supported fungible LP DEX identifiers for `Action::LpExit` (`GuardParams.lp_dex`).
+/// Supported LP DEX identifiers for `Action::LpExit` (`GuardParams.lp_dex`).
+/// 0..=4 are fungible-share AMMs; 5..=6 are concentrated-liquidity (CLMM) venues.
 pub const LP_DEX_AQUA: u32 = 0;
 pub const LP_DEX_SOROSWAP: u32 = 1;
 pub const LP_DEX_PHOENIX: u32 = 2;
 pub const LP_DEX_COMET: u32 = 3;
 pub const LP_DEX_CURVE: u32 = 4;
-pub const LP_DEX_MAX: u32 = 4;
+pub const LP_DEX_AQUA_CLMM: u32 = 5;
+pub const LP_DEX_SUSHI_V3: u32 = 6;
+pub const LP_DEX_MAX: u32 = LP_DEX_SUSHI_V3;
+
+/// Uniswap v3 / Aqua CLMM tick bounds.
+pub const CLMM_MIN_TICK: i32 = -887_272;
+pub const CLMM_MAX_TICK: i32 = 887_272;
 
 /// Blend v2 RequestType values (pool/src/pool/actions.rs).
 pub const REQ_SUPPLY: u32 = 0;
@@ -238,6 +245,103 @@ pub trait CurvePool {
         receiver: MuxedAddress,
         claim_admin_fees: bool,
     ) -> Vec<i128>;
+}
+
+/// Aqua concentrated-liquidity pool (mainnet `CBIDXEOP...G3CW`): positions are
+/// keyed on the pool by `(owner, tick_lower, tick_upper)`.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct AquaClPositionData {
+    pub fee_growth_inside_0_last_x128: U256,
+    pub fee_growth_inside_1_last_x128: U256,
+    pub liquidity: u128,
+    pub tokens_owed_0: u128,
+    pub tokens_owed_1: u128,
+}
+
+#[contractclient(name = "AquaClPoolClient")]
+pub trait AquaClPool {
+    fn get_tokens(e: Env) -> Vec<Address>;
+    fn get_position(e: Env, recipient: Address, tick_lower: i32, tick_upper: i32) -> AquaClPositionData;
+    fn estimate_withdraw_position(e: Env, owner: Address, tick_lower: i32, tick_upper: i32, amount: u128) -> Vec<u128>;
+    fn get_position_fees(e: Env, owner: Address, tick_lower: i32, tick_upper: i32) -> Vec<u128>;
+    fn withdraw_position(
+        e: Env,
+        owner: Address,
+        tick_lower: i32,
+        tick_upper: i32,
+        amount: u128,
+        min_amounts: Vec<u128>,
+    ) -> Vec<u128>;
+    fn claim_position_fees(e: Env, owner: Address, tick_lower: i32, tick_upper: i32) -> Vec<u128>;
+}
+
+/// Sushi V3 concentrated-liquidity interfaces (mainnet PositionManager
+/// `CARTUL5A...UQZ4`, Factory `CD3KRK...GLYF`, Pool `CCR2CH...H2MQ`).
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct SushiSlot0 {
+    pub sqrt_price_x96: U256,
+    pub tick: i32,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct SushiPositionInfo {
+    pub fee: u32,
+    pub fee_growth_inside0_last_x128: U256,
+    pub fee_growth_inside1_last_x128: U256,
+    pub liquidity: u128,
+    pub nonce: u64,
+    pub tick_lower: i32,
+    pub tick_upper: i32,
+    pub token0: Address,
+    pub token1: Address,
+    pub token_id: u32,
+    pub tokens_owed0: u128,
+    pub tokens_owed1: u128,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct SushiDecreaseLiquidityParams {
+    pub amount0_min: u128,
+    pub amount1_min: u128,
+    pub deadline: u64,
+    pub liquidity: u128,
+    pub operator: Address,
+    pub token_id: u32,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, PartialEq)]
+pub struct SushiCollectParams {
+    pub amount0_max: u128,
+    pub amount1_max: u128,
+    pub operator: Address,
+    pub recipient: Address,
+    pub token_id: u32,
+}
+
+#[contractclient(name = "SushiFactoryClient")]
+pub trait SushiFactory {
+    fn get_pool(e: Env, token_a: Address, token_b: Address, fee: u32) -> Option<Address>;
+}
+
+#[contractclient(name = "SushiPoolClient")]
+pub trait SushiPool {
+    fn slot0(e: Env) -> SushiSlot0;
+}
+
+#[contractclient(name = "SushiPositionManagerClient")]
+pub trait SushiPositionManager {
+    fn owner_of(e: Env, token_id: u32) -> Address;
+    fn get_factory(e: Env) -> Address;
+    fn get_position_with_fees(e: Env, token_id: u32) -> SushiPositionInfo;
+    fn position_principal(e: Env, token_id: u32, sqrt_price_x96: U256) -> (u128, u128);
+    fn position_total(e: Env, token_id: u32, sqrt_price_x96: U256) -> (u128, u128);
+    fn decrease_liquidity(e: Env, params: SushiDecreaseLiquidityParams) -> (u128, u128);
+    fn collect(e: Env, params: SushiCollectParams) -> (u128, u128);
 }
 
 // Soroswap aggregator route types, field-for-field from the mainnet

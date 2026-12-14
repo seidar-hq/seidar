@@ -62,8 +62,14 @@ export type RuleSpec = {
   validUntil?: number | null;
   /** XOXNO rules: the XOXNO account id (decimal) the rule may touch. */
   xoxnoAccount?: string;
-  /** LP Exit venue: 0 = Aqua, 1 = Soroswap, 2 = Phoenix, 3 = Comet, 4 = Curve. */
+  /** LP Exit venue: 0 = Aqua, 1 = Soroswap, 2 = Phoenix, 3 = Comet, 4 = Curve, 5 = Aqua CLMM, 6 = Sushi V3. */
   lpDex?: number;
+  /** Aqua CLMM (lpDex = 5): lower tick of the pinned range. */
+  lpTickLower?: number;
+  /** Aqua CLMM (lpDex = 5): upper tick of the pinned range. */
+  lpTickUpper?: number;
+  /** Sushi V3 (lpDex = 6): pinned position NFT token_id. */
+  lpTokenId?: number;
 };
 
 export type Plan = {
@@ -132,8 +138,23 @@ export function ruleProblem(s: RuleSpec, ctx: RuleContext = {}): string | null {
     if (s.sell && s.sell === s.buy) return "sell and buy must differ";
   } else if (s.sell || s.buy) return "only lending rules pin what they sell and buy";
   const lpDex = s.lpDex ?? 0;
-  if (!Number.isInteger(lpDex) || lpDex < 0 || (s.action === "LpExit" ? lpDex > 4 : lpDex !== 0))
+  if (!Number.isInteger(lpDex) || lpDex < 0 || (s.action === "LpExit" ? lpDex > 6 : lpDex !== 0))
     return "unsupported LP DEX venue";
+  const lpLo = s.lpTickLower ?? 0;
+  const lpHi = s.lpTickUpper ?? 0;
+  const lpTok = s.lpTokenId ?? 0;
+  if (!Number.isInteger(lpLo) || !Number.isInteger(lpHi) || !Number.isInteger(lpTok) || lpTok < 0 || lpTok > 4_294_967_295)
+    return "invalid CLMM position parameters";
+  if (s.action === "LpExit" && lpDex === 5) {
+    if (lpLo >= lpHi || lpLo < -887_272 || lpHi > 887_272) return "Aqua CLMM requires valid tickLower < tickUpper within [-887272, 887272]";
+    if (lpTok !== 0) return "Aqua CLMM does not use an NFT tokenId";
+    if (s.target !== s.pool) return "Aqua CLMM LP exit rules target the pool itself";
+  } else if (s.action === "LpExit" && lpDex === 6) {
+    if (lpLo !== 0 || lpHi !== 0) return "Sushi V3 LP exit uses tokenId, not tick bounds";
+    if (s.target !== s.pool) return "Sushi V3 LP exit rules target the position manager";
+  } else if (lpLo !== 0 || lpHi !== 0 || lpTok !== 0) {
+    return "CLMM position fields are only valid for Aqua CLMM and Sushi V3 LP exit rules";
+  }
   // The rule's CallContract target the guard accepts for the action.
   if ([...FLASH, "Unwind"].includes(s.action) && s.target !== s.pool) return "this rule must be installed on the pool itself";
   if (s.action === "Approve" && s.target === s.pool) return "approve rules are installed on a token, not the pool";
@@ -383,6 +404,9 @@ export function guardParams(sdk: Sdk, s: RuleSpec): ScVal {
       { type: "u32" },
     ),
     lp_dex: sdk.nativeToScVal(s.lpDex ?? 0, { type: "u32" }),
+    lp_tick_lower: sdk.nativeToScVal(s.lpTickLower ?? 0, { type: "i32" }),
+    lp_tick_upper: sdk.nativeToScVal(s.lpTickUpper ?? 0, { type: "i32" }),
+    lp_token_id: sdk.nativeToScVal(s.lpTokenId ?? 0, { type: "u32" }),
     max_amount: sdk.nativeToScVal(BigInt(s.maxAmount ?? "0"), { type: "i128" }),
     max_fill: sdk.nativeToScVal(BigInt(s.maxFill ?? "0"), { type: "i128" }),
     max_hf: hf(s.maxHf),
@@ -451,6 +475,9 @@ export function parseRuleSpec(raw: unknown): RuleSpec | null {
     validUntil: r.validUntil != null ? Number(r.validUntil) : null,
     xoxnoAccount: r.xoxnoAccount != null ? String(r.xoxnoAccount) : undefined,
     lpDex: num(r.lpDex),
+    lpTickLower: num(r.lpTickLower),
+    lpTickUpper: num(r.lpTickUpper),
+    lpTokenId: num(r.lpTokenId),
   };
 }
 

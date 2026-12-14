@@ -74,10 +74,12 @@
 use seidar_automation_iface::{
     price, price_or_base, read_position,
     xoxno::{self, HubAssetKey, XoxnoClient},
-    AquaPoolClient, BlendPoolClient, CometPoolClient, CurvePoolClient, FlashLoan, PhoenixAutoUnstakeInfo,
-    PhoenixPoolClient, Request, SoroswapPairClient, HF_NONE as IFACE_HF_NONE, LP_DEX_AQUA, LP_DEX_COMET,
-    LP_DEX_CURVE, LP_DEX_MAX, LP_DEX_PHOENIX, LP_DEX_SOROSWAP, MAX_FEE_BPS, MAX_FLASH_DUST, REQ_REPAY,
-    REQ_SUPPLY_COLLATERAL, REQ_WITHDRAW_COLLATERAL, SCALAR_7, TTL_EXTEND, TTL_THRESHOLD,
+    AquaClPoolClient, AquaPoolClient, BlendPoolClient, CometPoolClient, CurvePoolClient, FlashLoan,
+    PhoenixAutoUnstakeInfo, PhoenixPoolClient, Request, SoroswapPairClient, SushiCollectParams,
+    SushiDecreaseLiquidityParams, SushiFactoryClient, SushiPoolClient, SushiPositionManagerClient,
+    CLMM_MAX_TICK, CLMM_MIN_TICK, HF_NONE as IFACE_HF_NONE, LP_DEX_AQUA, LP_DEX_AQUA_CLMM, LP_DEX_COMET,
+    LP_DEX_CURVE, LP_DEX_MAX, LP_DEX_PHOENIX, LP_DEX_SOROSWAP, LP_DEX_SUSHI_V3, MAX_FEE_BPS, MAX_FLASH_DUST,
+    REQ_REPAY, REQ_SUPPLY_COLLATERAL, REQ_WITHDRAW_COLLATERAL, SCALAR_7, TTL_EXTEND, TTL_THRESHOLD,
 };
 use soroban_sdk::{
     auth::{Context, ContractContext},
@@ -181,9 +183,15 @@ pub struct GuardParams {
     /// single-use rule.
     pub max_hf: i128,
     /// LP venue for `Action::LpExit` (0 = Aqua, 1 = Soroswap, 2 = Phoenix,
-    /// 3 = Comet, 4 = Curve). Must be 0 for every other action (Compound is
-    /// Aqua-only).
+    /// 3 = Comet, 4 = Curve, 5 = Aqua CLMM, 6 = Sushi V3). Must be 0 for every
+    /// other action (Compound is Aqua-only).
     pub lp_dex: u32,
+    /// Aqua CLMM (`lp_dex == 5`): lower tick of the pinned range (0 otherwise).
+    pub lp_tick_lower: i32,
+    /// Aqua CLMM (`lp_dex == 5`): upper tick of the pinned range (0 otherwise).
+    pub lp_tick_upper: i32,
+    /// Sushi V3 (`lp_dex == 6`): pinned position NFT `token_id` (0 otherwise).
+    pub lp_token_id: u32,
 }
 
 #[contracttype]
@@ -326,7 +334,15 @@ pub struct LpArmed {
     pub deposit: Vec<i128>,
     /// LpExit: shares the withdraw burns / transfers on a separate share token.
     pub burn: i128,
-    /// enforce() saw the deposit / withdraw (settle requires it).
+    /// Aqua CLMM: pinned range ticks; Sushi V3: pinned NFT token_id.
+    pub tick_lower: i32,
+    pub tick_upper: i32,
+    pub token_id: u32,
+    /// Aqua CLMM: single-use flag for optional `claim_position_fees`.
+    pub fees_claimed: bool,
+    /// Sushi V3: enforce() saw `collect(..., recipient == account)`.
+    pub collected: bool,
+    /// enforce() saw the deposit / withdraw / decrease_liquidity (settle requires it).
     pub fired: bool,
 }
 
@@ -1073,6 +1089,81 @@ fn enforce_lp(e: &Env, c: &ContractContext, p: &GuardParams, account: &Address) 
             check_lp_mins_i128(e, p, &st, share, &mins);
             st.fired = true;
         }
+        // Aqua CLMM exit: pool.withdraw_position(account, tick_lower, tick_upper, full_liquidity, mins)
+        // followed optionally by pool.claim_position_fees(account, tick_lower, tick_upper).
+        Action::LpExit
+            if st.lp_dex == LP_DEX_AQUA_CLMM && c.contract == p.pool && fname == Symbol::new(e, "withdraw_position") =>
+        {
+            let owner: Address = arg(e, c, 0);
+            let tick_lower: i32 = arg(e, c, 1);
+            let tick_upper: i32 = arg(e, c, 2);
+            let amount: u128 = arg(e, c, 3);
+            let mins_u: Vec<u128> = arg(e, c, 4);
+            let share = u128_i(e, amount);
+            if &owner != account
+                || tick_lower != st.tick_lower
+                || tick_upper != st.tick_upper
+                || share <= 0
+                || share != st.shares_before
+                || st.fired
+            {
+                panic_with_error!(e, GuardError::NotAllowed);
+            }
+            let mut mins = Vec::new(e);
+            for m in mins_u.iter() {
+                mins.push_back(u128_i(e, m));
+            }
+            check_lp_mins_i128(e, p, &st, share, &mins);
+            st.fired = true;
+        }
+        Action::LpExit
+            if st.lp_dex == LP_DEX_AQUA_CLMM && c.contract == p.pool && fname == Symbol::new(e, "claim_position_fees") =>
+        {
+            let owner: Address = arg(e, c, 0);
+            let tick_lower: i32 = arg(e, c, 1);
+            let tick_upper: i32 = arg(e, c, 2);
+            if &owner != account
+                || tick_lower != st.tick_lower
+                || tick_upper != st.tick_upper
+                || !st.fired
+                || st.fees_claimed
+            {
+                panic_with_error!(e, GuardError::NotAllowed);
+            }
+            st.fees_claimed = true;
+        }
+        // Sushi V3 exit: pm.decrease_liquidity(params) + pm.collect(params) on the pinned NFT `token_id`.
+        Action::LpExit
+            if st.lp_dex == LP_DEX_SUSHI_V3 && c.contract == p.pool && fname == Symbol::new(e, "decrease_liquidity") =>
+        {
+            let dp: SushiDecreaseLiquidityParams = arg(e, c, 0);
+            let share = u128_i(e, dp.liquidity);
+            if &dp.operator != account
+                || dp.token_id != st.token_id
+                || share <= 0
+                || share != st.shares_before
+                || dp.deadline < e.ledger().timestamp()
+                || st.fired
+            {
+                panic_with_error!(e, GuardError::NotAllowed);
+            }
+            check_lp_mins_i128(e, p, &st, share, &vec![e, u128_i(e, dp.amount0_min), u128_i(e, dp.amount1_min)]);
+            st.fired = true;
+        }
+        Action::LpExit if st.lp_dex == LP_DEX_SUSHI_V3 && c.contract == p.pool && fname == Symbol::new(e, "collect") => {
+            let cp: SushiCollectParams = arg(e, c, 0);
+            if &cp.operator != account
+                || &cp.recipient != account
+                || cp.token_id != st.token_id
+                || cp.amount0_max != u128::MAX
+                || cp.amount1_max != u128::MAX
+                || !st.fired
+                || st.collected
+            {
+                panic_with_error!(e, GuardError::NotAllowed);
+            }
+            st.collected = true;
+        }
         _ => panic_with_error!(e, GuardError::NotAllowed),
     }
     lp_save(e, account, &st);
@@ -1302,7 +1393,9 @@ fn target_ok(e: &Env, p: &GuardParams, target: &Address, account: &Address) -> b
         Action::Approve => target != &p.pool,
         Action::Swap => target != &p.asset && target != &p.pool,
         // Pool, share token, reward and pool tokens; enforce_lp checks each call.
-        Action::Compound | Action::LpExit => true,
+        // CLMM venues (Aqua CLMM pool, Sushi V3 PositionManager) only authorize calls on `pool`.
+        Action::Compound => true,
+        Action::LpExit => p.lp_dex < LP_DEX_AQUA_CLMM || target == &p.pool,
     }
 }
 
@@ -1380,9 +1473,20 @@ impl Policy for SeidarGuard {
             Action::Compound => params.lp_dex == LP_DEX_AQUA,
             _ => params.lp_dex == 0,
         };
+        let lp_pos_ok = match (params.action, params.lp_dex) {
+            (Action::LpExit, LP_DEX_AQUA_CLMM) => {
+                params.lp_tick_lower < params.lp_tick_upper
+                    && params.lp_tick_lower >= CLMM_MIN_TICK
+                    && params.lp_tick_upper <= CLMM_MAX_TICK
+                    && params.lp_token_id == 0
+            }
+            (Action::LpExit, LP_DEX_SUSHI_V3) => params.lp_tick_lower == 0 && params.lp_tick_upper == 0,
+            _ => params.lp_tick_lower == 0 && params.lp_tick_upper == 0 && params.lp_token_id == 0,
+        };
         let ok = target_matches
             && pins_ok
             && lp_dex_ok
+            && lp_pos_ok
             && params.max_hf >= 0
             && ceiling_ok
             && !context_rule.signers.is_empty()
@@ -1700,20 +1804,68 @@ impl SeidarGuard {
                 panic_with_error!(&e, GuardError::NotTriggered);
             }
         }
-        let (share_token, tokens, reserves, total_shares) = read_lp_pool(&e, p.lp_dex, &p.pool);
-        if tokens.is_empty() || tokens.len() != reserves.len() || total_shares <= 0 {
-            panic_with_error!(&e, GuardError::BadArgs);
-        }
+        let (share_token, tokens, reserves, total_shares, shares_before, reward_token, reward_before) = match p.lp_dex {
+            LP_DEX_AQUA_CLMM => {
+                let c = AquaClPoolClient::new(&e, &p.pool);
+                let tokens = c.get_tokens();
+                let pos = c.get_position(&account, &p.lp_tick_lower, &p.lp_tick_upper);
+                let liq = u128_i(&e, pos.liquidity);
+                if tokens.len() != 2 || liq <= 0 {
+                    panic_with_error!(&e, GuardError::BadArgs);
+                }
+                let est = c.estimate_withdraw_position(&account, &p.lp_tick_lower, &p.lp_tick_upper, &pos.liquidity);
+                if est.len() != 2 {
+                    panic_with_error!(&e, GuardError::BadArgs);
+                }
+                let e0 = u128_i(&e, est.get(0).unwrap());
+                let e1 = u128_i(&e, est.get(1).unwrap());
+                if e0 <= 0 && e1 <= 0 {
+                    panic_with_error!(&e, GuardError::BadArgs);
+                }
+                (p.pool.clone(), tokens, vec![&e, e0, e1], liq, liq, p.pool.clone(), 0)
+            }
+            LP_DEX_SUSHI_V3 => {
+                let pm = SushiPositionManagerClient::new(&e, &p.pool);
+                if pm.owner_of(&p.lp_token_id) != account {
+                    panic_with_error!(&e, GuardError::NotAllowed);
+                }
+                let pos = pm.get_position_with_fees(&p.lp_token_id);
+                let liq = u128_i(&e, pos.liquidity);
+                if liq <= 0 {
+                    panic_with_error!(&e, GuardError::BadArgs);
+                }
+                let factory = pm.get_factory();
+                let v3_pool = SushiFactoryClient::new(&e, &factory)
+                    .get_pool(&pos.token0, &pos.token1, &pos.fee)
+                    .unwrap_or_else(|| panic_with_error!(&e, GuardError::BadArgs));
+                let sqrt_price = SushiPoolClient::new(&e, &v3_pool).slot0().sqrt_price_x96;
+                let (p0, p1) = pm.position_principal(&p.lp_token_id, &sqrt_price);
+                let e0 = u128_i(&e, p0);
+                let e1 = u128_i(&e, p1);
+                if e0 <= 0 && e1 <= 0 {
+                    panic_with_error!(&e, GuardError::BadArgs);
+                }
+                (p.pool.clone(), vec![&e, pos.token0, pos.token1], vec![&e, e0, e1], liq, liq, p.pool.clone(), 0)
+            }
+            _ => {
+                let (share_token, tokens, reserves, total_shares) = read_lp_pool(&e, p.lp_dex, &p.pool);
+                if tokens.is_empty() || tokens.len() != reserves.len() || total_shares <= 0 {
+                    panic_with_error!(&e, GuardError::BadArgs);
+                }
+                let shares_before = token::Client::new(&e, &share_token).balance(&account);
+                if p.action == Action::LpExit && shares_before <= 0 {
+                    panic_with_error!(&e, GuardError::BadArgs);
+                }
+                // LpExit claims nothing: it watches the share token instead.
+                let reward_token = if p.action == Action::Compound { reward_token } else { share_token.clone() };
+                let reward_before = token::Client::new(&e, &reward_token).balance(&account);
+                (share_token, tokens, reserves, total_shares, shares_before, reward_token, reward_before)
+            }
+        };
         let mut balances_before = Vec::new(&e);
         for t in tokens.iter() {
             balances_before.push_back(token::Client::new(&e, &t).balance(&account));
         }
-        let shares_before = token::Client::new(&e, &share_token).balance(&account);
-        if p.action == Action::LpExit && shares_before <= 0 {
-            panic_with_error!(&e, GuardError::BadArgs);
-        }
-        // LpExit claims nothing: it watches the share token instead.
-        let reward_token = if p.action == Action::Compound { reward_token } else { share_token.clone() };
         let st = LpArmed {
             rule_id,
             action: p.action,
@@ -1728,13 +1880,18 @@ impl SeidarGuard {
             balances_before,
             reserves,
             total_shares,
-            reward_before: token::Client::new(&e, &reward_token).balance(&account),
+            reward_before,
             reward_token,
             claimed: 0,
             pulled: 0,
             pull_armed: false,
             deposit: Vec::new(&e),
             burn: 0,
+            tick_lower: p.lp_tick_lower,
+            tick_upper: p.lp_tick_upper,
+            token_id: p.lp_token_id,
+            fees_claimed: false,
+            collected: false,
             fired: false,
         };
         lp_save(&e, &account, &st);
@@ -1813,14 +1970,27 @@ impl SeidarGuard {
             panic_with_error!(&e, GuardError::NotAllowed);
         }
         e.storage().temporary().remove(&Key::Lp(account.clone()));
-        let after = token::Client::new(&e, &st.share_token).balance(&account);
+        let (after, sushi_owed_zero) = match st.lp_dex {
+            LP_DEX_AQUA_CLMM => {
+                let pos = AquaClPoolClient::new(&e, &st.pool).get_position(&account, &st.tick_lower, &st.tick_upper);
+                (u128_i(&e, pos.liquidity), true)
+            }
+            LP_DEX_SUSHI_V3 => {
+                let pos = SushiPositionManagerClient::new(&e, &st.pool).get_position_with_fees(&st.token_id);
+                (u128_i(&e, pos.liquidity), pos.tokens_owed0 == 0 && pos.tokens_owed1 == 0)
+            }
+            _ => (token::Client::new(&e, &st.share_token).balance(&account), true),
+        };
         if !st.fired {
             return after;
         }
         match st.action {
             Action::Compound if after <= st.shares_before => panic_with_error!(&e, GuardError::SharesNotGrown),
             Action::LpExit => {
-                if after != 0 || (st.lp_dex == LP_DEX_AQUA && st.burn != 0) {
+                if after != 0
+                    || (st.lp_dex == LP_DEX_AQUA && st.burn != 0)
+                    || (st.lp_dex == LP_DEX_SUSHI_V3 && (!st.collected || !sushi_owed_zero))
+                {
                     panic_with_error!(&e, GuardError::NotClosed);
                 }
                 for (i, t) in st.tokens.iter().enumerate() {

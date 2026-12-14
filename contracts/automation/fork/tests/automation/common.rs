@@ -419,6 +419,9 @@ pub fn params(s: &Setup, action: Action, trigger: Trigger) -> GuardParams {
         buy: None,
         max_hf: 0,
         lp_dex: 0,
+        lp_tick_lower: 0,
+        lp_tick_upper: 0,
+        lp_token_id: 0,
     }
 }
 

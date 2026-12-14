@@ -47,9 +47,10 @@
 
 use seidar_automation_iface::xoxno::{HubAssetKey, XoxnoClient};
 use seidar_automation_iface::{
-    flash_dust, swap_with_fee, AquaPoolClient, BlendPoolClient, CometPoolClient, CurvePoolClient, FlashLoan,
-    FlashReceiverClient, PhoenixPoolClient, Request, Route, SoroswapPairClient, Staged, LP_DEX_AQUA, LP_DEX_COMET,
-    LP_DEX_CURVE, LP_DEX_PHOENIX, LP_DEX_SOROSWAP, MAX_FEE_BPS, REQ_REPAY, REQ_SUPPLY_COLLATERAL,
+    flash_dust, swap_with_fee, AquaClPoolClient, AquaPoolClient, BlendPoolClient, CometPoolClient, CurvePoolClient,
+    FlashLoan, FlashReceiverClient, PhoenixPoolClient, Request, Route, SoroswapPairClient, Staged, SushiCollectParams,
+    SushiDecreaseLiquidityParams, SushiPositionManagerClient, LP_DEX_AQUA, LP_DEX_AQUA_CLMM, LP_DEX_COMET,
+    LP_DEX_CURVE, LP_DEX_PHOENIX, LP_DEX_SOROSWAP, LP_DEX_SUSHI_V3, MAX_FEE_BPS, REQ_REPAY, REQ_SUPPLY_COLLATERAL,
     REQ_WITHDRAW_COLLATERAL, TTL_EXTEND, TTL_THRESHOLD,
 };
 use soroban_sdk::{
@@ -117,6 +118,11 @@ pub struct LpArmed {
     pub pull_armed: bool,
     pub deposit: Vec<i128>,
     pub burn: i128,
+    pub tick_lower: i32,
+    pub tick_upper: i32,
+    pub token_id: u32,
+    pub fees_claimed: bool,
+    pub collected: bool,
     pub fired: bool,
 }
 
@@ -694,9 +700,10 @@ impl SeidarStrategy {
     }
 
     /// LP stop loss / take profit (LpExit rule `rule_id`): withdraw all of the
-    /// account's shares from the rule's pool (Aqua, Soroswap, Phoenix, Comet,
-    /// or Curve) once the guard's price trigger fires. `min_amounts` (pool
-    /// token order) must meet the guard's pro-rata bound.
+    /// account's shares or CLMM liquidity from the rule's pool (Aqua, Soroswap,
+    /// Phoenix, Comet, Curve, Aqua CLMM, or Sushi V3) once the guard's price
+    /// trigger fires. `min_amounts` (pool token order) must meet the guard's
+    /// bound.
     pub fn lp_exit(e: Env, account: Address, rule_id: u32, min_amounts: Vec<u128>) -> i128 {
         let cfg = config(&e);
         let armed: LpArmed = e.invoke_contract(
@@ -757,6 +764,38 @@ impl SeidarStrategy {
                     &MuxedAddress::from(account.clone()),
                     &false,
                 );
+            }
+            LP_DEX_AQUA_CLMM => {
+                if min_amounts.len() != 2 {
+                    panic_with_error!(&e, StrategyError::BadArgs);
+                }
+                let cl = AquaClPoolClient::new(&e, &armed.pool);
+                cl.withdraw_position(&account, &armed.tick_lower, &armed.tick_upper, &(armed.shares_before as u128), &min_amounts);
+                let fees = cl.get_position_fees(&account, &armed.tick_lower, &armed.tick_upper);
+                if fees.iter().any(|f| f > 0) {
+                    cl.claim_position_fees(&account, &armed.tick_lower, &armed.tick_upper);
+                }
+            }
+            LP_DEX_SUSHI_V3 => {
+                if min_amounts.len() != 2 {
+                    panic_with_error!(&e, StrategyError::BadArgs);
+                }
+                let pm = SushiPositionManagerClient::new(&e, &armed.pool);
+                pm.decrease_liquidity(&SushiDecreaseLiquidityParams {
+                    amount0_min: min_amounts.get(0).unwrap(),
+                    amount1_min: min_amounts.get(1).unwrap(),
+                    deadline: e.ledger().timestamp(),
+                    liquidity: armed.shares_before as u128,
+                    operator: account.clone(),
+                    token_id: armed.token_id,
+                });
+                pm.collect(&SushiCollectParams {
+                    amount0_max: u128::MAX,
+                    amount1_max: u128::MAX,
+                    operator: account.clone(),
+                    recipient: account.clone(),
+                    token_id: armed.token_id,
+                });
             }
             _ => panic_with_error!(&e, StrategyError::BadArgs),
         }

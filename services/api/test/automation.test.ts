@@ -1281,7 +1281,23 @@ describe("keeper debt_switch and 5-DEX lp_exit", () => {
       const entry = map.find((e) => e.key().sym().toString() === "lp_dex");
       assert.equal(entry?.val().u32(), lpDex);
     }
-    assert.ok(rules.ruleProblem({ ...baseLp, lpDex: 5 }), "lpDex=5 must be refused");
+    // Aqua CLMM (lpDex=5) requires tickLower < tickUpper and target == pool
+    assert.equal(rules.ruleProblem({ ...baseLp, lpDex: 5, lpTickLower: -600, lpTickUpper: 600 }), null);
+    assert.ok(rules.ruleProblem({ ...baseLp, lpDex: 5 }), "Aqua CLMM without ticks must be refused");
+    assert.ok(rules.ruleProblem({ ...baseLp, lpDex: 5, lpTickLower: 600, lpTickUpper: -600 }), "inverted ticks must be refused");
+    assert.ok(rules.ruleProblem({ ...baseLp, lpDex: 5, lpTickLower: -600, lpTickUpper: 600, lpTokenId: 1 }), "tokenId forbidden on Aqua CLMM");
+    const clMap = rules.guardParams(sdk, { ...baseLp, lpDex: 5, lpTickLower: -600, lpTickUpper: 600 }).map()!;
+    assert.equal(clMap.find((e) => e.key().sym().toString() === "lp_tick_lower")?.val().i32(), -600);
+    assert.equal(clMap.find((e) => e.key().sym().toString() === "lp_tick_upper")?.val().i32(), 600);
+
+    // Sushi V3 (lpDex=6) uses tokenId and forbids tick bounds
+    assert.equal(rules.ruleProblem({ ...baseLp, lpDex: 6, lpTokenId: 42 }), null);
+    assert.ok(rules.ruleProblem({ ...baseLp, lpDex: 6, lpTokenId: 42, lpTickLower: -600 }), "ticks forbidden on Sushi V3");
+    assert.ok(rules.ruleProblem({ ...baseLp, lpDex: 6, lpTokenId: 42, target: XLM }), "Sushi V3 must target pool/PM");
+    const suMap = rules.guardParams(sdk, { ...baseLp, lpDex: 6, lpTokenId: 42 }).map()!;
+    assert.equal(suMap.find((e) => e.key().sym().toString() === "lp_token_id")?.val().u32(), 42);
+
+    assert.ok(rules.ruleProblem({ ...baseLp, lpDex: 7 }), "lpDex=7 must be refused");
     assert.ok(rules.ruleProblem({ ...baseDs, lpDex: 1 }), "non-LP action with lpDex != 0 must be refused");
   });
 
@@ -1440,5 +1456,76 @@ describe("keeper debt_switch and 5-DEX lp_exit", () => {
       assert.equal(mins[0], 4950n, `${tc.proto} min0`);
       assert.match(built.label, tc.direction === "over" ? /take profit/ : /stop loss/);
     }
+  });
+
+  it("sizes lp_exit for Aqua CLMM (dex 5, including out-of-range) and Sushi V3 NFT (dex 6)", async () => {
+    assert.equal(resolveLpDex({ protocol: "aqua_clmm" }), 5);
+    assert.equal(resolveLpDex({ protocol: "aqua", poolType: "concentrated", tickLower: -600, tickUpper: 600 }), 5);
+    assert.equal(resolveLpDex({ protocol: "sushi" }), 6);
+    assert.equal(resolveLpDex({ protocol: "sushi_v3" }), 6);
+
+    // Aqua CLMM out-of-range (token0 = 5000, token1 = 0)
+    const aquaClBuilt = await sizeLpExit(
+      {
+        id: 505,
+        account: ACCOUNT,
+        pool: POOL,
+        config: { protocol: "aqua_clmm", tickLower: -600, tickUpper: 600, base: XLM, quote: USDC, direction: "under", price: 0.25, maxSlippageBps: 200 },
+        rules: [{ id: 65, role: "pool", target: POOL }],
+      },
+      async () => {},
+      {
+        crossPrice: async () => 0.15,
+        view: async (_c, m) => (m === "get_position" ? { liquidity: 9000n } : m === "estimate_withdraw_position" ? [5000n, 0n] : null),
+      },
+    );
+    assert.ok(aquaClBuilt, "Aqua CLMM lp_exit should build");
+    const clFn = invokeFn(aquaClBuilt.op);
+    assert.equal(clFn.functionName().toString(), "lp_exit");
+    assert.deepEqual(sdk.scValToNative(clFn.args()[2]), [4950n, 0n]);
+
+    // Sushi V3 NFT #42
+    const factory = C(70);
+    const v3Pool = C(71);
+    const sushiBuilt = await sizeLpExit(
+      {
+        id: 506,
+        account: ACCOUNT,
+        pool: POOL,
+        config: { protocol: "sushi", tokenId: 42, base: XLM, quote: USDC, direction: "over", price: 0.25, maxSlippageBps: 200 },
+        rules: [{ id: 66, role: "pool", target: POOL }],
+      },
+      async () => {},
+      {
+        crossPrice: async () => 0.35,
+        view: async (_c, m) => {
+          if (m === "owner_of") return ACCOUNT;
+          if (m === "get_position_with_fees") return { token0: XLM, token1: USDC, fee: 3000, liquidity: 8000n };
+          if (m === "get_factory") return factory;
+          if (m === "get_pool") return v3Pool;
+          if (m === "slot0") return { sqrt_price_x96: 1n << 96n, tick: 0 };
+          if (m === "position_principal") return [5000n, 1000n];
+          return null;
+        },
+      },
+    );
+    assert.ok(sushiBuilt, "Sushi V3 lp_exit should build");
+    const suFn = invokeFn(sushiBuilt.op);
+    assert.equal(suFn.functionName().toString(), "lp_exit");
+    assert.deepEqual(sdk.scValToNative(suFn.args()[2]), [4950n, 990n]);
+
+    // Sushi V3 NFT owned by someone else returns null cleanly
+    const strangerBuilt = await sizeLpExit(
+      {
+        id: 507,
+        account: ACCOUNT,
+        pool: POOL,
+        config: { protocol: "sushi", tokenId: 99, base: XLM, quote: USDC, direction: "over", price: 0.25, maxSlippageBps: 200 },
+        rules: [{ id: 67, role: "pool", target: POOL }],
+      },
+      async () => {},
+      { crossPrice: async () => 0.35, view: async (_c, m) => (m === "owner_of" ? C(99) : null) },
+    );
+    assert.equal(strangerBuilt, null);
   });
 });

@@ -131,13 +131,21 @@ export const LP_DEX_BY_PROTOCOL: Record<string, number> = {
   phoenix: 2,
   comet: 3,
   curve: 4,
+  aqua_clmm: 5,
+  "aqua-clmm": 5,
+  sushi: 6,
+  sushi_v3: 6,
+  "sushi-v3": 6,
 };
 
 export function resolveLpDex(config: Record<string, unknown>): number {
-  if (typeof config.lpDex === "number" && Number.isInteger(config.lpDex) && config.lpDex >= 0 && config.lpDex <= 4) {
+  if (typeof config.lpDex === "number" && Number.isInteger(config.lpDex) && config.lpDex >= 0 && config.lpDex <= 6) {
     return config.lpDex;
   }
   const proto = String(config.protocol ?? "aqua").toLowerCase();
+  if (proto === "aqua" && (config.poolType === "concentrated" || config.tickLower != null || config.lpTickLower != null)) {
+    return 5;
+  }
   return LP_DEX_BY_PROTOCOL[proto] ?? 0;
 }
 
@@ -150,10 +158,15 @@ async function readLpExitState(
   dex: number,
   pool: string,
   account: string,
+  config: Record<string, unknown>,
   view: NonNullable<LpExitDeps["view"]>,
 ): Promise<{ shares: bigint; reserves: bigint[]; total: bigint }> {
   const sdk = await import("@stellar/stellar-sdk");
   const ad = (x: string) => sdk.Address.fromString(x).toScVal();
+  const i32 = (x: number) => sdk.nativeToScVal(x, { type: "i32" });
+  const u32 = (x: number) => sdk.nativeToScVal(x, { type: "u32" });
+  const u128 = (x: bigint) => sdk.nativeToScVal(x, { type: "u128" });
+  const u256 = (x: bigint) => sdk.nativeToScVal(x, { type: "u256" });
   const big = (v: unknown) => BigInt(String(v ?? "0"));
   switch (dex) {
     case 0: {
@@ -209,6 +222,42 @@ async function readLpExitState(
       ]);
       return { shares: big(sharesRaw), reserves: reservesRaw.map(big), total: big(totalRaw) };
     }
+    case 5: {
+      // Aqua CLMM range position: shares = total = liquidity, reserves = estimated principal out
+      const lo = Number(config.tickLower ?? config.lpTickLower);
+      const hi = Number(config.tickUpper ?? config.lpTickUpper);
+      if (!Number.isInteger(lo) || !Number.isInteger(hi) || lo >= hi) {
+        throw new Error("Aqua CLMM LP exit requires valid tickLower < tickUpper");
+      }
+      const pos = (await view(pool, "get_position", [ad(account), i32(lo), i32(hi)])) as { liquidity: unknown };
+      const liq = big(pos?.liquidity);
+      if (liq <= 0n) return { shares: 0n, reserves: [0n, 0n], total: 0n };
+      const est = (await view(pool, "estimate_withdraw_position", [ad(account), i32(lo), i32(hi), u128(liq)])) as unknown[];
+      return { shares: liq, reserves: [big(est[0]), big(est[1])], total: liq };
+    }
+    case 6: {
+      // Sushi V3 NFT position on PositionManager (`pool` = SUSHI.positionManager)
+      const tokenId = Number(config.tokenId ?? config.lpTokenId);
+      if (!Number.isInteger(tokenId) || tokenId < 0) {
+        throw new Error("Sushi V3 LP exit requires a valid tokenId");
+      }
+      const owner = String(await view(pool, "owner_of", [u32(tokenId)]));
+      if (owner !== account) return { shares: 0n, reserves: [0n, 0n], total: 0n };
+      const pos = (await view(pool, "get_position_with_fees", [u32(tokenId)])) as {
+        token0: unknown;
+        token1: unknown;
+        fee: unknown;
+        liquidity: unknown;
+      };
+      const liq = big(pos?.liquidity);
+      if (liq <= 0n) return { shares: 0n, reserves: [0n, 0n], total: 0n };
+      const factory = String(await view(pool, "get_factory", []));
+      const v3PoolRaw = await view(factory, "get_pool", [ad(String(pos.token0)), ad(String(pos.token1)), u32(Number(pos.fee))]);
+      if (!v3PoolRaw) return { shares: 0n, reserves: [0n, 0n], total: 0n };
+      const slot0 = (await view(String(v3PoolRaw), "slot0", [])) as { sqrt_price_x96: unknown };
+      const princ = (await view(pool, "position_principal", [u32(tokenId), u256(big(slot0?.sqrt_price_x96))])) as unknown[];
+      return { shares: liq, reserves: [big(princ[0]), big(princ[1])], total: liq };
+    }
     default:
       throw new Error(`unsupported LP DEX ${dex}`);
   }
@@ -230,8 +279,8 @@ export async function sizeLpExit(a: LpAutomation, say: Say, deps?: LpExitDeps): 
   }
   const dex = resolveLpDex(a.config);
   const view = deps?.view ?? ((c, m, args) => sorobanView(c, m, args ?? []));
-  const { shares, reserves, total } = await readLpExitState(dex, a.pool, a.account, view);
-  if (shares <= 0n || total <= 0n) {
+  const { shares, reserves, total } = await readLpExitState(dex, a.pool, a.account, a.config, view);
+  if (shares <= 0n || total <= 0n || reserves.every((r) => r <= 0n)) {
     await say("Triggered, but the account holds no liquidity in this pool.");
     return null;
   }
