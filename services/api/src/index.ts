@@ -208,7 +208,7 @@ app.get("/prices/history", async (c) => {
   return c.json(await priceHistory(code, points), 200);
 });
 
-const POOL_PROTOCOLS = new Set(["blend", "xoxno"]);
+const POOL_PROTOCOLS = new Set(["blend", "xoxno", "precept"]);
 const VAULT_PROTOCOLS = new Set(["defindex", "upshift", "untangled", "sentora"]);
 const DEX_PROTOCOLS = new Set(["aqua", "phoenix", "soroswap", "sushi", "comet", "curve"]);
 
@@ -223,7 +223,7 @@ app.get("/pools", async (c) => {
     return c.json({ ok: false, error: "unknown protocol" }, 400);
   try {
     if (protocol) {
-      const data = await getPoolData(protocol as "blend" | "xoxno");
+      const data = await getPoolData(protocol as "blend" | "xoxno" | "precept");
       return c.json({ ok: true, protocol, ...data });
     }
     const data = await getPoolsAll(debug);
@@ -269,7 +269,7 @@ app.get("/positions", async (c) => {
   try {
     const scan = await boundedScan(`lend:${address}:${protocol}`, async () => ({
       status: 200,
-      body: await getPositions(address, (protocol || undefined) as "blend" | "xoxno" | undefined),
+      body: await getPositions(address, (protocol || undefined) as "blend" | "xoxno" | "precept" | undefined),
     }));
     if ((scan.body as { warming?: boolean }).warming) return c.json(scan.body as object);
     const data = scan.body;
@@ -320,6 +320,23 @@ app.get("/balance", async (c) => {
   const address = c.req.query("address") ?? "";
   if (!/^G[A-Z2-7]{55}$/.test(address))
     return c.json({ error: "invalid address" }, 400);
+  const contract = c.req.query("contract") ?? "";
+  if (contract) {
+    if (!/^C[A-Z2-7]{55}$/.test(contract)) return c.json({ ok: false, error: "invalid contract" }, 400);
+    try {
+      const sdk = await import("@stellar/stellar-sdk");
+      const { sorobanView } = await import("./rpc.js");
+      const { tokenMetas } = await import("./token-meta.js");
+      const [raw, metas] = await Promise.all([
+        sorobanView(contract, "balance", [sdk.Address.fromString(address).toScVal()]).then((v) => BigInt(String(v ?? "0"))),
+        tokenMetas([contract]).catch(() => ({}) as Record<string, { code: string; decimals: number }>),
+      ]);
+      const decimals = metas[contract]?.decimals ?? 7;
+      return c.json({ ok: true, contract, decimals, raw: raw.toString(), balance: Number(raw) / 10 ** decimals });
+    } catch (e) {
+      return c.json({ ok: false, error: String((e as Error)?.message ?? e).slice(0, 160) }, 200);
+    }
+  }
   return c.json(await getBalance(address));
 });
 
@@ -1128,7 +1145,7 @@ export async function runWarmersOnce(at: Date): Promise<void> {
     jobs.push(
       withNetwork("mainnet", async () => {
         const { getLendMarkets } = await import("./lend-markets.js");
-        await Promise.allSettled([getVaults(), getPoolData("blend"), getPoolData("xoxno"), getLendMarkets()]);
+        await Promise.allSettled([getVaults(), getPoolData("blend"), getPoolData("xoxno"), getPoolData("precept"), getLendMarkets()]);
       }),
     );
   await Promise.allSettled(jobs);

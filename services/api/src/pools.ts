@@ -8,6 +8,7 @@
 import { PoolV2 } from "@blend-capital/blend-sdk";
 import { cacheGet, cacheGetEntry, cacheSet, KEYS, withCache } from "@seidar/cache";
 import { isTestnet, networkPassphrase, TESTNET } from "./net.js";
+import { listPreceptPools, loadPreceptPool } from "./precept.js";
 import { rpcUrl, sorobanView as sharedView } from "./rpc.js";
 import { tokenMetas } from "./token-meta.js";
 
@@ -54,19 +55,19 @@ export type PoolRow = {
   marketSizeUsd: number | null;
   withdrawableUsd: number | null;
   supplyCap?: number | null;
-  protocol: "blend" | "xoxno";
+  protocol: "blend" | "xoxno" | "precept";
   protocolLabel: string;
   pool: string;
   poolName: string;
   poolSupplied: number | null;
   poolBorrowed: number | null;
-  /** On-chain pool status (Blend): 0-1 active, 2-3 on-ice (no borrows),
+  /** On-chain pool status (Blend / Precept): 0-1 active, 2-3 on-ice (no borrows),
       4-5 frozen (no supply/borrow), 6 setup. Null when unreadable. */
   poolStatus?: number | null;
-  /** Blend: collateral (USD, after collateral factors) a position needs before it may borrow. */
+  /** Blend / Precept: collateral (USD, after collateral factors) a position needs before it may borrow. */
   poolMinCollateralUsd?: number | null;
   cats: ("leverage" | "yield" | "passive")[];
-  source: "blend-sdk" | "xoxno-api";
+  source: "blend-sdk" | "xoxno-api" | "precept-rpc";
   available: boolean;
   apyUnknown?: boolean;
   borrowPaused?: boolean;
@@ -75,7 +76,7 @@ export type PoolRow = {
 export type PoolAsset = {
   pool: string;
   poolName: string;
-  protocol: "blend" | "xoxno";
+  protocol: "blend" | "xoxno" | "precept";
   code: string;
   supplyApy: number | null;
   borrowApy: number | null;
@@ -84,7 +85,7 @@ export type PoolAsset = {
   borFillPct: number | null;
   canCollateral: boolean;
   canBorrow: boolean;
-  /** On-chain pool status (Blend), see PoolRow.poolStatus. */
+  /** On-chain pool status (Blend / Precept), see PoolRow.poolStatus. */
   poolStatus?: number | null;
   /** See PoolRow.poolMinCollateralUsd. */
   poolMinCollateralUsd?: number | null;
@@ -94,12 +95,14 @@ export type PoolAsset = {
   /** This reserve's own totals in USD (oracle-priced), when readable. */
   suppliedUsd?: number | null;
   borrowedUsd?: number | null;
-  /** Blend liability factor (debt weight in health) and oracle price, for leverage sizing. */
+  /** Blend / Precept liability factor (debt weight in health) and oracle price, for leverage sizing. */
   lFactor?: number;
   priceUsd?: number | null;
   /** Blend BLND emissions per year per token supplied / borrowed (null when the reserve earns none). */
   supplyBlnd?: number | null;
   borrowBlnd?: number | null;
+  /** Precept minimum nonzero collateral/supply position size in token units (null when unconstrained). */
+  minPosition?: number | null;
 };
 
 /** BLND per year per token from a reserve's emission config (null when there is none or it ended). */
@@ -726,8 +729,7 @@ function curate(rows: PoolRow[]): PoolRow[] {
   const reg = registryCodes ?? PINNED_CODES;
   return rows.filter(
     (r) =>
-      reg.has(r.collateral) &&
-      (r.debt === null || reg.has(r.debt)) &&
+      (r.protocol === "precept" || (reg.has(r.collateral) && (r.debt === null || reg.has(r.debt)))) &&
       r.supplyApy < 100 &&
       (r.borrowApy == null || r.borrowApy < 100)
   );
@@ -740,7 +742,7 @@ function dedupe(rows: PoolRow[]): PoolRow[] {
       ? r.supplyApy
       : (r.supplyApy * 100000 - r.borrowApy * 50000) / 150000;
   for (const r of rows) {
-    if (r.debt !== null && r.supplyApy === 0 && !r.apyUnknown) continue;
+    if (r.protocol !== "precept" && r.debt !== null && r.supplyApy === 0 && !r.apyUnknown) continue;
     const key = `${r.protocol}|${r.pool}|${r.collateral}|${r.debt ?? ""}`;
     const cur = best.get(key);
     if (!cur || netAtRef(r) > netAtRef(cur)) best.set(key, r);
@@ -748,7 +750,117 @@ function dedupe(rows: PoolRow[]): PoolRow[] {
   return [...best.values()];
 }
 
-export type PoolProtocol = "blend" | "xoxno";
+/** Templar Precept isolated markets (Soroban Blend-v2 fork, direct RPC views). */
+async function preceptRows(): Promise<{ rows: PoolRow[]; assets: PoolAsset[]; pools: string[] }> {
+  const metas = await listPreceptPools();
+  const rows: PoolRow[] = [];
+  const assets: PoolAsset[] = [];
+  const pools: string[] = [];
+
+  for (const meta of metas) {
+    try {
+      const p = await loadPreceptPool(meta);
+      pools.push(p.id);
+      const poolStatus = p.config.status;
+      const withdrawable =
+        p.totalSuppliedUsd != null && p.totalBorrowedUsd != null
+          ? Math.max(0, p.totalSuppliedUsd - p.totalBorrowedUsd)
+          : null;
+
+      for (const r of p.reserves) {
+        const supApy = r.rates.supplyApy * 100;
+        const borApy = r.canBorrow ? r.rates.borrowApy * 100 : null;
+        const supFillPct = r.supplyCap != null && r.supplyCap > 0 ? (r.supplied / r.supplyCap) * 100 : null;
+        const borFillPct = r.supplied > 0 ? (r.borrowed / r.supplied) * 100 : null;
+        assets.push({
+          pool: p.id,
+          poolName: p.name,
+          protocol: "precept",
+          code: r.code,
+          asset: r.asset,
+          decimals: r.decimals,
+          suppliedUsd: r.suppliedUsd,
+          borrowedUsd: r.borrowedUsd,
+          supplyApy: supApy,
+          borrowApy: borApy,
+          ltvPct: r.cFactor > 0 ? r.cFactor * 100 : null,
+          supFillPct,
+          borFillPct,
+          canCollateral: r.canCollateral,
+          canBorrow: r.canBorrow,
+          poolStatus,
+          poolMinCollateralUsd: p.minCollateralUsd,
+          lFactor: r.lFactor,
+          priceUsd: r.priceUsd,
+          supplyBlnd: null,
+          borrowBlnd: null,
+          minPosition: r.minPosition,
+        });
+
+        const cats: PoolRow["cats"] = ["yield"];
+        if (STABLES.has(r.code.toUpperCase())) cats.push("passive");
+        rows.push({
+          collateral: r.code,
+          debt: null,
+          supplyApy: supApy,
+          borrowApy: null,
+          maxLev: "—",
+          ltv: null,
+          marketSizeUsd: p.totalSuppliedUsd,
+          withdrawableUsd: withdrawable,
+          supplyCap: r.supplyCap,
+          protocol: "precept",
+          protocolLabel: "Precept",
+          pool: p.id,
+          poolName: p.name,
+          poolSupplied: p.totalSuppliedUsd,
+          poolBorrowed: p.totalBorrowedUsd,
+          poolStatus,
+          poolMinCollateralUsd: p.minCollateralUsd,
+          cats,
+          source: "precept-rpc",
+          available: true,
+        });
+      }
+
+      for (const s of p.reserves) {
+        if (!s.canCollateral) continue;
+        for (const d of p.reserves) {
+          if (s.asset === d.asset || !d.canBorrow) continue;
+          const pairLtv = s.cFactor * (d.lFactor > 0 ? d.lFactor : 1);
+          const paused = d.borrowShut || poolStatus >= 2;
+          rows.push({
+            collateral: s.code,
+            debt: d.code,
+            supplyApy: s.rates.supplyApy * 100,
+            borrowApy: d.rates.borrowApy * 100,
+            maxLev: paused ? "—" : maxLev(pairLtv),
+            ltv: pairLtv,
+            marketSizeUsd: p.totalSuppliedUsd,
+            withdrawableUsd: withdrawable,
+            protocol: "precept",
+            protocolLabel: "Precept",
+            pool: p.id,
+            poolName: p.name,
+            poolSupplied: p.totalSuppliedUsd,
+            poolBorrowed: p.totalBorrowedUsd,
+            poolStatus,
+            poolMinCollateralUsd: p.minCollateralUsd,
+            cats: ["yield"],
+            source: "precept-rpc",
+            available: true,
+            borrowPaused: paused || undefined,
+          });
+        }
+      }
+    } catch (e) {
+      console.warn(`[pools] precept ${meta.id.slice(0, 8)} failed: ${String((e as Error)?.message ?? e).slice(0, 120)}`);
+    }
+  }
+  return { rows, assets, pools };
+}
+
+export type PoolProtocol = "blend" | "xoxno" | "precept";
 export interface PoolData {
   rows: PoolRow[];
   assets: PoolAsset[];
@@ -762,8 +874,34 @@ export interface PoolData {
 }
 
 async function fetchProtocol(p: PoolProtocol): Promise<Omit<PoolData, "cached" | "updatedAt">> {
-  // XOXNO is mainnet-only.
-  if (p === "xoxno" && isTestnet()) return { rows: [], assets: [], pools: [], sources: { xoxno: 0 } };
+  // XOXNO and Precept are mainnet-only.
+  if ((p === "xoxno" || p === "precept") && isTestnet()) return { rows: [], assets: [], pools: [], sources: { [p]: 0 } };
+  if (p === "precept") {
+    const { rows, assets, pools } = await preceptRows();
+    const fresh = curate(dedupe(rows));
+    let merged = fresh;
+    let mergedAssets = assets;
+    try {
+      const prev = await cacheGetEntry<PoolData>(KEYS.pool("precept-v2"));
+      if (prev?.value && Date.now() - prev.at < 2 * 60 * 60 * 1000 && Array.isArray(prev.value.rows)) {
+        const freshPools = new Set(fresh.map((r) => r.pool));
+        const carried = (prev.value.rows as PoolRow[]).filter((r) => !freshPools.has(r.pool));
+        if (carried.length > 0) {
+          const carriedPools = new Set(carried.map((r) => r.pool));
+          const prevAssets = Array.isArray((prev.value as PoolData).assets) ? (prev.value as PoolData).assets : [];
+          mergedAssets = [
+            ...assets,
+            ...prevAssets.filter((a) => carriedPools.has(a.pool) && !assets.some((x) => x.pool === a.pool && x.asset === a.asset)),
+          ];
+          merged = [...fresh, ...carried];
+        }
+      }
+    } catch {
+      /* fresh stands */
+    }
+    if (merged.length === 0) throw new Error("precept: no pool rows this cycle");
+    return { rows: merged, assets: mergedAssets, pools, sources: { precept: rows.length } };
+  }
   if (p === "blend") {
     const ids = await listPools();
     const { rows, assets } = await blendRows(ids);
@@ -836,8 +974,8 @@ export async function getPoolData(p: PoolProtocol): Promise<PoolData> {
 
 /** Aggregated catalogue for Discover/canvas (per-protocol entries merged). */
 export async function getPoolsAll(debug = false): Promise<PoolData & { excluded?: unknown[] }> {
-  const [b, x] = await Promise.all([getPoolData("blend"), getPoolData("xoxno")]);
-  const all = dedupe([...b.rows, ...x.rows]);
+  const [b, x, pr] = await Promise.all([getPoolData("blend"), getPoolData("xoxno"), getPoolData("precept")]);
+  const all = dedupe([...b.rows, ...x.rows, ...pr.rows]);
   const rows = curate(all);
   const prev = await cacheGetEntry<PoolData>(ALL_KEY).catch(() => null);
   const merged = rows;
@@ -847,7 +985,7 @@ export async function getPoolsAll(debug = false): Promise<PoolData & { excluded?
     prev.value.rows.length > 0 &&
     Date.now() - prev.value.updatedAt <= 3_600_000 &&
     (merged.length < Math.max(1, Math.floor(prev.value.rows.length / 2)) ||
-      (["blend", "xoxno"] as const).some(
+      (["blend", "xoxno", "precept"] as const).some(
         (p) =>
           prev.value.rows.filter((r) => r.protocol === p).length > 0 &&
           merged.filter((r) => r.protocol === p).length === 0,
@@ -857,12 +995,12 @@ export async function getPoolsAll(debug = false): Promise<PoolData & { excluded?
   }
   const payload: PoolData = {
     rows: merged,
-    assets: [...b.assets, ...x.assets],
-    pools: b.pools,
-    sources: { blend: b.rows.length, xoxno: x.rows.length },
+    assets: [...b.assets, ...x.assets, ...pr.assets],
+    pools: [...b.pools, ...pr.pools],
+    sources: { blend: b.rows.length, xoxno: x.rows.length, precept: pr.rows.length },
     updatedAt: Date.now(),
     registry: [...(registryCodes ?? PINNED_CODES)].sort(),
-    cached: b.cached && x.cached,
+    cached: b.cached && x.cached && pr.cached,
   };
   await cacheSet(ALL_KEY, payload, TTL_MS).catch(() => {});
   if (!debug) return payload;

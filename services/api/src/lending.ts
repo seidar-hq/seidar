@@ -34,7 +34,7 @@ const xoxnoOpts = (from: string, signer: string | undefined) => ({
   controllerAddress: XOXNO_CONTROLLER,
 });
 
-export type LendingProtocol = "blend" | "xoxno";
+export type LendingProtocol = "blend" | "xoxno" | "precept";
 /** lend / unlend: plain supply that is never collateral (Blend Supply /
  *  Withdraw; XOXNO supply / withdraw in a spoke where it isn't collateral). */
 export type LendingActionKind = "supply" | "withdraw" | "borrow" | "repay" | "lend" | "unlend";
@@ -133,9 +133,12 @@ const XOXNO_ERRORS: Record<string, string> = {
 
 function friendly(protocol: string, msg: string): string {
   const code = msg.match(/error #(\d+)/)?.[1];
-  if (protocol === "blend" && code && BLEND_ERRORS[code]) return BLEND_ERRORS[code];
+  if ((protocol === "blend" || protocol === "precept") && code && BLEND_ERRORS[code]) {
+    if (protocol === "precept" && code === "1224") return "Position is below this Precept market's minimum collateral or position size.";
+    return BLEND_ERRORS[code];
+  }
   // A pool asked for a reserve it doesn't have.
-  if (protocol === "blend" && /Error\(Storage, MissingValue\)/.test(msg)) return BLEND_ERRORS["1209"];
+  if ((protocol === "blend" || protocol === "precept") && /Error\(Storage, MissingValue\)/.test(msg)) return BLEND_ERRORS["1209"];
   if (protocol === "xoxno" && code && XOXNO_ERRORS[code]) return XOXNO_ERRORS[code];
   // Our own RPC limits / network hiccups: not the user's input, so say to retry.
   if (/queue full|rate limit|429|timed? ?out|abort|ECONNRESET|fetch failed|503|502/i.test(msg))
@@ -270,8 +273,9 @@ export async function buildLending(body: LendingBuildBody | null): Promise<{ sta
     const protocol = String(body?.protocol ?? "") as LendingProtocol;
     const from = String(body?.from ?? "");
     const actions = Array.isArray(body?.actions) ? body.actions : [];
-    if (!["blend", "xoxno"].includes(protocol)) return fail("protocol must be blend | xoxno");
-    if (protocol === "xoxno" && isTestnet()) return fail("XOXNO is mainnet only — turn Testnet mode off to use it.");
+    if (!["blend", "xoxno", "precept"].includes(protocol)) return fail("protocol must be blend | xoxno | precept");
+    if ((protocol === "xoxno" || protocol === "precept") && isTestnet())
+      return fail(`${protocol === "precept" ? "Precept" : "XOXNO"} is mainnet only — turn Testnet mode off to use it.`);
     if (!isAccount(from) && !isContract(from)) return fail("from must be a G... account or Seidar smart account");
     if (actions.length === 0 || actions.length > 6) return fail("1..6 actions required");
     for (const a of actions) {
@@ -281,7 +285,7 @@ export async function buildLending(body: LendingBuildBody | null): Promise<{ sta
     const clean = actions.map((a) => ({ action: a.action, asset: a.asset, amount: String(a.amount) }));
     const signer = body?.signer ? String(body.signer) : undefined;
     const built =
-      protocol === "blend"
+      protocol === "blend" || protocol === "precept"
         ? await buildBlend(from, String(body?.pool ?? ""), clean, signer)
         : await buildXoxno(from, clean, body?.xoxno ?? {}, signer);
     return { status: 200, body: built };

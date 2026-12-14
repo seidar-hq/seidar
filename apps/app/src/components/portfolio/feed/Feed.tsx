@@ -450,7 +450,7 @@ const FeedRow = memo(function FeedRow({
         <RowHeader
           left={
             <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
-              <Box component="img" src={`/protocols/${it.protocol}.png`} alt="" sx={{ width: "2.125rem", height: "2.125rem", borderRadius: "50%" }} />
+              <Box component="img" src={it.protocol === "precept" ? "/protocols/precept.svg" : `/protocols/${it.protocol}.png`} alt="" sx={{ width: "2.125rem", height: "2.125rem", borderRadius: "50%" }} />
               <Typography sx={{ fontSize: "0.9375rem", fontWeight: 700, color: "common.black" }} noWrap>
                 {it.poolName}
               </Typography>

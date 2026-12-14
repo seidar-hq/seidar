@@ -121,6 +121,8 @@ export async function protocolNames(): Promise<Map<string, string>> {
     const { getPoolData } = await import("./pools.js");
     const d = await getPoolData("blend");
     for (const r of d.rows as { pool: string }[]) if (/^C/.test(r.pool)) map.set(r.pool, "Blend");
+    const { listPreceptPools } = await import("./precept.js");
+    for (const p of await listPreceptPools()) map.set(p.id, "Precept");
   } catch {
     /* names are optional */
   }

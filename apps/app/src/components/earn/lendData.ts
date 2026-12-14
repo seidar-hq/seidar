@@ -6,8 +6,8 @@ import { apiJson, apiJsonWarm } from "@/lib/api";
 import { useShared, useSharedMany } from "@/lib/useShared";
 import { useTokenCatalogue } from "@/portfolio/usePortfolio";
 
-// Lending markets across Blend (isolated pools, each with an admin status) and XOXNO (hubs with
-// spokes), normalised to one row per (venue, pool/hub, asset).
+// Lending markets across Blend (isolated pools, each with an admin status), XOXNO (hubs with
+// spokes), and Precept (Templar isolated institutional pools), normalised to one row per (venue, pool/hub, asset).
 
 type BlendAsset = {
   pool: string;
@@ -28,6 +28,7 @@ type BlendAsset = {
   priceUsd?: number | null;
   supplyBlnd?: number | null;
   borrowBlnd?: number | null;
+  minPosition?: number | null;
 };
 
 export type XoxnoSpoke = {
@@ -58,17 +59,17 @@ export type XoxnoMarket = {
 type GroupAsset = { asset: string; code: string; suppliedUsd: number; borrowedUsd: number; availableUsd?: number; utilPct?: number };
 type LendGroups = { groups?: { protocol: string; id: string; name: string; assets: GroupAsset[] }[] };
 
-export type LendProtocol = "blend" | "xoxno";
+export type LendProtocol = "blend" | "xoxno" | "precept";
 
 export type Market = {
   key: string;
   protocol: LendProtocol;
-  /** Blend pool contract, or "xoxno-hub-N". */
+  /** Blend / Precept pool contract, or "xoxno-hub-N". */
   pool: string;
   poolName: string;
-  /** Blend pool status (0-1 active, 2-3 on ice, 4-5 frozen, 6 setup); null for XOXNO. */
+  /** Blend / Precept pool status (0-1 active, 2-3 on ice, 4-5 frozen, 6 setup); null for XOXNO. */
   status: number | null;
-  /** Collateral (USD) a position needs before it may borrow; Blend per pool (after collateral factors). XOXNO: see /lending/xoxno/limits. */
+  /** Collateral (USD) a position needs before it may borrow; Blend / Precept per pool (after collateral factors). XOXNO: see /lending/xoxno/limits. */
   minCollateralUsd: number | null;
   code: string;
   contract: string | null;
@@ -84,35 +85,38 @@ export type Market = {
   canBorrow: boolean;
   canCollateral: boolean;
   priceUsd: number | null;
-  /** Blend liability factor (0..1): debt counts as amount / lFactor in health. */
+  /** Blend / Precept liability factor (0..1): debt counts as amount / lFactor in health. */
   lFactor?: number | null;
   /** Blend BLND emissions per year per token supplied / borrowed. */
   supplyBlnd?: number | null;
   borrowBlnd?: number | null;
+  /** Precept minimum nonzero collateral/supply position size (token units). */
+  minPosition?: number | null;
   xoxno?: XoxnoMarket;
 };
 
 export const LEND_PROTOCOLS: Record<LendProtocol, { name: string; logo: string; site: string }> = {
   blend: { name: "Blend", logo: "/protocols/blend.png", site: "https://mainnet.blend.capital" },
   xoxno: { name: "XOXNO", logo: "/protocols/xoxno.png", site: "https://xoxno.com/lending" },
+  precept: { name: "Precept", logo: "/protocols/precept.svg", site: "https://precept.templarfi.org" },
 };
 
 export type StatusInfo = { label: string; tone: "ice" | "frozen" | "setup"; tip: string };
 
-/** Blend pool admin status as a pill (null when the market is fully active). */
+/** Blend / Precept pool admin status as a pill (null when the market is fully active). */
 export function marketStatus(status: number | null | undefined): StatusInfo | null {
   if (status == null || status <= 1) return null;
   if (status <= 3)
     return {
       label: "On ice",
       tone: "ice",
-      tip: "Blend has paused new borrowing in this pool. You can still supply, withdraw and repay.",
+      tip: "New borrowing is paused in this pool. You can still supply, withdraw and repay.",
     };
   if (status <= 5)
     return {
       label: "Frozen",
       tone: "frozen",
-      tip: "Blend has frozen this pool: no new supply or borrowing. You can still withdraw and repay what you hold.",
+      tip: "This pool is frozen: no new supply or borrowing. You can still withdraw and repay what you hold.",
     };
   return { label: "In setup", tone: "setup", tip: "This pool's admin hasn't opened it yet: no supply or borrowing until it goes active." };
 }
@@ -141,11 +145,12 @@ export function actionBlock(m: Market, a: LendAction): string | null {
   return null;
 }
 
-/** Every lending market (Blend pools + XOXNO hubs). Setup-only pools with no deposits are hidden. */
+/** Every lending market (Blend pools + XOXNO hubs + Precept pools). Setup-only pools with no deposits are hidden. */
 export function useLendMarkets() {
   const { byContract, tokens } = useTokenCatalogue();
   const blend = useShared<{ assets?: BlendAsset[] } | null>("pools:blend", () => apiJson("/api/pools?protocol=blend", undefined, 120_000), 300_000);
   const xoxno = useShared<{ assets?: XoxnoMarket[] } | null>("xoxno:markets", () => apiJson("/api/lending/xoxno/markets", undefined, 120_000), 300_000);
+  const precept = useShared<{ assets?: BlendAsset[] } | null>("pools:precept", () => apiJson("/api/pools?protocol=precept", undefined, 120_000), 300_000);
   const groups = useShared<LendGroups | null>("lend:markets", () => apiJson("/api/lend/markets", undefined, 120_000), 300_000);
 
   const markets = useMemo<Market[]>(() => {
@@ -153,41 +158,46 @@ export function useLendMarkets() {
     for (const g of groups.value?.groups ?? []) for (const a of g.assets) tvl.set(`${g.id}:${a.asset}`, a);
     const out: Market[] = [];
     const seen = new Set<string>();
-    for (const a of blend.value?.assets ?? []) {
-      const key = `blend:${a.pool}:${a.asset ?? a.code}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const t = a.asset ? tvl.get(`${a.pool}:${a.asset}`) : undefined;
-      const supplied = t?.suppliedUsd ?? a.suppliedUsd ?? 0;
-      if ((a.poolStatus ?? 0) >= 6 && supplied < 1) continue;
-      const meta = a.asset ? byContract.get(a.asset) : undefined;
-      const borrowed = t?.borrowedUsd ?? a.borrowedUsd ?? 0;
-      out.push({
-        key,
-        protocol: "blend",
-        pool: a.pool,
-        poolName: a.poolName,
-        status: a.poolStatus ?? null,
-        minCollateralUsd: a.poolMinCollateralUsd ?? null,
-        code: a.code,
-        contract: a.asset ?? null,
-        issuer: meta?.issuer ?? null,
-        decimals: a.decimals ?? meta?.decimals ?? 7,
-        supplyApy: a.supplyApy,
-        borrowApy: a.borrowApy,
-        suppliedUsd: supplied,
-        borrowedUsd: borrowed,
-        availableUsd: t?.availableUsd ?? Math.max(0, supplied - borrowed),
-        utilPct: t?.utilPct ?? (supplied > 0 ? (borrowed / supplied) * 100 : null),
-        ltvPct: a.ltvPct ?? null,
-        canBorrow: a.canBorrow !== false,
-        canCollateral: a.canCollateral !== false,
-        priceUsd: a.priceUsd ?? null,
-        lFactor: a.lFactor ?? null,
-        supplyBlnd: a.supplyBlnd ?? null,
-        borrowBlnd: a.borrowBlnd ?? null,
-      });
-    }
+    const addPoolAssets = (proto: "blend" | "precept", list: BlendAsset[]) => {
+      for (const a of list) {
+        const key = `${proto}:${a.pool}:${a.asset ?? a.code}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const t = a.asset ? tvl.get(`${a.pool}:${a.asset}`) : undefined;
+        const supplied = t?.suppliedUsd ?? a.suppliedUsd ?? 0;
+        if ((a.poolStatus ?? 0) >= 6 && supplied < 1) continue;
+        const meta = a.asset ? byContract.get(a.asset) : undefined;
+        const borrowed = t?.borrowedUsd ?? a.borrowedUsd ?? 0;
+        out.push({
+          key,
+          protocol: proto,
+          pool: a.pool,
+          poolName: a.poolName,
+          status: a.poolStatus ?? null,
+          minCollateralUsd: a.poolMinCollateralUsd ?? null,
+          code: a.code,
+          contract: a.asset ?? null,
+          issuer: meta?.issuer ?? null,
+          decimals: a.decimals ?? meta?.decimals ?? 7,
+          supplyApy: a.supplyApy,
+          borrowApy: a.borrowApy,
+          suppliedUsd: supplied,
+          borrowedUsd: borrowed,
+          availableUsd: t?.availableUsd ?? Math.max(0, supplied - borrowed),
+          utilPct: t?.utilPct ?? (supplied > 0 ? (borrowed / supplied) * 100 : null),
+          ltvPct: a.ltvPct ?? null,
+          canBorrow: a.canBorrow !== false,
+          canCollateral: a.canCollateral !== false,
+          priceUsd: a.priceUsd ?? null,
+          lFactor: a.lFactor ?? null,
+          supplyBlnd: a.supplyBlnd ?? null,
+          borrowBlnd: a.borrowBlnd ?? null,
+          minPosition: a.minPosition ?? null,
+        });
+      }
+    };
+    addPoolAssets("blend", blend.value?.assets ?? []);
+    addPoolAssets("precept", precept.value?.assets ?? []);
     for (const x of xoxno.value?.assets ?? []) {
       const pool = `xoxno-hub-${x.hubId}`;
       const key = `xoxno:${pool}:${x.sac}`;
@@ -223,7 +233,7 @@ export function useLendMarkets() {
       });
     }
     return out;
-  }, [blend.value, xoxno.value, groups.value, byContract, tokens]);
+  }, [blend.value, precept.value, xoxno.value, groups.value, byContract, tokens]);
 
   // XOXNO publishes a logo for every token it lists (its LP tokens have none elsewhere).
   useEffect(() => {
@@ -231,12 +241,12 @@ export function useLendMarkets() {
     if (xs?.length) registerIcons(Object.fromEntries(xs.map((x) => [x.sac, x.logoUrl])));
   }, [xoxno.value]);
 
-  // Per protocol too: a Blend list arriving first must not make an XOXNO page decide it doesn't exist.
+  // Per protocol too: a Blend list arriving first must not make an XOXNO or Precept page decide it doesn't exist.
   const state = (r: { value: unknown; loading: boolean; error: boolean }) => (r.value ? "ready" : r.loading || !r.error ? "loading" : "failed");
   return {
     markets,
-    loading: (blend.loading || xoxno.loading) && markets.length === 0,
-    status: { blend: state(blend), xoxno: state(xoxno) } as Record<LendProtocol, "ready" | "loading" | "failed">,
+    loading: (blend.loading || xoxno.loading || precept.loading) && markets.length === 0,
+    status: { blend: state(blend), xoxno: state(xoxno), precept: state(precept) } as Record<LendProtocol, "ready" | "loading" | "failed">,
   };
 }
 
@@ -256,7 +266,8 @@ type PositionsResp = {
   ok?: boolean;
   claimable?: { blnd?: number; usd?: number | null };
   blendPools?: Record<string, BlendPoolInfo>;
-  perProtocol?: { xoxno?: { healthFactor?: number | null } };
+  preceptPools?: Record<string, BlendPoolInfo>;
+  perProtocol?: { xoxno?: { healthFactor?: number | null }; precept?: { healthFactor?: number | null } };
   legs?: {
     protocol: string;
     asset: string;
@@ -305,7 +316,7 @@ export function useLendPositions(addresses: string[]) {
       const p = r.values[`lend:${a}`];
       if (!p?.ok) continue;
       claimableBlnd += Number(p.claimable?.blnd ?? 0);
-      pools[a] = p.blendPools ?? {};
+      pools[a] = { ...(p.blendPools ?? {}), ...(p.preceptPools ?? {}) };
       xoxnoHealth[a] = p.perProtocol?.xoxno?.healthFactor ?? null;
       for (const g of p.legs ?? []) {
         legs.push({

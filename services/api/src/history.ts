@@ -61,7 +61,7 @@ async function retry<T>(fn: () => Promise<T>, tries = 3): Promise<T> {
 
 async function contractsFor(protocol: string): Promise<Set<string>> {
   if (protocol === "xoxno") return new Set([XOXNO_CONTROLLER]);
-  const d = await getPoolData("blend");
+  const d = await getPoolData(protocol === "precept" ? "precept" : "blend");
   return new Set(d.rows.map((r: { pool: string }) => r.pool).filter((p: string) => /^C/.test(p)));
 }
 
@@ -84,7 +84,7 @@ export async function getHistory(address: string, protocol: string, owner = "", 
   if (!/^G[A-Z2-7]{55}$/.test(address) && !(smart && /^G[A-Z2-7]{55}$/.test(owner)))
     return { status: 400, body: { ok: false, error: "invalid address" } };
   const venue = VENUES.includes(protocol);
-  if (!["blend", "xoxno"].includes(protocol) && !venue) return { status: 400, body: { ok: false, error: "unknown protocol" } };
+  if (!["blend", "xoxno", "precept"].includes(protocol) && !venue) return { status: 400, body: { ok: false, error: "unknown protocol" } };
   if (venue && !/^C[A-Z2-7]{55}$/.test(contract)) return { status: 400, body: { ok: false, error: "contract required" } };
   try {
     const sdk = await import("@stellar/stellar-sdk");

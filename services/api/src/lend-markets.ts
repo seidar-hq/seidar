@@ -30,8 +30,8 @@ export interface LendAsset {
   frozen?: boolean;
 }
 export interface LendGroup {
-  protocol: "blend" | "xoxno";
-  /** Blend pool contract, or `xoxno-hub-<id>`. */
+  protocol: "blend" | "xoxno" | "precept";
+  /** Blend / Precept pool contract, or `xoxno-hub-<id>`. */
   id: string;
   name: string;
   hubId?: number;
@@ -110,12 +110,12 @@ async function xoxnoGroups(): Promise<LendGroup[]> {
   return [...hubs.values()];
 }
 
-async function blendGroups(): Promise<LendGroup[]> {
-  const d = await getPoolData("blend");
+async function poolGroups(protocol: "blend" | "precept"): Promise<LendGroup[]> {
+  const d = await getPoolData(protocol);
   const groups = new Map<string, LendGroup>();
   for (const a of d.assets) {
-    if (a.protocol !== "blend" || !a.asset) continue;
-    const g = groups.get(a.pool) ?? ({ protocol: "blend", id: a.pool, name: a.poolName, assets: [], tvlUsd: 0 } as LendGroup);
+    if (a.protocol !== protocol || !a.asset) continue;
+    const g = groups.get(a.pool) ?? ({ protocol, id: a.pool, name: a.poolName, assets: [], tvlUsd: 0 } as LendGroup);
     if (g.assets.some((x) => x.asset === a.asset)) continue;
     const sup = a.suppliedUsd ?? null;
     const bor = a.borrowedUsd ?? null;
@@ -136,7 +136,7 @@ async function blendGroups(): Promise<LendGroup[]> {
   return [...groups.values()];
 }
 
-const KEY = "lend-markets-v5";
+const KEY = "lend-markets-v6";
 
 export async function getLendMarkets() {
   try {
@@ -144,19 +144,21 @@ export async function getLendMarkets() {
       KEY,
       5 * 60_000,
       async () => {
-        const [b, x] = await Promise.all([
-          blendGroups().catch(() => [] as LendGroup[]),
+        const [b, x, pr] = await Promise.all([
+          poolGroups("blend").catch(() => [] as LendGroup[]),
           isTestnet() ? Promise.resolve([] as LendGroup[]) : xoxnoGroups().catch(() => [] as LendGroup[]),
+          isTestnet() ? Promise.resolve([] as LendGroup[]) : poolGroups("precept").catch(() => [] as LendGroup[]),
         ]);
         // A protocol that reads empty this cycle is a blip: keep its last
         // good groups; with nothing at all, throw so the cache keeps serving.
         const prev = ((await cacheGetEntry<LendGroup[]>(KEY).catch(() => null))?.value ?? []) as LendGroup[];
         const blend = b.length > 0 ? b : prev.filter((g) => g.protocol === "blend");
         const xoxno = x.length > 0 || isTestnet() ? x : prev.filter((g) => g.protocol === "xoxno");
-        if (blend.length + xoxno.length === 0) throw new Error("lend markets: nothing loaded");
+        const precept = pr.length > 0 || isTestnet() ? pr : prev.filter((g) => g.protocol === "precept");
+        if (blend.length + xoxno.length + precept.length === 0) throw new Error("lend markets: nothing loaded");
         // Retired pools (same names, nothing supplied) are flagged: the list
         // hides them, positions still in them stay withdrawable.
-        return [...blend, ...xoxno]
+        return [...blend, ...xoxno, ...precept]
           // Unpriced totals (null) are unknown, not empty: never retire on them.
           .map((g) => (g.tvlUsd < 1 && g.assets.every((a) => a.suppliedUsd != null) ? { ...g, retired: true } : g))
           .map((g) => ({ ...g, assets: g.assets.sort((a, b) => (b.suppliedUsd ?? 0) - (a.suppliedUsd ?? 0)) }))

@@ -342,7 +342,10 @@ export default function LendBorrow({ tabs }: { tabs: React.ReactNode }) {
           legs: [],
           supUsd: 0,
           debtUsd: 0,
-          health: l.protocol === "blend" ? (positions.pools[l.wallet]?.[l.pool]?.healthFactor ?? null) : (positions.xoxnoHealth[l.wallet] ?? null),
+          health:
+            l.protocol === "blend" || l.protocol === "precept"
+              ? (positions.pools[l.wallet]?.[l.pool]?.healthFactor ?? null)
+              : (positions.xoxnoHealth[l.wallet] ?? null),
           netApy: null,
           blnd: l.protocol === "blend" ? (positions.pools[l.wallet]?.[l.pool]?.claimableBlnd ?? 0) : 0,
         };
@@ -552,7 +555,7 @@ export default function LendBorrow({ tabs }: { tabs: React.ReactNode }) {
 
   const main = (
     <>
-      <ProtocolChips items={(["blend", "xoxno"] as LendProtocol[]).map((p) => ({ id: p, label: LEND_PROTOCOLS[p].name, logo: LEND_PROTOCOLS[p].logo }))} value={proto} onChange={setProto} />
+      <ProtocolChips items={(["blend", "xoxno", "precept"] as LendProtocol[]).map((p) => ({ id: p, label: LEND_PROTOCOLS[p].name, logo: LEND_PROTOCOLS[p].logo }))} value={proto} onChange={setProto} />
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap", mt: "1.25rem", mb: "0.25rem" }}>
         <Tabs
           tabs={[

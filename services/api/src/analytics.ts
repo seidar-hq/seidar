@@ -242,7 +242,7 @@ export const DEFAULT_ADJUSTMENTS: AnalyticsAdjustments = {
 
 const ADJ_KIND_PROTOCOLS: Record<string, string[]> = {
   swap: ["soroswap"],
-  lending: ["blend", "xoxno"],
+  lending: ["blend", "xoxno", "precept"],
   claim: ["blend"],
   vault: ["defindex", "upshift", "sentora"],
   liquidity: ["soroswap", "aquarius", "phoenix", "sushi"],

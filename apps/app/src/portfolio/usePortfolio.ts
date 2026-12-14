@@ -178,13 +178,15 @@ export function usePortfolio(addresses?: string[]) {
         apyByWallet[wallet] = l.perProtocol?.blend?.netApy ?? null;
         const hf = l.perProtocol?.blend?.healthFactor;
         if (hf != null) healthFactor = healthFactor == null ? hf : Math.min(healthFactor, hf);
+        const phf = (l.perProtocol as { precept?: { healthFactor?: number | null } } | undefined)?.precept?.healthFactor;
+        if (phf != null) healthFactor = healthFactor == null ? phf : Math.min(healthFactor, phf);
         for (const g of l.legs ?? []) {
           const t = resolve(g.asset, g.code);
           if (g.suppliedUsd > 0 || (g.supplyAmount ?? 0) > 0)
             supplied.push({
               kind: "lend",
               protocol: g.protocol,
-              label: g.protocol === "blend" ? "Blend" : "XOXNO",
+              label: g.protocol === "blend" ? "Blend" : g.protocol === "precept" ? "Precept" : "XOXNO",
               code: t.code,
               issuer: t.issuer,
               pool: g.pool ?? "",

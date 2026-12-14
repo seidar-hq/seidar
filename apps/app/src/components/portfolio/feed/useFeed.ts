@@ -75,7 +75,7 @@ export type ServerFeedEvent =
       kind: "rate_shift";
       id: string;
       time: number;
-      protocol: "blend" | "xoxno";
+      protocol: "blend" | "xoxno" | "precept";
       pool: string;
       poolName: string;
       code: string;

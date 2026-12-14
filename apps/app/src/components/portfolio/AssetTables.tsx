@@ -97,7 +97,7 @@ function WalletAppCell({ apps }: { apps: ReturnType<typeof walletApps> }) {
 }
 
 const lendLink = (r: { protocol: string; pool: string; contract?: string; code: string; account?: string }, mode: "withdraw" | "repay") =>
-  r.protocol === "blend" || r.protocol === "xoxno"
+  r.protocol === "blend" || r.protocol === "xoxno" || r.protocol === "precept"
     ? lendHref({ protocol: r.protocol as LendProtocol, pool: r.pool }, { asset: r.contract ?? r.code, mode, account: r.account })
     : null;
 const supplyLink = (r: SupplyRow) => (r.kind === "lp" ? lpHref({ protocol: r.protocol as never, address: r.pool }, "withdraw") : lendLink(r, "withdraw"));
@@ -244,7 +244,7 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
       id: `b:${r.wallet}:${r.pool}:${r.code}:${i}`,
       kind: "Borrowed",
       asset: token(r.code, r.issuer),
-      protocol: r.protocol === "blend" ? "Blend" : "XOXNO",
+      protocol: r.protocol === "blend" ? "Blend" : r.protocol === "precept" ? "Precept" : "XOXNO",
       protocolId: r.protocol,
       href: lendLink(r, "repay"),
       amount: r.amount != null ? `${formatAmount(r.amount)} ${r.code}` : "—",
@@ -422,7 +422,7 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
 
   const borrowCols: Column<BorrowRow>[] = [
     { id: "token", header: "Asset", cell: (r) => token(r.code, r.issuer) },
-    { id: "protocol", header: "Protocol", cell: (r) => <ProtocolCell id={r.protocol} name={r.protocol === "blend" ? "Blend" : "XOXNO"} /> },
+    { id: "protocol", header: "Protocol", cell: (r) => <ProtocolCell id={r.protocol} name={r.protocol === "blend" ? "Blend" : r.protocol === "precept" ? "Precept" : "XOXNO"} /> },
     { id: "amount", header: "Debt", cell: (r) => <Num busy={portfolio.lendingRefreshing}>{r.amount != null ? `${formatAmount(r.amount)} ${r.code}` : "—"}</Num> },
     { id: "usd", header: "USD Value", cell: (r) => <Num color="error.main" busy={portfolio.lendingRefreshing}>{formatUsd(r.usd)}</Num> },
     {

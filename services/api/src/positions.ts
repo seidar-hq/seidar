@@ -6,6 +6,7 @@
 import { PoolV2, PoolUser, PositionsEstimate } from "@blend-capital/blend-sdk";
 import { livePrices } from "./prices.js";
 import { PINNED_POOLS } from "./pools.js";
+import { readPreceptPositions, type PreceptPoolSummary } from "./precept.js";
 import { isTestnet, networkPassphrase, TESTNET } from "./net.js";
 import { retryable, rpcUrl, rpcUrls, sorobanView as sharedView, withRpc } from "./rpc.js";
 import { tokenMetas } from "./token-meta.js";
@@ -36,7 +37,7 @@ async function fetchJson(url: string, ms = 20000): Promise<unknown> {
 }
 
 export type PositionLeg = {
-  protocol: "blend" | "xoxno";
+  protocol: "blend" | "xoxno" | "precept";
   asset: string;
   code: string;
   /** Pool/market contract when the upstream attributes one. */
@@ -45,7 +46,7 @@ export type PositionLeg = {
   borrowedUsd: number;
   supplyAmount?: number;
   borrowAmount?: number;
-  /** Blend: the plain (non-collateral) part of the supply — "lent". */
+  /** Blend / Precept: the plain (non-collateral) part of the supply — "lent". */
   lentAmount?: number;
   lentUsd?: number;
   /** XOXNO: the account the leg lives in (one account per spoke). */
@@ -91,7 +92,7 @@ function toNum(v: unknown): number {
   return 0;
 }
 
-export type PositionProtocol = "blend" | "xoxno";
+export type PositionProtocol = "blend" | "xoxno" | "precept";
 
 export async function getPositions(address: string, only?: PositionProtocol) {
   const t0 = Date.now();
@@ -372,7 +373,33 @@ export async function getPositions(address: string, only?: PositionProtocol) {
     }
   };
 
-  await Promise.all([runBlend(), runXoxno()]);
+  let preceptSupplied = 0;
+  let preceptBorrowed = 0;
+  let preceptEffColl = 0;
+  let preceptEffLia = 0;
+  let preceptNetApy = 0;
+  let preceptWeight = 0;
+  const preceptPools: Record<string, PreceptPoolSummary> = {};
+
+  const runPrecept = async () => {
+    if ((only && only !== "precept") || isTestnet()) return;
+    try {
+      const pr = await readPreceptPositions(address);
+      for (const leg of pr.legs) legs.push(leg);
+      Object.assign(preceptPools, pr.byPool);
+      preceptSupplied += pr.suppliedUsd;
+      preceptBorrowed += pr.borrowedUsd;
+      preceptEffColl += pr.effCollUsd;
+      preceptEffLia += pr.effDebtUsd;
+      preceptNetApy += pr.weightedNetApy;
+      preceptWeight += pr.weightUsd;
+      for (const err of pr.errors) errors.push(err);
+    } catch (e) {
+      errors.push(`precept: ${String(e).slice(0, 100)}`);
+    }
+  };
+
+  await Promise.all([runBlend(), runXoxno(), runPrecept()]);
 
   const blendHealth = blendEffLia > 0 ? blendEffColl / blendEffLia : null;
   let claimableUsd: number | null = claimableBlnd > 0 ? null : 0;
@@ -381,6 +408,7 @@ export async function getPositions(address: string, only?: PositionProtocol) {
     claimableUsd = px != null ? claimableBlnd * px : null;
   }
   const xoxnoHealth = xoxnoEffLia > 0 ? xoxnoEffColl / xoxnoEffLia : null;
+  const preceptHealth = preceptEffLia > 0 ? preceptEffColl / preceptEffLia : null;
   const drop = (effColl: number, effLia: number) =>
     effColl > 0 && effLia > 0 ? Math.max(0, (1 - effLia / effColl) * 100) : null;
 
@@ -389,12 +417,14 @@ export async function getPositions(address: string, only?: PositionProtocol) {
     address,
     updatedAt: Date.now(),
     tookMs: Date.now() - t0,
-    totalSupplied: blendSupplied + xoxnoSupplied,
-    totalBorrowed: blendBorrowed + xoxnoBorrowed,
+    totalSupplied: blendSupplied + xoxnoSupplied + preceptSupplied,
+    totalBorrowed: blendBorrowed + xoxnoBorrowed + preceptBorrowed,
     /** Unclaimed Blend BLND emissions (tokens, USD at the live BLND price). */
     claimable: { blnd: claimableBlnd, usd: claimableUsd },
     /** Blend per pool: claimable BLND, health factor, borrow capacity (USD). */
     blendPools: byPool,
+    /** Precept per pool: health factor, borrow capacity (USD), effective values. */
+    preceptPools,
     perProtocol: {
       blend: {
         supplied: blendSupplied,
@@ -416,6 +446,16 @@ export async function getPositions(address: string, only?: PositionProtocol) {
         liquidationThresholdsBps: {},
         healthFactor: xoxnoHealth,
         dropToLiquidationPct: drop(xoxnoEffColl, xoxnoEffLia),
+      },
+      precept: {
+        supplied: preceptSupplied,
+        borrowed: preceptBorrowed,
+        netApy: preceptWeight > 0 ? preceptNetApy / preceptWeight : 0,
+        legs: legs.filter((l) => l.protocol === "precept").length,
+        effectiveCollateral: preceptEffColl,
+        effectiveLiabilities: preceptEffLia,
+        healthFactor: preceptHealth,
+        dropToLiquidationPct: drop(preceptEffColl, preceptEffLia),
       },
     },
     legs,

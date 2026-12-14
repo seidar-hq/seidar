@@ -42,6 +42,7 @@ import {
   useLendMarkets,
   useLendPositions,
   type LendAction,
+  type LendProtocol,
   type Market,
   type UserLeg,
 } from "./lendData";
@@ -509,7 +510,9 @@ function PositionPicker({
 export default function LendPool() {
   const params = useSearchParams();
   const router = useRouter();
-  const protocol = params.get("protocol") === "xoxno" ? "xoxno" : "blend";
+  const rawProto = params.get("protocol");
+  const protocol: LendProtocol = rawProto === "xoxno" ? "xoxno" : rawProto === "precept" ? "precept" : "blend";
+  const isPool = protocol === "blend" || protocol === "precept";
   const poolId = params.get("pool") ?? "";
   const pinnedColumnProps = usePinnedColumn();
   const assetParam = params.get("asset");
@@ -587,13 +590,24 @@ export default function LendPool() {
   const code = m?.code ?? "";
   const priceResp = useShared<{ prices?: Record<string, number | null> } | null>(code ? `prices:${code.toUpperCase()}` : null, () => apiJson(`/api/prices?codes=${encodeURIComponent(code)}`), 300_000);
   const heldOf = (x: Pick<Market, "code" | "issuer"> | null | undefined) =>
-    me && x ? byAddress[me]?.tokens.find((t) => t.code === x.code && (t.issuer ?? null) === (x.issuer ?? null)) : undefined;
+    me && x
+      ? byAddress[me]?.tokens.find(
+          (t) => t.code.toUpperCase() === x.code.toUpperCase() && (t.issuer ?? null) === (x.issuer ?? null),
+        )
+      : undefined;
   const held = heldOf(m);
+  const needsContractBal = !!me && !!m?.contract && !m.issuer && m.code.toUpperCase() !== "XLM" && !held;
+  const contractBal = useShared<{ ok?: boolean; balance?: number } | null>(
+    needsContractBal ? `tokbal:${me}:${m!.contract}` : null,
+    () => apiJson(`/api/balance?address=${me}&contract=${m!.contract}`),
+    60_000,
+  );
   const price = held?.price ?? m?.priceUsd ?? priceResp.value?.prices?.[code.toUpperCase()] ?? null;
   const isXlm = m?.code === "XLM" && !m?.issuer;
-  const walletTotal = held?.amount ?? 0;
+  const walletTotal = held?.amount ?? (needsContractBal && contractBal.value?.ok ? (contractBal.value.balance ?? 0) : 0);
   /** What a transaction can take: for XLM, the spendable balance less a fee buffer. */
   const walletBal = isXlm && held?.spendable != null ? Math.max(0, held.spendable - XLM_FEE_BUFFER) : walletTotal;
+  const effectiveBalLoading = balLoading || (needsContractBal && (contractBal.loading || contractBal.refreshing));
 
   /** What a transaction can take of `x`: for XLM, the spendable balance less a fee buffer. */
   const spendOf = (x: Market) => {
@@ -619,7 +633,7 @@ export default function LendPool() {
   const lent = sumOf(m?.contract, "lent");
   const borrowed = sumOf(m?.contract, "borrowed");
   const suppliedUsd = sumOf(m?.contract, "suppliedUsd");
-  const poolInfo = me && protocol === "blend" ? positions.pools[me]?.[poolId] : undefined;
+  const poolInfo = me && isPool ? positions.pools[me]?.[poolId] : undefined;
 
   // Leverage close (Blend): unwind this collateral against one of the pool's debts.
   const [levMode, setLevMode] = useState<"open" | "close">("open");
@@ -677,8 +691,8 @@ export default function LendPool() {
   const supplySpokes = (m?.xoxno?.spokes ?? []).filter((s) => s.canSupply);
   const spokeId = account?.spokeId ?? (supplySpokes.some((s) => s.spokeId === spoke) ? spoke : (supplySpokes[0]?.spokeId ?? null));
 
-  // Exact max borrow for Blend (the pool's own math, keeps health >= 1.1).
-  const capKey = me && m?.contract && protocol === "blend" && tab === "borrow" ? `borrowcap:${me}:${poolId}:${m.contract}` : null;
+  // Exact max borrow for Blend / Precept (the pool's own math, keeps health >= 1.1).
+  const capKey = me && m?.contract && isPool && tab === "borrow" ? `borrowcap:${me}:${poolId}:${m.contract}` : null;
   const cap = useShared<{ ok?: boolean; amount?: string } | null>(
     capKey,
     () => apiJson(`/api/lending/borrow-capacity?pool=${poolId}&account=${me}&asset=${m!.contract}&minHealth=${SAFE_HEALTH}`),
@@ -688,8 +702,8 @@ export default function LendPool() {
 
   const activity = useActivity(me ? [me] : [], "positions");
   const poolActivity = useMemo(
-    () => activity.items.filter((i) => (protocol === "blend" ? i.counterparty === poolId : i.protocol === "XOXNO")),
-    [activity.items, protocol, poolId],
+    () => activity.items.filter((i) => (isPool ? i.counterparty === poolId : i.protocol === "XOXNO")),
+    [activity.items, isPool, poolId],
   );
 
   if (!pool || !m) {
@@ -843,7 +857,7 @@ export default function LendPool() {
   // over debt) gives the liquidation limit, a little above it.
   let C = poolInfo?.effCollateralUsd;
   let D = poolInfo?.effDebtUsd;
-  if (protocol === "blend" && (C == null || D == null)) {
+  if (isPool && (C == null || D == null)) {
     const h = poolInfo?.healthFactor ?? null;
     const capUsd = poolInfo?.borrowCapacityUsd ?? 0;
     if (!poolInfo) [C, D] = [0, 0];
@@ -853,33 +867,33 @@ export default function LendPool() {
   const selLf = m.canBorrow && m.lFactor ? m.lFactor : (pool.borrowables[0]?.lFactor ?? 1);
   const toUsd = (effD: number, debt: number) => (effD > 1e-9 && debt > 0.01 ? debt / effD : selLf);
   const shownAccount = freshView ? null : viewAccount;
-  const health = protocol === "blend" ? (poolInfo?.healthFactor ?? null) : (shownAccount?.healthFactor ?? null);
+  const health = isPool ? (poolInfo?.healthFactor ?? null) : (shownAccount?.healthFactor ?? null);
   const lim =
-    protocol === "blend"
+    isPool
       ? Math.max(0, (C ?? 0) * toUsd(D ?? 0, debtUsd))
       : shownAccount
         ? debtUsd + roomUsd(shownAccount)
         : 0;
   const liqLim = protocol === "xoxno" && health != null && debtUsd > 0.01 ? Math.max(lim, health * debtUsd) : lim;
   /**
-   * Collateral (USD) both protocols require before any borrow ($5 on 2026-11-01): Blend per pool,
-   * counted after collateral factors (5.10 USDC at 95% is refused, 5.40 passes); XOXNO governance-set,
-   * counted at value. Below it there is nothing to borrow yet, whatever the LTV would allow.
+   * Collateral (USD) protocols require before any borrow: Blend / Precept per pool,
+   * counted after collateral factors; XOXNO governance-set, counted at value.
+   * Below it there is nothing to borrow yet, whatever the LTV would allow.
    */
-  const minColl = protocol === "blend" ? (pool.markets.find((x) => x.minCollateralUsd != null)?.minCollateralUsd ?? null) : minBorrowColl;
+  const minColl = isPool ? (pool.markets.find((x) => x.minCollateralUsd != null)?.minCollateralUsd ?? null) : minBorrowColl;
   const metrics = (sup: number, debt: number, limit: number, h: number | null, coll: number) => {
     const belowMin = minColl != null && minColl > 0 && coll < minColl;
     return {
       /** Supplied over borrowed. */
       collRatio: debt > 0.01 ? sup / debt : null,
       /** Liquidation room: the limit over the debt (liquidation at 100%). */
-      safety: debt > 0.01 ? (protocol === "blend" ? h : limit / debt) : null,
+      safety: debt > 0.01 ? (isPool ? h : limit / debt) : null,
       used: limit > 0 ? debt / limit : debt > 0.01 ? Infinity : 0,
       left: belowMin ? 0 : Math.max(0, limit - debt),
       belowMin,
     };
   };
-  const now = metrics(supUsd, debtUsd, lim, health, protocol === "blend" ? (C ?? 0) : supUsd);
+  const now = metrics(supUsd, debtUsd, lim, health, isPool ? (C ?? 0) : supUsd);
 
   // Liquidation price: for each asset, its NET exposure (collateral it backs minus debt owed in it,
   // each weighted as the protocol weighs it) gives the one price, falling for a net long or rising
@@ -897,7 +911,7 @@ export default function LendPool() {
   const exposureOf = (legs: UserLeg[]): Exposure => {
     const out: Exposure = new Map();
     for (const l of legs) {
-      const c = Math.max(0, l.supplied - (protocol === "blend" ? l.lent : 0));
+      const c = Math.max(0, l.supplied - (isPool ? l.lent : 0));
       const amt = l.supplied + l.borrowed;
       const p = amt > 0 ? (l.suppliedUsd + l.borrowedUsd) / amt : (marketOf(l.contract)?.priceUsd ?? 0);
       const x = out.get(l.contract) ?? { code: l.code, c: 0, d: 0, p };
@@ -908,7 +922,7 @@ export default function LendPool() {
     return out;
   };
   /**
-   * `effC` / `effD`: Blend effective collateral / debt (USD); XOXNO: liquidation value (health x
+   * `effC` / `effD`: Blend / Precept effective collateral / debt (USD); XOXNO: liquidation value (health x
    * debt) and debt, with one liquidation threshold for all collateral (effC over collateral value).
    * `only`: price this asset (to follow the same one from now to after) instead of the closest.
    */
@@ -922,8 +936,8 @@ export default function LendPool() {
       if (only && contract !== only) continue;
       if (!(x.p > 0)) continue;
       const mk = marketOf(contract);
-      const wc = protocol === "blend" ? (mk?.ltvPct ?? 0) / 100 : lt;
-      const wd = protocol === "blend" ? 1 / (mk?.lFactor || 1) : 1;
+      const wc = isPool ? (mk?.ltvPct ?? 0) / 100 : lt;
+      const wd = isPool ? 1 / (mk?.lFactor || 1) : 1;
       const net = x.c * wc - x.d * wd;
       if (Math.abs(net * x.p) < 1e-9) continue;
       // Everything but this asset, then the price that makes the two sides equal.
@@ -939,7 +953,7 @@ export default function LendPool() {
     // Nothing that can liquidate it: report "None" against the first asset (or the one asked for).
     return best ?? (any ? { ...any, px: 0 } : null);
   };
-  const liqEff = (): [number, number] => (protocol === "blend" ? [C ?? 0, D ?? 0] : [liqLim, debtUsd]);
+  const liqEff = (): [number, number] => (isPool ? [C ?? 0, D ?? 0] : [liqLim, debtUsd]);
   const nowExposure = exposureOf(shownLegs);
   // Leverage (opening) follows the asset being longed or shorted, whatever else the position holds.
   const levFocus = tab === "leverage" && levMode !== "close" ? (m.contract ?? undefined) : undefined;
@@ -1063,7 +1077,7 @@ export default function LendPool() {
         let h: number | null = null;
         let liqPx: LiqPx | null = null;
         let effC2 = 0;
-        if (protocol === "blend") {
+        if (isPool) {
           const c2 = Math.max(0, (C ?? 0) + delta.effC);
           const d2 = Math.max(0, (D ?? 0) + delta.effD);
           h = d2 > 1e-6 ? c2 / d2 : null;
@@ -1093,10 +1107,10 @@ export default function LendPool() {
         };
         bump(delta.supAsset, delta.coll, 0, delta.supMove);
         bump(delta.debtAsset, 0, delta.debtMove?.amount ?? 0, delta.debtMove);
-        const effD2 = protocol === "blend" ? Math.max(0, (D ?? 0) + delta.effD) : debt;
+        const effD2 = isPool ? Math.max(0, (D ?? 0) + delta.effD) : debt;
         const follow = levFocus ?? liqNow?.contract;
         if (debt > 0.01) liqPx = liqTrack(exp, effC2, effD2, follow && exp.has(follow) ? follow : undefined);
-        return { supS, debtS, sup, debt, net, limit, liq, h, liqPx, ...metrics(sup, debt, limit, h, protocol === "blend" ? effC2 : sup), netApy: netApyOf((delta.fresh ? 0 : earnUsd) + delta.earn, net) };
+        return { supS, debtS, sup, debt, net, limit, liq, h, liqPx, ...metrics(sup, debt, limit, h, isPool ? effC2 : sup), netApy: netApyOf((delta.fresh ? 0 : earnUsd) + delta.earn, net) };
       })()
     : null;
   const approx = opening || closing ? "≈ " : "";
@@ -1112,7 +1126,7 @@ export default function LendPool() {
   const fullW = protocol === "xoxno" ? accountSupplied : supplied;
   const withdrawable = (() => {
     if (tab !== "withdraw") return fullW;
-    if (protocol === "blend") {
+    if (isPool) {
       const effD = D ?? 0;
       if (effD <= 1e-9) return fullW;
       // Plain (lent) supply doesn't back the debt; collateral does, at value x c_factor.
@@ -1133,11 +1147,11 @@ export default function LendPool() {
   /** MAX fills what can actually be done: a repay is also limited by what the wallet holds. */
   const maxFill = tab === "repay" ? Math.min(available ?? 0, walletBal) : available;
   /** Repaying everything sends the live debt plus a little interest headroom (the rest is refunded). */
-  const repayAllBuffer = protocol === "blend" ? 1.001 : 1.002;
+  const repayAllBuffer = isPool ? 1.001 : 1.002;
   // "max" withdraws everything, so it is only sent when everything may go.
   const atMax = available != null && n > 0 && Math.abs(n - available) < 1e-9 && !wCapped;
-  const capLoading = tab === "borrow" && (protocol === "blend" ? cap.loading || cap.refreshing : posLoading);
-  const availLoading = tab === "supply" ? balLoading : tab === "borrow" ? capLoading : posLoading;
+  const capLoading = tab === "borrow" && (isPool ? cap.loading || cap.refreshing : posLoading);
+  const availLoading = tab === "supply" ? effectiveBalLoading : tab === "borrow" ? capLoading : posLoading;
 
   const blocker = (() => {
     if (!isConnected) return "Connect a wallet";
@@ -1160,11 +1174,13 @@ export default function LendPool() {
     if (tab === "repay" && (protocol === "xoxno" ? accountBorrowed : borrowed) <= 0) return `No ${m.code} debt to repay`;
     if (protocol === "xoxno" && tab === "supply" && !spokeId) return "No spoke accepts this asset";
     if (!(n > 0)) return "Enter an amount";
+    if (tab === "supply" && m.minPosition != null && m.minPosition > 0 && supplied <= 0 && n < m.minPosition - 1e-9)
+      return `Minimum position is ${formatAmount(m.minPosition, 4)} ${m.code}`;
     if ((tab === "supply" || tab === "repay") && n > walletBal + 1e-9)
       return isXlm && n <= walletTotal + 1e-9 ? `Only ${formatAmount(walletBal, 4)} XLM is spendable` : `Insufficient ${m.code} balance`;
     if (tab === "withdraw" && n > fullW + 1e-9) return "More than supplied";
     if (tab === "withdraw" && n > withdrawable + 1e-9) return withdrawable > 0
-          ? `Withdraw at most ${formatAmount(withdrawable, 4)} ${m.code} to keep ${protocol === "blend" ? `health at ${SAFE_HEALTH.toFixed(2)} or above` : "within your borrow limit"}`
+          ? `Withdraw at most ${formatAmount(withdrawable, 4)} ${m.code} to keep ${isPool ? `health at ${SAFE_HEALTH.toFixed(2)} or above` : "within your borrow limit"}`
           : `Your debt needs this ${m.code} as collateral: repay first`;
     if (tab === "repay" && n > (protocol === "xoxno" ? accountBorrowed : borrowed) * 1.002 + 1e-9) return "More than your debt";
     if (tab === "repay" && atMax && walletBal < n * repayAllBuffer)
@@ -1181,11 +1197,11 @@ export default function LendPool() {
   const actions = (): { action: string; asset: string; amount: string }[] => {
     const baseAmt = (v: number) => toBase(v.toFixed(m.decimals), m.decimals) ?? "0";
     const amt = toBase(amount, m.decimals) ?? "0";
-    if (tab === "supply") return [{ action: protocol === "blend" && !collateral ? "lend" : "supply", asset: m.contract!, amount: amt }];
+    if (tab === "supply") return [{ action: isPool && !collateral ? "lend" : "supply", asset: m.contract!, amount: amt }];
     if (tab === "borrow") return [{ action: "borrow", asset: m.contract!, amount: amt }];
     if (tab === "repay") return [{ action: "repay", asset: m.contract!, amount: atMax ? "max" : amt }];
     if (protocol === "xoxno") return [{ action: "withdraw", asset: m.contract!, amount: atMax ? "max" : amt }];
-    // Blend keeps collateral and plain supply apart: take the plain supply first (it backs no debt),
+    // Blend / Precept keep collateral and plain supply apart: take the plain supply first (it backs no debt),
     // then collateral.
     if (atMax) return [...(lent > 0 ? [{ action: "unlend", asset: m.contract!, amount: "max" }] : []), ...(collHeld > 0 ? [{ action: "withdraw", asset: m.contract!, amount: "max" }] : [])];
     if (n <= lent + 1e-12 || collHeld <= 0) return [{ action: "unlend", asset: m.contract!, amount: amt }];
@@ -1210,8 +1226,8 @@ export default function LendPool() {
   const submit = () => {
     if (!activeWallet) return;
     const body =
-      protocol === "blend"
-        ? { protocol: "blend", from: activeWallet.address, pool: poolId, actions: actions() }
+      isPool
+        ? { protocol, from: activeWallet.address, pool: poolId, actions: actions() }
         : { protocol: "xoxno", from: activeWallet.address, actions: actions(), xoxno: { hubId: m.xoxno?.hubId, spokeId, accountId: account?.accountId } };
     void run(`${meta.name} · ${pool.name}`, `${TABS.find((t) => t.id === tab)?.label} ${amount} ${m.code} · ${pool.name}`, "/api/lending/build", body, () => setAmount(""));
   };
@@ -1259,13 +1275,15 @@ export default function LendPool() {
     const b = blndApr(m, "supply", blndPx);
     if (b) details.push({ label: "BLND rewards", value: `+${pct(b)}`, color: "green.main" });
   }
-  if (tab === "borrow" && protocol === "blend") details.push({ label: "Max borrow keeps health at", value: `${SAFE_HEALTH.toFixed(2)} or above` });
+  if (tab === "borrow" && isPool) details.push({ label: "Max borrow keeps health at", value: `${SAFE_HEALTH.toFixed(2)} or above` });
   if (tab === "borrow" || tab === "repay") {
     details.push({ label: "Borrow APY", value: pct(m.borrowApy) });
     const b = blndApr(m, "borrow", blndPx);
     if (b) details.push({ label: "BLND rewards", value: `+${pct(b)}`, color: "green.main" });
   }
   if (m.ltvPct != null) details.push({ label: "Collateral factor", value: pct(m.ltvPct, 0) });
+  if (m.minPosition != null && m.minPosition > 0 && (tab === "supply" || tab === "withdraw"))
+    details.push({ label: "Minimum position", value: `${formatAmount(m.minPosition, 4)} ${m.code}` });
   if (isXlm && (tab === "supply" || tab === "repay") && held?.spendable != null && walletTotal - walletBal > 0.0001)
     details.push({ label: "Kept in wallet (reserve + fees)", value: `${formatAmount(walletTotal - walletBal, 4)} XLM` });
   if (protocol === "xoxno" && tab === "borrow" && minBorrowColl != null)
@@ -1281,8 +1299,8 @@ export default function LendPool() {
   if (tab === "repay")
     details.push({
       label: "Wallet balance",
-      value: <Shimmer on={balLoading} width="4rem">{`${formatAmount(walletBal, 4)} ${m.code}`}</Shimmer>,
-      color: !balLoading && walletBal + 1e-9 < n ? "error.main" : undefined,
+      value: <Shimmer on={effectiveBalLoading} width="4rem">{`${formatAmount(walletBal, 4)} ${m.code}`}</Shimmer>,
+      color: !effectiveBalLoading && walletBal + 1e-9 < n ? "error.main" : undefined,
     });
   const closeDetails: DetailRow[] = closeDebt
     ? [
@@ -1400,7 +1418,7 @@ export default function LendPool() {
           <Box>
             <Typography sx={{ fontSize: "1rem", color: "common.black", fontWeight: x.key === m.key ? 600 : 400 }}>{x.code}</Typography>
             <Typography sx={{ fontSize: "0.6875rem", color: "grey.200", textTransform: "uppercase", whiteSpace: "nowrap" }}>
-              {x.canCollateral ? `Collateral ${pct(x.ltvPct, 0)}` : x.canBorrow ? "Borrow only" : "Lend only"}
+              {x.canCollateral ? `Collateral ${pct(x.ltvPct, 0)}` : x.canBorrow ? (isPool ? "Lend & borrow" : "Borrow only") : "Lend only"}
             </Typography>
           </Box>
         </Box>
@@ -1505,7 +1523,7 @@ export default function LendPool() {
           <AssetStack markets={pool.markets} max={4} size="2.75rem" />
           <Box sx={{ minWidth: 0 }}>
             <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>
-              {meta.name} {protocol === "blend" ? "pool" : "hub"} · {pool.markets.length} assets
+              {meta.name} {isPool ? "pool" : "hub"} · {pool.markets.length} assets
             </Typography>
             <Typography sx={{ fontSize: "1.75rem", fontWeight: 700, color: "common.black", lineHeight: 1.2 }}>{pool.name}</Typography>
           </Box>
@@ -1627,7 +1645,7 @@ export default function LendPool() {
                   label="Left to borrow"
                   tip={
                     minColl
-                      ? `How much more you can borrow. ${meta.name} needs ${formatUsd(minColl)} of collateral${protocol === "blend" ? " (counted after collateral factors)" : ""} before any borrow.`
+                      ? `How much more you can borrow. ${meta.name} needs ${formatUsd(minColl)} of collateral${isPool ? " (counted after collateral factors)" : ""} before any borrow.`
                       : "How much more you can borrow."
                   }
                   value={<Shimmer on={posLoading} width="4.5rem" height="1.5rem">{formatUsd(now.left)}</Shimmer>}
@@ -1928,7 +1946,7 @@ export default function LendPool() {
                 onMax={maxFill ? () => setAmount(floorAmount(maxFill, m.decimals)) : undefined}
                 onTokenClick={canPick ? setMenuEl : undefined}
               />
-              {tab === "supply" && protocol === "blend" && (
+              {tab === "supply" && isPool && (
                 <ButtonBase
                   disabled={!m.canCollateral}
                   onClick={() => setCollateral((c) => !c)}
@@ -2040,7 +2058,7 @@ export default function LendPool() {
 
         <Box sx={{ borderRadius: "1.25rem", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`, backgroundColor: "surfaceBg.section", p: "1.25rem", display: "flex", flexDirection: "column", gap: "0.875rem" }}>
           <Typography sx={{ fontSize: "1rem", fontWeight: 600, color: "common.black" }}>Stellar Network</Typography>
-          {protocol === "blend" ? (
+          {isPool ? (
             <ContractRow icon={<Box component="img" src={meta.logo} sx={{ width: "1.5rem", height: "1.5rem", borderRadius: "50%" }} />} label={`${pool.name} pool`} address={poolId} />
           ) : (
             <ContractRow icon={<Box component="img" src={meta.logo} sx={{ width: "1.5rem", height: "1.5rem", borderRadius: "50%" }} />} label="XOXNO controller" address="CAUCMIN5KSXEVZ7NMXR3LZATGD5EFIEUI5XWTFLYRO2R5OTXI22WE5JX" />
