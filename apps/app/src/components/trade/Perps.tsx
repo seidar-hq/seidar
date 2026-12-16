@@ -23,28 +23,24 @@ function PerpsTrading() {
   const account = me ? (byAddress[`zenex:acct:${me}`] ?? null) : null;
   const acct = account?.ok ? account : null;
   return (
-    <Box
-      sx={{
-        display: "grid",
-        gap: "1rem",
-        gridTemplateColumns: "minmax(0, 1fr) 27.375rem",
-        "@media (max-width: 75rem)": { gridTemplateColumns: "minmax(0, 1fr)" },
-      }}
-    >
-      <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem" }}>
-        <PerpsChart market={market} />
-        {/* Out of flow, so its rows can't stretch the page: the card ends level with the Account card
-            and scrolls inside. The column stacks on small screens, so it needs its own height there. */}
-        <Box sx={{ position: "relative", flex: "1 1 0", minHeight: "22rem", "@media (max-width: 75rem)": { flex: "none", height: "32rem" } }}>
-          <Box sx={{ position: "absolute", inset: 0 }}>
-            <PerpsTables account={acct} market={market} loading={!!me && loading} />
-          </Box>
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+      <Box
+        sx={{
+          display: "grid",
+          gap: "1rem",
+          gridTemplateColumns: "minmax(0, 1fr) 27.375rem",
+          "@media (max-width: 75rem)": { gridTemplateColumns: "minmax(0, 1fr)" },
+        }}
+      >
+        <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem" }}>
+          <PerpsChart market={market} />
+        </Box>
+        <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem" }}>
+          <OrderEntry market={market} account={acct} />
+          <AccountCard account={acct} loading={!!me && loading} />
         </Box>
       </Box>
-      <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem" }}>
-        <OrderEntry market={market} account={acct} />
-        <AccountCard account={acct} loading={!!me && loading} />
-      </Box>
+      <PerpsTables account={acct} market={market} loading={!!me && loading} />
     </Box>
   );
 }
