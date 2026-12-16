@@ -5,10 +5,10 @@ import Box from "@mui/material/Box";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { useTheme } from "@mui/material/styles";
-import TokenLogo from "@/components/common/TokenLogo";
 import { apiJson } from "@/lib/api";
 import { formatAmount, formatUsd } from "@/lib/format";
-import { fmtPx, type PerpsMarket } from "./usePerps";
+import PerpsMarketSelect from "./PerpsMarketSelect";
+import { fmtPx, type PerpsMarket, type PerpsMarketSummary } from "./usePerps";
 
 export type TvBar = {
   time: number;
@@ -1344,7 +1344,19 @@ function TipRow({ label, value, color }: { label: string; value: string; color?:
   );
 }
 
-const PerpsChart = memo(function PerpsChart({ market }: { market: PerpsMarket | null }) {
+const PerpsChart = memo(function PerpsChart({
+  market,
+  markets,
+  marketsLoading = false,
+  selectedMarketId,
+  onSelectMarket,
+}: {
+  market: PerpsMarket | null;
+  markets: PerpsMarketSummary[];
+  marketsLoading?: boolean;
+  selectedMarketId: string | null;
+  onSelectMarket: (id: string) => void;
+}) {
   const theme = useTheme();
   const s = market?.stats24h;
   const markPrice = market?.price?.mid ?? null;
@@ -1381,9 +1393,10 @@ const PerpsChart = memo(function PerpsChart({ market }: { market: PerpsMarket | 
 
   const changePct = s?.changePct ?? null;
   const changePositive = (changePct ?? 0) >= 0;
-  const symbol = market?.market.symbol ?? "XLM/USD";
+  const selectedSummary = markets.find((m) => m.id === selectedMarketId) ?? null;
+  const symbol = market?.market.symbol ?? selectedSummary?.symbol ?? "XLM/USD";
   const baseCode = symbol.split("/")[0] || "XLM";
-  const chartSymbol = market?.market.chartSymbol ?? "XLMUSD";
+  const chartSymbol = market?.market.chartSymbol ?? selectedSummary?.chartSymbol ?? "XLMUSD";
 
   const changeTooltip = (
     <Box sx={{ display: "flex", flexDirection: "column", gap: "0.25rem", minWidth: "11rem" }}>
@@ -1478,13 +1491,16 @@ const PerpsChart = memo(function PerpsChart({ market }: { market: PerpsMarket | 
           px: "0.25rem",
         }}
       >
-        {/* Market badge */}
-        <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem", flexShrink: 0 }}>
-          <TokenLogo code={baseCode} size="2.5rem" />
-          <Box sx={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
-            <Typography sx={{ fontSize: "1.375rem", fontWeight: 600, color: "common.black", lineHeight: 1.2, whiteSpace: "nowrap" }}>
-              {symbol}
-            </Typography>
+        {/* Market selector */}
+        <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", flexShrink: 0 }}>
+          <PerpsMarketSelect
+            market={market}
+            markets={markets}
+            marketsLoading={marketsLoading}
+            selectedId={selectedMarketId}
+            onSelect={onSelectMarket}
+          />
+          {market && market.market.status !== 0 && (
             <Box
               component="span"
               sx={{
@@ -1492,32 +1508,15 @@ const PerpsChart = memo(function PerpsChart({ market }: { market: PerpsMarket | 
                 py: "0.1rem",
                 borderRadius: "0.375rem",
                 fontSize: "0.6875rem",
-                fontWeight: 700,
-                backgroundColor: "rgba(174, 191, 255, 0.14)",
-                color: "primary.main",
+                fontWeight: 600,
+                backgroundColor: "rgba(255, 33, 38, 0.14)",
+                color: "error.main",
                 lineHeight: 1.35,
               }}
             >
-              {market?.limits?.maxLeverage ? `${market.limits.maxLeverage}x` : "25x"}
+              {market.market.statusLabel}
             </Box>
-            {market && market.market.status !== 0 && (
-              <Box
-                component="span"
-                sx={{
-                  px: "0.4rem",
-                  py: "0.1rem",
-                  borderRadius: "0.375rem",
-                  fontSize: "0.6875rem",
-                  fontWeight: 600,
-                  backgroundColor: "rgba(255, 33, 38, 0.14)",
-                  color: "error.main",
-                  lineHeight: 1.35,
-                }}
-              >
-                {market.market.statusLabel}
-              </Box>
-            )}
-          </Box>
+          )}
         </Box>
 
         {/* Live Zenex v4 market stats */}

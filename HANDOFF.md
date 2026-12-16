@@ -218,7 +218,7 @@ docker-compose.yml  local Postgres :5434 and Redis :6380
     `FollowingDialog`, `SharePortfolioDialog` (canvas image/video export), `PredictPositions`,
     `PerpsPositions`, `News` (Lumen Loop), `feed/*`, `watchlist/*`, locked states.
   - `components/trade/*`: `TradeSwap.tsx` (route-driven tabs), `PairChart.tsx`, `TradeLocked.tsx`,
-    `perps/*` (`usePerps.ts`, `PerpsChart.tsx`, `OrderEntry.tsx`, `PerpsAccount.tsx`).
+    `perps/*` (`usePerps.ts`, `PerpsChart.tsx`, `PerpsMarketSelect.tsx`, `OrderEntry.tsx`, `PerpsAccount.tsx`).
   - `components/predict/*`: market hubs (`SpotlightHero`, category/sports/crypto hubs, fast crypto
     strip/charts), `MarketDetailView`, `PredictTradeTicket`, `PredictPositionsCard/Panel`,
     `usePredict.ts`.
@@ -265,7 +265,7 @@ docker-compose.yml  local Postgres :5434 and Redis :6380
   - Swap/tx: `/swap/quote`, `/swap/build`, `/swap/send`, `/swap/tokens`, `/tx/send`.
   - Bridge: `/bridge/in/{networks,quote,status,submit}`, `/bridge/out/{routes,build,status,agg-build}`,
     `/bridge/{routes,quote,deposit,submit}`.
-  - Perps/Predict: `/zenex/{market,candles,trades,account,build}`;
+  - Perps/Predict: `/zenex/{markets,market,candles,trades,account,build}`;
     `/predict/{geoblock,markets,fast,event,book,history,histories,crypto-live,crypto-chart,portfolio}`,
     `POST /predict/{activate,settings,buy/build,intent/advance,sell,claim,withdraw,withdraw/claim-xdr}`.
   - Automations: `/automation/*` (inert until contracts live).

@@ -52,14 +52,15 @@ export const cardSx = {
 } as const;
 
 /** Zenex build + sign + submit, with the TxDialog state; refreshes the account afterwards. */
-export function usePerpsTx() {
+export function usePerpsTx(marketId?: string | null) {
   const { activeWallet } = useWallet();
   const [tx, setTx] = useState<{ open: boolean; title: string; steps: TxStep[]; error: string | null }>({ open: false, title: "", steps: [], error: null });
   const run = async (title: string, body: Record<string, unknown>) => {
     if (!activeWallet) return false;
     setTx({ open: true, title, steps: [{ key: "s0", label: title, status: "building" }], error: null });
     try {
-      const r = await runBuilt("/api/zenex/build", { ...body, from: activeWallet.address }, activeWallet, (steps) => setTx((t) => ({ ...t, steps })));
+      const payload = { ...body, ...(marketId ? { market: marketId } : {}), from: activeWallet.address };
+      const r = await runBuilt("/api/zenex/build", payload, activeWallet, (steps) => setTx((t) => ({ ...t, steps })));
       // Keepers fill within seconds; refresh twice so the fill shows up.
       invalidateShared(`zenex:acct:${activeWallet.address}`);
       setTimeout(() => invalidateShared(`zenex:acct:${activeWallet.address}`), 8_000);
@@ -246,7 +247,7 @@ function buildLevMarks(maxLev: number): { value: number }[] {
   return stops.map((value) => ({ value }));
 }
 
-export default function OrderEntry({ market, account }: { market: PerpsMarket | null; account: PerpsAccount | null }) {
+export default function OrderEntry({ market, marketId, account }: { market: PerpsMarket | null; marketId?: string | null; account: PerpsAccount | null }) {
   const { isConnected, openConnectModal, activeWallet } = useWallet();
   const me = activeWallet?.address ?? null;
   const { byAddress, refreshing: balRefreshing } = useBalances(me ? [me] : []);
@@ -448,6 +449,7 @@ export default function OrderEntry({ market, account }: { market: PerpsMarket | 
     try {
       const orderPayload = (marginUsdc: number, notionalUsdc: number) => ({
         from: activeWallet.address,
+        market: marketId ?? market?.market.id ?? undefined,
         action: `open-${type}`,
         side,
         margin: marginUsdc.toFixed(7),

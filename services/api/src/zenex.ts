@@ -147,6 +147,63 @@ const toTraderRate1hPct = (perSec: unknown) => {
   return Number.isFinite(val) ? val : 0;
 };
 
+type Market24h = { high: number; low: number; open24: number | null; lastClose: number | null; volume: number };
+
+/** 24h high / low / open / volume for one market; 30s SWR cache shared by market detail and the market list. */
+async function market24h(m: MarketCfg, dec: number): Promise<Market24h | null> {
+  const out = await withCache(
+    `zenex:stats24:v2:${m.id}`,
+    30_000,
+    async () => {
+      const now = Math.floor(Date.now() / 1000);
+      const [candleResp, tradesResp] = await Promise.all([
+        zenexCandles({ symbol: m.chartSymbol, resolution: "60", from: String(now - 86400), to: String(now) }),
+        getJson<{ data: { items: { notionalAtomic: string; occurredAt: string }[] } }>(`/v1/markets/${m.id}/trades?limit=100`).catch(() => null),
+      ]);
+      const candles = (candleResp.body as { candles?: { o: number; h: number; l: number; c: number }[] }).candles ?? [];
+      if (!candles.length) throw new Error("24h candles unavailable");
+      const dayAgo = Date.now() - 86400_000;
+      const volume = (tradesResp?.data.items ?? []).filter((x) => Date.parse(x.occurredAt) >= dayAgo).reduce((sum, x) => sum + toNum(big(x.notionalAtomic), dec), 0);
+      return {
+        high: Math.max(...candles.map((k) => k.h)),
+        low: Math.min(...candles.map((k) => k.l)),
+        open24: candles[0]?.o ?? null,
+        lastClose: candles[candles.length - 1]?.c ?? null,
+        volume,
+      };
+    },
+    { swr: true },
+  );
+  return out.value ?? null;
+}
+
+/** Live list for the perps market dropdown: id, display symbol, price and 24h change per configured market. */
+export async function zenexMarkets() {
+  try {
+    const cfg = await zenexConfig();
+    const tickers = await zenexTickers();
+    const markets = await Promise.all(
+      cfg.markets.map(async (m) => {
+        const dec = m.collateralDecimals;
+        const t = tickers.find((x) => x.marketId === m.id);
+        const base24 = await market24h(m, dec).catch(() => null);
+        const last = t ? px(big(t.price)) : (base24?.lastClose ?? null);
+        const open24 = base24?.open24 ?? null;
+        return {
+          id: m.id,
+          symbol: m.id.toUpperCase().replace("-", "/"),
+          chartSymbol: m.chartSymbol,
+          price: last,
+          changePct: open24 && last ? ((last - open24) / open24) * 100 : null,
+        };
+      }),
+    );
+    return { status: 200, body: { ok: true, markets } };
+  } catch (e) {
+    return { status: 200, body: { ok: false, markets: [], error: err(e) } };
+  }
+}
+
 /** Market overview for the trade page: prices, status, open interest, available liquidity, net rates, limits. */
 export async function zenexMarket(id?: string) {
   try {
@@ -156,29 +213,7 @@ export async function zenexMarket(id?: string) {
       marketState(m),
       zenexTickers(),
       withCache(`zenex:rates:${m.id}`, 15_000, () => getJson<RatesResp>(`/v1/markets/${m.id}/rates`).then((r) => (r as { data?: RatesResp })?.data ?? null), { swr: true }).then((r) => r.value),
-      withCache(
-        `zenex:stats24:v2:${m.id}`,
-        30_000,
-        async () => {
-          const now = Math.floor(Date.now() / 1000);
-          const [candleResp, tradesResp] = await Promise.all([
-            zenexCandles({ symbol: m.chartSymbol, resolution: "60", from: String(now - 86400), to: String(now) }),
-            getJson<{ data: { items: { notionalAtomic: string; occurredAt: string }[] } }>(`/v1/markets/${m.id}/trades?limit=100`).catch(() => null),
-          ]);
-          const candles = (candleResp.body as { candles?: { o: number; h: number; l: number; c: number }[] }).candles ?? [];
-          if (!candles.length) throw new Error("24h candles unavailable");
-          const dayAgo = Date.now() - 86400_000;
-          const volume = (tradesResp?.data.items ?? []).filter((x) => Date.parse(x.occurredAt) >= dayAgo).reduce((sum, x) => sum + toNum(big(x.notionalAtomic), dec), 0);
-          return {
-            high: Math.max(...candles.map((k) => k.h)),
-            low: Math.min(...candles.map((k) => k.l)),
-            open24: candles[0]?.o ?? null,
-            lastClose: candles[candles.length - 1]?.c ?? null,
-            volume,
-          };
-        },
-        { swr: true },
-      ).then((r) => r.value),
+      market24h(m, dec),
     ]);
     const t = tickers.find((x) => x.marketId === m.id);
     const c = state.config;

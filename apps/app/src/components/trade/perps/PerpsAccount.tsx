@@ -37,11 +37,24 @@ const TxLink = ({ tx }: { tx: string }) => (
 type Mode = "close" | "reduce" | "add" | "withdraw" | "tp" | "sl";
 
 /** Manage one position: close (full / part), margin in / out, take profit, stop loss. */
-function PositionDialog({ position, market, initialMode = "close", onClose }: { position: PerpsPosition; market: PerpsMarket | null; initialMode?: Mode; onClose: () => void }) {
+function PositionDialog({
+  position,
+  market,
+  marketId,
+  initialMode = "close",
+  onClose,
+}: {
+  position: PerpsPosition;
+  market: PerpsMarket | null;
+  marketId?: string | null;
+  initialMode?: Mode;
+  onClose: () => void;
+}) {
   const [mode, setMode] = useState<Mode>(initialMode);
   const [value, setValue] = useState("");
   const [part, setPart] = useState(100);
-  const { run, dialog } = usePerpsTx();
+  const { run, dialog } = usePerpsTx(marketId ?? market?.market.id);
+  const baseCode = (market?.market.symbol?.split("/")[0] || "XLM").toUpperCase();
   const usdc = useUsdcBalance();
   const isLong = position.side === "long";
   const n = Number(value || 0);
@@ -105,7 +118,7 @@ function PositionDialog({ position, market, initialMode = "close", onClose }: { 
       <GlassDialog
         open
         onClose={onClose}
-        title={`${isLong ? "Long" : "Short"} ${formatAmount(position.size, 2)} XLM`}
+        title={`${isLong ? "Long" : "Short"} ${formatAmount(position.size, 2)} ${baseCode}`}
         subtitle={`Entry $${fmtPx(position.entryPrice)} · Mark $${fmtPx(mark)} · Net PnL ${formatUsd(position.netPnl)}`}
         primaryLabel={mode === "close" ? (part >= 100 ? "Close position" : `Close ${part}%`) : "Confirm"}
         primaryDisabled={!!blocker}
@@ -180,10 +193,18 @@ function PositionDialog({ position, market, initialMode = "close", onClose }: { 
 }
 
 /** Account summary: equity, margin used, unrealised PnL, wallet USDC and claimable credit. */
-export const AccountCard = memo(function AccountCard({ account, loading }: { account: PerpsAccount | null; loading: boolean }) {
+export const AccountCard = memo(function AccountCard({
+  account,
+  marketId,
+  loading,
+}: {
+  account: PerpsAccount | null;
+  marketId?: string | null;
+  loading: boolean;
+}) {
   const { isConnected } = useWallet();
   const usdc = useUsdcBalance();
-  const { run, dialog } = usePerpsTx();
+  const { run, dialog } = usePerpsTx(marketId);
   const ps = account?.positions ?? [];
   const equity = ps.reduce((s, p) => s + p.equity, 0);
   const margin = ps.reduce((s, p) => s + p.margin, 0);
@@ -230,21 +251,33 @@ export const AccountCard = memo(function AccountCard({ account, loading }: { acc
 });
 
 /** Positions / Open Orders / Order History / Trades / Closed. */
-const PerpsTables = memo(function PerpsTables({ account, market, loading }: { account: PerpsAccount | null; market: PerpsMarket | null; loading: boolean }) {
+const PerpsTables = memo(function PerpsTables({
+  account,
+  market,
+  marketId,
+  loading,
+}: {
+  account: PerpsAccount | null;
+  market: PerpsMarket | null;
+  marketId?: string | null;
+  loading: boolean;
+}) {
   const { isConnected } = useWallet();
   const [tab, setTab] = useState("positions");
   const [managing, setManaging] = useState<{ position: PerpsPosition; mode: Mode } | null>(null);
-  const { run, dialog } = usePerpsTx();
+  const { run, dialog } = usePerpsTx(marketId ?? market?.market.id);
   const runRef = useRef(run);
   runRef.current = run;
   const a = account;
   const markMid = market?.price?.mid ?? null;
   const openOrders = a?.openOrders;
+  const symbol = market?.market.symbol ?? "XLM/USD";
+  const baseCode = (symbol.split("/")[0] || "XLM").toUpperCase();
 
   const posCols = useMemo<Column<PerpsPosition>[]>(
     () => [
-      { id: "side", header: "Market", cell: (p) => <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}><T>XLM/USD</T><SideTag side={p.side} /></Box> },
-      { id: "size", header: "Size", cell: (p) => <Box><T>{formatAmount(p.size, 2)} XLM</T><T size="0.75rem" color="grey.200">{formatUsd(p.notional)}</T></Box>, sortValue: (p) => p.notional },
+      { id: "side", header: "Market", cell: (p) => <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}><T>{symbol}</T><SideTag side={p.side} /></Box> },
+      { id: "size", header: "Size", cell: (p) => <Box><T>{formatAmount(p.size, 2)} {baseCode}</T><T size="0.75rem" color="grey.200">{formatUsd(p.notional)}</T></Box>, sortValue: (p) => p.notional },
       { id: "entry", header: "Entry", cell: (p) => <T>${fmtPx(p.entryPrice)}</T> },
       { id: "mark", header: "Mark", cell: (p) => <T>${fmtPx(markMid ?? p.markPrice)}</T> },
       { id: "liq", header: "Liq. price", cell: (p) => <T color="orange.main">${fmtPx(p.liquidationPrice)}</T> },
@@ -289,7 +322,7 @@ const PerpsTables = memo(function PerpsTables({ account, market, loading }: { ac
         ),
       },
     ],
-    [markMid, openOrders],
+    [markMid, openOrders, symbol, baseCode],
   );
 
   const buildOrderCols = (open: boolean): Column<PerpsOrder>[] => [
@@ -353,13 +386,13 @@ const PerpsTables = memo(function PerpsTables({ account, market, loading }: { ac
     () => [
       { id: "closed", header: "Closed", cell: (c) => <T size="0.875rem">{when(c.closedAt)}</T> },
       { id: "side", header: "Side", cell: (c) => <SideTag side={c.side} /> },
-      { id: "size", header: "Size", cell: (c) => <T>{formatAmount(c.size, 2)} XLM</T> },
+      { id: "size", header: "Size", cell: (c) => <T>{formatAmount(c.size, 2)} {baseCode}</T> },
       { id: "entry", header: "Entry → Exit", cell: (c) => <T>${fmtPx(c.entryPrice)} → ${fmtPx(c.exitPrice)}</T> },
       { id: "lev", header: "Leverage", cell: (c) => <T>{c.leverage.toFixed(1)}x</T> },
       { id: "pnl", header: "Net PnL", cell: (c) => <T color={pnlColor(c.netPnl)}>{formatUsd(c.netPnl)}</T>, sortValue: (c) => c.netPnl },
       { id: "reason", header: "Reason", cell: (c) => <T color="grey.200">{c.reason === "user" ? "Closed" : c.reason}</T> },
     ],
-    [],
+    [baseCode],
   );
 
   const tabs = useMemo(
@@ -386,7 +419,7 @@ const PerpsTables = memo(function PerpsTables({ account, market, loading }: { ac
       {tab === "fills" && <DataTable skeletonId="perps-fills" columns={fillCols} rows={a?.fills ?? []} isLoading={busy} emptyDataText={empty ?? "No trades yet"} emptyMinHeight="12rem" fill getRowId={(f) => f.id} pageSize={10} />}
       {tab === "closed" && <DataTable skeletonId="perps-closed" columns={closedCols} rows={a?.closed ?? []} isLoading={busy} emptyDataText={empty ?? "No closed positions yet"} emptyMinHeight="12rem" fill getRowId={(c) => c.id} pageSize={10} />}
       {a && !a.indexed && <Typography sx={{ fontSize: "0.75rem", color: "orange.main" }}>Zenex&apos;s history index is unreachable right now; positions are read on-chain.</Typography>}
-      {managing && <PositionDialog position={managing.position} market={market} initialMode={managing.mode} onClose={() => setManaging(null)} />}
+      {managing && <PositionDialog position={managing.position} market={market} marketId={marketId} initialMode={managing.mode} onClose={() => setManaging(null)} />}
       {dialog}
     </Box>
   );

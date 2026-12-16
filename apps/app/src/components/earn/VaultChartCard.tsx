@@ -472,6 +472,8 @@ export default function VaultChartCard({
     hasSeries: boolean;
   };
 
+  const sharePrice = detail?.sharePrice ?? vault.sharePrice ?? null;
+
   const tabs: MetricTabSpec[] = [
     {
       key: "position",
@@ -560,6 +562,26 @@ export default function VaultChartCard({
       chartable: true,
       hasSeries: seriesByMetric.flow.length >= 2,
     },
+    {
+      key: "price",
+      label: "Share Price",
+      value: hoveredPrimary && active === "price"
+        ? fmtMetricVal("price", hoveredPrimary.v)
+        : hoveredPinned && pinned === "price"
+          ? fmtMetricVal("price", hoveredPinned.v)
+          : (
+            <Shimmer on={detailLoading && sharePrice == null} width="4.75rem" height="1.35rem">
+              {sharePrice != null ? sharePrice.toFixed(6) : "—"}
+            </Shimmer>
+          ),
+      delta: (
+        <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.42)", lineHeight: "18px" }}>
+          in {vault.assetCode}
+        </Typography>
+      ),
+      chartable: true,
+      hasSeries: seriesByMetric.price.length >= 2,
+    },
   ];
 
   const activeIdx = tabs.findIndex((t) => t.key === active);
@@ -574,7 +596,7 @@ export default function VaultChartCard({
           display: "grid",
           gridTemplateColumns: {
             xs: "repeat(2, minmax(0, 1fr))",
-            md: "repeat(4, minmax(0, 1fr))",
+            md: "repeat(5, minmax(0, 1fr))",
           },
           px: "16px",
           pt: "14px",

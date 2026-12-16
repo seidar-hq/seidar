@@ -84,6 +84,8 @@ const PERSIST = [
   "vaults:list",
   "tokens",
   "zenex:market:v4",
+  "zenex:market:v4:",
+  "zenex:markets:v1",
   "bridge:routes",
   // Price charts and % changes (market data, not wallet data).
   "chart:",

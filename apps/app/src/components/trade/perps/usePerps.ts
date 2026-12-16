@@ -113,15 +113,44 @@ export type PerpsAccount = {
   indexed: boolean;
 };
 
-export function usePerpsMarket() {
-  const { value, loading } = useShared<(PerpsMarket & { ok?: boolean }) | null>("zenex:market:v4", () => apiJson("/api/zenex/market"), 3_000);
+export type PerpsMarketSummary = {
+  id: string;
+  symbol: string;
+  chartSymbol: string;
+  price: number | null;
+  changePct: number | null;
+};
+
+/** Live market list for the market selector (prices + 24h change). */
+export function usePerpsMarkets() {
+  const { value, loading } = useShared<{ ok?: boolean; markets?: PerpsMarketSummary[] } | null>(
+    "zenex:markets:v1",
+    () => apiJson("/api/zenex/markets"),
+    5_000,
+  );
+  return { markets: value?.ok && Array.isArray(value.markets) ? value.markets : [], loading: loading && !value };
+}
+
+export function usePerpsMarket(id?: string | null) {
+  const key = id ? `zenex:market:v4:${id}` : "zenex:market:v4";
+  const url = id ? `/api/zenex/market?market=${encodeURIComponent(id)}` : "/api/zenex/market";
+  const { value, loading } = useShared<(PerpsMarket & { ok?: boolean }) | null>(key, () => apiJson(url), 3_000);
   return { market: value?.ok ? value : null, loading: loading && !value };
 }
 
-export function usePerpsAccounts(addresses: string[]) {
+/** Cache key for the account state of one market (prefix `zenex:acct:<address>` matches all markets on invalidation). */
+export const zenexAcctKey = (address: string, marketId?: string | null) => (marketId ? `zenex:acct:${address}:${marketId}` : `zenex:acct:${address}`);
+
+export function usePerpsAccounts(addresses: string[], marketId?: string | null) {
   const r = useSharedMany<PerpsAccount | null>(
-    addresses.map((a) => `zenex:acct:${a}`),
-    (k) => () => apiJson(`/api/zenex/account?address=${k.slice(11)}`, undefined, 60_000),
+    addresses.map((a) => zenexAcctKey(a, marketId)),
+    (k) => {
+      const rest = k.slice("zenex:acct:".length);
+      const sep = rest.indexOf(":");
+      const addr = sep === -1 ? rest : rest.slice(0, sep);
+      const mid = sep === -1 ? "" : rest.slice(sep + 1);
+      return () => apiJson(`/api/zenex/account?address=${encodeURIComponent(addr)}${mid ? `&market=${encodeURIComponent(mid)}` : ""}`, undefined, 60_000);
+    },
     15_000,
   );
   return { byAddress: r.values, loading: r.loading };

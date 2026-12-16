@@ -8,7 +8,6 @@ import ButtonBase from "@mui/material/ButtonBase";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { styled } from "@mui/material/styles";
-import AccountBalanceWalletOutlinedIcon from "@mui/icons-material/AccountBalanceWalletOutlined";
 import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
@@ -16,7 +15,6 @@ import IosShareRoundedIcon from "@mui/icons-material/IosShareRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import PercentRoundedIcon from "@mui/icons-material/PercentRounded";
 import { useAlerts } from "@/components/common/Alerts";
-import Shimmer from "@/components/common/Shimmer";
 import TokenLogo from "@/components/common/TokenLogo";
 import { EarnDetailPageSkeleton } from "@/components/layout/PageSkeletons";
 import { assetHref, useMarketAssets } from "@/components/market/marketData";
@@ -84,29 +82,6 @@ const PortalsCard = styled(Box)(({ theme }) => ({
   border: `1px solid ${theme.palette.border.main1000}`,
   minWidth: 0,
 }));
-
-const SECTION_HEADING_SX = {
-  fontSize: "15.5px",
-  fontWeight: 500,
-  lineHeight: "20px",
-  color: "#FFFFFF",
-} as const;
-
-const BENTO_LABEL_SX = {
-  fontSize: "13.5px",
-  fontWeight: 500,
-  lineHeight: "18px",
-  color: "rgba(255,255,255,0.48)",
-} as const;
-
-const BENTO_VALUE_SX = {
-  fontSize: "20px",
-  fontWeight: 500,
-  lineHeight: "24px",
-  letterSpacing: "-0.025em",
-  color: "#FFFFFF",
-  fontVariantNumeric: "tabular-nums",
-} as const;
 
 type VaultActivityResp = {
   ok?: boolean;
@@ -796,34 +771,6 @@ export default function VaultDetail() {
               )}
             </Box>
 
-            {/* SECTION: SHARE PRICE */}
-            <Box sx={{ display: "flex", flexDirection: "column", gap: "10px", pt: "4px" }}>
-              <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "#FFFFFF" }}>
-                <AccountBalanceWalletOutlinedIcon sx={{ fontSize: "16px", color: "rgba(255,255,255,0.6)" }} />
-                <Typography sx={SECTION_HEADING_SX}>Your Position</Typography>
-              </Box>
-              <BentoTile
-                sx={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: "12px",
-                  py: "12px",
-                }}
-              >
-                <Typography sx={BENTO_LABEL_SX}>Share Price</Typography>
-                <Box sx={{ display: "inline-flex", alignItems: "baseline", gap: "6px" }}>
-                  <Typography sx={BENTO_VALUE_SX} noWrap>
-                    <Shimmer on={detailLoading && vault.sharePrice == null} width="5rem" height="1.4rem">
-                      {detail?.sharePrice != null ? detail.sharePrice.toFixed(6) : vault.sharePrice != null ? vault.sharePrice.toFixed(6) : "—"}
-                    </Shimmer>
-                  </Typography>
-                  <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.44)" }}>
-                    in {vault.assetCode}
-                  </Typography>
-                </Box>
-              </BentoTile>
-            </Box>
           </PortalsCard>
         </Box>
 

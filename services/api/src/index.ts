@@ -881,6 +881,11 @@ app.post("/feedback", async (c) => {
 });
 
 // Zenex perps: market, candles, trades, account state, and order / vault builders.
+app.get("/zenex/markets", async (c) => {
+  const { zenexMarkets } = await import("./zenex.js");
+  const r = await zenexMarkets();
+  return c.json(r.body, r.status as 200);
+});
 app.get("/zenex/market", async (c) => {
   const { zenexMarket } = await import("./zenex.js");
   const r = await zenexMarket(c.req.query("market"));
