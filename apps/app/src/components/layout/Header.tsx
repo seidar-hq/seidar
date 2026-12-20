@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import AppBar from "@mui/material/AppBar";
 import Box from "@mui/material/Box";
@@ -23,7 +23,7 @@ import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownR
 import MenuRoundedIcon from "@mui/icons-material/MenuRounded";
 import SavingsOutlinedIcon from "@mui/icons-material/SavingsOutlined";
 import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
-import { AUTOMATIONS_ENABLED, DISCOVER_ENABLED, EXPLORE_ENABLED } from "@/lib/features";
+import { AUTOMATIONS_ENABLED, DISCOVER_ENABLED, EXPLORE_ENABLED, PREDICT_ENABLED } from "@/lib/features";
 import TravelExploreOutlinedIcon from "@mui/icons-material/TravelExploreOutlined";
 import AutoModeOutlinedIcon from "@mui/icons-material/AutoModeOutlined";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
@@ -247,7 +247,7 @@ const TRADE_ITEMS: SubEntry[] = [
   { title: "Swap", subtitle: "Best route across Stellar DEXs", path: "/trade/dex", Icon: SwapDropdownIcon },
   { title: "Bridge", subtitle: "Bring funds from other chains", path: "/trade/bridge", Icon: BridgeDropdownIcon },
   { title: "Perps", subtitle: "Perpetual futures on Zenex", path: "/trade/perps", Icon: DerivativesDropdownIcon },
-  { title: "Predict", subtitle: "Bet on real-world outcomes", path: "/trade/predict", Icon: PredictDropdownIcon },
+  ...(PREDICT_ENABLED ? [{ title: "Predict", subtitle: "Bet on real-world outcomes", path: "/trade/predict", Icon: PredictDropdownIcon }] : []),
 ];
 
 const EARN_ITEMS: SubEntry[] = [
@@ -303,6 +303,17 @@ export default function Header() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const earnTimer: HoverTimer = useRef(null);
   const tradeTimer: HoverTimer = useRef(null);

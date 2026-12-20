@@ -15,6 +15,7 @@ import { compactNum, compactUsd, useMarketOverview } from "@/components/market/m
 import { useVaultList } from "@/components/earn/vaultData";
 import { useLendMarkets } from "@/components/earn/lendData";
 import { NEWS_FEED_URL, X_URL } from "@/lib/links";
+import { PREDICT_ENABLED } from "@/lib/features";
 
 const UP = "#01BA64";
 const DOWN = "#FF383C";
@@ -257,37 +258,42 @@ function StellarPulseCard() {
         Swap on Stellar
       </Box>
 
-      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "0.45rem" }}>
-        {[
-          { label: "Predict", href: "/trade/predict" },
+      {(() => {
+        const quickLinks = [
+          ...(PREDICT_ENABLED ? [{ label: "Predict", href: "/trade/predict" }] : []),
           { label: "Earn", href: "/earn/lending&borrow" },
           { label: "Perps", href: "/trade/perps" },
-        ].map((item) => (
-          <Box
-            key={item.label}
-            component={Link}
-            href={item.href}
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              py: "0.475rem",
-              borderRadius: "0.625rem",
-              bgcolor: "surfaceBg.softInset",
-              border: "0.0625rem solid",
-              borderColor: "border.main1000",
-              color: "rgba(255,255,255,0.85)",
-              fontSize: "0.8125rem",
-              fontWeight: 600,
-              textDecoration: "none",
-              transition: "background-color 150ms ease, color 150ms ease",
-              "&:hover": { bgcolor: "surfaceBg.softInsetStrong", color: "#FFFFFF" },
-            }}
-          >
-            {item.label}
+        ];
+        return (
+          <Box sx={{ display: "grid", gridTemplateColumns: `repeat(${quickLinks.length}, 1fr)`, gap: "0.45rem" }}>
+            {quickLinks.map((item) => (
+              <Box
+                key={item.label}
+                component={Link}
+                href={item.href}
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  py: "0.475rem",
+                  borderRadius: "0.625rem",
+                  bgcolor: "surfaceBg.softInset",
+                  border: "0.0625rem solid",
+                  borderColor: "border.main1000",
+                  color: "rgba(255,255,255,0.85)",
+                  fontSize: "0.8125rem",
+                  fontWeight: 600,
+                  textDecoration: "none",
+                  transition: "background-color 150ms ease, color 150ms ease",
+                  "&:hover": { bgcolor: "surfaceBg.softInsetStrong", color: "#FFFFFF" },
+                }}
+              >
+                {item.label}
+              </Box>
+            ))}
           </Box>
-        ))}
-      </Box>
+        );
+      })()}
     </Box>
   );
 }

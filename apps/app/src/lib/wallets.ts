@@ -22,6 +22,19 @@ export type WalletKind = KitWalletId | "watch";
 /** bg: the circle behind the logo (brand colour); bleed: the logo is a full square that fills it. */
 export type WalletMeta = { id: WalletKind; name: string; logo: string; bg: string; bleed?: boolean };
 
+/** A wallet the kit actually registered for this browser/device, ready for the connect dialog. */
+export type WalletChoice = {
+  id: KitWalletId;
+  name: string;
+  logo: string;
+  bg: string;
+  bleed?: boolean;
+  available: boolean;
+  url: string;
+  /** Short descriptor shown under the wallet name. */
+  tagline: string;
+};
+
 export const WATCH_ENABLED = process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_ENABLE_WATCH === "1";
 
 export const WATCH_META: WalletMeta = { id: "watch", name: "Watch-only", logo: "/assets/defaultWallet.svg", bg: "#2A2A2A" };
@@ -84,7 +97,70 @@ const peerOf = (s: WcSession | null | undefined): WalletPeer | null => {
   return icon ? { name: m.name, icon } : { name: m.name };
 };
 
-let wcInstance: { getSessions(): Promise<WcSession[]>; lastPeer: WalletPeer | null } | null = null;
+/** Internal marker for an attempt the user cancelled; callers ignore it instead of showing an error. */
+const CONNECT_CANCELLED = "Connection cancelled.";
+export const isConnectCancelled = (e: unknown) => e instanceof Error && e.message === CONNECT_CANCELLED;
+
+const WALLET_TAGLINE: Record<KitWalletId, string> = {
+  freighter: "Browser extension",
+  metamask: "Browser extension",
+  albedo: "Web wallet",
+  xbull: "Web wallet",
+  lobstr: "Browser extension",
+  rabet: "Browser extension",
+  hana: "Browser extension",
+  wallet_connect: "Mobile wallet · QR code",
+};
+
+const WALLET_URL: Record<KitWalletId, string> = {
+  freighter: "https://varialwallet.com",
+  metamask: "https://metamask.io",
+  albedo: "https://albedo.link/",
+  xbull: "https://xbull.app",
+  lobstr: "https://lobstr.co",
+  rabet: "https://rabet.io/",
+  hana: "https://hanawallet.io/",
+  wallet_connect: "https://walletconnect.com/",
+};
+
+const isKitWalletId = (id: string): id is KitWalletId => id in WALLET_TAGLINE;
+
+/** What a direct wallet connection needs from its kit module. */
+type WalletModule = {
+  productId: string;
+  isAvailable(): Promise<boolean>;
+  getAddress(): Promise<{ address: string }>;
+  signMessage?(message: string, opts?: { address?: string; networkPassphrase?: string }): Promise<unknown>;
+};
+
+type WcConnectResult = { address: string; peer: WalletPeer | null; topic: string };
+/** One custom WalletConnect pairing: result settles on approval; cancel/abandon tears down only this pairing/session. */
+type WcConnectHandle = {
+  result: Promise<WcConnectResult>;
+  cancel: () => void;
+  keep: () => void;
+  abandon: () => Promise<void>;
+};
+type WcModuleHandle = {
+  getSessions(): Promise<WcSession[]>;
+  lastPeer: WalletPeer | null;
+  prepare(): void;
+  connectInDialog(onUri: (uri: string) => void): WcConnectHandle;
+};
+
+let wcInstance: WcModuleHandle | null = null;
+/** Live result of one connect attempt: resolves with an uncommitted connection until kept or abandoned. */
+export type WalletConnection = {
+  address: string;
+  walletId: KitWalletId;
+  peer?: WalletPeer;
+  keep: () => void;
+  abandon: () => Promise<void>;
+};
+export type WalletConnectAttempt = {
+  result: Promise<WalletConnection>;
+  cancel: () => void;
+};
 
 /** The WalletConnect module is large (Reown AppKit), so it loads only when the kit first starts. */
 async function walletConnectModule() {
@@ -103,6 +179,14 @@ async function walletConnectModule() {
     class PreparedWalletConnect extends WalletConnectModule {
       private next: Promise<Proposal> | null = null;
       lastPeer: WalletPeer | null = null;
+
+      constructor(params: ConstructorParameters<typeof WalletConnectModule>[0]) {
+        super(params);
+        // Reown's AppKit modal must stay closed: Seidar renders the WalletConnect QR in its own
+        // dialog. The base module opens AppKit from its `display_uri` listener (and getAddress).
+        const modal = this.modal as unknown as { open: (...args: unknown[]) => Promise<void> };
+        modal.open = () => Promise.resolve();
+      }
 
       private propose(): Promise<Proposal> {
         return this.signClient
@@ -129,31 +213,111 @@ async function walletConnectModule() {
         return ready && Date.now() - ready.at < 4 * 60_000 ? ready : this.propose();
       }
 
-      override async getAddress() {
-        await this.runChecks();
-        const { uri, approval } = await this.take();
-        if (uri) this.modal.open({ uri });
-        // Closing the modal ends the attempt; otherwise the kit would wait on approval() forever.
-        let unsubscribe = () => {};
-        const closed = new Promise<never>((_, reject) => {
-          let shown = false;
-          unsubscribe = this.modal.subscribeState((st) => {
-            if (st.open) shown = true;
-            else if (shown) reject(new Error("WalletConnect was closed."));
-          });
-        });
-        closed.catch(() => {});
+      private async dropPairing(topic: string): Promise<void> {
+        if (!topic || !this.signClient) return;
         try {
-          const session = await Promise.race([approval(), closed]);
-          this.lastPeer = peerOf(session as WcSession);
-          const accounts = session.namespaces.stellar.accounts.map((a) => a.split(":")[2]);
-          wcSessionPaths.value = [...wcSessionPaths.value, ...accounts.map((publicKey) => ({ publicKey, topic: session.topic }))];
-          return { address: accounts[0] };
-        } finally {
-          unsubscribe();
-          this.modal.close();
-          this.prepare();
-        }
+          await this.signClient.core.pairing.disconnect({ topic });
+        } catch {}
+      }
+
+      /** Pair in Seidar's own dialog: `onUri` receives the QR link, approval resolves the connection. */
+      connectInDialog(onUri: (uri: string) => void): WcConnectHandle {
+        let cancelled = false;
+        let kept = false;
+        let released = false;
+        let pairingTopic = "";
+        let sessionTopic = "";
+        let wake = () => {};
+        const stopped = new Promise<null>((resolve) => {
+          wake = () => resolve(null);
+        });
+
+        const closeSession = async (topic: string) => {
+          if (!topic) return;
+          wcSessionPaths.value = wcSessionPaths.value.filter((p) => p.topic !== topic);
+          try {
+            await this.signClient.disconnect({ topic, reason: { code: -1, message: "Connection cancelled." } });
+          } catch {}
+        };
+
+        // Undo only what this attempt created. Never calls kit.disconnect(), so an existing
+        // connected wallet/session is left alone when the user cancels the dialog.
+        const release = async () => {
+          if (released || kept) return;
+          released = true;
+          cancelled = true;
+          wake();
+          const st = sessionTopic;
+          const pt = pairingTopic;
+          sessionTopic = "";
+          pairingTopic = "";
+          if (st) await closeSession(st);
+          else if (pt) await this.dropPairing(pt);
+        };
+
+        const result = (async (): Promise<WcConnectResult> => {
+          try {
+            await this.runChecks();
+            const { uri, approval } = await this.take();
+            if (!uri) throw new Error("WalletConnect didn't return a pairing code.");
+            pairingTopic = /^wc:([^@]+)@/.exec(uri)?.[1] ?? "";
+            if (cancelled) {
+              const pt = pairingTopic;
+              pairingTopic = "";
+              await this.dropPairing(pt);
+              throw new Error(CONNECT_CANCELLED);
+            }
+            try {
+              onUri(uri);
+            } catch {}
+            const approvalP = Promise.resolve(approval());
+            approvalP.catch(() => {});
+            // An approval can still land after cancel/abandon; drop the session that pairing created.
+            approvalP
+              .then((s) => {
+                if (cancelled && !kept) {
+                  const topic = (s as unknown as WcSession)?.topic;
+                  if (topic) void closeSession(topic);
+                }
+              })
+              .catch(() => {});
+            const approved = await Promise.race([approvalP.then((session) => ({ session })), stopped.then(() => null)]);
+            if (!approved) throw new Error(CONNECT_CANCELLED);
+            const session = approved.session as unknown as WcSession;
+            sessionTopic = session.topic;
+            pairingTopic = "";
+            if (cancelled) {
+              const st = sessionTopic;
+              sessionTopic = "";
+              await closeSession(st);
+              throw new Error(CONNECT_CANCELLED);
+            }
+            const accounts = (session.namespaces?.stellar?.accounts ?? []).map((a) => a.split(":")[2]).filter(Boolean);
+            if (!accounts.length) throw new Error("WalletConnect didn't share a Stellar address.");
+            this.lastPeer = peerOf(session);
+            wcSessionPaths.value = [...wcSessionPaths.value, ...accounts.map((publicKey) => ({ publicKey, topic: session.topic }))];
+            return { address: accounts[0], peer: this.lastPeer, topic: session.topic };
+          } catch (e) {
+            if (!kept) await release();
+            throw e;
+          } finally {
+            this.prepare();
+          }
+        })();
+        result.catch(() => {});
+
+        return {
+          result,
+          cancel: () => {
+            void release();
+          },
+          keep: () => {
+            kept = true;
+          },
+          abandon: async () => {
+            await release();
+          },
+        };
       }
     }
 
@@ -231,6 +395,8 @@ const availableWithin = (m: { isAvailable(): Promise<boolean> }, ms = 800) =>
   Promise.race([m.isAvailable().catch(() => false), new Promise<boolean>((r) => setTimeout(() => r(false), ms))]);
 
 let starting: Promise<typeof StellarWalletsKit> | null = null;
+let kitInstance: typeof StellarWalletsKit | null = null;
+let modulesById = new Map<string, WalletModule>();
 function kit(): Promise<typeof StellarWalletsKit> {
   if (typeof window === "undefined") return Promise.reject(new Error("wallets need a browser"));
   starting ??= (async () => {
@@ -253,6 +419,8 @@ function kit(): Promise<typeof StellarWalletsKit> {
       ? [...wc, ...freighter, ...metamask, ...lobstr, ...hana, ...rabet, new xBullModule(), new AlbedoModule()]
       : [...freighter, ...metamask, new AlbedoModule(), new xBullModule(), ...lobstr, ...rabet, ...hana, ...wc];
     StellarWalletsKit.init({ network: DEV_TESTNET ? Networks.TESTNET : Networks.PUBLIC, theme: SwkAppDarkTheme, modules });
+    kitInstance = StellarWalletsKit;
+    modulesById = new Map(modules.map((mod) => [mod.productId, mod as unknown as WalletModule]));
     return StellarWalletsKit;
   })();
   return starting;
@@ -263,27 +431,133 @@ export function warmWallets(): void {
   void kit().catch(() => {});
 }
 
-/** Connect through the kit's auth modal. Null when the user closes it; `error` when the wallet failed. */
-export async function kitOpenAuthModal(): Promise<{ address: string; walletId: KitWalletId; peer?: WalletPeer } | { error: string } | null> {
-  try {
-    const k = await kit();
-    const r = await k.authModal();
-    const address = typeof r?.address === "string" ? r.address : "";
-    if (!address) return null;
-    let walletId: KitWalletId = "freighter";
-    try {
-      const pid = String((k.selectedModule as { productId?: unknown } | null)?.productId ?? "").toLowerCase();
-      const hit = WALLETS.find((w) => w.id === pid);
-      if (hit) walletId = hit.id as KitWalletId;
-    } catch {}
-    const peer = walletId === "wallet_connect" ? wcInstance?.lastPeer : null;
-    return peer ? { address, walletId, peer } : { address, walletId };
-  } catch (e) {
-    // Closing the modal is code -1; anything else is the wallet failing, which the user should see.
-    const err = e as { code?: unknown; message?: unknown } | null;
-    if (err?.code === -1 || /closed the modal|rejected|declined|cancel/i.test(String(err?.message ?? ""))) return null;
-    return { error: typeof err?.message === "string" && err.message ? err.message : "The wallet couldn't connect. Try again." };
+/** The wallets the kit registered for this browser/device, preserving kit order and availability. */
+export async function kitWalletChoices(): Promise<WalletChoice[]> {
+  const k = await kit();
+  const supported = await k.refreshSupportedWallets();
+  const out: WalletChoice[] = [];
+  for (const s of supported) {
+    if (!isKitWalletId(s.id)) continue;
+    const meta = WALLETS.find((w) => w.id === s.id);
+    if (!meta) continue;
+    out.push({
+      id: s.id,
+      name: meta.name,
+      logo: meta.logo,
+      bg: meta.bg,
+      ...(meta.bleed ? { bleed: true } : {}),
+      available: !!s.isAvailable,
+      url: s.url || WALLET_URL[s.id],
+      tagline: WALLET_TAGLINE[s.id],
+    });
   }
+  return out;
+}
+
+/** Connect one kit module directly (no kit authModal); the returned connection stays uncommitted until kept. */
+export function startWalletConnect(id: KitWalletId, onUri?: (uri: string) => void): WalletConnectAttempt {
+  let cancelled = false;
+  let activeWc: WcConnectHandle | null = null;
+  const walletName = WALLETS.find((w) => w.id === id)?.name ?? "This wallet";
+
+  const result = (async (): Promise<WalletConnection> => {
+    if (cancelled) throw new Error(CONNECT_CANCELLED);
+    await kit();
+    if (cancelled) throw new Error(CONNECT_CANCELLED);
+
+    if (id === "wallet_connect") {
+      if (!wcInstance) throw new Error("WalletConnect isn't available right now. Try again in a moment.");
+      const wc = wcInstance.connectInDialog((uri) => {
+        if (!cancelled) onUri?.(uri);
+      });
+      if (cancelled) {
+        wc.cancel();
+        throw new Error(CONNECT_CANCELLED);
+      }
+      activeWc = wc;
+      const r = await wc.result;
+      if (cancelled) {
+        await wc.abandon();
+        throw new Error(CONNECT_CANCELLED);
+      }
+      return {
+        address: r.address,
+        walletId: id,
+        ...(r.peer ? { peer: r.peer } : {}),
+        keep: () => wc.keep(),
+        abandon: () => wc.abandon(),
+      };
+    }
+
+    const mod = modulesById.get(id);
+    if (!mod) throw new Error(`${walletName} isn't available.`);
+    let available = false;
+    try {
+      available = await mod.isAvailable();
+    } catch {}
+    if (cancelled) throw new Error(CONNECT_CANCELLED);
+    if (!available) throw new Error(`${walletName} isn't installed or available in this browser.`);
+    const r = await mod.getAddress();
+    if (cancelled) throw new Error(CONNECT_CANCELLED);
+    const address = typeof r?.address === "string" ? r.address.trim() : "";
+    if (!address) throw new Error(`${walletName} didn't share an address.`);
+    return {
+      address,
+      walletId: id,
+      keep: () => {},
+      abandon: async () => {},
+    };
+  })();
+  result.catch(() => {});
+
+  return {
+    result,
+    cancel: () => {
+      if (cancelled) return;
+      cancelled = true;
+      activeWc?.cancel();
+    },
+  };
+}
+
+/** Point the kit at the linked module once a connection succeeds (so kit signing/disconnect target it). */
+export function kitSelectWallet(id: KitWalletId): void {
+  if (!kitInstance) return;
+  try {
+    kitInstance.setWallet(id);
+  } catch {}
+}
+
+/** Turn wallet/kit errors into clear dialog copy without misreading a plain code -1 as a cancel. */
+export function walletErrorMessage(e: unknown, walletName = "The wallet"): string {
+  const err = e as { code?: unknown; message?: unknown; error?: { code?: unknown; message?: unknown } } | null;
+  const msg =
+    typeof e === "string"
+      ? e.trim()
+      : [err?.error?.message, err?.message]
+          .filter((v): v is string => typeof v === "string" && !!v.trim())
+          .map((v) => v.trim())[0] ?? "";
+  const code = err?.code ?? err?.error?.code;
+  if (/does not support.*signmessage|doesn['’]t support.*signmessage|unsupported.*signmessage/i.test(msg)) {
+    return `${walletName} doesn't support message signing, which Seidar needs to sign you in. Choose a wallet that supports SEP-53 sign-in.`;
+  }
+  if (
+    code === 4001 ||
+    code === "4001" ||
+    /user (rejected|declined|denied|cancel)|(rejected|declined|denied|cancel) by (the )?user|request (rejected|declined|denied)|user closed/i.test(
+      msg,
+    )
+  ) {
+    return `Request declined in ${walletName}. Try again when you're ready, or choose another wallet.`;
+  }
+  if (/not (installed|connected|available)|isn['’]?t (installed|connected|available)|no wallet (found|installed)/i.test(msg)) {
+    return `${walletName} isn't available. Install or open ${walletName}, then try again.`;
+  }
+  if (/walletconnect.*(not been started|isn['’]?t available)/i.test(msg)) {
+    return "WalletConnect isn't ready yet. Try again in a moment.";
+  }
+  if (!msg || /unhandled error from the wallet/i.test(msg)) return "The wallet couldn't complete the request. Try again.";
+  return msg;
 }
 
 /** The wallet app behind each address with a live WalletConnect session (for wallets linked before peers were saved). */
@@ -312,9 +586,9 @@ export async function kitGetAddress(id: KitWalletId): Promise<string | null> {
 }
 
 /** WalletConnect's sign client starts asynchronously; after a reload give it a few seconds before signing. */
-async function walletConnectReady(k: typeof StellarWalletsKit) {
-  const mod = k.selectedModule as { isAvailable(): Promise<boolean> } | null;
-  for (let i = 0; i < 40 && mod && !(await mod.isAvailable()); i++) await new Promise((r) => setTimeout(r, 250));
+async function walletConnectReady() {
+  const mod = modulesById.get("wallet_connect");
+  for (let i = 0; i < 40 && mod && !(await mod.isAvailable().catch(() => false)); i++) await new Promise((r) => setTimeout(r, 250));
 }
 
 /** Thrown when a watch-only wallet is asked to sign; carries the built XDR for inspection. */
@@ -329,7 +603,7 @@ export async function kitSignTransaction(id: WalletKind, xdr: string, address?: 
   if (id === "watch") throw new WatchOnlyError(xdr);
   const k = await kit();
   k.setWallet(id);
-  if (id === "wallet_connect") await walletConnectReady(k);
+  if (id === "wallet_connect") await walletConnectReady();
   const r = (await k.signTransaction(xdr, { networkPassphrase: NETWORK_PASSPHRASE, address })) as unknown;
   if (typeof r === "string" && r) return r;
   const out = (r as { signedTxXdr?: unknown } | null)?.signedTxXdr;
@@ -343,10 +617,16 @@ export async function kitSignTransaction(id: WalletKind, xdr: string, address?: 
  */
 export async function kitSignMessage(id: WalletKind, message: string, address: string): Promise<string> {
   if (id === "watch") throw new Error("A watch-only wallet can't sign in. Connect the wallet itself to save your profile.");
-  const k = await kit();
-  k.setWallet(id);
-  if (id === "wallet_connect") await walletConnectReady(k);
-  const r = (await k.signMessage(message, { networkPassphrase: NETWORK_PASSPHRASE, address })) as unknown;
+  await kit();
+  const mod = modulesById.get(id);
+  if (!mod) throw new Error("That wallet isn't available. Try reconnecting it.");
+  if (typeof mod.signMessage !== "function") {
+    throw { code: -3, message: `The selected module "${mod.productId}" does not support the "signMessage" method.` };
+  }
+  if (id === "wallet_connect") await walletConnectReady();
+  // Sign on the module itself instead of selecting it in the kit: cancelling or failing sign-in
+  // must leave an already-connected wallet's kit state untouched.
+  const r = (await mod.signMessage(message, { networkPassphrase: NETWORK_PASSPHRASE, address })) as unknown;
   const out = typeof r === "string" ? r : (r as { signedMessage?: unknown } | null)?.signedMessage;
   if (typeof out === "string" && out) return out;
   // Some wallets hand back raw bytes.

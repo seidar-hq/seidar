@@ -28,6 +28,7 @@ import { LEND_PROTOCOLS, marketHref, useLendMarkets } from "@/components/earn/le
 import { poolHref, usePools, venueMeta } from "@/components/earn/poolData";
 import { apyText, useVaultList, vaultHref, vaultProtocol } from "@/components/earn/vaultData";
 import { fmtPx, usePerpsMarket } from "@/components/trade/perps/usePerps";
+import { PREDICT_ENABLED } from "@/lib/features";
 
 const UP = "#01BA64";
 const DOWN = "#FF383C";
@@ -539,6 +540,11 @@ function PredictThumb({ event }: { event: PredictEvent }) {
 }
 
 export function PredictionsHighlight() {
+  if (!PREDICT_ENABLED) return null;
+  return <PredictionsHighlightInner />;
+}
+
+function PredictionsHighlightInner() {
   const [tab, setTab] = useState<PredictTab>("trending");
   const { events, loading, failed, retry } = usePredictMarkets({ category: tab, q: "", sort: "volume24hr" });
 

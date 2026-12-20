@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -14,9 +13,9 @@ import IosShareRoundedIcon from "@mui/icons-material/IosShareRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import WaterDropOutlinedIcon from "@mui/icons-material/WaterDropOutlined";
 import { useAlerts } from "@/components/common/Alerts";
-import TokenLogo, { PairLogos } from "@/components/common/TokenLogo";
+import { PairLogos } from "@/components/common/TokenLogo";
 import { PoolDetailPageSkeleton } from "@/components/layout/PageSkeletons";
-import { assetHref, useMarketAssets } from "@/components/market/marketData";
+import { useMarketAssets } from "@/components/market/marketData";
 import { apiJson } from "@/lib/api";
 import { useShared } from "@/lib/useShared";
 import { usePortfolio } from "@/portfolio/usePortfolio";
@@ -25,6 +24,7 @@ import { useWallet } from "@/wallet/WalletContext";
 import EarnActivityTable, { BaseQuoteToggle, type EarnActivityRow } from "./EarnActivityTable";
 import { Breadcrumbs } from "./EarnUI";
 import PoolActionPanel, { type ClPosition, type PoolActionMode } from "./PoolActionPanel";
+import PoolCompositionPill, { type CompositionLeg } from "./PoolCompositionPill";
 import {
   Fees24hBentoTile,
   LiquidityDistBentoTile,
@@ -317,6 +317,27 @@ export default function PoolPage() {
     return priceResp.value?.prices?.[code.toUpperCase()] ?? (STABLE_SET.has(code.toUpperCase()) ? 1 : null);
   };
 
+  // Live reserve composition shares for the morphing header composition pill
+  const compositionLegs: CompositionLeg[] = (() => {
+    const items = legs.map((leg, i) => {
+      const r = res[i];
+      const amount = r ? r.amount / 10 ** (r.decimals ?? leg.decimals ?? 7) : 0;
+      const px = legPriceFallback(i, leg.code);
+      const valUsd = px != null && px > 0 ? amount * px : null;
+      return { leg, valUsd };
+    });
+    const knownSum = items.reduce((s, x) => s + (x.valUsd ?? 0), 0);
+    return items.map((x) => ({
+      leg: x.leg,
+      sharePct:
+        knownSum > 0 && x.valUsd != null
+          ? (x.valUsd / knownSum) * 100
+          : items.length > 0
+            ? 100 / items.length
+            : 50,
+    }));
+  })();
+
   // Live per-token deposited amounts (CLMM ranges summed or standard AMM LP legs)
   const depositLegs = legs.map((leg, k) => {
     let amount = 0;
@@ -577,36 +598,8 @@ export default function PoolPage() {
                 </Box>
               </Box>
 
-              {/* Underlying token chips linking to Seidar token pages */}
-              <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                {legs.map((l) => (
-                  <Box
-                    key={l.contract}
-                    component={Link}
-                    href={assetHref({ code: l.code, issuer: l.issuer, contract: l.issuer ? null : l.contract })}
-                    sx={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "6px",
-                      height: "28px",
-                      pl: "6px",
-                      pr: "11px",
-                      borderRadius: "9999px",
-                      backgroundColor: "rgba(255,255,255,0.04)",
-                      border: "1px solid rgba(255,255,255,0.10)",
-                      textDecoration: "none",
-                      color: "#FFFFFF",
-                      fontSize: "13px",
-                      fontWeight: 500,
-                      transition: "background-color 140ms ease, border-color 140ms ease",
-                      "&:hover": { backgroundColor: "rgba(255,255,255,0.08)", borderColor: "rgba(255,255,255,0.18)" },
-                    }}
-                  >
-                    <TokenLogo code={l.code} issuer={l.issuer} contract={l.contract} size="16px" />
-                    {l.code}
-                  </Box>
-                ))}
-              </Box>
+              {/* Morphing pool composition pill (hover to split pie and inspect live token weights) */}
+              <PoolCompositionPill legs={compositionLegs} />
             </Box>
           </Box>
 

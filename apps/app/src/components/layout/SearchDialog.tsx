@@ -1,24 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import Box from "@mui/material/Box";
-import ButtonBase from "@mui/material/ButtonBase";
 import CircularProgress from "@mui/material/CircularProgress";
 import Dialog from "@mui/material/Dialog";
 import InputBase from "@mui/material/InputBase";
-import IconButton from "@mui/material/IconButton";
 import Typography from "@mui/material/Typography";
-import { styled, useTheme } from "@mui/material/styles";
 import type { SvgIconComponent } from "@mui/icons-material";
-import AccessTimeRoundedIcon from "@mui/icons-material/AccessTimeRounded";
 import AltRouteOutlinedIcon from "@mui/icons-material/AltRouteOutlined";
 import AutoModeOutlinedIcon from "@mui/icons-material/AutoModeOutlined";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import CloseIcon from "@mui/icons-material/Close";
-import ContentPasteOutlinedIcon from "@mui/icons-material/ContentPasteOutlined";
 import HandshakeOutlinedIcon from "@mui/icons-material/HandshakeOutlined";
-import LocalFireDepartmentOutlinedIcon from "@mui/icons-material/LocalFireDepartmentOutlined";
 import OnlinePredictionRoundedIcon from "@mui/icons-material/OnlinePredictionRounded";
 import ReceiptLongOutlinedIcon from "@mui/icons-material/ReceiptLongOutlined";
 import SavingsOutlinedIcon from "@mui/icons-material/SavingsOutlined";
@@ -28,18 +20,15 @@ import SpaceDashboardOutlinedIcon from "@mui/icons-material/SpaceDashboardOutlin
 import SwapHorizOutlinedIcon from "@mui/icons-material/SwapHorizOutlined";
 import TravelExploreOutlinedIcon from "@mui/icons-material/TravelExploreOutlined";
 import WaterOutlinedIcon from "@mui/icons-material/WaterOutlined";
-import WorkspacePremiumOutlinedIcon from "@mui/icons-material/WorkspacePremiumOutlined";
-import { MODAL } from "@/components/common/GlassDialog";
 import ProfileAvatar from "@/components/common/ProfileAvatar";
 import TokenLogo from "@/components/common/TokenLogo";
 import { marketHref, useLendMarkets } from "@/components/earn/lendData";
 import { apyText, useVaultList, vaultHref, vaultProtocol } from "@/components/earn/vaultData";
-import { SearchIcon } from "@/components/icons/HeaderIcons";
-import { assetHref, compactUsd, priceText, useMarketAssets } from "@/components/market/marketData";
+import { assetHref, priceText, useMarketAssets } from "@/components/market/marketData";
 import { fmtCents, fmtCompactUsd, usePredictMarkets, type PredictEvent } from "@/components/predict/usePredict";
 import { fmtPx, usePerpsMarket } from "@/components/trade/perps/usePerps";
 import { apiJson } from "@/lib/api";
-import { AUTOMATIONS_ENABLED, DISCOVER_ENABLED } from "@/lib/features";
+import { AUTOMATIONS_ENABLED, DISCOVER_ENABLED, PREDICT_ENABLED } from "@/lib/features";
 import { shortAddress } from "@/lib/format";
 import { publicJson } from "@/lib/session";
 import { defaultWalletName } from "@/lib/walletName";
@@ -47,33 +36,29 @@ import { isStellarAddress } from "@/lib/wallets";
 import { useTokenCatalogue } from "@/portfolio/usePortfolio";
 import { SEARCH_TOPICS, useTypewriter } from "./useTypewriter";
 
-const UP = "#01BA64";
-const DOWN = "#FF2D55";
-const RECENT_KEY = "seidar:search:recent:v1";
+const GREEN = "#29ba64";
+const RED = "#d95d57";
 
 type SearchTab = "all" | "tokens" | "perps" | "predict" | "lend" | "traders";
+type TagKind = "token" | "lend" | "perp" | "predict" | "trader" | "page";
 
-const TABS: { id: SearchTab; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "tokens", label: "Tokens" },
-  { id: "perps", label: "Perps" },
-  { id: "predict", label: "Predict" },
-  { id: "lend", label: "Lend" },
-  { id: "traders", label: "Traders" },
-];
+type StatPill = {
+  lbl: string;
+  val: string;
+  tone?: "up" | "down";
+};
 
-type RecentEntry = {
+type SearchRowItem = {
   id: string;
-  label: string;
-  sub?: string;
   route: string;
-  kind: "token" | "perps" | "predict" | "lend" | "trader" | "page";
-  code?: string;
-  issuer?: string | null;
-  contract?: string | null;
-  icon?: string | null;
-  avatarAddress?: string;
-  avatarSrc?: string | null;
+  name: string;
+  ticker: string;
+  icon: React.ReactNode;
+  tags: { label: string; kind: TagKind }[];
+  topSub?: string;
+  topMain?: string;
+  topTone?: "up";
+  pills: StatPill[];
 };
 
 type Person = { address: string; username: string | null; avatar: string | null };
@@ -100,7 +85,7 @@ const PAGES: Page[] = [
   ...(AUTOMATIONS_ENABLED ? [{ id: "automations", name: "Automations", route: "/automations", Icon: AutoModeOutlinedIcon }] : []),
   { id: "dex", name: "Swap", route: "/trade/dex", Icon: SwapHorizOutlinedIcon },
   { id: "perps", name: "Perps", route: "/trade/perps", Icon: ShowChartOutlinedIcon },
-  { id: "predict", name: "Predict", route: "/trade/predict", Icon: OnlinePredictionRoundedIcon },
+  ...(PREDICT_ENABLED ? [{ id: "predict", name: "Predict", route: "/trade/predict", Icon: OnlinePredictionRoundedIcon }] : []),
   { id: "bridge", name: "Bridge", route: "/trade/bridge", Icon: AltRouteOutlinedIcon },
   { id: "activity", name: "Activity (history)", route: "/portfolio?tab=activity", Icon: ReceiptLongOutlinedIcon },
   { id: "earn", name: "Earn", route: "/earn", Icon: SavingsOutlinedIcon },
@@ -110,154 +95,198 @@ const PAGES: Page[] = [
   { id: "settings", name: "Settings", route: "/settings", Icon: SettingsOutlinedIcon },
 ];
 
-const ResultsScroller = styled(Box)({
-  flex: 1,
-  minHeight: 0,
-  overflowY: "auto",
-  display: "flex",
-  flexDirection: "column",
-  gap: "1.375rem",
-  padding: "0.875rem 1.375rem 1.375rem",
-  scrollbarWidth: "thin",
-});
+const TABS: { id: SearchTab; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "tokens", label: "Tokens" },
+  { id: "perps", label: "Perps" },
+  ...(PREDICT_ENABLED ? [{ id: "predict" as const, label: "Predict" }] : []),
+  { id: "lend", label: "Lend" },
+  { id: "traders", label: "Traders" },
+];
 
-const CloseButton = styled(IconButton)(({ theme }) => {
-  const dark = theme.palette.mode === "dark";
-  return {
-    width: "2.375rem",
-    height: "2.375rem",
-    color: dark ? "#D0D5DD" : theme.palette.common.black,
-    backgroundColor: dark ? "rgba(255,255,255,0.06)" : theme.palette.grey[800],
-    border: `0.0625rem solid ${dark ? "rgba(255,255,255,0.08)" : theme.palette.border.main1000}`,
-    "&:hover": { backgroundColor: dark ? "rgba(255,255,255,0.12)" : theme.palette.grey[300] },
-    "& svg": { fontSize: "1.25rem" },
-    flexShrink: 0,
-  };
-});
+function fmtCompactStat(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(n) || n <= 0) return "—";
+  if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}b`;
+  if (n >= 1e6) return `$${(n / 1e6).toFixed(n >= 100e6 ? 1 : 2)}m`;
+  if (n >= 1e3) return `$${(n / 1e3).toFixed(n >= 100e3 ? 0 : 1)}k`;
+  return `$${n.toFixed(0)}`;
+}
 
-function readRecent(): RecentEntry[] {
-  try {
-    const raw = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
-    if (!Array.isArray(raw)) return [];
-    return raw.filter((r) => r && typeof r.id === "string" && typeof r.label === "string" && typeof r.route === "string").slice(0, 6);
-  } catch {
-    return [];
+function FilterIcon({ id }: { id: SearchTab }) {
+  switch (id) {
+    case "all":
+      return (
+        <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <circle cx="8" cy="4.4" r="1.7" />
+          <circle cx="4.7" cy="10.4" r="1.7" />
+          <circle cx="11.3" cy="10.4" r="1.7" />
+        </svg>
+      );
+    case "tokens":
+      return (
+        <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M8 2.2L11.8 8L8 13.8L4.2 8L8 2.2Z" />
+        </svg>
+      );
+    case "perps":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M2.5 11.2L6.2 7.5L9 10L13.5 4.8" />
+          <path d="M10.4 4.8H13.5V7.8" />
+        </svg>
+      );
+    case "predict":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+          <circle cx="8" cy="8" r="5.3" />
+          <circle cx="8" cy="8" r="1.9" />
+        </svg>
+      );
+    case "lend":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M2.5 6.4L8 3L13.5 6.4M4.2 6.4V11.8M8 6.4V11.8M11.8 6.4V11.8M2.5 12.5H13.5" />
+        </svg>
+      );
+    case "traders":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+          <circle cx="8" cy="5.5" r="2.3" />
+          <path d="M3.2 12.8C3.8 10.6 5.7 9.5 8 9.5C10.3 9.5 12.2 10.6 12.8 12.8" />
+        </svg>
+      );
   }
 }
 
-function writeRecent(entries: RecentEntry[]) {
-  try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(entries.slice(0, 6)));
-  } catch {
-    /* ignore storage limits */
+function TagIcon({ kind }: { kind: TagKind }) {
+  switch (kind) {
+    case "token":
+      return (
+        <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M8 2.6L11.4 8L8 13.4L4.6 8L8 2.6Z" />
+        </svg>
+      );
+    case "lend":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+          <path d="M2.5 6.4L8 3L13.5 6.4M4.2 6.4V11.8M8 6.4V11.8M11.8 6.4V11.8M2.5 12.5H13.5" />
+        </svg>
+      );
+    case "perp":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+          <path d="M2.5 11.2L6.5 7.5L9.5 10L13.5 5" />
+        </svg>
+      );
+    case "predict":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+          <circle cx="8" cy="8" r="5.3" />
+          <circle cx="8" cy="8" r="1.8" />
+        </svg>
+      );
+    case "trader":
+      return (
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+          <circle cx="8" cy="5.5" r="2.2" />
+          <path d="M3.5 12.8C4.1 10.6 5.9 9.5 8 9.5C10.1 9.5 11.9 10.6 12.5 12.8" />
+        </svg>
+      );
+    case "page":
+      return (
+        <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <circle cx="8" cy="4.4" r="1.7" />
+          <circle cx="4.7" cy="10.4" r="1.7" />
+          <circle cx="11.3" cy="10.4" r="1.7" />
+        </svg>
+      );
   }
 }
 
-function TagChip({ children }: { children: React.ReactNode }) {
-  const dark = useTheme().palette.mode === "dark";
+function DeltaChevron({ tone }: { tone: "up" | "down" }) {
   return (
-    <Box
-      component="span"
-      sx={{
-        display: "inline-flex",
-        alignItems: "center",
-        height: "1.375rem",
-        px: "0.5rem",
-        borderRadius: "0.375rem",
-        fontSize: "0.75rem",
-        fontWeight: 500,
-        lineHeight: 1,
-        backgroundColor: dark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)",
-        color: dark ? "#A4ACB9" : "grey.600",
-        flexShrink: 0,
-      }}
+    <svg
+      width="9"
+      height="9"
+      viewBox="0 0 12 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      style={{ flexShrink: 0 }}
+      aria-hidden="true"
     >
-      {children}
-    </Box>
-  );
-}
-
-function SearchListRow({
-  onClick,
-  active,
-  leftIcon,
-  title,
-  badges,
-  subtitle,
-  rightTop,
-  rightBottom,
-}: {
-  onClick: () => void;
-  active?: boolean;
-  leftIcon: React.ReactNode;
-  title: string;
-  badges?: React.ReactNode;
-  subtitle?: string | null;
-  rightTop?: React.ReactNode;
-  rightBottom?: React.ReactNode;
-}) {
-  const dark = useTheme().palette.mode === "dark";
-  return (
-    <ButtonBase
-      onClick={onClick}
-      sx={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: "0.9375rem",
-        width: "100%",
-        px: "0.75rem",
-        py: "0.75rem",
-        borderRadius: "0.75rem",
-        textAlign: "left",
-        backgroundColor: active ? (dark ? "rgba(255,255,255,0.07)" : "rgba(0,0,0,0.05)") : "transparent",
-        transition: "background-color 0.14s ease",
-        "&:hover": { backgroundColor: dark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.04)" },
-      }}
-    >
-      <Box sx={{ display: "flex", alignItems: "center", gap: "0.875rem", minWidth: 0, flex: 1 }}>
-        <Box sx={{ flexShrink: 0, display: "flex", alignItems: "center" }}>{leftIcon}</Box>
-        <Box sx={{ minWidth: 0, flex: 1 }}>
-          <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", minWidth: 0 }}>
-            <Typography sx={{ fontSize: "1.0625rem", fontWeight: 600, color: "common.black" }} noWrap>
-              {title}
-            </Typography>
-            {badges}
-          </Box>
-          {subtitle && (
-            <Typography sx={{ fontSize: "0.875rem", color: "grey.200", mt: "0.125rem" }} noWrap>
-              {subtitle}
-            </Typography>
-          )}
-        </Box>
-      </Box>
-      {(rightTop || rightBottom) && (
-        <Box sx={{ textAlign: "right", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
-          {rightTop}
-          {rightBottom}
-        </Box>
-      )}
-    </ButtonBase>
-  );
-}
-
-function PctChange({ v }: { v: number | null }) {
-  if (v == null || !Number.isFinite(v)) return null;
-  const up = v >= 0;
-  return (
-    <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: up ? UP : DOWN, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", mt: "0.0625rem" }}>
-      {up ? "▲" : "▼"} {Math.abs(v).toFixed(2)}%
-    </Typography>
+      {tone === "up" ? <path d="M2.5 7.5L6 4L9.5 7.5" /> : <path d="M2.5 4.5L6 8L9.5 4.5" />}
+    </svg>
   );
 }
 
 function TypedSearchWord() {
   const typed = useTypewriter(SEARCH_TOPICS, true);
   return (
-    <Typography noWrap sx={{ fontSize: "1.1875rem", fontWeight: 500, color: "common.black" }}>
+    <Typography
+      component="span"
+      noWrap
+      sx={{
+        fontSize: { xs: "17px", sm: "19px" },
+        fontWeight: 500,
+        letterSpacing: "-0.024em",
+        lineHeight: 1.25,
+        color: "#f2f2f2",
+      }}
+    >
       {typed}
     </Typography>
   );
+}
+
+/** Mounted only when PREDICT_ENABLED so zero prediction network calls fire while Predict is on hold. */
+function PredictSearchBridge({
+  term,
+  onUpdate,
+}: {
+  term: string;
+  onUpdate: (data: { events: PredictEvent[]; searched: PredictEvent[]; busy: boolean }) => void;
+}) {
+  const { events } = usePredictMarkets({ category: "trending", q: "", sort: "volume24hr" });
+  const [searched, setSearched] = useState<PredictEvent[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (term.length < 2) {
+      setSearched([]);
+      setBusy(false);
+      return;
+    }
+    let live = true;
+    setBusy(true);
+    const t = setTimeout(() => {
+      void apiJson<{ ok?: boolean; events?: PredictEvent[] }>(
+        `/api/predict/markets?category=all&sort=volume24hr&q=${encodeURIComponent(term)}&limit=16`,
+      )
+        .then((r) => {
+          if (!live) return;
+          setSearched(r?.ok && Array.isArray(r.events) ? r.events : []);
+          setBusy(false);
+        })
+        .catch(() => {
+          if (!live) return;
+          setSearched([]);
+          setBusy(false);
+        });
+    }, 220);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [term]);
+
+  useEffect(() => {
+    onUpdate({ events, searched, busy });
+  }, [events, searched, busy, onUpdate]);
+
+  return null;
 }
 
 function SearchDialogBody({
@@ -267,42 +296,40 @@ function SearchDialogBody({
   handleClose: () => void;
   onOpenSettings?: () => void;
 }) {
-  const theme = useTheme();
-  const dark = theme.palette.mode === "dark";
   const router = useRouter();
-  const pathname = usePathname();
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   const [query, setQuery] = useState("");
   const [focused, setFocused] = useState(false);
   const [tab, setTab] = useState<SearchTab>("all");
-  const [recent, setRecent] = useState<RecentEntry[]>(() => readRecent());
+  const [selectedIndex, setSelectedIndex] = useState(-1);
   const [people, setPeople] = useState<Person[]>([]);
   const [peopleBusy, setPeopleBusy] = useState(false);
-  const [searchedPredict, setSearchedPredict] = useState<PredictEvent[]>([]);
-  const [predictBusy, setPredictBusy] = useState(false);
+  const [predictFeed, setPredictFeed] = useState<{ events: PredictEvent[]; searched: PredictEvent[]; busy: boolean }>({
+    events: [],
+    searched: [],
+    busy: false,
+  });
 
   const { assets } = useMarketAssets();
   const { tokens: swapTokens } = useTokenCatalogue();
   const { market: perpsMarket } = usePerpsMarket();
-  const { events: predictEvents } = usePredictMarkets({ category: "trending", q: "", sort: "volume24hr" });
   const { markets: lendMarkets } = useLendMarkets();
   const { rows: vaultRows } = useVaultList();
 
-  // Start typing immediately if user presses a printable character before clicking the input.
+  const term = query.trim();
+
+  // Start typing immediately if user presses a printable key before focusing the input.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (focused) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key.length === 1) {
-        inputRef.current?.focus();
-      }
+      if (e.key.length === 1) inputRef.current?.focus();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [focused]);
-
-  const term = query.trim();
 
   // Traders / people search (debounced against API when >= 2 chars).
   useEffect(() => {
@@ -319,36 +346,6 @@ function SearchDialogBody({
         setPeople(r?.ok ? (r.results ?? []) : []);
         setPeopleBusy(false);
       });
-    }, 220);
-    return () => {
-      live = false;
-      clearTimeout(t);
-    };
-  }, [term]);
-
-  // Live prediction markets search across the full Polymarket catalog when typing >= 2 chars.
-  useEffect(() => {
-    if (term.length < 2) {
-      setSearchedPredict([]);
-      setPredictBusy(false);
-      return;
-    }
-    let live = true;
-    setPredictBusy(true);
-    const t = setTimeout(() => {
-      void apiJson<{ ok?: boolean; events?: PredictEvent[] }>(
-        `/api/predict/markets?category=all&sort=volume24hr&q=${encodeURIComponent(term)}&limit=16`,
-      )
-        .then((r) => {
-          if (!live) return;
-          setSearchedPredict(r?.ok && Array.isArray(r.events) ? r.events : []);
-          setPredictBusy(false);
-        })
-        .catch(() => {
-          if (!live) return;
-          setSearchedPredict([]);
-          setPredictBusy(false);
-        });
     }, 220);
     return () => {
       live = false;
@@ -401,19 +398,25 @@ function SearchDialogBody({
     return out;
   }, [assets, swapTokens]);
 
-  const spotlightTokens = useMemo(() => {
-    const ranked = allTokens
-      .filter((t) => t.price != null && t.change24h != null && t.code !== "USDC")
-      .sort((a, b) => Math.abs(b.change24h ?? 0) * Math.log10(10 + b.volume24h) - Math.abs(a.change24h ?? 0) * Math.log10(10 + a.volume24h));
-    if (ranked.length >= 4) return ranked.slice(0, 4);
-    return allTokens.filter((t) => t.price != null).slice(0, 4);
-  }, [allTokens]);
+  // Best lending APY per token code so token rows that also have yield can display the Lend chip & APY.
+  const bestLendByCode = useMemo(() => {
+    const map = new Map<string, { apy: number; tvl: number }>();
+    for (const m of lendMarkets) {
+      if (m.supplyApy == null) continue;
+      const code = m.code.toUpperCase();
+      const prev = map.get(code);
+      if (!prev || m.supplyApy > prev.apy) {
+        map.set(code, { apy: m.supplyApy, tvl: m.suppliedUsd });
+      }
+    }
+    return map;
+  }, [lendMarkets]);
 
   const trendingTokens = useMemo(() => {
     return allTokens
       .filter((t) => t.price != null)
       .sort((a, b) => b.volume24h + b.marketCap * 0.05 - (a.volume24h + a.marketCap * 0.05))
-      .slice(0, 6);
+      .slice(0, 12);
   }, [allTokens]);
 
   const matchedTokens = useMemo(() => {
@@ -432,13 +435,14 @@ function SearchDialogBody({
       .map((t) => ({ t, s: score(t) }))
       .filter((x) => x.s < 99)
       .sort((a, b) => a.s - b.s || b.t.volume24h - a.t.volume24h)
-      .slice(0, 8)
+      .slice(0, tab === "tokens" ? 16 : 8)
       .map((x) => x.t);
-  }, [allTokens, trendingTokens, term]);
+  }, [allTokens, trendingTokens, term, tab]);
 
   const matchedPredict = useMemo(() => {
+    if (!PREDICT_ENABLED) return [];
     const q = term.toLowerCase();
-    if (!q) return predictEvents.slice(0, tab === "predict" ? 12 : 4);
+    if (!q) return predictFeed.events.slice(0, tab === "predict" ? 12 : 3);
     const words = q.split(/\s+/).filter(Boolean);
     const matchesEv = (e: PredictEvent) => {
       const hay = [
@@ -455,36 +459,33 @@ function SearchDialogBody({
         .toLowerCase();
       return words.every((w) => hay.includes(w));
     };
-    const localHits = predictEvents.filter(matchesEv);
+    const localHits = predictFeed.events.filter(matchesEv);
     const merged: PredictEvent[] = [];
     const seen = new Set<string>();
-    for (const ev of [...searchedPredict, ...localHits]) {
+    for (const ev of [...predictFeed.searched, ...localHits]) {
       if (!ev.id || seen.has(ev.id)) continue;
       seen.add(ev.id);
       merged.push(ev);
     }
-    return merged.slice(0, tab === "predict" ? 14 : 5);
-  }, [predictEvents, searchedPredict, term, tab]);
+    return merged.slice(0, tab === "predict" ? 14 : 4);
+  }, [predictFeed, term, tab]);
 
   const matchedLend = useMemo(() => {
     const q = term.toLowerCase();
     const mktMatches = (q
       ? lendMarkets.filter((m) => m.code.toLowerCase().includes(q) || m.poolName.toLowerCase().includes(q) || m.protocol.toLowerCase().includes(q))
       : [...lendMarkets].sort((a, b) => b.suppliedUsd - a.suppliedUsd)
-    ).slice(0, tab === "lend" ? 6 : 2);
+    ).slice(0, tab === "lend" ? 12 : 3);
     const vMatches = (q
       ? vaultRows.filter((v) => v.name.toLowerCase().includes(q) || v.assetCode.toLowerCase().includes(q) || v.protocol.toLowerCase().includes(q))
       : [...vaultRows].sort((a, b) => b.tvlUsd - a.tvlUsd)
-    ).slice(0, tab === "lend" ? 4 : 2);
+    ).slice(0, tab === "lend" ? 8 : 2);
     return { markets: mktMatches, vaults: vMatches };
   }, [lendMarkets, vaultRows, term, tab]);
 
   const perpsMatches = useMemo(() => {
     const q = term.toLowerCase();
-    if (!q || "xlm-perp perps perpetual zenex".includes(q) || "xlm/usd".includes(q) || "leverage".includes(q)) {
-      return true;
-    }
-    return false;
+    return !q || "xlm-perp perps perpetual zenex xlm/usd leverage".includes(q);
   }, [term]);
 
   const matchedPages = useMemo(() => {
@@ -495,78 +496,258 @@ function SearchDialogBody({
 
   const directAddressMatch = isStellarAddress(term.toUpperCase()) ? term.toUpperCase() : null;
 
-  const activeId = useMemo(() => {
-    const match = [...PAGES]
-      .sort((a, b) => b.route.length - a.route.length)
-      .find((p) => pathname === p.route || pathname.startsWith(`${p.route}/`));
-    return match?.id;
-  }, [pathname]);
-
-  const saveAndGo = (route: string, entry?: RecentEntry) => {
-    if (entry) {
-      const next = [entry, ...recent.filter((r) => r.id !== entry.id)].slice(0, 6);
-      setRecent(next);
-      writeRecent(next);
-    }
-    if (route === "/settings" && onOpenSettings) {
-      handleClose();
-      onOpenSettings();
-      return;
-    }
-    router.push(route);
-    handleClose();
-  };
-
-  const handlePaste = async () => {
-    try {
-      const clip = (await navigator.clipboard?.readText())?.trim() ?? "";
-      if (clip) {
-        setQuery(clip);
-        inputRef.current?.focus();
+  const go = useCallback(
+    (route: string) => {
+      if (route === "/settings" && onOpenSettings) {
+        handleClose();
+        onOpenSettings();
+        return;
       }
-    } catch {
-      inputRef.current?.focus();
+      router.push(route);
+      handleClose();
+    },
+    [router, handleClose, onOpenSettings],
+  );
+
+  // Build unified flat rows matching seidar-search-modal (2).html
+  const items = useMemo<SearchRowItem[]>(() => {
+    const rows: SearchRowItem[] = [];
+    const showTokens = tab === "all" || tab === "tokens";
+    const showPerps = tab === "all" || tab === "perps";
+    const showPredict = PREDICT_ENABLED && (tab === "all" || tab === "predict");
+    const showLend = tab === "all" || tab === "lend";
+    const showTraders = tab === "all" || tab === "traders";
+
+    if (showTraders && directAddressMatch) {
+      rows.push({
+        id: `addr:${directAddressMatch}`,
+        route: `/profile?address=${encodeURIComponent(directAddressMatch)}`,
+        name: defaultWalletName(directAddressMatch),
+        ticker: shortAddress(directAddressMatch, 4, 4),
+        icon: <ProfileAvatar address={directAddressMatch} size="28px" />,
+        tags: [{ label: "Traders", kind: "trader" }],
+        topSub: "Stellar",
+        topMain: "Portfolio",
+        pills: [{ lbl: "Address", val: shortAddress(directAddressMatch, 4, 4) }],
+      });
     }
-  };
 
-  const chipBg = dark ? "rgba(255,255,255,0.06)" : theme.palette.surfaceBg.softInset;
-  const chipHover = dark ? "rgba(255,255,255,0.10)" : theme.palette.grey[300];
-  const hairline = dark ? "rgba(255,255,255,0.07)" : theme.palette.border.main1000;
+    if (showTraders) {
+      for (const p of people) {
+        rows.push({
+          id: `trader:${p.address}`,
+          route: `/profile?address=${encodeURIComponent(p.address)}`,
+          name: p.username ?? defaultWalletName(p.address),
+          ticker: shortAddress(p.address, 4, 4),
+          icon: <ProfileAvatar address={p.address} src={p.avatar} size="28px" />,
+          tags: [{ label: "Traders", kind: "trader" }],
+          topSub: "Profile",
+          topMain: "View",
+          pills: [{ lbl: "Wallet", val: shortAddress(p.address, 4, 4) }],
+        });
+      }
+    }
 
-  const showTokens = tab === "all" || tab === "tokens";
-  const showPerps = tab === "all" || tab === "perps";
-  const showPredict = tab === "all" || tab === "predict";
-  const showLend = tab === "all" || tab === "lend";
-  const showTraders = tab === "all" || tab === "traders";
-  const isSearching = (predictBusy && showPredict) || (peopleBusy && showTraders);
+    if (showTokens) {
+      const limit = tab === "all" && !term ? 6 : matchedTokens.length;
+      for (const t of matchedTokens.slice(0, limit)) {
+        const route = assetHref({ code: t.code, issuer: t.issuer, contract: t.contract });
+        const lendHit = bestLendByCode.get(t.code.toUpperCase());
+        const isNative = t.code.toUpperCase() === "XLM" && !t.issuer;
+        const pills: StatPill[] = [];
+        if (t.volume24h > 0) pills.push({ lbl: "24h Vol", val: fmtCompactStat(t.volume24h) });
+        if (t.marketCap > 0) pills.push({ lbl: "M/Cap", val: fmtCompactStat(t.marketCap) });
+        else if (lendHit && lendHit.tvl > 0) pills.push({ lbl: "TVL", val: fmtCompactStat(lendHit.tvl) });
+        if (t.change24h != null && Number.isFinite(t.change24h)) {
+          pills.push({
+            lbl: "24h",
+            val: `${Math.abs(t.change24h).toFixed(2)}%`,
+            tone: t.change24h >= 0 ? "up" : "down",
+          });
+        }
+        rows.push({
+          id: `token:${t.id}`,
+          route,
+          name: t.name ?? (isNative ? "Stellar Lumens" : t.code),
+          ticker: t.code.toUpperCase(),
+          icon: <TokenLogo code={t.code} issuer={t.issuer} contract={t.contract} src={t.icon} size="28px" />,
+          tags: lendHit
+            ? [
+                { label: "Token", kind: "token" },
+                { label: "Lend", kind: "lend" },
+              ]
+            : [{ label: "Token", kind: "token" }],
+          topSub: lendHit && t.price != null ? priceText(t.price) : isNative ? "Native" : "Spot",
+          topMain: lendHit ? `${lendHit.apy.toFixed(2)}% APY` : t.price != null ? priceText(t.price) : "—",
+          pills,
+        });
+      }
+    }
 
-  const hasAnyResults =
-    (showTokens && matchedTokens.length > 0) ||
-    (showPerps && perpsMatches) ||
-    (showPredict && matchedPredict.length > 0) ||
-    (showLend && (matchedLend.markets.length > 0 || matchedLend.vaults.length > 0)) ||
-    (showTraders && (people.length > 0 || !!directAddressMatch)) ||
-    matchedPages.length > 0;
+    if (showLend) {
+      for (const m of matchedLend.markets) {
+        const protoLabel = m.protocol === "blend" ? "Blend" : m.protocol === "xoxno" ? "XOXNO" : "Precept";
+        const pills: StatPill[] = [];
+        if (m.suppliedUsd > 0) pills.push({ lbl: "TVL", val: fmtCompactStat(m.suppliedUsd) });
+        if (m.utilPct != null) pills.push({ lbl: "Util", val: `${m.utilPct.toFixed(0)}%` });
+        if (m.ltvPct != null && m.ltvPct > 0) pills.push({ lbl: "LTV", val: `${m.ltvPct.toFixed(0)}%` });
+        rows.push({
+          id: `lend:${m.key}`,
+          route: marketHref(m),
+          name: `${protoLabel} ${m.poolName}`,
+          ticker: m.code.toUpperCase(),
+          icon: <TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} size="28px" />,
+          tags: [{ label: "Lend", kind: "lend" }],
+          topSub: protoLabel,
+          topMain: m.supplyApy != null ? `${m.supplyApy.toFixed(2)}% APY` : "—",
+          topTone: m.supplyApy != null && m.supplyApy > 0 ? "up" : undefined,
+          pills,
+        });
+      }
+      for (const v of matchedLend.vaults) {
+        const proto = vaultProtocol(v.protocol);
+        const pills: StatPill[] = [];
+        if (v.tvlUsd > 0) pills.push({ lbl: "TVL", val: fmtCompactStat(v.tvlUsd) });
+        rows.push({
+          id: `vault:${v.address}`,
+          route: vaultHref(v.address),
+          name: v.name,
+          ticker: v.assetCode.toUpperCase(),
+          icon: <TokenLogo code={v.assetCode} size="28px" />,
+          tags: [{ label: "Lend", kind: "lend" }],
+          topSub: proto.name,
+          topMain: `${apyText(v)} APY`,
+          topTone: "up",
+          pills,
+        });
+      }
+    }
+
+    if (showPerps && perpsMatches) {
+      const chg = perpsMarket?.stats24h?.changePct ?? null;
+      const pills: StatPill[] = [];
+      if (perpsMarket?.limits?.maxLeverage) pills.push({ lbl: "Max", val: `${perpsMarket.limits.maxLeverage}x` });
+      if (chg != null && Number.isFinite(chg)) {
+        pills.push({ lbl: "24h", val: `${Math.abs(chg).toFixed(2)}%`, tone: chg >= 0 ? "up" : "down" });
+      }
+      rows.push({
+        id: "perps:xlm",
+        route: "/trade/perps",
+        name: "XLM-USD Perpetual",
+        ticker: "XLM-PERP",
+        icon: <TokenLogo code="XLM" size="28px" />,
+        tags: [{ label: "Perps", kind: "perp" }],
+        topSub: "Zenex",
+        topMain: perpsMarket?.price?.mid != null ? `$${fmtPx(perpsMarket.price.mid)}` : "—",
+        pills,
+      });
+    }
+
+    if (showPredict) {
+      for (const ev of matchedPredict) {
+        const m = ev.primaryMarket;
+        const p0 = m?.outcomePrices?.[0] ?? null;
+        rows.push({
+          id: `pred:${ev.id}`,
+          route: `/trade/predict?event=${encodeURIComponent(ev.slug)}`,
+          name: ev.title,
+          ticker: "PREDICT",
+          icon:
+            ev.icon || ev.image ? (
+              <Box component="img" src={ev.icon ?? ev.image ?? ""} alt="" sx={{ width: "28px", height: "28px", borderRadius: "50%", objectFit: "cover" }} />
+            ) : (
+              <Box sx={{ width: "28px", height: "28px", borderRadius: "50%", display: "grid", placeItems: "center", backgroundColor: "#221e2b" }}>
+                <OnlinePredictionRoundedIcon sx={{ fontSize: "15px", color: "#a78bfa" }} />
+              </Box>
+            ),
+          tags: [{ label: "Predict", kind: "predict" }],
+          topSub: m?.outcomes?.[0] ?? "Yes",
+          topMain: p0 != null ? fmtCents(p0) : "—",
+          topTone: p0 != null ? "up" : undefined,
+          pills: [{ lbl: "Volume", val: fmtCompactUsd(ev.volume24hr || ev.volume) }],
+        });
+      }
+    }
+
+    if (tab === "all" && matchedPages.length > 0) {
+      for (const p of matchedPages) {
+        rows.push({
+          id: `page:${p.id}`,
+          route: p.route,
+          name: p.name,
+          ticker: p.route,
+          icon: (
+            <Box sx={{ width: "28px", height: "28px", borderRadius: "50%", display: "grid", placeItems: "center", backgroundColor: "#242424", border: "1px solid #343434" }}>
+              <p.Icon sx={{ fontSize: "15px", color: "#d4d4d4" }} />
+            </Box>
+          ),
+          tags: [{ label: "Page", kind: "page" }],
+          topMain: "Open",
+          pills: [],
+        });
+      }
+    }
+
+    return rows;
+  }, [tab, term, directAddressMatch, people, matchedTokens, bestLendByCode, matchedLend, perpsMatches, perpsMarket, matchedPredict, matchedPages]);
+
+  // Keep selectedIndex within bounds
+  useEffect(() => {
+    setSelectedIndex((prev) => {
+      if (!items.length) return -1;
+      if (prev >= items.length) return 0;
+      return prev;
+    });
+  }, [items.length]);
+
+  // ArrowUp / ArrowDown / Enter keyboard navigation matching the spec
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "ArrowDown" && items.length) {
+        e.preventDefault();
+        setSelectedIndex((prev) => {
+          const next = prev < 0 ? 0 : (prev + 1) % items.length;
+          rowRefs.current[next]?.scrollIntoView({ block: "nearest" });
+          return next;
+        });
+      } else if (e.key === "ArrowUp" && items.length) {
+        e.preventDefault();
+        setSelectedIndex((prev) => {
+          const next = prev <= 0 ? items.length - 1 : prev - 1;
+          rowRefs.current[next]?.scrollIntoView({ block: "nearest" });
+          return next;
+        });
+      } else if (e.key === "Enter" && items.length) {
+        const target = items[selectedIndex >= 0 ? selectedIndex : 0];
+        if (target) {
+          e.preventDefault();
+          go(target.route);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [items, selectedIndex, go]);
+
+  const isSearching = (PREDICT_ENABLED && predictFeed.busy && (tab === "all" || tab === "predict")) || (peopleBusy && (tab === "all" || tab === "traders"));
 
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", width: "100%", height: "100%" }}>
-      {/* Top search bar: Search <typewriter> until clicked + Paste + our X close button */}
+    <Box sx={{ display: "flex", flexDirection: "column", width: "100%", height: "100%", overflow: "hidden" }}>
+      {PREDICT_ENABLED && <PredictSearchBridge term={term} onUpdate={setPredictFeed} />}
+
+      {/* 1. Top Search Header (Dark Outer Shell — preserves typewriter animation) */}
       <Box
         onClick={() => inputRef.current?.focus()}
         sx={{
           display: "flex",
           alignItems: "center",
-          gap: "0.875rem",
-          px: "1.375rem",
-          py: "1.0625rem",
-          borderBottom: `0.0625rem solid ${hairline}`,
+          justifyContent: "space-between",
+          gap: "14px",
+          padding: "15px 15px 11px 18px",
+          flexShrink: 0,
           cursor: "text",
         }}
       >
-        <Box sx={{ display: "inline-flex", color: "grey.200", flexShrink: 0 }}>
-          <SearchIcon size="1.375rem" />
-        </Box>
-
         <Box sx={{ position: "relative", flex: 1, minWidth: 0, display: "flex", alignItems: "center" }}>
           {!query && !focused && (
             <Box
@@ -576,12 +757,22 @@ function SearchDialogBody({
                 inset: 0,
                 display: "flex",
                 alignItems: "center",
-                gap: "0.375rem",
+                gap: "5px",
                 pointerEvents: "none",
                 overflow: "hidden",
               }}
             >
-              <Typography sx={{ fontSize: "1.1875rem", fontWeight: 500, color: "grey.200", flexShrink: 0 }}>
+              <Typography
+                component="span"
+                sx={{
+                  fontSize: { xs: "17px", sm: "19px" },
+                  fontWeight: 500,
+                  letterSpacing: "-0.024em",
+                  lineHeight: 1.25,
+                  color: "#7a7a7a",
+                  flexShrink: 0,
+                }}
+              >
                 Search
               </Typography>
               <Box sx={{ display: "inline-flex", alignItems: "center", minWidth: 0 }}>
@@ -589,10 +780,10 @@ function SearchDialogBody({
                 <Box
                   component="span"
                   sx={{
-                    width: "0.1rem",
-                    height: "1.25rem",
-                    ml: "0.15rem",
-                    backgroundColor: "common.black",
+                    width: "1.5px",
+                    height: "19px",
+                    ml: "2px",
+                    backgroundColor: "#ffffff",
                     flexShrink: 0,
                     "@keyframes seidarSearchModalCaret": {
                       "0%, 49%": { opacity: 1 },
@@ -607,646 +798,412 @@ function SearchDialogBody({
           <InputBase
             inputRef={inputRef}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              const v = e.target.value;
+              setQuery(v);
+              setSelectedIndex(v.trim() ? 0 : -1);
+            }}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
-            placeholder={focused ? "Search tokens, perps, predictions, lend, traders..." : ""}
+            placeholder={focused ? "Search anything" : ""}
             fullWidth
-            inputProps={{ "aria-label": "Search tokens, perps, predictions, lending markets and traders" }}
+            inputProps={{
+              "aria-label": "Search anything",
+              autoComplete: "off",
+              spellCheck: false,
+            }}
             sx={{
-              fontSize: "1.1875rem",
+              fontSize: { xs: "17px", sm: "19px" },
               fontWeight: 500,
-              color: "common.black",
-              "& input": { p: 0, "&::placeholder": { color: theme.palette.grey[200], opacity: 1 } },
+              letterSpacing: "-0.024em",
+              lineHeight: 1.25,
+              color: "#f2f2f2",
+              caretColor: "#ffffff",
+              "& input": {
+                p: 0,
+                lineHeight: 1.25,
+                "&::placeholder": { color: "#7a7a7a", fontWeight: 500, opacity: 1 },
+              },
             }}
           />
         </Box>
 
+        {/* Circular X Close Button */}
         <Box
-          onClick={(e) => e.stopPropagation()}
-          sx={{ display: "flex", alignItems: "center", gap: "0.625rem", flexShrink: 0 }}
+          component="button"
+          type="button"
+          onClick={(e: React.MouseEvent) => {
+            e.stopPropagation();
+            handleClose();
+          }}
+          aria-label="Close search"
+          sx={{
+            width: "30px",
+            height: "30px",
+            borderRadius: "50%",
+            backgroundColor: "#1b1b1b",
+            border: "1px solid #2e2e2e",
+            color: "#d2d2d2",
+            display: "grid",
+            placeItems: "center",
+            cursor: "pointer",
+            flexShrink: 0,
+            padding: 0,
+            transition: "background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.12s ease",
+            "&:hover": { backgroundColor: "#272727", borderColor: "#404040", color: "#ffffff" },
+            "&:active": { transform: "scale(0.92)" },
+          }}
         >
-          <ButtonBase
-            onClick={() => void handlePaste()}
-            aria-label="Paste from clipboard"
-            sx={{
-              height: "2.375rem",
-              px: "0.875rem",
-              gap: "0.4375rem",
-              borderRadius: "0.625rem",
-              backgroundColor: chipBg,
-              border: `0.0625rem solid ${hairline}`,
-              color: dark ? "#D0D5DD" : "common.black",
-              fontSize: "0.875rem",
-              fontWeight: 500,
-              "&:hover": { backgroundColor: chipHover },
-            }}
-          >
-            <ContentPasteOutlinedIcon sx={{ fontSize: "1rem" }} />
-            <span>Paste</span>
-          </ButtonBase>
-
-          <CloseButton onClick={handleClose} aria-label="Close search">
-            <CloseIcon />
-          </CloseButton>
+          <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            <path d="M2.5 2.5L11.5 11.5M11.5 2.5L2.5 11.5" />
+          </svg>
         </Box>
       </Box>
 
-      {/* Category tabs row */}
-      <Box
-        sx={{
-          display: "flex",
-          alignItems: "center",
-          gap: "0.375rem",
-          px: "1.25rem",
-          pt: "0.75rem",
-          pb: "0.5rem",
-          overflowX: "auto",
-          flexShrink: 0,
-          scrollbarWidth: "none",
-          "&::-webkit-scrollbar": { display: "none" },
-        }}
-      >
-        {TABS.map((t) => {
-          const active = tab === t.id;
-          return (
-            <ButtonBase
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              sx={{
-                height: "2.375rem",
-                px: "1rem",
-                borderRadius: "0.625rem",
-                fontSize: "0.9375rem",
-                fontWeight: active ? 600 : 500,
-                whiteSpace: "nowrap",
-                backgroundColor: active ? (dark ? "rgba(255,255,255,0.10)" : theme.palette.grey[800]) : "transparent",
-                color: active ? "common.black" : "grey.200",
-                transition: "background-color 0.14s ease, color 0.14s ease",
-                "&:hover": { color: "common.black", backgroundColor: dark ? "rgba(255,255,255,0.06)" : theme.palette.grey[100] },
-              }}
-            >
-              {t.label}
-            </ButtonBase>
-          );
-        })}
+      {/* 2. Horizontal Bordered Icon-Pill Filter Bar */}
+      <Box sx={{ position: "relative", padding: "0 9px 12px", flexShrink: 0 }}>
+        <Box
+          role="tablist"
+          aria-label="Filter categories"
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            gap: "7px",
+            overflowX: "auto",
+            scrollbarWidth: "none",
+            padding: "0 4px",
+            WebkitMaskImage: "linear-gradient(90deg, #000 0%, #000 92%, transparent 100%)",
+            maskImage: "linear-gradient(90deg, #000 0%, #000 92%, transparent 100%)",
+            "&::-webkit-scrollbar": { display: "none" },
+          }}
+        >
+          {TABS.map((t) => {
+            const active = tab === t.id;
+            return (
+              <Box
+                key={t.id}
+                component="button"
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  setTab(t.id);
+                  setSelectedIndex(-1);
+                }}
+                sx={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  height: "27px",
+                  padding: active ? "0 12px" : "0 11px",
+                  borderRadius: "999px",
+                  border: active ? "1px solid #ffffff" : "1px solid #252525",
+                  backgroundColor: active ? "#ffffff" : "#141414",
+                  color: active ? "#111111" : "#c4c4c4",
+                  fontFamily: "inherit",
+                  fontSize: "12.5px",
+                  fontWeight: active ? 600 : 500,
+                  letterSpacing: "-0.01em",
+                  whiteSpace: "nowrap",
+                  cursor: "pointer",
+                  flexShrink: 0,
+                  transition: "background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease",
+                  "& svg": {
+                    width: "11.5px",
+                    height: "11.5px",
+                    flexShrink: 0,
+                    opacity: active ? 1 : 0.72,
+                    transition: "opacity 0.15s ease",
+                  },
+                  ...(!active && {
+                    "&:hover": {
+                      backgroundColor: "#1d1d1d",
+                      borderColor: "#353535",
+                      color: "#f0f0f0",
+                      "& svg": { opacity: 0.95 },
+                    },
+                  }),
+                }}
+              >
+                <FilterIcon id={t.id} />
+                <span>{t.label}</span>
+              </Box>
+            );
+          })}
+        </Box>
       </Box>
 
-      <ResultsScroller>
-        {/* Recent chips */}
-        {!term && tab === "all" && recent.length > 0 && (
-          <Box sx={{ display: "flex", flexDirection: "column", gap: "0.625rem" }}>
-            <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.4375rem", color: "grey.200" }}>
-                <AccessTimeRoundedIcon sx={{ fontSize: "1.125rem" }} />
-                <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200" }}>Recent</Typography>
-              </Box>
-              <ButtonBase
-                onClick={() => {
-                  setRecent([]);
-                  writeRecent([]);
-                }}
-                sx={{ fontSize: "0.875rem", color: "grey.200", borderRadius: "0.25rem", px: "0.25rem", "&:hover": { color: "common.black" } }}
-              >
-                Clear All
-              </ButtonBase>
-            </Box>
-            <Box sx={{ display: "flex", flexWrap: "wrap", gap: "0.5625rem" }}>
-              {recent.map((r) => (
-                <ButtonBase
-                  key={r.id}
-                  onClick={() => saveAndGo(r.route, r)}
+      {/* 3. Elevated Concentric Inner Results Card (5px inset from outer shell) */}
+      <Box
+        sx={{
+          position: "relative",
+          flex: 1,
+          minHeight: 0,
+          borderRadius: { xs: "14px", sm: "16px" },
+          backgroundColor: "#171717",
+          border: "1px solid #242424",
+          overflow: "hidden",
+        }}
+      >
+        <Box
+          role="listbox"
+          aria-label="Search results"
+          onMouseLeave={() => setSelectedIndex(-1)}
+          sx={{
+            height: "100%",
+            overflowY: "auto",
+            padding: "9px 10px 30px 10px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "2px",
+            scrollbarWidth: "thin",
+            scrollbarColor: "#343434 transparent",
+            "&::-webkit-scrollbar": { width: "5px" },
+            "&::-webkit-scrollbar-track": { background: "transparent", my: "8px" },
+            "&::-webkit-scrollbar-thumb": { backgroundColor: "#343434", borderRadius: "999px" },
+            "&::-webkit-scrollbar-thumb:hover": { backgroundColor: "#4a4a4a" },
+          }}
+        >
+          {items.length > 0 ? (
+            items.map((item, idx) => {
+              const selected = idx === selectedIndex;
+              return (
+                <Box
+                  key={item.id}
+                  ref={(el: HTMLDivElement | null) => {
+                    rowRefs.current[idx] = el;
+                  }}
+                  role="option"
+                  aria-selected={selected}
+                  onMouseEnter={() => setSelectedIndex(idx)}
+                  onClick={() => go(item.route)}
                   sx={{
-                    height: "2.5rem",
-                    pl: "0.5rem",
-                    pr: "0.9375rem",
-                    gap: "0.5rem",
-                    borderRadius: "999rem",
-                    backgroundColor: chipBg,
-                    border: `0.0625rem solid ${hairline}`,
-                    transition: "background-color 0.14s ease",
-                    "&:hover": { backgroundColor: chipHover },
+                    display: "flex",
+                    alignItems: "center",
+                    gap: { xs: "10px", sm: "13px" },
+                    minHeight: { xs: "58px", sm: "62px" },
+                    padding: { xs: "8px 10px", sm: "9px 15px 9px 14px" },
+                    borderRadius: "12px",
+                    backgroundColor: selected ? "#222222" : "transparent",
+                    cursor: "pointer",
+                    transition: "background-color 0.13s ease",
+                    flexShrink: 0,
                   }}
                 >
-                  {r.code ? (
-                    <TokenLogo code={r.code} issuer={r.issuer ?? null} contract={r.contract ?? null} src={r.icon ?? null} size="1.5rem" />
-                  ) : r.avatarAddress ? (
-                    <ProfileAvatar address={r.avatarAddress} src={r.avatarSrc ?? null} size="1.5rem" />
-                  ) : (
-                    <Box sx={{ width: "1.5rem", height: "1.5rem", borderRadius: "50%", display: "grid", placeItems: "center", backgroundColor: dark ? "rgba(255,255,255,0.08)" : theme.palette.grey[300] }}>
-                      <AccessTimeRoundedIcon sx={{ fontSize: "0.875rem", color: "grey.200" }} />
-                    </Box>
-                  )}
-                  <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black", maxWidth: "11rem" }} noWrap>
-                    {r.label}
-                  </Typography>
-                  {r.sub && (
-                    <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }} noWrap>
-                      {r.sub}
-                    </Typography>
-                  )}
-                </ButtonBase>
-              ))}
-            </Box>
-          </Box>
-        )}
-
-        {/* Spotlight Tokens */}
-        {!term && (tab === "all" || tab === "tokens") && spotlightTokens.length > 0 && (
-          <Box sx={{ display: "flex", flexDirection: "column", gap: "0.625rem" }}>
-            <ButtonBase
-              onClick={() => saveAndGo("/trade/dex")}
-              sx={{ alignSelf: "flex-start", gap: "0.375rem", color: "grey.200", "&:hover": { color: "common.black" } }}
-            >
-              <WorkspacePremiumOutlinedIcon sx={{ fontSize: "1.125rem" }} />
-              <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "inherit" }}>Spotlight Tokens</Typography>
-              <ChevronRightRoundedIcon sx={{ fontSize: "1.125rem" }} />
-            </ButtonBase>
-            <Box sx={{ display: "flex", flexWrap: "wrap", gap: "0.5625rem" }}>
-              {spotlightTokens.map((t) => {
-                const route = assetHref({ code: t.code, issuer: t.issuer, contract: t.contract });
-                const up = (t.change24h ?? 0) >= 0;
-                return (
-                  <ButtonBase
-                    key={`spot:${t.id}`}
-                    onClick={() =>
-                      saveAndGo(route, {
-                        id: `token:${t.id}`,
-                        label: t.code,
-                        sub: "Token",
-                        route,
-                        kind: "token",
-                        code: t.code,
-                        issuer: t.issuer,
-                        contract: t.contract,
-                        icon: t.icon,
-                      })
-                    }
+                  {/* Clean 28px circular icon — no network sub-badge */}
+                  <Box
+                    aria-hidden="true"
                     sx={{
-                      height: "2.5rem",
-                      pl: "0.5rem",
-                      pr: "0.9375rem",
-                      gap: "0.5rem",
-                      borderRadius: "999rem",
-                      backgroundColor: chipBg,
-                      border: `0.0625rem solid ${hairline}`,
-                      transition: "background-color 0.14s ease",
-                      "&:hover": { backgroundColor: chipHover },
+                      width: "28px",
+                      height: "28px",
+                      borderRadius: "50%",
+                      flexShrink: 0,
+                      overflow: "hidden",
+                      display: "grid",
+                      placeItems: "center",
                     }}
                   >
-                    <TokenLogo code={t.code} issuer={t.issuer} contract={t.contract} src={t.icon} size="1.5rem" />
-                    <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600, color: "common.black" }}>
-                      {t.code}
-                    </Typography>
-                    {t.change24h != null && (
-                      <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: up ? UP : DOWN, fontVariantNumeric: "tabular-nums" }}>
-                        {up ? "▲" : "▼"} {Math.abs(t.change24h).toFixed(2)}%
-                      </Typography>
-                    )}
-                  </ButtonBase>
-                );
-              })}
-            </Box>
-          </Box>
-        )}
+                    {item.icon}
+                  </Box>
 
-        {/* Default "Trending across Seidar" mixed feed when tab === "all" && !term */}
-        {!term && tab === "all" && (
-          <Box sx={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-            <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.4375rem", mb: "0.3125rem", color: "grey.200" }}>
-              <LocalFireDepartmentOutlinedIcon sx={{ fontSize: "1.125rem" }} />
-              <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200" }}>
-                Trending across Seidar
-              </Typography>
-            </Box>
-
-            {trendingTokens.slice(0, 3).map((t) => {
-              const route = assetHref({ code: t.code, issuer: t.issuer, contract: t.contract });
-              const addrHint = t.contract ? shortAddress(t.contract, 4, 4) : t.issuer ? shortAddress(t.issuer, 4, 4) : t.domain ?? "Native";
-              return (
-                <SearchListRow
-                  key={`tr-tok:${t.id}`}
-                  onClick={() =>
-                    saveAndGo(route, {
-                      id: `token:${t.id}`,
-                      label: t.code,
-                      sub: "Token",
-                      route,
-                      kind: "token",
-                      code: t.code,
-                      issuer: t.issuer,
-                      contract: t.contract,
-                      icon: t.icon,
-                    })
-                  }
-                  leftIcon={<TokenLogo code={t.code} issuer={t.issuer} contract={t.contract} src={t.icon} size="2.625rem" />}
-                  title={t.code}
-                  badges={<TagChip>Token</TagChip>}
-                  subtitle={`${t.name ?? t.code} · ${addrHint}`}
-                  rightTop={
-                    <Typography sx={{ fontSize: "1.0625rem", fontWeight: 600, color: "common.black" }}>
-                      {priceText(t.price)}
-                    </Typography>
-                  }
-                  rightBottom={<PctChange v={t.change24h} />}
-                />
-              );
-            })}
-
-            <SearchListRow
-              onClick={() =>
-                saveAndGo("/trade/perps", {
-                  id: "perps:xlm",
-                  label: "XLM/USD",
-                  sub: "Perps",
-                  route: "/trade/perps",
-                  kind: "perps",
-                  code: "XLM",
-                })
-              }
-              leftIcon={<TokenLogo code="XLM" size="2.625rem" />}
-              title="XLM/USD"
-              badges={
-                <>
-                  <TagChip>Perps</TagChip>
-                  {perpsMarket?.limits?.maxLeverage && <TagChip>{perpsMarket.limits.maxLeverage}x</TagChip>}
-                </>
-              }
-              subtitle="Zenex · Perpetual futures on Stellar"
-              rightTop={
-                <Typography sx={{ fontSize: "1.0625rem", fontWeight: 600, color: "common.black" }}>
-                  {perpsMarket?.price?.mid != null ? `$${fmtPx(perpsMarket.price.mid)}` : "—"}
-                </Typography>
-              }
-              rightBottom={<PctChange v={perpsMarket?.stats24h?.changePct ?? null} />}
-            />
-
-            {matchedPredict.slice(0, 3).map((ev) => {
-              const m = ev.primaryMarket;
-              const p0 = m?.outcomePrices?.[0] ?? null;
-              const route = `/trade/predict?event=${encodeURIComponent(ev.slug)}`;
-              return (
-                <SearchListRow
-                  key={`tr-pred:${ev.id}`}
-                  onClick={() =>
-                    saveAndGo(route, {
-                      id: `pred:${ev.slug}`,
-                      label: ev.title,
-                      sub: "Predict",
-                      route,
-                      kind: "predict",
-                      icon: ev.icon ?? ev.image,
-                    })
-                  }
-                  leftIcon={
-                    ev.icon || ev.image ? (
-                      <Box
-                        component="img"
-                        src={ev.icon ?? ev.image ?? ""}
-                        alt=""
-                        sx={{ width: "2.625rem", height: "2.625rem", borderRadius: "0.5rem", objectFit: "cover" }}
-                      />
-                    ) : (
-                      <Box sx={{ width: "2.625rem", height: "2.625rem", borderRadius: "0.5rem", display: "grid", placeItems: "center", backgroundColor: chipBg }}>
-                        <OnlinePredictionRoundedIcon sx={{ fontSize: "1.25rem", color: "grey.200" }} />
+                  {/* Two-line compact stack */}
+                  <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "6px" }}>
+                    {/* Line 1 */}
+                    <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "16px", minWidth: 0 }}>
+                      <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+                        <Box
+                          component="span"
+                          sx={{
+                            fontSize: "14px",
+                            fontWeight: 500,
+                            letterSpacing: "-0.015em",
+                            color: "#f2f2f2",
+                            lineHeight: 1.2,
+                            whiteSpace: "nowrap",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          {item.name}
+                        </Box>
                       </Box>
-                    )
-                  }
-                  title={ev.title}
-                  badges={<TagChip>Predict</TagChip>}
-                  subtitle={`${ev.category} · ${fmtCompactUsd(ev.volume24hr || ev.volume)} Vol`}
-                  rightTop={
-                    p0 != null ? (
-                      <Typography sx={{ fontSize: "1.0625rem", fontWeight: 600, color: UP }}>
-                        {fmtCents(p0)}
-                      </Typography>
-                    ) : undefined
-                  }
-                  rightBottom={
-                    m?.outcomes?.[0] ? (
-                      <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }} noWrap>
-                        {m.outcomes[0]}
-                      </Typography>
-                    ) : undefined
-                  }
-                />
-              );
-            })}
-          </Box>
-        )}
 
-        {/* Filtered / Typed Results */}
-        {(term || tab !== "all") && (
-          <>
-            {showTraders && directAddressMatch && (
-              <Box sx={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-                <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200", px: "0.25rem" }}>
-                  Wallet Address
-                </Typography>
-                <SearchListRow
-                  onClick={() =>
-                    saveAndGo(`/profile?address=${encodeURIComponent(directAddressMatch)}`, {
-                      id: `trader:${directAddressMatch}`,
-                      label: shortAddress(directAddressMatch, 4, 4),
-                      sub: "Portfolio",
-                      route: `/profile?address=${encodeURIComponent(directAddressMatch)}`,
-                      kind: "trader",
-                      avatarAddress: directAddressMatch,
-                    })
-                  }
-                  leftIcon={<ProfileAvatar address={directAddressMatch} size="2.625rem" />}
-                  title={defaultWalletName(directAddressMatch)}
-                  badges={<TagChip>Portfolio</TagChip>}
-                  subtitle={shortAddress(directAddressMatch, 8, 8)}
-                />
-              </Box>
-            )}
+                      {(item.topSub || item.topMain) && (
+                        <Box
+                          sx={{
+                            display: "inline-flex",
+                            alignItems: "baseline",
+                            gap: "7px",
+                            flexShrink: 0,
+                            fontVariantNumeric: "tabular-nums",
+                            lineHeight: 1.2,
+                          }}
+                        >
+                          {item.topSub && (
+                            <Box component="span" sx={{ fontSize: "12.5px", fontWeight: 500, color: "#8e8e8e" }}>
+                              {item.topSub}
+                            </Box>
+                          )}
+                          {item.topMain && (
+                            <Box
+                              component="span"
+                              sx={{
+                                fontSize: "14px",
+                                fontWeight: 600,
+                                letterSpacing: "-0.015em",
+                                color: item.topTone === "up" ? GREEN : "#f2f2f2",
+                              }}
+                            >
+                              {item.topMain}
+                            </Box>
+                          )}
+                        </Box>
+                      )}
+                    </Box>
 
-            {showTraders && people.length > 0 && (
-              <Box sx={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-                <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200", px: "0.25rem" }}>
-                  Traders
-                </Typography>
-                {people.map((p) => {
-                  const route = `/profile?address=${encodeURIComponent(p.address)}`;
-                  const label = p.username ?? defaultWalletName(p.address);
-                  return (
-                    <SearchListRow
-                      key={p.address}
-                      onClick={() =>
-                        saveAndGo(route, {
-                          id: `trader:${p.address}`,
-                          label,
-                          sub: "Portfolio",
-                          route,
-                          kind: "trader",
-                          avatarAddress: p.address,
-                          avatarSrc: p.avatar,
-                        })
-                      }
-                      leftIcon={<ProfileAvatar address={p.address} src={p.avatar} size="2.625rem" />}
-                      title={label}
-                      badges={<TagChip>Trader</TagChip>}
-                      subtitle={shortAddress(p.address, 8, 8)}
-                    />
-                  );
-                })}
-              </Box>
-            )}
+                    {/* Line 2 */}
+                    <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "16px", minWidth: 0 }}>
+                      <Box sx={{ display: "inline-flex", alignItems: "center", gap: "7px", minWidth: 0, overflow: "hidden" }}>
+                        <Box
+                          component="span"
+                          sx={{
+                            fontSize: "12.5px",
+                            fontWeight: 500,
+                            letterSpacing: "0.01em",
+                            color: "#8e8e8e",
+                            lineHeight: 1,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {item.ticker}
+                        </Box>
 
-            {showTokens && matchedTokens.length > 0 && (
-              <Box sx={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-                <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200", px: "0.25rem" }}>
-                  Tokens
-                </Typography>
-                {matchedTokens.map((t) => {
-                  const route = assetHref({ code: t.code, issuer: t.issuer, contract: t.contract });
-                  const addrHint = t.contract ? shortAddress(t.contract, 4, 4) : t.issuer ? shortAddress(t.issuer, 4, 4) : t.domain ?? "Native";
-                  return (
-                    <SearchListRow
-                      key={t.id}
-                      onClick={() =>
-                        saveAndGo(route, {
-                          id: `token:${t.id}`,
-                          label: t.code,
-                          sub: "Token",
-                          route,
-                          kind: "token",
-                          code: t.code,
-                          issuer: t.issuer,
-                          contract: t.contract,
-                          icon: t.icon,
-                        })
-                      }
-                      leftIcon={<TokenLogo code={t.code} issuer={t.issuer} contract={t.contract} src={t.icon} size="2.625rem" />}
-                      title={t.code}
-                      badges={<TagChip>Token</TagChip>}
-                      subtitle={`${t.name ?? t.code} · ${addrHint}`}
-                      rightTop={
-                        t.price != null ? (
-                          <Typography sx={{ fontSize: "1.0625rem", fontWeight: 600, color: "common.black" }}>
-                            {priceText(t.price)}
-                          </Typography>
-                        ) : undefined
-                      }
-                      rightBottom={<PctChange v={t.change24h} />}
-                    />
-                  );
-                })}
-              </Box>
-            )}
-
-            {showPerps && perpsMatches && (
-              <Box sx={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-                <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200", px: "0.25rem" }}>
-                  Perps
-                </Typography>
-                <SearchListRow
-                  onClick={() =>
-                    saveAndGo("/trade/perps", {
-                      id: "perps:xlm",
-                      label: "XLM/USD",
-                      sub: "Perps",
-                      route: "/trade/perps",
-                      kind: "perps",
-                      code: "XLM",
-                    })
-                  }
-                  leftIcon={<TokenLogo code="XLM" size="2.625rem" />}
-                  title="XLM/USD"
-                  badges={
-                    <>
-                      <TagChip>Perps</TagChip>
-                      {perpsMarket?.limits?.maxLeverage && <TagChip>{perpsMarket.limits.maxLeverage}x</TagChip>}
-                    </>
-                  }
-                  subtitle="Zenex · Perpetual futures on Stellar"
-                  rightTop={
-                    <Typography sx={{ fontSize: "1.0625rem", fontWeight: 600, color: "common.black" }}>
-                      {perpsMarket?.price?.mid != null ? `$${fmtPx(perpsMarket.price.mid)}` : "—"}
-                    </Typography>
-                  }
-                  rightBottom={<PctChange v={perpsMarket?.stats24h?.changePct ?? null} />}
-                />
-              </Box>
-            )}
-
-            {showPredict && matchedPredict.length > 0 && (
-              <Box sx={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-                <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200", px: "0.25rem" }}>
-                  Predictions
-                </Typography>
-                {matchedPredict.map((ev) => {
-                  const m = ev.primaryMarket;
-                  const p0 = m?.outcomePrices?.[0] ?? null;
-                  const route = `/trade/predict?event=${encodeURIComponent(ev.slug)}`;
-                  return (
-                    <SearchListRow
-                      key={ev.id}
-                      onClick={() =>
-                        saveAndGo(route, {
-                          id: `pred:${ev.slug}`,
-                          label: ev.title,
-                          sub: "Predict",
-                          route,
-                          kind: "predict",
-                        })
-                      }
-                      leftIcon={
-                        ev.icon || ev.image ? (
+                        {item.tags.map((tg) => (
                           <Box
-                            component="img"
-                            src={ev.icon ?? ev.image ?? ""}
-                            alt=""
-                            sx={{ width: "2.625rem", height: "2.625rem", borderRadius: "0.5rem", objectFit: "cover" }}
-                          />
-                        ) : (
-                          <Box sx={{ width: "2.625rem", height: "2.625rem", borderRadius: "0.5rem", display: "grid", placeItems: "center", backgroundColor: chipBg }}>
-                            <OnlinePredictionRoundedIcon sx={{ fontSize: "1.25rem", color: "grey.200" }} />
+                            key={`${item.id}-${tg.label}`}
+                            component="span"
+                            sx={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "4.5px",
+                              height: "20px",
+                              padding: "0 8px",
+                              borderRadius: "999px",
+                              backgroundColor: selected ? "#2c2c2c" : "#212121",
+                              color: selected ? "#cccccc" : "#a8a8a8",
+                              fontSize: "11.5px",
+                              fontWeight: 500,
+                              letterSpacing: "-0.01em",
+                              whiteSpace: "nowrap",
+                              transition: "background-color 0.13s ease, color 0.13s ease",
+                              "& svg": { width: "10px", height: "10px", opacity: 0.72, flexShrink: 0 },
+                            }}
+                          >
+                            <TagIcon kind={tg.kind} />
+                            <span>{tg.label}</span>
                           </Box>
-                        )
-                      }
-                      title={ev.title}
-                      badges={<TagChip>Predict</TagChip>}
-                      subtitle={`${ev.category} · ${fmtCompactUsd(ev.volume24hr || ev.volume)} Vol`}
-                      rightTop={
-                        p0 != null ? (
-                          <Typography sx={{ fontSize: "1.0625rem", fontWeight: 600, color: UP }}>
-                            {fmtCents(p0)}
-                          </Typography>
-                        ) : undefined
-                      }
-                      rightBottom={
-                        m?.outcomes?.[0] ? (
-                          <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }} noWrap>
-                            {m.outcomes[0]}
-                          </Typography>
-                        ) : undefined
-                      }
-                    />
-                  );
-                })}
-              </Box>
-            )}
-
-            {showLend && (matchedLend.markets.length > 0 || matchedLend.vaults.length > 0) && (
-              <Box sx={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-                <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200", px: "0.25rem" }}>
-                  Lend &amp; Vaults
-                </Typography>
-                {matchedLend.markets.map((m) => {
-                  const route = marketHref(m);
-                  return (
-                    <SearchListRow
-                      key={m.key}
-                      onClick={() =>
-                        saveAndGo(route, {
-                          id: `lend:${m.key}`,
-                          label: `${m.code} · ${m.poolName}`,
-                          sub: "Lend",
-                          route,
-                          kind: "lend",
-                          code: m.code,
-                          issuer: m.issuer,
-                          contract: m.contract,
-                        })
-                      }
-                      leftIcon={<TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} size="2.625rem" />}
-                      title={m.code}
-                      badges={<TagChip>{m.protocol === "blend" ? "Blend" : "XOXNO"}</TagChip>}
-                      subtitle={`${m.poolName} · ${compactUsd(m.suppliedUsd)} supplied`}
-                      rightTop={
-                        <Typography sx={{ fontSize: "1.0625rem", fontWeight: 600, color: UP }}>
-                          {m.supplyApy != null ? `${m.supplyApy.toFixed(2)}% APY` : "—"}
-                        </Typography>
-                      }
-                    />
-                  );
-                })}
-                {matchedLend.vaults.map((v) => {
-                  const route = vaultHref(v.address);
-                  const proto = vaultProtocol(v.protocol);
-                  return (
-                    <SearchListRow
-                      key={v.address}
-                      onClick={() =>
-                        saveAndGo(route, {
-                          id: `vault:${v.address}`,
-                          label: v.name,
-                          sub: "Vault",
-                          route,
-                          kind: "lend",
-                          code: v.assetCode,
-                        })
-                      }
-                      leftIcon={<TokenLogo code={v.assetCode} size="2.625rem" />}
-                      title={v.name}
-                      badges={<TagChip>{proto.name}</TagChip>}
-                      subtitle={`${v.assetCode} Vault · ${compactUsd(v.tvlUsd)} TVL`}
-                      rightTop={
-                        <Typography sx={{ fontSize: "1.0625rem", fontWeight: 600, color: UP }}>
-                          {apyText(v)} APY
-                        </Typography>
-                      }
-                    />
-                  );
-                })}
-              </Box>
-            )}
-
-            {matchedPages.length > 0 && (
-              <Box sx={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-                <Typography sx={{ fontSize: "0.875rem", fontWeight: 500, color: "grey.200", px: "0.25rem" }}>
-                  Pages
-                </Typography>
-                {matchedPages.map((p) => (
-                  <SearchListRow
-                    key={p.id}
-                    active={p.id === activeId}
-                    onClick={() =>
-                      saveAndGo(p.route, {
-                        id: `page:${p.id}`,
-                        label: p.name,
-                        sub: "Page",
-                        route: p.route,
-                        kind: "page",
-                      })
-                    }
-                    leftIcon={
-                      <Box sx={{ width: "2.625rem", height: "2.625rem", borderRadius: "50%", display: "grid", placeItems: "center", backgroundColor: chipBg }}>
-                        <p.Icon sx={{ fontSize: "1.25rem", color: "grey.200" }} />
+                        ))}
                       </Box>
-                    }
-                    title={p.name}
-                    subtitle={p.route}
-                  />
-                ))}
-              </Box>
-            )}
 
-            {!hasAnyResults && (
-              <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "0.625rem", py: "2.5rem" }}>
-                {isSearching ? (
-                  <>
-                    <CircularProgress size={18} thickness={4.5} sx={{ color: "grey.200", flexShrink: 0 }} />
-                    <Typography sx={{ fontSize: "1rem", color: "grey.200" }}>
-                      {term ? `Searching "${term}"…` : "Searching…"}
-                    </Typography>
-                  </>
-                ) : (
-                  <Typography sx={{ fontSize: "1rem", color: "grey.200" }}>
-                    {tab === "traders" && !term
-                      ? "Type a username or Stellar address to find traders."
-                      : term
-                        ? `No results for "${term}"`
-                        : "Nothing in this category yet."}
-                  </Typography>
-                )}
-              </Box>
-            )}
-          </>
-        )}
-      </ResultsScroller>
+                      {item.pills.length > 0 && (
+                        <Box
+                          sx={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            flexShrink: 0,
+                            fontVariantNumeric: "tabular-nums",
+                          }}
+                        >
+                          {item.pills.map((p, pIdx) => (
+                            <Box
+                              key={`${item.id}-${p.lbl}-${pIdx}`}
+                              component="span"
+                              sx={{
+                                display: pIdx === 0 && item.pills.length > 2 ? { xs: "none", sm: "inline-flex" } : "inline-flex",
+                                alignItems: "center",
+                                gap: "6px",
+                                height: "21px",
+                                padding: "0 8.5px",
+                                borderRadius: "999px",
+                                backgroundColor: selected ? "#2c2c2c" : "#212121",
+                                fontSize: "11.5px",
+                                fontWeight: 500,
+                                whiteSpace: "nowrap",
+                                transition: "background-color 0.13s ease",
+                              }}
+                            >
+                              <Box component="span" sx={{ color: "#8e8e8e" }}>
+                                {p.lbl}
+                              </Box>
+                              <Box
+                                component="span"
+                                sx={{
+                                  color: p.tone === "up" ? GREEN : p.tone === "down" ? RED : "#ececec",
+                                  fontWeight: p.tone ? 500 : 600,
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "2.5px",
+                                }}
+                              >
+                                {p.tone && <DeltaChevron tone={p.tone} />}
+                                {p.val}
+                              </Box>
+                            </Box>
+                          ))}
+                        </Box>
+                      )}
+                    </Box>
+                  </Box>
+                </Box>
+              );
+            })
+          ) : (
+            <Box
+              sx={{
+                padding: "60px 20px",
+                textAlign: "center",
+                color: "#767676",
+                fontSize: "13.5px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "8px",
+              }}
+            >
+              {isSearching ? (
+                <>
+                  <CircularProgress size={16} thickness={4.5} sx={{ color: "#8e8e8e", flexShrink: 0 }} />
+                  <span>{term ? `Searching "${term}"…` : "Searching…"}</span>
+                </>
+              ) : (
+                <span>
+                  {tab === "traders" && !term
+                    ? "Type a username or Stellar address to find traders."
+                    : term
+                      ? `No results matching "${term}"`
+                      : "Nothing in this category yet."}
+                </span>
+              )}
+            </Box>
+          )}
+        </Box>
+
+        {/* Soft bottom fade dissolving the peeking 6th row cleanly */}
+        <Box
+          aria-hidden="true"
+          sx={{
+            position: "absolute",
+            left: 0,
+            right: "10px",
+            bottom: 0,
+            height: "44px",
+            background: "linear-gradient(180deg, rgba(23, 23, 23, 0) 0%, rgba(23, 23, 23, 0.72) 55%, rgba(23, 23, 23, 0.96) 88%, #171717 100%)",
+            pointerEvents: "none",
+            zIndex: 4,
+          }}
+        />
+      </Box>
     </Box>
   );
 }
@@ -1260,29 +1217,33 @@ export default function SearchDialog({
   handleClose: () => void;
   onOpenSettings?: () => void;
 }) {
-  const theme = useTheme();
-  const dark = theme.palette.mode === "dark";
   return (
     <Dialog
       open={open}
       onClose={handleClose}
       maxWidth={false}
-      sx={{ "& .MuiBackdrop-root": { backgroundColor: "rgba(0, 0, 0, 0.6)" } }}
+      sx={{
+        "& .MuiBackdrop-root": {
+          backgroundColor: "rgba(0, 0, 0, 0.52)",
+          backdropFilter: "blur(12px)",
+          WebkitBackdropFilter: "blur(12px)",
+        },
+      }}
       PaperProps={{
         sx: {
-          width: "min(48rem, 94vw)",
-          maxWidth: "48rem",
-          height: "min(37rem, 82vh)",
-          maxHeight: "82vh",
-          p: 0,
-          m: "1rem",
-          borderRadius: "24px",
+          width: { xs: "94vw", sm: "clamp(700px, 62.6vw, 836px)" },
+          maxWidth: "94vw",
+          height: { xs: "min(466px, 88vh)", sm: "min(466px, 86vh)" },
+          maxHeight: "88vh",
+          m: "20px",
+          padding: "0 5px 5px",
+          borderRadius: { xs: "18px", sm: "21px" },
           overflow: "hidden",
-          backgroundColor: dark ? MODAL.bg : theme.palette.surfaceBg.section,
+          backgroundColor: "#0f0f0f",
           backgroundImage: "none",
-          border: `0.0625rem solid ${dark ? MODAL.border : theme.palette.border.main1000}`,
-          boxShadow: `0 0.75rem 2.5rem ${theme.palette.shadow.heavy}`,
-          color: theme.palette.common.black,
+          border: "1px solid #262626",
+          boxShadow: "0 38px 110px rgba(0, 0, 0, 0.84), 0 8px 30px rgba(0, 0, 0, 0.6)",
+          color: "#f2f2f2",
         },
       }}
     >

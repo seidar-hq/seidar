@@ -27,7 +27,7 @@ import { poolHref, usePools, venueMeta } from "@/components/earn/poolData";
 import { useVaultList, vaultHref, vaultProtocol } from "@/components/earn/vaultData";
 import { assetHref, compactUsd, priceText, useMarketAssets, type MarketAsset } from "@/components/market/marketData";
 import { fmtPx, usePerpsAccounts } from "@/components/trade/perps/usePerps";
-import { AUTOMATIONS_ENABLED } from "@/lib/features";
+import { AUTOMATIONS_ENABLED, PREDICT_ENABLED } from "@/lib/features";
 import { formatAmount, formatUsd } from "@/lib/format";
 import { tokenWatchId, useTokenWatchlist } from "@/lib/tokenWatchlist";
 import { usePortfolio } from "@/portfolio/usePortfolio";
@@ -662,16 +662,20 @@ export default function InsightsTab() {
         href: "/trade/perps",
         icon: <ShowChartRoundedIcon />,
       },
-      {
-        id: "int-predict",
-        lead: "Trade live ",
-        accent: "Prediction Markets",
-        accentTone: "green",
-        tail: "",
-        note: "Polymarket · Sports, Crypto & Politics",
-        href: "/trade/predict",
-        icon: <OnlinePredictionRoundedIcon />,
-      },
+      ...(PREDICT_ENABLED
+        ? [
+            {
+              id: "int-predict",
+              lead: "Trade live ",
+              accent: "Prediction Markets",
+              accentTone: "green" as AccentTone,
+              tail: "",
+              note: "Polymarket · Sports, Crypto & Politics",
+              href: "/trade/predict",
+              icon: <OnlinePredictionRoundedIcon />,
+            },
+          ]
+        : []),
       {
         id: "int-earn",
         lead: "",

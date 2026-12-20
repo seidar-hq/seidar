@@ -1428,10 +1428,13 @@ export default function PoolChartCard({
                   fontSize: "12px",
                   fontWeight: on ? 600 : 500,
                   color: on ? "#FFFFFF" : "rgba(255,255,255,0.52)",
-                  backgroundColor: on ? "#1C1C1C" : "transparent",
-                  border: on ? "1px solid rgba(255,255,255,0.10)" : "1px solid transparent",
+                  backgroundColor: on ? "sidebar.primary" : "transparent",
+                  border: "1px solid transparent",
                   transition: "background-color 130ms ease, color 130ms ease",
-                  "&:hover": { color: "#FFFFFF" },
+                  "&:hover": {
+                    color: "#FFFFFF",
+                    backgroundColor: on ? "sidebar.primary" : "rgba(255,255,255,0.06)",
+                  },
                 }}
               >
                 {tf}

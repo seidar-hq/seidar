@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { PREDICT_ENABLED } from "@/lib/features";
 
 export const SEARCH_TOPICS = [
   "tokens",
   "anything",
   "perps",
-  "predictions",
+  ...(PREDICT_ENABLED ? (["predictions"] as const) : []),
   "traders",
   "lending markets",
   "vaults",

@@ -2,21 +2,29 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useAlerts } from "@/components/common/Alerts";
+import ConnectWalletDialog, { type ConnectDetail } from "@/components/wallet/ConnectWalletDialog";
 import {
   WATCH_ENABLED,
+  isConnectCancelled,
   isStellarAddress,
   kitDisconnect,
-  displayMeta,
-  kitOpenAuthModal,
+  kitSelectWallet,
+  kitWalletChoices,
   kitWalletConnectPeers,
+  startWalletConnect,
+  walletErrorMessage,
+  displayMeta,
   walletMeta,
   warmWallets,
+  type WalletChoice,
+  type WalletConnection,
+  type WalletConnectAttempt,
   type WalletKind,
   type WalletPeer,
 } from "@/lib/wallets";
 import { shortAddress } from "@/lib/format";
 import { apiFetch } from "@/lib/api";
-import { ensureSession, sessionToken } from "@/lib/session";
+import { clearSession, ensureSession, sessionToken } from "@/lib/session";
 
 // Single-wallet session for the app: one Stellar wallet is connected at a time. To inspect or
 // sign with another wallet, disconnect the current one and connect the new one.
@@ -93,11 +101,23 @@ const isLinkedWallet = (w: unknown): w is LinkedWallet =>
 export const walletLabel = (w: LinkedWallet) => w.name || `${displayMeta(w.walletId, w.peer)?.name ?? "Wallet"} ${shortAddress(w.address)}`;
 
 export function WalletProvider({ children }: { children: React.ReactNode }) {
-  const { successAlert, errorAlert } = useAlerts();
+  const { successAlert } = useAlerts();
   const [wallet, setWallet] = useState<LinkedWallet | null>(null);
   const [ready, setReady] = useState(false);
   const [signedAddress, setSignedAddress] = useState<string | null>(null);
   const currentAddress = useRef<string | null>(null);
+
+  // Custom connect dialog: wallet list, pairing, explicit sign-in, and cleanup of uncommitted attempts.
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [choices, setChoices] = useState<WalletChoice[]>([]);
+  const [choicesLoading, setChoicesLoading] = useState(false);
+  const [choicesError, setChoicesError] = useState<string | null>(null);
+  const [detail, setDetail] = useState<ConnectDetail | null>(null);
+  const runRef = useRef(0);
+  const attemptRef = useRef<WalletConnectAttempt | null>(null);
+  const connRef = useRef<WalletConnection | null>(null);
+  const signingRef = useRef<WalletConnection | null>(null);
+  const choicesReqRef = useRef(0);
 
   // Public analytics: counts the connected wallet once a day (hashed server-side; watch-only never counts).
   useEffect(() => {
@@ -171,34 +191,164 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     save(ACTIVE_KEY, next?.address ?? null);
   }, []);
 
+  /** Drop any live attempt/connection that hasn't been committed; bumps the run id so late results are ignored. */
+  const cancelCurrent = useCallback(() => {
+    runRef.current += 1;
+    const attempt = attemptRef.current;
+    attemptRef.current = null;
+    const connection = connRef.current;
+    connRef.current = null;
+    signingRef.current = null;
+    try {
+      attempt?.cancel();
+    } catch {}
+    if (connection) void connection.abandon().catch(() => {});
+  }, []);
+
+  const loadChoices = useCallback(async () => {
+    const req = ++choicesReqRef.current;
+    setChoicesLoading(true);
+    setChoicesError(null);
+    try {
+      const list = await kitWalletChoices();
+      if (choicesReqRef.current !== req) return;
+      setChoices(list);
+    } catch {
+      if (choicesReqRef.current !== req) return;
+      setChoicesError("Couldn't load the wallet list. Check your connection and try again.");
+    } finally {
+      if (choicesReqRef.current === req) setChoicesLoading(false);
+    }
+  }, []);
+
   /**
    * Sign in with one SEP-53 message (no transaction, no fee). A live 7-day session means no prompt.
-   * If the signature is declined or fails, the wallet is disconnected so Connect Wallet starts clean.
+   * The connection stays uncommitted until the signature verifies; cancelling abandons it cleanly.
    */
-  const signInWallet = useCallback(
-    async (addr: string, walletId: WalletKind) => {
-      try {
-        await ensureSession(addr, walletId);
-        if (currentAddress.current === addr) setSignedAddress(addr);
-        return true;
-      } catch {
-        commit(null);
-        setSignedAddress((current) => (current === addr ? null : current));
-        void kitDisconnect();
-        return false;
-      }
+  const beginSignIn = useCallback(
+    (choice: WalletChoice, connection: WalletConnection) => {
+      if (signingRef.current === connection) return;
+      signingRef.current = connection;
+      const runId = ++runRef.current;
+      setDetail({ phase: "signing", choice, connection });
+      const hadSession = !!sessionToken(connection.address);
+      const name = displayMeta(choice.id, connection.peer)?.name ?? choice.name;
+      ensureSession(connection.address, connection.walletId).then(
+        () => {
+          if (runRef.current !== runId) {
+            if (signingRef.current === connection) signingRef.current = null;
+            // Cancelled/closed while the wallet was signing: drop a session this attempt created,
+            // unless another live connection for the same address now relies on it.
+            const live = connRef.current;
+            if (!hadSession && (!live || live.address !== connection.address)) clearSession(connection.address);
+            return;
+          }
+          signingRef.current = null;
+          if (connRef.current !== connection) return;
+          runRef.current += 1;
+          connection.keep();
+          connRef.current = null;
+          attemptRef.current = null;
+          kitSelectWallet(connection.walletId);
+          setDialogOpen(false);
+          setDetail(null);
+          commit({
+            address: connection.address,
+            walletId: connection.walletId,
+            name: "",
+            ...(connection.peer ? { peer: connection.peer } : {}),
+          });
+          setSignedAddress(connection.address);
+          successAlert({ message: "Wallet connected" });
+        },
+        (e: unknown) => {
+          if (signingRef.current === connection) signingRef.current = null;
+          if (runRef.current !== runId) return;
+          setDetail({ phase: "error", choice, kind: "sign", message: walletErrorMessage(e, name), connection });
+        },
+      );
     },
-    [commit],
+    [commit, successAlert],
   );
 
+  const startConnect = useCallback(
+    (choice: WalletChoice) => {
+      cancelCurrent();
+      const runId = runRef.current;
+      setDetail({ phase: "connecting", choice, uri: null });
+      const attempt = startWalletConnect(choice.id, (uri) => {
+        if (runRef.current !== runId) return;
+        setDetail((d) => (d && d.phase === "connecting" && d.choice.id === choice.id ? { ...d, uri } : d));
+      });
+      attemptRef.current = attempt;
+      attempt.result.then(
+        (connection) => {
+          if (runRef.current !== runId) {
+            void connection.abandon().catch(() => {});
+            return;
+          }
+          attemptRef.current = null;
+          connRef.current = connection;
+          setDetail({ phase: "connected", choice, connection });
+        },
+        (e: unknown) => {
+          if (runRef.current !== runId) return;
+          attemptRef.current = null;
+          if (isConnectCancelled(e)) return;
+          setDetail({ phase: "error", choice, kind: "connect", message: walletErrorMessage(e, choice.name) });
+        },
+      );
+    },
+    [cancelCurrent],
+  );
+
+  const closeConnectDialog = useCallback(() => {
+    cancelCurrent();
+    setDialogOpen(false);
+    setDetail(null);
+  }, [cancelCurrent]);
+
+  const backToWallets = useCallback(() => {
+    cancelCurrent();
+    setDetail(null);
+  }, [cancelCurrent]);
+
   const openConnectModal = useCallback(async () => {
-    const r = await kitOpenAuthModal();
-    if (!r) return;
-    if ("error" in r) return errorAlert({ message: r.error });
-    const next: LinkedWallet = { address: r.address, walletId: r.walletId, name: "", ...(r.peer ? { peer: r.peer } : {}) };
-    commit(next);
-    if (await signInWallet(r.address, r.walletId)) successAlert({ message: "Wallet connected" });
-  }, [commit, successAlert, errorAlert, signInWallet]);
+    cancelCurrent();
+    setDetail(null);
+    setDialogOpen(true);
+    await loadChoices();
+  }, [cancelCurrent, loadChoices]);
+
+  const handleSignIn = useCallback(() => {
+    if (detail?.phase !== "connected") return;
+    beginSignIn(detail.choice, detail.connection);
+  }, [detail, beginSignIn]);
+
+  const handleRetry = useCallback(() => {
+    if (!detail) return;
+    if (detail.phase === "connecting") {
+      startConnect(detail.choice);
+      return;
+    }
+    if (detail.phase === "signing") {
+      beginSignIn(detail.choice, detail.connection);
+      return;
+    }
+    if (detail.phase === "error") {
+      if (detail.kind === "connect") startConnect(detail.choice);
+      else beginSignIn(detail.choice, detail.connection);
+    }
+  }, [detail, startConnect, beginSignIn]);
+
+  // Close/cancel cleanup on unmount without touching React state.
+  useEffect(
+    () => () => {
+      cancelCurrent();
+      choicesReqRef.current += 1;
+    },
+    [cancelCurrent],
+  );
 
   const watchAddress = useCallback(
     (target: string, name = "Test wallet") => {
@@ -264,7 +414,24 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     };
   }, [wallet, ready, signedAddress, openConnectModal, watchAddress, renameWallet, disconnect]);
 
-  return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>;
+  return (
+    <WalletContext.Provider value={value}>
+      {children}
+      <ConnectWalletDialog
+        open={dialogOpen}
+        choices={choices}
+        choicesLoading={choicesLoading}
+        choicesError={choicesError}
+        detail={detail}
+        onClose={closeConnectDialog}
+        onBack={backToWallets}
+        onRetry={handleRetry}
+        onRefreshChoices={() => void loadChoices()}
+        onSelect={startConnect}
+        onSignIn={handleSignIn}
+      />
+    </WalletContext.Provider>
+  );
 }
 
 export const useWallet = () => useContext(WalletContext);

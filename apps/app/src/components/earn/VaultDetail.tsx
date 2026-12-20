@@ -656,20 +656,13 @@ export default function VaultDetail() {
                 alignItems: "stretch",
               }}
             >
-              {/* ROW 1: APY Gauge (4 cols) + TVL Baseline Mini-Chart (4 cols) */}
+              {/* ROW 1: APY Gauge (4 cols) + Flow Dot-Matrix (2 cols) + Net Daily Flow Hatched Bar (2 cols) */}
               <Box
                 sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column" }}
               >
                 <ApyBentoTile vault={vault} detail={detail} apySeries={seriesByMetric.apy} />
               </Box>
 
-              <Box
-                sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column" }}
-              >
-                <TvlBentoTile vault={vault} tvlSeries={seriesByMetric.tvl} protocolName={meta.name} />
-              </Box>
-
-              {/* ROW 2: Flow Dot-Matrix (2 cols) + Net Daily Flow Hatched Bar (2 cols) + Revenue Model (4 cols) */}
               <Box sx={{ gridColumn: { xs: "span 1", sm: "span 2", md: "span 2" }, display: "flex", flexDirection: "column" }}>
                 <FlowMatrixBentoTile flowSeries={seriesByMetric.flow} />
               </Box>
@@ -678,25 +671,11 @@ export default function VaultDetail() {
                 <NetFlowBentoTile vault={vault} netDailyFlowUsd={netDailyFlowUsd} />
               </Box>
 
-              <Box sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column" }}>
-                <RevenueModelBentoTile
-                  vault={vault}
-                  detail={detail}
-                  issuer={issuer}
-                  tokenPageHref={tokenPageHref}
-                  strategiesCount={strategies.length}
-                />
-              </Box>
-
-              {/* ROW 3: Risk 4-Tier Bar (2 cols) + Wrapping Depth Arcs (2 cols) + Contracts Tree (3 cols) + Fee/Exit Stack (1 col) */}
+              {/* ROW 2: TVL Baseline Mini-Chart (4 cols) + Contracts & Depositors Tree (3 cols) + Fee/Exit Stack (1 col) */}
               <Box
-                sx={{ gridColumn: { xs: "span 1", sm: "span 2", md: "span 2" }, display: "flex", flexDirection: "column" }}
+                sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column" }}
               >
-                <RiskBentoTile vault={vault} hasHistory={hasHistory} />
-              </Box>
-
-              <Box sx={{ gridColumn: { xs: "span 1", sm: "span 2", md: "span 2" }, display: "flex", flexDirection: "column" }}>
-                <WrappingDepthBentoTile vault={vault} detail={detail} issuer={issuer} tokenPageHref={tokenPageHref} />
+                <TvlBentoTile vault={vault} tvlSeries={seriesByMetric.tvl} protocolName={meta.name} />
               </Box>
 
               <Box sx={{ gridColumn: { xs: "span 1", sm: "span 3", md: "span 3" }, display: "flex", flexDirection: "column" }}>
@@ -710,6 +689,27 @@ export default function VaultDetail() {
 
               <Box sx={{ gridColumn: { xs: "span 1", sm: "span 1", md: "span 1" }, display: "flex", flexDirection: "column" }}>
                 <ExitTermsMiniStack vault={vault} perfFeeBps={perfFeeBps} detailLoading={detailLoading} />
+              </Box>
+
+              {/* ROW 3: Risk 4-Tier Bar (2 cols) + Wrapping Depth Arcs (2 cols) + Revenue Model (4 cols) */}
+              <Box
+                sx={{ gridColumn: { xs: "span 1", sm: "span 2", md: "span 2" }, display: "flex", flexDirection: "column" }}
+              >
+                <RiskBentoTile vault={vault} hasHistory={hasHistory} />
+              </Box>
+
+              <Box sx={{ gridColumn: { xs: "span 1", sm: "span 2", md: "span 2" }, display: "flex", flexDirection: "column" }}>
+                <WrappingDepthBentoTile vault={vault} detail={detail} issuer={issuer} tokenPageHref={tokenPageHref} />
+              </Box>
+
+              <Box sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column" }}>
+                <RevenueModelBentoTile
+                  vault={vault}
+                  detail={detail}
+                  issuer={issuer}
+                  tokenPageHref={tokenPageHref}
+                  strategiesCount={strategies.length}
+                />
               </Box>
 
               {/* Optional live Active Strategies strip when vault exposes underlying Soroban strategies */}

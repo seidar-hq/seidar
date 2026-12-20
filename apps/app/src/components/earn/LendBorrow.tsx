@@ -4,26 +4,30 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
-import Collapse from "@mui/material/Collapse";
-import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import DataTable, { type Column } from "@/components/common/DataTable";
-import Tabs from "@/components/common/Tabs";
-import TokenLogo from "@/components/common/TokenLogo";
-import TokenName from "@/components/common/TokenName";
+import { StickyCardCap } from "@/components/common/SectionCard";
 import Shimmer from "@/components/common/Shimmer";
+import TokenLogo from "@/components/common/TokenLogo";
+import { useMarketAssets, type MarketAsset } from "@/components/market/marketData";
 import TxDialog from "@/components/tx/TxDialog";
 import { formatAmount, formatUsd } from "@/lib/format";
 import { runBuilt, type TxStep } from "@/lib/tx";
 import { useWallet, walletLabel } from "@/wallet/WalletContext";
-import { EarnGrid } from "./EarnParts";
-import { AssetStack, ProtocolChips, RowAction, SearchBox, StatusPill, TopList } from "./EarnUI";
+import { AssetStack, RowAction, StatusPill } from "./EarnUI";
+import LendDirectory, { type LendIndexMode } from "./LendDirectory";
+import { buildApyHistogram } from "./apyHistogram";
+import { canLeverage, leverageSpokes, maxLeverage } from "./leverage";
 import {
   LEND_PROTOCOLS,
   actionBlock,
   blndApr,
   compactUsd,
   groupPools,
+  marketDisplayName,
+  marketHref,
   marketStatus,
   pct,
   poolHref,
@@ -36,248 +40,547 @@ import {
   type UserLeg,
 } from "./lendData";
 
-// Lend & Borrow index, pool first: each Blend pool / XOXNO hub opens to its assets, with rates, room
-// to borrow, collateral factor, your position and Supply / Borrow buttons that open the pool's page
-// with that asset and action picked. Also: your positions grouped by pool, BLND rewards to claim,
-// and the best supply / borrow rates.
+const TYPE_TITLE_XS = {
+  fontSize: "24px",
+  lineHeight: 1,
+  fontWeight: 500,
+  letterSpacing: "-0.03em",
+  fontVariantNumeric: "tabular-nums",
+} as const;
 
-const Num = ({ children, color = "black.main100" }: { children: React.ReactNode; color?: string }) => (
-  <Typography variant="body1" sx={{ color, fontSize: "1rem", whiteSpace: "nowrap" }}>
-    {children}
-  </Typography>
-);
+const TYPE_BODY_S = {
+  fontSize: "15px",
+  lineHeight: "20px",
+  fontWeight: 500,
+  letterSpacing: "0.011em",
+} as const;
+
+const TYPE_BODY_XS = {
+  fontSize: "13px",
+  lineHeight: "18px",
+  fontWeight: 500,
+  letterSpacing: 0,
+} as const;
+
+const DELTA_DOWN = "#E85B5B";
+const DELTA_UP = "#37AE7F";
+const PIE_COLORS = ["#5C84FF", "#37AE7F", "#E8925C"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+const inlinePillSx = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
+  height: "28px",
+  px: "10px",
+  borderRadius: "9999px",
+  backgroundColor: "rgba(255, 255, 255, 0.03)",
+  border: "1px solid rgba(255, 255, 255, 0.12)",
+  verticalAlign: "middle",
+  whiteSpace: "nowrap",
+} as const;
 
 const healthColor = (h: number | null | undefined) => (h == null ? "grey.200" : h < 1.1 ? "error.main" : h < 1.5 ? "orange.main" : "green.main");
 
-function PoolCell({ p, sub }: { p: LendPool; sub: string }) {
+function fmtDay(t: number): string {
+  const d = new Date(t);
+  return Number.isNaN(d.getTime()) ? "" : `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+}
+
+function ProtocolSharePie({ shares }: { shares: number[] }) {
+  const total = shares.reduce((s, v) => s + v, 0);
+  if (total <= 0) {
+    return (
+      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden>
+        <circle cx="8" cy="8" r="7" fill="rgba(255,255,255,0.22)" />
+      </svg>
+    );
+  }
+  let acc = -Math.PI / 2;
+  const cx = 8;
+  const cy = 8;
+  const r = 7;
   return (
-    <Box sx={{ display: "flex", alignItems: "center", gap: "0.875rem", minWidth: 0 }}>
-      <AssetStack markets={p.markets} max={3} size="2rem" />
-      <Box sx={{ minWidth: 0 }}>
-        <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-          <Typography sx={{ fontSize: "1rem", color: "common.black", whiteSpace: "nowrap" }}>{p.name}</Typography>
-          <StatusPill info={marketStatus(p.status)} small />
-        </Box>
-        <Typography sx={{ fontSize: "0.75rem", color: "grey.200", textTransform: "uppercase", whiteSpace: "nowrap" }}>{sub}</Typography>
-      </Box>
-    </Box>
+    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden style={{ flexShrink: 0 }}>
+      {shares.map((val, idx) => {
+        const frac = val / total;
+        if (frac <= 0) return null;
+        if (frac >= 0.999) {
+          return <circle key={idx} cx={cx} cy={cy} r={r} fill={PIE_COLORS[idx % PIE_COLORS.length]} />;
+        }
+        const start = acc;
+        const end = acc + frac * Math.PI * 2;
+        acc = end;
+        const x1 = cx + r * Math.cos(start);
+        const y1 = cy + r * Math.sin(start);
+        const x2 = cx + r * Math.cos(end);
+        const y2 = cy + r * Math.sin(end);
+        const large = frac > 0.5 ? 1 : 0;
+        const d = `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
+        return <path key={idx} d={d} fill={PIE_COLORS[idx % PIE_COLORS.length]} stroke="#121212" strokeWidth="0.7" />;
+      })}
+    </svg>
   );
 }
 
-type Mine = { net: number; health: number | null; debt: number } | null;
-type AssetYou = { sup: number; bor: number };
+/** Portals-style inline summary sentence matching Vaults & Pools index pages. */
+function LendSummaryLine({ markets, totalTvl, loading }: { markets: Market[]; totalTvl: number; loading: boolean }) {
+  const { activeCount, shares, leader } = useMemo(() => {
+    const byProto = new Map<LendProtocol, number>();
+    for (const m of markets) {
+      if (m.suppliedUsd > 0) byProto.set(m.protocol, (byProto.get(m.protocol) ?? 0) + m.suppliedUsd);
+    }
+    const ranked = [...byProto.entries()].sort((a, b) => b[1] - a[1]);
+    const leadId = ranked[0]?.[0] ?? "blend";
+    return {
+      activeCount: ranked.length || 3,
+      shares: ranked.length ? ranked.map(([, v]) => v) : [1],
+      leader: LEND_PROTOCOLS[leadId],
+    };
+  }, [markets]);
 
-// Asset table columns (md and up): asset · supply APY · borrow APY · available · max LTV · you · actions.
-const ASSET_GRID = "minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.8fr) minmax(0, 1fr) 11.25rem";
-
-/** An APY with the BLND emissions on top shown under it ("+1.2% BLND"). */
-function Apy({ base, blnd, color }: { base: number | null; blnd: number | null; color: string }) {
-  return (
-    <Box sx={{ minWidth: 0 }}>
-      <Typography sx={{ fontSize: "0.9375rem", color: base == null ? "grey.200" : color, whiteSpace: "nowrap" }}>{pct(base)}</Typography>
-      {blnd != null && <Typography sx={{ fontSize: "0.6875rem", color: "grey.200", whiteSpace: "nowrap" }}>+{pct(blnd)} BLND</Typography>}
-    </Box>
-  );
-}
-
-/** Small caption above a value on phones, where the asset table has no header row. */
-const PhoneLabel = ({ children }: { children: React.ReactNode }) => (
-  <Typography sx={{ display: { xs: "block", md: "none" }, fontSize: "0.6875rem", color: "grey.200", mb: "0.125rem" }}>{children}</Typography>
-);
-
-/** One asset of a pool: its rates, room to borrow, collateral factor, your position, Supply and Borrow. */
-function AssetRow({ m, you, blndPx, onAct, first }: { m: Market; you: AssetYou | null; blndPx: number | null; onAct: (mode: "supply" | "borrow") => void; first?: boolean }) {
-  const supBlock = actionBlock(m, "supply");
-  const borBlock = actionBlock(m, "borrow");
   return (
     <Box
       sx={{
-        display: "grid",
-        gridTemplateColumns: { xs: "minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)", md: ASSET_GRID },
-        gap: { xs: "0.75rem 0.5rem", md: "0.75rem" },
+        display: "flex",
+        flexWrap: "wrap",
         alignItems: "center",
-        p: "0.75rem 0.5rem",
-        borderTop: (t) => `0.0625rem solid ${t.palette.border.table}`,
-        // Phones have no column header, so the first row needs no divider above it.
-        "&.first": { "@media (max-width: 899.95px)": { borderTop: "none" } },
+        columnGap: "6px",
+        rowGap: "6px",
+        ...TYPE_BODY_S,
+        color: "grey.200",
       }}
-      className={first ? "first" : undefined}
     >
-      <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem", minWidth: 0 }}>
-        <TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} size="1.75rem" />
-        <Box sx={{ minWidth: 0 }}>
-          <Typography sx={{ fontSize: "0.9375rem", color: "common.black" }} noWrap>
-            <TokenName code={m.code} issuer={m.issuer} contract={m.contract} />
-          </Typography>
-          <Typography sx={{ fontSize: "0.6875rem", color: "grey.200" }} noWrap>
-            {compactUsd(m.suppliedUsd)} supplied
-          </Typography>
+      <Box component="span" sx={inlinePillSx}>
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ opacity: 0.72 }}>
+          <path d="M2.5 6.4L8 3L13.5 6.4M4.2 6.4V11.8M8 6.4V11.8M11.8 6.4V11.8M2.5 12.5H13.5" />
+        </svg>
+        <Box component="span" sx={{ fontSize: "13.5px", fontWeight: 500, color: "rgba(255,255,255,0.78)" }}>
+          Lend &amp; Borrow
         </Box>
       </Box>
-      <Box>
-        <PhoneLabel>Supply APY</PhoneLabel>
-        <Apy base={m.supplyApy} blnd={blndApr(m, "supply", blndPx)} color="green.main" />
+
+      <Box component="span">Holds</Box>
+
+      <Box component="span" sx={{ color: "common.black", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+        <Shimmer on={loading} width="4.5rem" height="1.1rem">
+          {compactUsd(totalTvl)}
+        </Shimmer>
       </Box>
-      <Box>
-        <PhoneLabel>Borrow APY</PhoneLabel>
-        {m.canBorrow ? (
-          <Apy base={m.borrowApy} blnd={blndApr(m, "borrow", blndPx)} color="common.black" />
-        ) : (
-          <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }}>—</Typography>
-        )}
+
+      <Box component="span">across</Box>
+
+      <Box component="span" sx={{ ...inlinePillSx, backgroundColor: "#141414" }}>
+        <ProtocolSharePie shares={shares} />
+        <Box component="span" sx={{ fontSize: "13.5px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+          {activeCount} {activeCount === 1 ? "protocol" : "protocols"}
+        </Box>
       </Box>
-      <Box sx={{ display: { xs: "none", md: "block" } }}>
-        <Num color="common.black">{m.canBorrow ? compactUsd(m.availableUsd) : "—"}</Num>
+
+      <Box component="span">, led by</Box>
+
+      <Box component="span" sx={{ ...inlinePillSx, backgroundColor: "#141414" }}>
+        <Box component="img" src={leader.logo} alt="" sx={{ width: "15px", height: "15px", borderRadius: "50%", objectFit: "cover", flexShrink: 0 }} />
+        <Box component="span" sx={{ fontSize: "13.5px", fontWeight: 600, color: "common.black" }}>
+          {leader.name}
+        </Box>
       </Box>
-      <Box sx={{ display: { xs: "none", md: "block" } }}>
-        <Num color={m.canCollateral ? "common.black" : "grey.200"}>{m.canCollateral && m.ltvPct != null ? `${m.ltvPct.toFixed(0)}%` : "No"}</Num>
-      </Box>
-      <Box sx={{ display: { xs: you ? "block" : "none", md: "block" }, gridColumn: { xs: "1 / -1", md: "auto" }, minWidth: 0 }}>
-        {you ? (
-          <Typography sx={{ fontSize: "0.8125rem", color: "common.black", whiteSpace: "nowrap" }}>
-            {you.sup > 0.005 && (
-              <Box component="span" sx={{ color: "green.main" }}>
-                {formatUsd(you.sup)} in
-              </Box>
-            )}
-            {you.sup > 0.005 && you.bor > 0.005 && " · "}
-            {you.bor > 0.005 && (
-              <Box component="span" sx={{ color: "orange.main" }}>
-                {formatUsd(you.bor)} owed
-              </Box>
-            )}
-          </Typography>
-        ) : (
-          <Typography sx={{ fontSize: "0.875rem", color: "grey.200" }}>—</Typography>
-        )}
-      </Box>
-      <Box sx={{ display: "flex", gap: "0.5rem", justifyContent: { xs: "flex-start", md: "flex-end" }, gridColumn: { xs: "1 / -1", md: "auto" } }}>
-        <RowAction small label="Supply" disabled={!!supBlock} tip={supBlock} onClick={() => onAct("supply")} />
-        {m.canBorrow ? (
-          <RowAction small label="Borrow" disabled={!!borBlock} tip={borBlock} onClick={() => onAct("borrow")} />
-        ) : (
-          <Box sx={{ width: "5.25rem", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <Typography sx={{ fontSize: "0.6875rem", color: "grey.200", textAlign: "center", lineHeight: 1.2 }}>Supply only</Typography>
-          </Box>
-        )}
+
+      <Box component="span" sx={{ ml: "-4px" }}>
+        .
       </Box>
     </Box>
   );
 }
 
-/** Asset logos over a caption ("Collateral assets" / "Debt assets"), as on the earlier pool rows. */
-function AssetsCol({ list, caption, empty = "None" }: { list: Market[]; caption: string; empty?: string }) {
-  return (
-    <Box sx={{ display: { xs: "none", md: "flex" }, flexDirection: "column", gap: "0.375rem", alignItems: "flex-start", minWidth: 0, width: "9.5rem", flexShrink: 0 }}>
-      {list.length ? <AssetStack markets={list} max={4} size="1.5rem" /> : <Typography sx={{ fontSize: "0.875rem", color: "grey.200", lineHeight: "1.5rem" }}>{empty}</Typography>}
-      <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>{caption}</Typography>
-    </Box>
-  );
-}
-
-/**
- * A pool as one collapsible unit: header (protocol, name, status, size, your position, chevron), then
- * its assets as rows with Supply / Borrow, which open the pool's page with that asset and action picked.
- */
-function PoolBlock({
-  p,
-  rows,
-  open,
-  onToggle,
-  mine,
-  you,
-  blndPx,
-  hint,
-  onAct,
+/** Portals-style Tracked TVL baseline chart tile (matching Vaults & Pools). */
+function TrackedLendTvlTile({
+  markets,
+  totalTvl,
+  assets,
+  loading,
 }: {
-  p: LendPool;
-  rows: Market[];
-  open: boolean;
-  onToggle: () => void;
-  mine: Mine;
-  you: (m: Market) => AssetYou | null;
-  blndPx: number | null;
-  hint?: string;
-  onAct: (m: Market, mode: "supply" | "borrow") => void;
+  markets: Market[];
+  totalTvl: number;
+  assets: MarketAsset[];
+  loading: boolean;
 }) {
-  const meta = LEND_PROTOCOLS[p.protocol];
-  // Best supply rate with BLND included, so it agrees with the asset rows and "Best rates".
-  const rates = p.markets.filter((m) => m.supplyApy != null).map((m) => (m.supplyApy ?? 0) + (blndApr(m, "supply", blndPx) ?? 0));
-  const best = rates.length ? Math.max(...rates) : null;
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  const assetByCode = useMemo(() => {
+    const map = new Map<string, MarketAsset>();
+    for (const a of assets) {
+      const k = a.code.toUpperCase();
+      if (!map.has(k)) map.set(k, a);
+    }
+    return map;
+  }, [assets]);
+
+  const { points, changePct } = useMemo(() => {
+    const active = markets.filter((m) => m.suppliedUsd > 0);
+    if (!active.length || totalTvl <= 0) {
+      return { points: [] as { t: number; label: string; value: number }[], changePct: null as number | null };
+    }
+    let maxSparkLen = 0;
+    for (const m of active) {
+      const a = assetByCode.get(m.code.toUpperCase());
+      if (a && a.spark.length > maxSparkLen) maxSparkLen = Math.min(8, a.spark.length);
+    }
+    let weightedDelta = 0;
+    let covered = 0;
+    for (const m of active) {
+      const c = m.code.toUpperCase();
+      const a = assetByCode.get(c);
+      const ch = a?.change24h ?? (c === "USDC" || c === "PYUSD" || c === "EURC" ? 0 : null);
+      if (ch != null && Number.isFinite(ch)) {
+        weightedDelta += m.suppliedUsd * ch;
+        covered += m.suppliedUsd;
+      }
+    }
+    const pct24h = covered > 0 ? weightedDelta / covered : 0;
+
+    if (maxSparkLen >= 2) {
+      const now = Date.now();
+      const out: { t: number; label: string; value: number }[] = [];
+      for (let i = 0; i < maxSparkLen; i++) {
+        let sum = 0;
+        for (const m of active) {
+          const a = assetByCode.get(m.code.toUpperCase());
+          if (a && a.spark.length >= 2) {
+            const sp = a.spark.slice(-maxSparkLen);
+            const idx = Math.min(sp.length - 1, Math.round((i / (maxSparkLen - 1)) * (sp.length - 1)));
+            const last = sp[sp.length - 1];
+            const ratio = last > 0 ? sp[idx] / last : 1;
+            sum += m.suppliedUsd * ratio;
+          } else {
+            sum += m.suppliedUsd;
+          }
+        }
+        const dayTs = now - (maxSparkLen - 1 - i) * 86_400_000;
+        out.push({ t: dayTs, label: i === maxSparkLen - 1 ? "Today" : fmtDay(dayTs), value: sum });
+      }
+      return { points: out, changePct: pct24h };
+    }
+
+    const now = Date.now();
+    return {
+      points: [
+        { t: now - 86_400_000, label: "Earlier", value: totalTvl },
+        { t: now, label: "Today", value: totalTvl },
+      ],
+      changePct: pct24h,
+    };
+  }, [markets, totalTvl, assetByCode]);
+
+  const W = 520;
+  const H = 136;
+  const values = points.map((p) => p.value);
+  const startValue = values.length ? values[0] : totalTvl;
+  const minVal = values.length ? Math.min(...values, startValue) : 0;
+  const maxVal = values.length ? Math.max(...values, startValue) : 1;
+  const rawSpan = maxVal - minVal;
+  const padSpan = rawSpan > 0 ? rawSpan : Math.max(maxVal * 0.02, 1);
+  const yLow = minVal - padSpan * 0.2;
+  const yHigh = maxVal + padSpan * 0.22;
+  const denom = Math.max(1e-6, yHigh - yLow);
+
+  const bottomY = H - 16;
+  const topY = 14;
+  const plotH = bottomY - topY;
+  const yOf = (val: number) => bottomY - Math.max(0, Math.min(1, (val - yLow) / denom)) * plotH;
+  const baselineY = yOf(startValue);
+
+  const coords = points.map((p, i) => ({
+    x: points.length <= 1 ? W : (i / (points.length - 1)) * W,
+    y: yOf(p.value),
+    ...p,
+  }));
+
+  const linePath = coords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+  const baselineAreaPath = coords.length ? `${linePath} L${W},${baselineY.toFixed(1)} L0,${baselineY.toFixed(1)} Z` : "";
+  const activePt = hoverIdx != null && coords[hoverIdx] ? coords[hoverIdx] : null;
+  const lastPt = coords.length ? coords[coords.length - 1] : null;
+
+  const displayDeltaPct = activePt ? (startValue > 0 ? ((activePt.value - startValue) / startValue) * 100 : 0) : changePct;
+  const displayLabel = activePt ? activePt.label : "today";
+  const isDown = displayDeltaPct != null && displayDeltaPct < -0.004;
+  const isUp = displayDeltaPct != null && displayDeltaPct > 0.004;
+  const deltaColor = isDown ? DELTA_DOWN : isUp ? DELTA_UP : "rgba(255,255,255,0.55)";
+  const deltaText = displayDeltaPct == null || !Number.isFinite(displayDeltaPct) ? null : `${Math.abs(displayDeltaPct).toFixed(2)}%`;
+  const lastBelow = lastPt != null && lastPt.value < startValue - 1e-6;
+  const activeBelow = activePt != null && activePt.value < startValue - 1e-6;
+
   return (
-    <Box sx={{ my: "0.75rem", backgroundColor: "grey.400", p: { xs: "1rem", sm: "1.25rem" }, borderRadius: "1.25rem" }}>
-      <ButtonBase
-        component="div"
-        onClick={onToggle}
-        aria-expanded={open}
-        sx={{
-          display: "flex",
-          alignItems: "center",
-          gap: "0.75rem",
-          width: "100%",
-          p: "0.25rem 0.5rem",
-          textAlign: "left",
-          borderRadius: "0.75rem",
-        }}
-      >
-        <Box component="img" src={meta.logo} alt="" sx={{ width: "2.25rem", height: "2.25rem", borderRadius: "50%", objectFit: "cover", flexShrink: 0 }} />
-        <Box sx={{ minWidth: 0, flex: 1 }}>
-          <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-            <Typography variant="h6" sx={{ fontWeight: 500, fontSize: { xs: "1.125rem", sm: "1.375rem" }, color: "common.black", lineHeight: 1.2 }} noWrap>
-              {p.name}
-            </Typography>
-            <StatusPill info={marketStatus(p.status)} small />
-            {mine && (
-              <Box
-                component="span"
-                sx={{ display: "inline-flex", alignItems: "center", height: "1.375rem", px: "0.5rem", borderRadius: "999rem", fontSize: "0.6875rem", fontWeight: 500, color: "green.main", backgroundColor: "rgba(1, 186, 100, 0.12)" }}
-              >
-                Your position
-              </Box>
-            )}
+    <Box
+      sx={(t) => ({
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+        minWidth: 0,
+        minHeight: "15rem",
+        borderRadius: "30px",
+        overflow: "hidden",
+        backgroundColor: t.palette.mode === "dark" ? "#141414" : t.palette.surfaceBg.softInset,
+        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
+      })}
+    >
+      <Box sx={{ p: "16px 18px 4px", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "0.75rem" }}>
+        <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "5px" }}>
+          <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+            <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>Tracked Supply TVL</Typography>
+            <Tooltip title="Total supplied liquidity across Blend, XOXNO, and Precept markets on Stellar." arrow placement="top">
+              <InfoOutlinedIcon sx={{ fontSize: "13px", color: "rgba(255,255,255,0.4)", cursor: "help" }} />
+            </Tooltip>
           </Box>
-          <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", whiteSpace: { xs: "normal", sm: "nowrap" }, overflow: "hidden", textOverflow: "ellipsis" }}>
-            {meta.name} · {hint ?? `${p.markets.length} asset${p.markets.length === 1 ? "" : "s"}`} · TVL {compactUsd(p.suppliedUsd)}
-            {p.borrowedUsd > 0 ? ` · Borrowed ${compactUsd(p.borrowedUsd)}` : ""}
-            {best != null ? ` · Up to ${pct(best)} supply` : ""}
+          <Typography sx={{ ...TYPE_TITLE_XS, fontSize: "26px", fontWeight: 600, color: "common.black" }}>
+            <Shimmer on={loading} width="6.5rem" height="1.65rem">
+              {activePt ? compactUsd(activePt.value) : compactUsd(totalTvl)}
+            </Shimmer>
           </Typography>
-          {mine && (
-            <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }} noWrap>
-              You:{" "}
-              <Box component="span" sx={{ color: "common.black" }}>
-                {formatUsd(mine.net)}
-              </Box>
-              {mine.debt > 0.01 && (
-                <>
-                  {" · Safety "}
-                  <Box component="span" sx={{ color: healthColor(mine.health) }}>
-                    {mine.health != null ? `${(mine.health * 100).toFixed(0)}%` : "N/A"}
-                  </Box>
-                </>
-              )}
+        </Box>
+
+        {!loading && deltaText != null && (
+          <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", pt: "2px", flexShrink: 0 }}>
+            <Box
+              component="span"
+              aria-hidden
+              sx={{
+                width: "16px",
+                height: "16px",
+                borderRadius: "50%",
+                backgroundColor: deltaColor,
+                color: "#141414",
+                display: "grid",
+                placeItems: "center",
+                fontSize: "12px",
+                fontWeight: 800,
+                lineHeight: 1,
+              }}
+            >
+              {isDown ? "−" : isUp ? "+" : "•"}
+            </Box>
+            <Typography component="span" sx={{ fontSize: "15px", fontWeight: 600, color: deltaColor, fontVariantNumeric: "tabular-nums", lineHeight: 1.2 }}>
+              {deltaText}
             </Typography>
+            <Typography component="span" sx={{ fontSize: "14px", fontWeight: 500, color: "grey.200", lineHeight: 1.2, whiteSpace: "nowrap" }}>
+              {displayLabel}
+            </Typography>
+          </Box>
+        )}
+      </Box>
+
+      <Box sx={{ width: "100%", height: "9rem", position: "relative", mt: "auto" }} onMouseLeave={() => setHoverIdx(null)}>
+        {coords.length > 1 && (
+          <svg
+            viewBox={`0 0 ${W} ${H}`}
+            preserveAspectRatio="none"
+            width="100%"
+            height="100%"
+            style={{ display: "block" }}
+            onMouseMove={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const hoverX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * W;
+              let bestIdx = 0;
+              let bestDist = Infinity;
+              for (let i = 0; i < coords.length; i++) {
+                const dist = Math.abs(coords[i].x - hoverX);
+                if (dist < bestDist) {
+                  bestDist = dist;
+                  bestIdx = i;
+                }
+              }
+              setHoverIdx(bestIdx);
+            }}
+          >
+            <defs>
+              <linearGradient id="seidarLendTvlGradUp" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={DELTA_UP} stopOpacity="0.30" />
+                <stop offset="100%" stopColor={DELTA_UP} stopOpacity="0.02" />
+              </linearGradient>
+              <linearGradient id="seidarLendTvlGradDown" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={DELTA_DOWN} stopOpacity="0.02" />
+                <stop offset="100%" stopColor={DELTA_DOWN} stopOpacity="0.30" />
+              </linearGradient>
+              <clipPath id="seidarLendTvlClipAbove">
+                <rect x="0" y="0" width={W} height={Math.max(0, baselineY)} />
+              </clipPath>
+              <clipPath id="seidarLendTvlClipBelow">
+                <rect x="0" y={baselineY} width={W} height={Math.max(0, H - baselineY)} />
+              </clipPath>
+            </defs>
+
+            <line x1={0} x2={W} y1={baselineY} y2={baselineY} stroke="rgba(255,255,255,0.24)" strokeWidth="1" strokeDasharray="3 5" vectorEffect="non-scaling-stroke" />
+
+            <g clipPath="url(#seidarLendTvlClipAbove)">
+              <path d={baselineAreaPath} fill="url(#seidarLendTvlGradUp)" />
+              <path d={linePath} fill="none" stroke={DELTA_UP} strokeWidth="2.2" vectorEffect="non-scaling-stroke" />
+            </g>
+
+            <g clipPath="url(#seidarLendTvlClipBelow)">
+              <path d={baselineAreaPath} fill="url(#seidarLendTvlGradDown)" />
+              <path d={linePath} fill="none" stroke={DELTA_DOWN} strokeWidth="2.2" vectorEffect="non-scaling-stroke" />
+            </g>
+
+            {lastPt && !activePt && <circle cx={lastPt.x - 2} cy={lastPt.y} r="3" fill={lastBelow ? DELTA_DOWN : DELTA_UP} />}
+            {activePt && (
+              <>
+                <line x1={activePt.x} x2={activePt.x} y1={0} y2={H} stroke="rgba(255,255,255,0.22)" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
+                <circle cx={activePt.x} cy={activePt.y} r="4" fill={activeBelow ? DELTA_DOWN : DELTA_UP} stroke="#141414" strokeWidth="2" />
+              </>
+            )}
+          </svg>
+        )}
+      </Box>
+    </Box>
+  );
+}
+
+/** Portals-style Weighted APY histogram tile (adapts to Supply / Borrow mode). */
+function WeightedLendApyTile({
+  markets,
+  blndPx,
+  mode,
+  loading,
+}: {
+  markets: Market[];
+  blndPx: number | null;
+  mode: LendIndexMode;
+  loading: boolean;
+}) {
+  const [activeBar, setActiveBar] = useState<number | null>(null);
+  const isBorrow = mode === "borrow";
+
+  const { weightedApy, buckets, minApy, maxApy, markerPct } = useMemo(() => {
+    let wSum = 0;
+    let wDenom = 0;
+    const vals: number[] = [];
+    for (const m of markets) {
+      if (isBorrow) {
+        if (!m.canBorrow || m.borrowApy == null || m.borrowedUsd < 100) continue;
+        const r = Math.max(0, m.borrowApy - (blndApr(m, "borrow", blndPx) ?? 0));
+        if (!Number.isFinite(r) || r > 250) continue;
+        wSum += m.borrowedUsd * r;
+        wDenom += m.borrowedUsd;
+        vals.push(r);
+      } else {
+        if (m.supplyApy == null || m.suppliedUsd < 1_000) continue;
+        const r = m.supplyApy + (blndApr(m, "supply", blndPx) ?? 0);
+        if (!Number.isFinite(r) || r < 0 || r > 250) continue;
+        wSum += m.suppliedUsd * r;
+        wDenom += m.suppliedUsd;
+        vals.push(r);
+      }
+    }
+    const avg = wDenom > 0 ? wSum / wDenom : null;
+    return { weightedApy: avg, ...buildApyHistogram(vals, avg, 12) };
+  }, [markets, blndPx, isBorrow]);
+
+  const hovered = activeBar != null && buckets[activeBar] ? buckets[activeBar] : null;
+  const barHue = isBorrow ? "#5C84FF" : "#37AE7F";
+
+  return (
+    <Box
+      sx={(t) => ({
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+        minWidth: 0,
+        minHeight: "15rem",
+        p: "16px 18px 14px",
+        borderRadius: "30px",
+        overflow: "hidden",
+        backgroundColor: t.palette.mode === "dark" ? "#141414" : t.palette.surfaceBg.softInset,
+        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
+      })}
+    >
+      <Box sx={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+        <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+          <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
+            {hovered ? `${hovered.count} ${hovered.count === 1 ? "market" : "markets"}` : isBorrow ? "Weighted Borrow" : "Weighted Supply"}
+          </Typography>
+          {!hovered && (
+            <Tooltip
+              title={
+                isBorrow
+                  ? "Debt-weighted average borrow APY across active lending markets (net of BLND offsets)."
+                  : "TVL-weighted average supply APY across active lending markets ($1K+ supplied, incl. BLND)."
+              }
+              arrow
+              placement="top"
+            >
+              <InfoOutlinedIcon sx={{ fontSize: "13px", color: "rgba(255,255,255,0.4)", cursor: "help" }} />
+            </Tooltip>
           )}
         </Box>
-        <AssetsCol list={p.collaterals} caption="Collateral assets" />
-        <AssetsCol list={p.borrowables} caption="Debt assets" />
-        <Box sx={{ width: "2.25rem", height: "2.25rem", borderRadius: "50%", display: "grid", placeItems: "center", backgroundColor: "overlay.white08", flexShrink: 0, "&:hover": { backgroundColor: "overlay.white20" } }}>
-          <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.25rem", color: "common.black", transform: open ? "rotate(180deg)" : "none", transition: "transform 180ms ease" }} />
-        </Box>
-      </ButtonBase>
-      <Collapse in={open} unmountOnExit>
-        <Box sx={{ mt: "1rem", backgroundColor: "surfaceBg.section", border: (t) => `0.0625rem solid ${t.palette.border.main1000}`, borderRadius: "1.25rem", p: { xs: "0.5rem 0.75rem", sm: "0.75rem 1.25rem" } }}>
-          <Box sx={{ display: { xs: "none", md: "grid" }, gridTemplateColumns: ASSET_GRID, gap: "0.75rem", px: "0.5rem", py: "0.5rem" }}>
-            {["Asset", "Supply APY", "Borrow APY", "Available", "Max LTV", "You", ""].map((h, i) => (
-              <Typography key={i} sx={{ fontSize: "0.75rem", color: "grey.200", textAlign: i === 6 ? "right" : "left" }}>
-                {h}
-              </Typography>
-            ))}
+        <Typography sx={{ ...TYPE_TITLE_XS, fontSize: "26px", fontWeight: 600, color: "common.black", whiteSpace: "nowrap" }}>
+          <Shimmer on={loading} width="5rem" height="1.65rem">
+            {hovered ? hovered.label : weightedApy != null ? `${weightedApy.toFixed(2)}%` : "—"}
+          </Shimmer>
+        </Typography>
+      </Box>
+
+      <Box sx={{ display: "flex", flexDirection: "column", gap: "8px", mt: "auto" }}>
+        <Box sx={{ position: "relative", pt: "12px" }}>
+          {markerPct != null && (
+            <Box
+              aria-hidden
+              sx={{
+                position: "absolute",
+                left: `${markerPct.toFixed(1)}%`,
+                top: 0,
+                bottom: "-26px",
+                transform: "translateX(-50%)",
+                pointerEvents: "none",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                zIndex: 2,
+              }}
+            >
+              <Box sx={{ width: 0, height: 0, borderLeft: "4px solid transparent", borderRight: "4px solid transparent", borderTop: "6px solid rgba(255,255,255,0.55)", mb: "2px" }} />
+              <Box sx={{ flex: 1, width: "1px", borderLeft: "1px dashed rgba(255,255,255,0.34)" }} />
+            </Box>
+          )}
+
+          <Box
+            onMouseLeave={() => setActiveBar(null)}
+            sx={{ display: "grid", gridAutoFlow: "column", gridAutoColumns: "minmax(0, 1fr)", columnGap: "5px", alignItems: "end", height: "6.5rem" }}
+          >
+            {buckets.map((b, i) => {
+              const isHovering = hovered !== null;
+              const isActive = activeBar === i;
+              const hasData = b.count > 0;
+              return (
+                <Box key={i} onMouseEnter={() => setActiveBar(i)} sx={{ height: "100%", display: "flex", alignItems: "flex-end", cursor: "pointer" }}>
+                  <Box
+                    sx={{
+                      width: "100%",
+                      height: `${b.heightPct}%`,
+                      minHeight: "7px",
+                      borderRadius: "9999px",
+                      backgroundImage: hasData
+                        ? `linear-gradient(to bottom, ${barHue} 0%, color-mix(in srgb, ${barHue} 58%, transparent) 65%, color-mix(in srgb, ${barHue} 18%, transparent) 100%)`
+                        : `linear-gradient(to bottom, color-mix(in srgb, ${barHue} 32%, transparent) 0%, color-mix(in srgb, ${barHue} 14%, transparent) 100%)`,
+                      opacity: isHovering && !isActive ? 0.35 : 1,
+                      filter: isHovering && !isActive ? "grayscale(0.65)" : "none",
+                      transition: "opacity 150ms ease-out, filter 150ms ease-out, height 220ms ease",
+                    }}
+                  />
+                </Box>
+              );
+            })}
           </Box>
-          {rows.map((m, i) => (
-            <AssetRow key={m.key} m={m} first={i === 0} you={you(m)} blndPx={blndPx} onAct={(mode) => onAct(m, mode)} />
-          ))}
         </Box>
-      </Collapse>
+
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", position: "relative", zIndex: 1 }}>
+          <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
+            {minApy != null ? `${minApy.toFixed(1)}%` : "—"}
+          </Typography>
+          <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
+            {maxApy != null ? `${maxApy.toFixed(1)}%` : "—"}
+          </Typography>
+        </Box>
+      </Box>
     </Box>
   );
 }
@@ -297,17 +600,17 @@ type PoolPos = {
   blnd: number;
 };
 
-export default function LendBorrow({ tabs }: { tabs: React.ReactNode }) {
+export default function LendBorrow() {
   const router = useRouter();
   const { activeWallet, portfolioAddresses, portfolioWallets } = useWallet();
   const { markets, loading } = useLendMarkets();
+  const { assets } = useMarketAssets();
   const positions = useLendPositions(portfolioAddresses);
   const blndPx = useBlndPrice();
   const posBusy = positions.refreshing;
   const posFirstLoad = positions.loading && positions.legs.length === 0 && portfolioAddresses.length > 0;
-  const [proto, setProto] = useState<string>("all");
-  const [mode, setMode] = useState<string>("markets");
-  const [q, setQ] = useState("");
+
+  const [lendMode, setLendMode] = useState<LendIndexMode>("supply");
   const [claim, setClaim] = useState<{ steps: TxStep[]; error: string | null; open: boolean }>({ steps: [], error: null, open: false });
 
   const pools = useMemo(() => groupPools(markets).filter((p) => p.suppliedUsd >= 1 || (p.status ?? 0) < 6), [markets]);
@@ -316,14 +619,8 @@ export default function LendBorrow({ tabs }: { tabs: React.ReactNode }) {
     const w = portfolioWallets.find((x) => x.address === a);
     return w ? walletLabel(w) : a.slice(0, 6);
   };
-  const query = q.trim().toLowerCase();
-  const matchingAssets = (p: LendPool) => (query ? p.markets.filter((m) => m.code.toLowerCase().includes(query)) : []);
-  const matches = (p: LendPool) => !query || p.name.toLowerCase().includes(query) || matchingAssets(p).length > 0;
-  const go = (p: { protocol: LendProtocol; pool: string }, opts: Parameters<typeof poolHref>[1] = {}) => {
-    router.push(poolHref(p, opts));
-  };
 
-  // ---- your positions, one row per wallet x pool (x XOXNO account) ----
+  // User positions grouped by wallet x pool
   const mine = useMemo<PoolPos[]>(() => {
     const by = new Map<string, PoolPos>();
     for (const l of positions.legs) {
@@ -364,7 +661,6 @@ export default function LendBorrow({ tabs }: { tabs: React.ReactNode }) {
     return [...by.values()].sort((a, b) => b.supUsd - a.supUsd);
   }, [positions.legs, positions.pools, positions.xoxnoHealth, pools]);
 
-  // ---- BLND rewards across the portfolio's wallets ----
   const rewards = useMemo(() => {
     const out: { wallet: string; pool: string; name: string; blnd: number }[] = [];
     for (const [wallet, byPool] of Object.entries(positions.pools))
@@ -372,9 +668,8 @@ export default function LendBorrow({ tabs }: { tabs: React.ReactNode }) {
         if (info.claimableBlnd > 0.0001) out.push({ wallet, pool, name: pools.find((p) => p.pool === pool)?.name ?? `${pool.slice(0, 6)}…`, blnd: info.claimableBlnd });
     return out.sort((a, b) => b.blnd - a.blnd);
   }, [positions.pools, pools]);
-  const totalBlnd = rewards.reduce((s, r) => s + r.blnd, 0);
 
-  const runClaim = async (_wallet: string, pool: string) => {
+  const runClaim = async (pool: string) => {
     if (!activeWallet) return;
     setClaim({ steps: [{ key: "s0", label: "Claim BLND rewards", status: "building" }], error: null, open: true });
     try {
@@ -384,308 +679,472 @@ export default function LendBorrow({ tabs }: { tabs: React.ReactNode }) {
     }
   };
 
-  // ---- your supply / debt per pool asset, across the portfolio's wallets ----
-  const youByAsset = useMemo(() => {
-    const by = new Map<string, AssetYou>();
-    for (const l of positions.legs) {
-      const k = `${l.protocol}|${l.pool}|${l.contract}`;
-      const r = by.get(k) ?? { sup: 0, bor: 0 };
-      r.sup += l.suppliedUsd;
-      r.bor += l.borrowedUsd;
-      by.set(k, r);
+  const totalSupplied = useMemo(() => markets.reduce((s, m) => s + m.suppliedUsd, 0), [markets]);
+  const totalBorrowed = useMemo(() => markets.reduce((s, m) => s + m.borrowedUsd, 0), [markets]);
+  const avgUtil = totalSupplied > 0 ? (totalBorrowed / totalSupplied) * 100 : null;
+  const myNetUsd = mine.reduce((s, r) => s + (r.supUsd - r.debtUsd), 0);
+
+  // Right side card: Top 5 markets adapting to active Supply / Borrow / Multiply mode
+  const topMarkets = useMemo(() => {
+    if (lendMode === "borrow") {
+      return [...markets]
+        .filter((m) => m.availableUsd >= 5_000 && m.borrowApy != null && !actionBlock(m, "borrow"))
+        .map((m) => ({
+          m,
+          metric: Math.max(0, (m.borrowApy ?? 0) - (blndApr(m, "borrow", blndPx) ?? 0)),
+          text: pct(Math.max(0, (m.borrowApy ?? 0) - (blndApr(m, "borrow", blndPx) ?? 0))),
+          sub: `${m.code} · ${compactUsd(m.availableUsd)} avail`,
+        }))
+        .sort((a, b) => a.metric - b.metric)
+        .slice(0, 5);
     }
-    return by;
-  }, [positions.legs]);
-  const youOf = (m: Market) => {
-    const r = youByAsset.get(`${m.protocol}|${m.pool}|${m.contract}`);
-    return r && (r.sup > 0.005 || r.bor > 0.005) ? r : null;
+    if (lendMode === "multiply") {
+      return [...markets]
+        .filter((m) => canLeverage(m, markets) && !actionBlock(m, "leverage"))
+        .map((m) => {
+          const longSpokes = leverageSpokes(m, markets, "long");
+          let best = 0;
+          for (const s of longSpokes) {
+            const cLtv = m.protocol === "blend" ? (m.ltvPct ?? 0) / 100 : (m.xoxno?.spokes.find((x) => x.spokeId === s.spokeId)?.ltvBps ?? 0) / 10_000;
+            for (const d of s.options) {
+              const lev = maxLeverage(cLtv * (d.protocol === "blend" ? (d.lFactor ?? 0) : 1));
+              if (lev > best) best = lev;
+            }
+          }
+          return {
+            m,
+            metric: best,
+            text: best > 1.1 ? `${best.toFixed(1)}x` : "—",
+            sub: `${m.code} · ${compactUsd(m.suppliedUsd)}`,
+          };
+        })
+        .filter((x) => x.metric > 1.1)
+        .sort((a, b) => b.metric - a.metric || b.m.suppliedUsd - a.m.suppliedUsd)
+        .slice(0, 5);
+    }
+    return [...markets]
+      .filter((m) => m.suppliedUsd >= 25_000 && m.supplyApy != null && !actionBlock(m, "supply"))
+      .map((m) => {
+        const eff = (m.supplyApy ?? 0) + (blndApr(m, "supply", blndPx) ?? 0);
+        return {
+          m,
+          metric: eff,
+          text: pct(eff),
+          sub: `${m.code} · ${compactUsd(m.suppliedUsd)}`,
+        };
+      })
+      .sort((a, b) => b.metric - a.metric)
+      .slice(0, 5);
+  }, [markets, blndPx, lendMode]);
+
+  const openMarket = (m: Market, mode: LendIndexMode) => {
+    router.push(marketHref(m, mode === "multiply" ? "leverage" : mode));
   };
 
-  // Pools open by default: those you're in; with none, the largest. A click overrides.
-  const [toggled, setToggled] = useState<Record<string, boolean>>({});
-  const defaultOpen = useMemo(() => {
-    const set = new Set<string>();
-    for (const r of mine) if (r.pool) set.add(r.pool.key);
-    if (set.size === 0 && pools[0]) set.add(pools[0].key);
-    return set;
-  }, [mine, pools]);
-  // A search for an asset opens every pool that has it.
-  const isOpen = (p: LendPool) => (query && matchingAssets(p).length > 0 ? true : (toggled[p.key] ?? defaultOpen.has(p.key)));
-
-  // ---- columns ----
-  const myPos = (p: LendPool) => mine.filter((r) => r.protocol === p.protocol && r.poolId === p.pool);
   const posCols: Column<PoolPos>[] = [
     {
       id: "pool",
       header: "Pool",
       cell: (r) =>
         r.pool ? (
-          <PoolCell p={r.pool} sub={[LEND_PROTOCOLS[r.protocol].name, r.accountId ? `Position #${r.accountId}` : null, multi ? walletName(r.wallet) : null].filter(Boolean).join(" · ")} />
+          <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem", minWidth: 0 }}>
+            <AssetStack markets={r.pool.markets} max={3} size="1.85rem" />
+            <Box sx={{ minWidth: 0 }}>
+              <Box sx={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }} noWrap>
+                  {r.pool.name}
+                </Typography>
+                <StatusPill info={marketStatus(r.pool.status)} small />
+              </Box>
+              <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }} noWrap>
+                {[LEND_PROTOCOLS[r.protocol].name, r.accountId ? `Position #${r.accountId}` : null, multi ? walletName(r.wallet) : null]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </Typography>
+            </Box>
+          </Box>
         ) : (
-          <Num>{r.poolId.slice(0, 8)}…</Num>
+          <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{r.poolId.slice(0, 8)}…</Typography>
         ),
     },
     {
       id: "supplied",
       header: "Supplied",
-      cell: (r) => {
-        const legs = r.legs.filter((l) => l.supplied > 0);
-        return (
-          <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            {legs.length > 0 && <AssetStack markets={legs.map((l) => ({ code: l.code, contract: l.contract, issuer: null }))} max={3} size="1.25rem" />}
-            <Num color="common.black">
-              <Shimmer on={posBusy} width="4rem">{legs.length ? formatUsd(r.supUsd) : "$0.00"}</Shimmer>
-            </Num>
-          </Box>
-        );
-      },
+      cell: (r) => (
+        <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+          <Shimmer on={posBusy} width="4rem">
+            {r.supUsd > 0.01 ? formatUsd(r.supUsd) : "$0.00"}
+          </Shimmer>
+        </Typography>
+      ),
       sortValue: (r) => r.supUsd,
     },
     {
       id: "borrowed",
       header: "Borrowed",
-      cell: (r) => {
-        const legs = r.legs.filter((l) => l.borrowed > 0);
-        return (
-          <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            {legs.length > 0 && <AssetStack markets={legs.map((l) => ({ code: l.code, contract: l.contract, issuer: null }))} max={3} size="1.25rem" />}
-            <Num color="common.black">
-              <Shimmer on={posBusy} width="4rem">{legs.length ? formatUsd(r.debtUsd) : "No debt"}</Shimmer>
-            </Num>
-          </Box>
-        );
-      },
+      cell: (r) => (
+        <Typography sx={{ ...TYPE_BODY_S, color: r.debtUsd > 0.01 ? "common.black" : "grey.200", fontVariantNumeric: "tabular-nums" }}>
+          <Shimmer on={posBusy} width="4rem">
+            {r.debtUsd > 0.01 ? formatUsd(r.debtUsd) : "No debt"}
+          </Shimmer>
+        </Typography>
+      ),
       sortValue: (r) => r.debtUsd,
     },
-    { id: "net", header: "Net APY", cell: (r) => <Num color={r.netApy != null && r.netApy < 0 ? "error.main" : "green.main"}>{pct(r.netApy)}</Num>, sortValue: (r) => r.netApy },
+    {
+      id: "net",
+      header: "Net APY",
+      cell: (r) => (
+        <Typography sx={{ ...TYPE_BODY_S, color: r.netApy != null && r.netApy < 0 ? DELTA_DOWN : DELTA_UP, fontVariantNumeric: "tabular-nums" }}>
+          {pct(r.netApy)}
+        </Typography>
+      ),
+      sortValue: (r) => r.netApy,
+    },
     {
       id: "health",
-      header: "Safety ratio",
+      header: "Safety",
       cell: (r) => (
         <Box
           component="span"
           sx={{
             display: "inline-flex",
-            px: "0.625rem",
-            py: "0.25rem",
-            borderRadius: "999rem",
-            fontSize: "0.8125rem",
+            px: "9px",
+            py: "3px",
+            borderRadius: "9999px",
+            fontSize: "12.5px",
             fontWeight: 600,
             color: r.debtUsd > 0.01 ? healthColor(r.health) : "grey.200",
             backgroundColor: "overlay.white08",
+            fontVariantNumeric: "tabular-nums",
           }}
         >
-          <Shimmer on={posBusy} width="3rem">{r.debtUsd > 0.01 ? (r.health != null ? `${(r.health * 100).toFixed(2)}%` : "N/A") : "No debt"}</Shimmer>
+          {r.debtUsd > 0.01 ? (r.health != null ? `${(r.health * 100).toFixed(0)}%` : "N/A") : "No debt"}
         </Box>
       ),
       sortValue: (r) => r.health,
     },
     {
-      id: "rewards",
-      header: "Rewards",
-      cell: (r) => <Num color={r.blnd > 0 ? "green.main" : "grey.200"}>{r.protocol === "blend" ? (r.blnd > 0 ? `${formatAmount(r.blnd, 2)} BLND` : "None") : "In APY"}</Num>,
-      sortValue: (r) => r.blnd,
-    },
-    {
       id: "action",
       header: "",
-      align: "center",
-      cell: (r) => <RowAction label="Manage" onClick={() => go({ protocol: r.protocol, pool: r.poolId }, { account: r.accountId })} />,
+      align: "right",
+      cell: (r) => (
+        <RowAction
+          label="Manage"
+          onClick={() => router.push(poolHref({ protocol: r.protocol, pool: r.poolId }, { account: r.accountId }))}
+        />
+      ),
     },
   ];
 
-  const yours = (x: LendPool): Mine => {
-    const rs = myPos(x);
-    if (!rs.length) return null;
-    const h = rs.map((r) => r.health).filter((v): v is number => v != null);
-    return { net: rs.reduce((s, r) => s + r.supUsd - r.debtUsd, 0), debt: rs.reduce((s, r) => s + r.debtUsd, 0), health: h.length ? Math.min(...h) : null };
-  };
-  const inProto = (p: LendProtocol) => proto === "all" || proto === p;
-  const shownPools = pools.filter((x) => inProto(x.protocol) && matches(x));
-  const shownPositions = mine.filter((r) => inProto(r.protocol) && (!query || (r.pool && matches(r.pool))));
-
-  const poolList =
-    loading && !pools.length ? (
-      [0, 1, 2].map((i) => (
-        <Box key={i} sx={{ my: "0.75rem", backgroundColor: "grey.400", p: "1.25rem", borderRadius: "1.25rem" }}>
-          <Shimmer on width="100%" height="3rem" />
-        </Box>
-      ))
-    ) : shownPools.length ? (
-      shownPools.map((x) => {
-        const hit = matchingAssets(x);
-        // Searching an asset narrows the rows to it; otherwise every asset, largest first.
-        const rows = (hit.length && !x.name.toLowerCase().includes(query) ? hit : x.markets).slice().sort((a, b) => b.suppliedUsd - a.suppliedUsd);
-        return (
-          <PoolBlock
-            key={x.key}
-            p={x}
-            rows={rows}
-            open={isOpen(x)}
-            onToggle={() => setToggled((t) => ({ ...t, [x.key]: !isOpen(x) }))}
-            mine={yours(x)}
-            you={youOf}
-            blndPx={blndPx}
-            hint={hit.length ? `Has ${hit.map((m) => m.code).slice(0, 3).join(", ")}` : undefined}
-            onAct={(m, mode) => go(x, { asset: m.contract ?? m.code, mode })}
-          />
-        );
-      })
-    ) : (
-      <Typography sx={{ color: "grey.200", fontSize: "0.875rem", p: "2rem", textAlign: "center" }}>
-        {query ? "No pool has that asset or name" : "Lending markets didn't load: reload to retry"}
-      </Typography>
-    );
-
-  // Best rates: highest supply APY (BLND included), or cheapest borrow (BLND earned counted off).
-  const [rateSide, setRateSide] = useState<"supply" | "borrow">("supply");
-  const top = useMemo(() => {
-    const rate = (m: Market) =>
-      rateSide === "supply" ? (m.supplyApy ?? 0) + (blndApr(m, "supply", blndPx) ?? 0) : (m.borrowApy ?? 0) - (blndApr(m, "borrow", blndPx) ?? 0);
-    return [...markets]
-      .filter((m) =>
-        rateSide === "supply"
-          ? m.suppliedUsd >= 50_000 && m.supplyApy != null && !actionBlock(m, "supply")
-          : m.availableUsd >= 10_000 && m.borrowApy != null && !actionBlock(m, "borrow"),
-      )
-      .map((m) => ({ m, rate: rate(m) }))
-      .sort((a, b) => (rateSide === "supply" ? b.rate - a.rate : a.rate - b.rate))
-      .slice(0, 6);
-  }, [markets, blndPx, rateSide]);
-
-  const main = (
-    <>
-      <ProtocolChips items={(["blend", "xoxno", "precept"] as LendProtocol[]).map((p) => ({ id: p, label: LEND_PROTOCOLS[p].name, logo: LEND_PROTOCOLS[p].logo }))} value={proto} onChange={setProto} />
-      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap", mt: "1.25rem", mb: "0.25rem" }}>
-        <Tabs
-          tabs={[
-            { id: "markets", label: "Markets", padding: "0 1rem" },
-            { id: "positions", label: `Your positions${mine.length ? ` (${mine.length})` : ""}`, padding: "0 1rem" },
-          ]}
-          activeTab={mode}
-          setActiveTab={setMode}
-          isPathProvided={false}
-        />
-        <SearchBox value={q} onChange={setQ} placeholder="Search pool or asset" />
-      </Box>
-      {mode === "markets" ? (
-        poolList
-      ) : (
-        <Box sx={{ mt: "0.75rem" }}>
-          <DataTable
-            skeletonId="lend-positions"
-            variant="inset"
-            columns={posCols}
-            rows={shownPositions}
-            isLoading={posFirstLoad}
-            emptyDataText={portfolioAddresses.length ? "No lending positions in this portfolio" : "Connect a wallet to see your positions"}
-            emptyMinHeight="10rem"
-            getRowId={(r) => r.key}
-            onRowClick={(r) => go({ protocol: r.protocol, pool: r.poolId }, { account: r.accountId })}
-            defaultSort={{ id: "supplied", dir: "desc" }}
-          />
-        </Box>
-      )}
-    </>
-  );
-
-  const side = (
-    <>
-      {portfolioAddresses.length > 0 && (
+  return (
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "12px", width: "100%", pb: "2rem" }}>
+      {/* Top Row (matching Vaults & Pools index structure): Left Summary Card + Right Top Markets Card */}
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1fr) 23.5rem" },
+          gap: "12px",
+          alignItems: "stretch",
+        }}
+      >
+        {/* Left Main Card */}
         <Box
-          sx={{
-            borderRadius: "1.25rem",
-            border: (t) => `0.0625rem solid ${t.palette.border.main1000}`,
-            backgroundColor: "surfaceBg.section",
-            p: "1.25rem",
+          className="seidar-card"
+          sx={(t) => ({
             display: "flex",
             flexDirection: "column",
-            gap: "0.875rem",
-          }}
+            gap: "16px",
+            p: "16px",
+            borderRadius: "24px",
+            backgroundColor: t.palette.surfaceBg.section,
+            border: `1px solid ${t.palette.border.main1000}`,
+          })}
         >
-          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem" }}>
-            <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>
-              <TokenLogo code="BLND" size="1.75rem" />
-              <Typography sx={{ fontSize: "1.25rem", fontWeight: 600, color: "common.black" }}>Your Rewards</Typography>
-            </Box>
-            <Box sx={{ textAlign: "right" }}>
-              <Typography sx={{ fontSize: "1rem", fontWeight: 600, color: totalBlnd > 0 ? "green.main" : "common.black" }}>
-                <Shimmer on={posFirstLoad || posBusy} width="4rem">{`${formatAmount(totalBlnd, 2)} BLND`}</Shimmer>
-              </Typography>
-              {totalBlnd > 0 && blndPx && <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>≈ {formatUsd(totalBlnd * blndPx)}</Typography>}
-            </Box>
-          </Box>
-          {rewards.length === 0 ? (
-            <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>
-              {posFirstLoad ? "Checking your pools…" : "Blend pays BLND on supply and borrows in many pools. Rewards you earn show here, ready to claim."}
-            </Typography>
-          ) : (
-            rewards.map((r) => (
-              <Box
-                key={`${r.wallet}${r.pool}`}
-                sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", p: "0.75rem 1rem", borderRadius: "1rem", backgroundColor: "overlay.white04", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}
-              >
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography sx={{ fontSize: "0.9375rem", color: "common.black" }} noWrap>
-                    {formatAmount(r.blnd, 4)} BLND
-                  </Typography>
-                  <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }} noWrap>
-                    {r.name}
-                    {multi ? ` · ${walletName(r.wallet)}` : ""}
-                    {blndPx ? ` · ${formatUsd(r.blnd * blndPx)}` : ""}
-                  </Typography>
-                </Box>
-                <RowAction label="Claim" tip={null} onClick={() => void runClaim(r.wallet, r.pool)} />
-              </Box>
-            ))
-          )}
-        </Box>
-      )}
-      <TopList
-        title="Best rates"
-        nameLabel="Markets"
-        valueLabel={rateSide === "supply" ? "Supply APY" : "Borrow APY"}
-        emptyText="No market qualifies right now."
-        loading={loading}
-        action={
-          <Box sx={{ display: "flex", gap: "0.25rem", p: "0.25rem", borderRadius: "999rem", backgroundColor: "overlay.white08" }}>
-            {(["supply", "borrow"] as const).map((k) => (
-              <ButtonBase
-                key={k}
-                onClick={() => setRateSide(k)}
-                aria-pressed={rateSide === k}
-                sx={{
-                  px: "0.75rem",
-                  height: "1.75rem",
-                  borderRadius: "999rem",
-                  fontSize: "0.75rem",
-                  fontWeight: 500,
-                  color: rateSide === k ? "common.white" : "grey.200",
-                  backgroundColor: rateSide === k ? "primary.main" : "transparent",
-                }}
-              >
-                {k === "supply" ? "Supply" : "Borrow"}
-              </ButtonBase>
-            ))}
-          </Box>
-        }
-        items={top.map(({ m, rate }) => ({
-          key: m.key,
-          icon: <TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} size="2.75rem" />,
-          title: m.code,
-          subtitle: m.poolName,
-          badge: { name: LEND_PROTOCOLS[m.protocol].name, logo: LEND_PROTOCOLS[m.protocol].logo },
-          value: pct(rate),
-          onClick: () => go(m, { asset: m.contract ?? m.code, mode: rateSide }),
-        }))}
-      />
-    </>
-  );
+          <StickyCardCap />
+          <LendSummaryLine markets={markets} totalTvl={totalSupplied} loading={loading} />
 
-  return (
-    <>
-      <EarnGrid tabs={tabs} main={main} side={side} pinned />
-      <TxDialog open={claim.open} title="Claim rewards" steps={claim.steps} error={claim.error} onClose={() => setClaim((c) => ({ ...c, open: false }))} />
-    </>
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: { xs: "1fr", sm: "minmax(0, 2.35fr) minmax(14rem, 1fr)" },
+              gap: "8px",
+            }}
+          >
+            <TrackedLendTvlTile markets={markets} totalTvl={totalSupplied} assets={assets} loading={loading} />
+            <WeightedLendApyTile markets={markets} blndPx={blndPx} mode={lendMode} loading={loading} />
+          </Box>
+
+          {/* Key Metrics strip */}
+          <Box
+            sx={(t) => ({
+              mt: "auto",
+              pt: "12px",
+              borderTop: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : t.palette.border.main1000}`,
+              display: "grid",
+              gridTemplateColumns: {
+                xs: "repeat(2, minmax(0, 1fr))",
+                sm: portfolioAddresses.length > 0 ? "repeat(4, minmax(0, 1fr))" : "repeat(3, minmax(0, 1fr))",
+              },
+              gap: "12px",
+            })}
+          >
+            <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+              <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>Tracked Markets</Typography>
+              <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+                <Shimmer on={loading} width="3rem" height="1.25rem">
+                  {formatAmount(markets.length, 0)}
+                </Shimmer>
+              </Typography>
+            </Box>
+            <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+              <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>Total Borrowed</Typography>
+              <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+                <Shimmer on={loading} width="4.5rem" height="1.25rem">
+                  {compactUsd(totalBorrowed)}
+                </Shimmer>
+              </Typography>
+            </Box>
+            <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+              <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>Avg Utilization</Typography>
+              <Typography sx={{ ...TYPE_BODY_S, color: DELTA_UP, fontVariantNumeric: "tabular-nums" }}>
+                <Shimmer on={loading} width="3.5rem" height="1.25rem">
+                  {pct(avgUtil, 1)}
+                </Shimmer>
+              </Typography>
+            </Box>
+            {portfolioAddresses.length > 0 && (
+              <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>Your Net Position</Typography>
+                <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+                  <Shimmer on={posFirstLoad || posBusy} width="4.5rem" height="1.25rem">
+                    {formatUsd(myNetUsd)}
+                  </Shimmer>
+                </Typography>
+              </Box>
+            )}
+          </Box>
+        </Box>
+
+        {/* Right Side Card: Top Markets (adapts to Supply / Borrow / Multiply) */}
+        <Box
+          className="seidar-card"
+          sx={(t) => ({
+            display: "flex",
+            flexDirection: "column",
+            gap: "10px",
+            p: "16px",
+            borderRadius: "24px",
+            backgroundColor: t.palette.surfaceBg.section,
+            border: `1px solid ${t.palette.border.main1000}`,
+          })}
+        >
+          <StickyCardCap />
+
+          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>
+              {lendMode === "supply" ? "Top Supply" : lendMode === "borrow" ? "Lowest Borrow" : "Top Multiply"}
+            </Typography>
+            <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>
+              {lendMode === "multiply" ? "Max" : "APY"}
+            </Typography>
+          </Box>
+
+          <Box sx={{ display: "flex", flexDirection: "column", flex: 1 }}>
+            {loading && !topMarkets.length ? (
+              Array.from({ length: 5 }).map((_, i) => (
+                <Box
+                  key={i}
+                  sx={(t) => ({
+                    height: "3.375rem",
+                    borderBottom: i < 4 ? `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : t.palette.border.main1000}` : "none",
+                    display: "flex",
+                    alignItems: "center",
+                    px: "6px",
+                  })}
+                >
+                  <Shimmer on width="100%" height="1.75rem" />
+                </Box>
+              ))
+            ) : !topMarkets.length ? (
+              <Box sx={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", py: "2rem" }}>
+                <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>No market qualifies right now.</Typography>
+              </Box>
+            ) : (
+              topMarkets.map(({ m, text, sub }, idx) => {
+                const proto = LEND_PROTOCOLS[m.protocol];
+                return (
+                  <ButtonBase
+                    key={m.key}
+                    onClick={() => openMarket(m, lendMode)}
+                    sx={(t) => ({
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "10px",
+                      width: "100%",
+                      px: "8px",
+                      py: "10px",
+                      borderRadius: "12px",
+                      textAlign: "left",
+                      backgroundColor: "transparent",
+                      borderBottom:
+                        idx < topMarkets.length - 1
+                          ? `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : t.palette.border.main1000}`
+                          : "none",
+                      transition: "background-color 140ms ease",
+                      "&:hover": {
+                        backgroundColor: t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.04)" : "rgba(0, 0, 0, 0.03)",
+                      },
+                    })}
+                  >
+                    <Box sx={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+                      <Box
+                        sx={{
+                          width: "32px",
+                          height: "32px",
+                          borderRadius: "50%",
+                          backgroundColor: "#1a1a1a",
+                          border: "1px solid rgba(255, 255, 255, 0.10)",
+                          display: "grid",
+                          placeItems: "center",
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Box component="img" src={proto.logo} alt="" sx={{ width: "22px", height: "22px", borderRadius: "50%", objectFit: "cover" }} />
+                      </Box>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }} noWrap>
+                          {marketDisplayName(m)}
+                        </Typography>
+                        <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }} noWrap>
+                          {sub}
+                        </Typography>
+                      </Box>
+                    </Box>
+                    <Typography
+                      sx={{
+                        ...TYPE_BODY_S,
+                        color: lendMode === "borrow" ? "common.black" : DELTA_UP,
+                        flexShrink: 0,
+                        fontVariantNumeric: "tabular-nums",
+                      }}
+                    >
+                      {text}
+                    </Typography>
+                  </ButtonBase>
+                );
+              })
+            )}
+          </Box>
+        </Box>
+      </Box>
+
+      {/* Bottom Full-Width Lending Directory Card */}
+      <Box
+        className="seidar-card"
+        sx={(t) => ({
+          display: "flex",
+          flexDirection: "column",
+          borderRadius: "24px",
+          backgroundColor: t.palette.surfaceBg.section,
+          border: `1px solid ${t.palette.border.main1000}`,
+          "& th": {
+            fontSize: "13px !important",
+            lineHeight: "18px !important",
+            fontWeight: "500 !important",
+            color: `${t.palette.grey[200]} !important`,
+          },
+        })}
+      >
+        <StickyCardCap />
+
+        {/* Claimable BLND rewards bar when user has rewards */}
+        {rewards.length > 0 && (
+          <Box
+            sx={{
+              p: "14px 16px",
+              borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "12px",
+              flexWrap: "wrap",
+            }}
+          >
+            <Box sx={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <TokenLogo code="BLND" size="28px" />
+              <Box>
+                <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>Claimable BLND Rewards</Typography>
+                <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>
+                  {rewards.length} {rewards.length === 1 ? "pool" : "pools"} ready to claim
+                </Typography>
+              </Box>
+            </Box>
+            <Box sx={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              {rewards.map((r) => (
+                <Box
+                  key={`${r.wallet}:${r.pool}`}
+                  sx={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "10px",
+                    pl: "12px",
+                    pr: "6px",
+                    py: "5px",
+                    borderRadius: "9999px",
+                    backgroundColor: "#141414",
+                    border: "1px solid rgba(255, 255, 255, 0.10)",
+                  }}
+                >
+                  <Typography sx={{ ...TYPE_BODY_XS, color: DELTA_UP, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+                    {formatAmount(r.blnd, 2)} BLND
+                  </Typography>
+                  <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>
+                    {r.name}
+                    {blndPx ? ` (${formatUsd(r.blnd * blndPx)})` : ""}
+                  </Typography>
+                  <RowAction small label="Claim" tip={null} onClick={() => void runClaim(r.pool)} />
+                </Box>
+              ))}
+            </Box>
+          </Box>
+        )}
+
+        {/* Your Positions (when connected with lending positions) */}
+        {(mine.length > 0 || posFirstLoad) && (
+          <Box sx={{ p: "16px 16px 12px", borderBottom: "1px solid rgba(255, 255, 255, 0.08)" }}>
+            <DataTable
+              from="portfolio"
+              title="Your Positions"
+              columns={posCols}
+              rows={mine}
+              isLoading={posFirstLoad}
+              getRowId={(r) => r.key}
+              onRowClick={(r) => router.push(poolHref({ protocol: r.protocol, pool: r.poolId }, { account: r.accountId }))}
+              defaultSort={{ id: "supplied", dir: "desc" }}
+            />
+          </Box>
+        )}
+
+        {/* All Tracked Markets — Portals flat market rows with Supply / Borrow / Multiply tabs */}
+        <LendDirectory
+          markets={markets}
+          blndPx={blndPx}
+          loading={loading}
+          mode={lendMode}
+          onModeChange={setLendMode}
+          onOpenMarket={openMarket}
+        />
+      </Box>
+
+      <TxDialog
+        open={claim.open}
+        title="Claim rewards"
+        steps={claim.steps}
+        error={claim.error}
+        onClose={() => setClaim((c) => ({ ...c, open: false }))}
+      />
+    </Box>
   );
 }

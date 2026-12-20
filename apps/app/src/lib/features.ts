@@ -11,3 +11,6 @@ export const DISCOVER_ENABLED = process.env.NEXT_PUBLIC_ENABLE_DISCOVER === "1";
 /** Automations (smart account + guard + keeper: protection, limit orders, DCA…). Dev only until
  *  the audited contracts are deployed; the API's /automation/* routes are also inert until then. */
 export const AUTOMATIONS_ENABLED = process.env.NEXT_PUBLIC_ENABLE_AUTOMATIONS === "1";
+
+/** Prediction markets (Polymarket via Polygon Safe + CCTP). On hold behind a build-time flag. */
+export const PREDICT_ENABLED = process.env.NEXT_PUBLIC_ENABLE_PREDICT === "1";

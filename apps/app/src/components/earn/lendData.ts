@@ -418,3 +418,22 @@ export const poolHref = (p: { protocol: LendProtocol; pool: string }, opts: { as
 /** Link to a market: its pool's page with that asset picked. */
 export const marketHref = (m: Pick<Market, "protocol" | "pool" | "contract" | "code">, mode: LendAction = "supply", accountId?: string) =>
   poolHref(m, { asset: m.contract ?? m.code, mode, account: accountId });
+
+/** Portals-style flat market title, e.g. "Blend Fixed USDC", "XOXNO Main USDC", "Precept Gami USDC". */
+export function marketDisplayName(m: Pick<Market, "protocol" | "poolName" | "code">): string {
+  const proto = LEND_PROTOCOLS[m.protocol].name;
+  const cleanedPool = m.poolName
+    .replace(new RegExp(`^${proto}\\s+`, "i"), "")
+    .replace(/\s+(pool|hub)$/i, "")
+    .trim();
+  const base = cleanedPool ? `${proto} ${cleanedPool}` : proto;
+  if (base.toUpperCase().endsWith(` ${m.code.toUpperCase()}`)) return base;
+  return `${base} ${m.code}`;
+}
+
+/** Compact uppercase subtitle shown beneath the market title, e.g. "FIXED · BLEND" or "MAIN HUB · XOXNO". */
+export function marketSubtitle(m: Pick<Market, "protocol" | "poolName">): string {
+  const proto = LEND_PROTOCOLS[m.protocol].name;
+  const pool = m.poolName.replace(new RegExp(`^${proto}\\s+`, "i"), "").trim();
+  return pool ? `${pool} · ${proto}` : proto;
+}

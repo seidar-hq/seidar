@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -11,12 +12,17 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
+import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
+import IosShareRoundedIcon from "@mui/icons-material/IosShareRounded";
 import KeyboardArrowDown from "@mui/icons-material/KeyboardArrowDown";
+import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import { styled } from "@mui/material/styles";
+import { useAlerts } from "@/components/common/Alerts";
 import DataTable, { type Column } from "@/components/common/DataTable";
-import { PlainCard } from "@/components/common/SectionCard";
+import { PlainCard, StickyCardCap } from "@/components/common/SectionCard";
 import Shimmer from "@/components/common/Shimmer";
 import TokenLogo from "@/components/common/TokenLogo";
+import { assetHref } from "@/components/market/marketData";
 import ActivityTable from "@/components/transactions/ActivityTable";
 import { useActivity } from "@/components/transactions/useActivity";
 import TxDialog from "@/components/tx/TxDialog";
@@ -27,7 +33,7 @@ import { useShared } from "@/lib/useShared";
 import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
 import ActionCard, { AmountBox, DetailRows, sheetOnly, type DetailRow } from "./ActionCard";
-import { AssetStack, Breadcrumbs, MarketLogo, ContractRow, pinnedColumn, ProtocolBadge, StatCard, StatusPill, usePinnedColumn } from "./EarnUI";
+import { Breadcrumbs, MarketLogo, ContractRow, pinnedColumn, StatusPill, usePinnedColumn } from "./EarnUI";
 import { Chip, LeverageFields, SLIPPAGE_BPS, SpokeLtv, canLeverage, leverageSpokes, useLeverage, type LevSide } from "./leverage";
 import {
   LEND_PROTOCOLS,
@@ -35,7 +41,9 @@ import {
   blndApr,
   compactUsd,
   groupPools,
+  marketDisplayName,
   marketStatus,
+  marketSubtitle,
   pct,
   poolHref,
   useBlndPrice,
@@ -47,31 +55,82 @@ import {
   type UserLeg,
 } from "./lendData";
 
-// One lending pool (a Blend pool or an XOXNO hub): the whole position in it (balance, net APY,
-// health, borrow power, liquidation price, with "after" values for the action being typed), its
-// rewards, every asset it lists, and one action card where the asset is picked inside the form.
+// One lending market inside a Blend/Precept pool or XOXNO hub: Portals-style open hero oriented
+// around the selected asset market, live rate/liquidity overview, full position + after-action
+// previews, sibling assets in the pool, and sticky right action card.
 
 const Layout = styled(Box)({
   display: "grid",
   gap: "1rem",
-  gridTemplateColumns: "minmax(0, 1fr) 27rem",
+  gridTemplateColumns: "minmax(0, 1fr) 25rem",
   alignItems: "start",
-  marginTop: "0.4rem",
+  marginTop: "0.25rem",
+  paddingBottom: "0.25rem",
   "@media (max-width: 75rem)": { gridTemplateColumns: "minmax(0, 1fr)" },
 });
+
+const PortalsCard = styled(Box)(({ theme }) => ({
+  borderRadius: "24px",
+  backgroundColor: theme.palette.surfaceBg.section,
+  border: `1px solid ${theme.palette.border.main1000}`,
+  minWidth: 0,
+}));
 
 const Main = styled(PlainCard)({ display: "flex", flexDirection: "column", gap: "1.75rem", padding: "1.5rem", minWidth: 0 });
 
 const Panel = styled(Box)(({ theme }) => ({
-  borderRadius: "1.5rem",
-  border: `0.0625rem solid ${theme.palette.overlay.white08}`,
-  backgroundColor: theme.palette.grey[400],
-  padding: "1.25rem",
+  borderRadius: "20px",
+  border: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.08)" : theme.palette.border.main1000}`,
+  backgroundColor: theme.palette.mode === "dark" ? "#141414" : theme.palette.surfaceBg.softInset,
+  padding: "16px 18px",
   display: "flex",
   flexDirection: "column",
-  gap: "1.25rem",
+  gap: "1.125rem",
   minWidth: 0,
 }));
+
+function HeroActionBtn({
+  label,
+  onClick,
+  href,
+  children,
+}: {
+  label: string;
+  onClick?: () => void;
+  href?: string;
+  children: React.ReactNode;
+}) {
+  const sx = {
+    width: "30px",
+    height: "30px",
+    borderRadius: "9999px",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    color: "rgba(255,255,255,0.56)",
+    backgroundColor: "rgba(255,255,255,0.03)",
+    border: "1px solid rgba(255,255,255,0.07)",
+    transition: "color 140ms ease, background-color 140ms ease, border-color 140ms ease",
+    "&:hover": {
+      color: "#FFFFFF",
+      backgroundColor: "rgba(255,255,255,0.08)",
+      borderColor: "rgba(255,255,255,0.14)",
+    },
+  } as const;
+  return (
+    <Tooltip title={label} arrow placement="top">
+      {href ? (
+        <Box component="a" href={href} target="_blank" rel="noopener noreferrer" aria-label={label} sx={sx}>
+          {children}
+        </Box>
+      ) : (
+        <ButtonBase type="button" onClick={onClick} aria-label={label} sx={sx}>
+          {children}
+        </ButtonBase>
+      )}
+    </Tooltip>
+  );
+}
 
 /** The Borrow tab's max keeps health at or above this (Blend liquidates below 1.0). */
 const SAFE_HEALTH = 1.1;
@@ -510,6 +569,9 @@ function PositionPicker({
 export default function LendPool() {
   const params = useSearchParams();
   const router = useRouter();
+  const alerts = useAlerts();
+  const [copiedAddr, setCopiedAddr] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
   const rawProto = params.get("protocol");
   const protocol: LendProtocol = rawProto === "xoxno" ? "xoxno" : rawProto === "precept" ? "precept" : "blend";
   const isPool = protocol === "blend" || protocol === "precept";
@@ -621,7 +683,7 @@ export default function LendPool() {
   const shortable = useMemo(() => (pool ? pool.markets.filter((x) => leverageSpokes(x, markets, "short").length > 0) : []), [pool, markets]);
   const loopable = levSide === "long" ? longable : shortable;
   const lv = useLeverage(m ?? undefined, markets, spendOf, tab === "leverage", levSide);
-  const tabs = pool?.markets.some((x) => canLeverage(x, markets)) ? [...TABS, { id: "leverage" as LendAction, label: "Leverage" }] : TABS;
+  const tabs = pool?.markets.some((x) => canLeverage(x, markets)) ? [...TABS, { id: "leverage" as LendAction, label: "Multiply" }] : TABS;
   useEffect(() => {
     if (tab !== "leverage" || !pool) return;
     if (!longable.length && !shortable.length) setTab("supply");
@@ -1508,565 +1570,813 @@ export default function LendPool() {
   // =============== render ===============
   const emissions = protocol === "blend" ? pool.markets.flatMap((x) => (["supply", "borrow"] as const).map((side) => ({ x, side, apr: blndApr(x, side, blndPx) })).filter((e) => e.apr != null)) : [];
   const tabLabel = tabs.find((t) => t.id === tab)?.label ?? "";
+  const heroTitle = marketDisplayName(m);
+  const heroSub = marketSubtitle(m);
+  const supplyBlnd = blndApr(m, "supply", blndPx);
+  const borrowBlnd = blndApr(m, "borrow", blndPx);
+  const effSupplyApy = m.supplyApy != null ? m.supplyApy + (supplyBlnd ?? 0) : null;
+  const effBorrowApy = m.borrowApy != null ? Math.max(0, m.borrowApy - (borrowBlnd ?? 0)) : null;
+  const contractId = isPool ? poolId : (m.contract ?? "CAUCMIN5KSXEVZ7NMXR3LZATGD5EFIEUI5XWTFLYRO2R5OTXI22WE5JX");
+  const tokenPageHref = assetHref({ code: m.code, issuer: m.issuer, contract: m.contract });
+
+  const copyText = (text: string, which: "addr" | "url") => {
+    void navigator.clipboard?.writeText(text).then(() => {
+      if (which === "addr") {
+        setCopiedAddr(true);
+        window.setTimeout(() => setCopiedAddr(false), 1800);
+        alerts.successAlert({ message: "Contract address copied" });
+      } else {
+        setCopiedUrl(true);
+        window.setTimeout(() => setCopiedUrl(false), 1800);
+        alerts.successAlert({ message: "Page link copied" });
+      }
+    });
+  };
 
   return (
-    <Layout>
-      <Main>
-        <Breadcrumbs
-          trail={[
-            { label: "Lend & Borrow", href: "/earn/lending&borrow" },
-            { label: pool.name },
-          ]}
-        />
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "1rem", width: "100%", pb: "2rem" }}>
+      <Layout>
+        {/* LEFT COLUMN: Open Hero + Market Overview Card + My Position Card + Sibling Assets & Bento Card */}
+        <Box sx={{ display: "flex", flexDirection: "column", gap: "12px", minWidth: 0 }}>
+          {/* OPEN HERO HEADER (matches VaultDetail & PoolPage) */}
+          <Box sx={{ display: "flex", flexDirection: "column", gap: "12px", pt: "4px", pb: "6px" }}>
+            <Breadcrumbs
+              trail={[
+                { label: "Lend & Borrow", href: "/earn/lending&borrow" },
+                { label: heroTitle },
+              ]}
+            />
 
-        <Box sx={{ display: "flex", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
-          <AssetStack markets={pool.markets} max={4} size="2.75rem" />
-          <Box sx={{ minWidth: 0 }}>
-            <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>
-              {meta.name} {isPool ? "pool" : "hub"} · {pool.markets.length} assets
-            </Typography>
-            <Typography sx={{ fontSize: "1.75rem", fontWeight: 700, color: "common.black", lineHeight: 1.2 }}>{pool.name}</Typography>
-          </Box>
-          <ProtocolBadge name={meta.name} logo={meta.logo} />
-          <StatusPill info={status} />
-        </Box>
-
-        {status && (
-          <Box sx={{ p: "1rem 1.25rem", borderRadius: "1rem", backgroundColor: "overlay.white04", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
-            <Typography sx={{ fontSize: "0.875rem", color: "common.black" }}>
-              <b>{status.label}.</b> {status.tip}
-            </Typography>
-          </Box>
-        )}
-
-        {/* ---------- your position ---------- */}
-        <Box sx={{ display: "flex", flexDirection: "column", gap: "1.5rem", minWidth: 0 }}>
-          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap" }}>
-            <Typography sx={{ fontSize: "1.125rem", fontWeight: 600, color: "common.black" }}>My Position</Typography>
-            {protocol === "xoxno" && hubAccounts.length > 0 && (
-              <PositionPicker
-                nav
-                list={hubAccounts}
-                value={viewAccount}
-                placeholder={freshView ? "New position" : undefined}
-                onPick={choosePosition}
-              />
-            )}
-          </Box>
-
-          {!isConnected ? (
-            <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
-              <Typography sx={{ fontSize: "0.9375rem", color: "grey.200" }}>Connect a wallet to see your position, health and rewards in this pool.</Typography>
-              <MiniBtn label="Connect wallet" onClick={() => void openConnectModal()} />
-            </Box>
-          ) : (
-            <>
-              {/* Supplying and borrowing first, each with its bar and, while an amount is typed, the bar after. */}
-              <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, gap: "1.5rem" }}>
-                <Box sx={{ display: "flex", flexDirection: "column", gap: "0.75rem", minWidth: 0 }}>
-                  <Figure
-                    label="Supplying"
-                    inline
-                    tip="What you supply in this pool."
-                    value={<Shimmer on={posLoading} width="6rem" height="1.5rem">{formatUsd(supUsd)}</Shimmer>}
-                    after={after && Math.abs(after.sup - supUsd) > 0.005 ? `${approx}${formatUsd(after.sup)}` : undefined}
-                  />
-                  <SupplyBar slices={supSlices} />
-                  {after && Math.abs(after.sup - supUsd) > 0.005 && <SupplyPreview now={supUsd} after={after.sup} slices={after.supS} via={delta?.supMove?.code ?? m.code} />}
-                </Box>
-                <Box sx={{ display: "flex", flexDirection: "column", gap: "0.75rem", minWidth: 0 }}>
-                  <Figure
-                    label="Borrowing"
-                    inline
-                    tip="What you owe in this pool."
-                    value={<Shimmer on={posLoading} width="6rem" height="1.5rem">{formatUsd(debtUsd)}</Shimmer>}
-                    after={after && Math.abs(after.debt - debtUsd) > 0.005 ? `${approx}${formatUsd(after.debt)}` : undefined}
-                    afterColor={red(after != null && after.debt > after.limit + 0.01)}
-                  />
-                  <BorrowBar bor={debtUsd} lim={lim} liq={liqLim} slices={debtSlices} />
-                  {after && (Math.abs(after.debt - debtUsd) > 0.005 || Math.abs(after.limit - lim) > 0.005) && <BorrowBar bor={after.debt} lim={after.limit} liq={after.liq} slices={after.debtS} />}
-                </Box>
-              </Box>
-
-              <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", md: "repeat(4, minmax(0, 1fr))" }, columnGap: "1.25rem", rowGap: "1.5rem" }}>
-                <Figure
-                  label="Net value"
-                  tip="Supplied minus borrowed."
-                  value={<Shimmer on={posLoading} width="6rem" height="1.5rem">{formatUsd(netUsd)}</Shimmer>}
-                  after={after ? `${approx}${formatUsd(after.net)}` : undefined}
-                />
-                <Figure
-                  label="Net APY"
-                  tip="Yearly interest earned minus interest paid, on your balance."
-                  value={<Shimmer on={posLoading} width="3.5rem" height="1.5rem">{pct(netApyNow ?? 0)}</Shimmer>}
-                  color={netApyNow != null && netApyNow < 0 ? "error.main" : undefined}
-                  after={after ? `${approx}${pct(after.netApy ?? 0)}` : undefined}
-                  afterColor={red(after?.netApy != null && after.netApy < 0)}
-                  sub={
-                    netApyNow != null
-                      ? `${formatUsd((netUsd * netApyNow) / 100)} / year${blndApyNow ? ` · +${pct(blndApyNow)} BLND` : ""}`
-                      : blndApyNow
-                        ? `+${pct(blndApyNow)} BLND`
-                        : undefined
-                  }
-                />
-                <Figure
-                  label="Collateral ratio"
-                  tip="Supplied over borrowed."
-                  value={<Shimmer on={posLoading} width="3.5rem" height="1.5rem">{now.collRatio != null ? ratioTxt(now.collRatio) : hasPosition ? "No debt" : "N/A"}</Shimmer>}
-                  after={after ? (after.collRatio == null ? "No debt" : `${approx}${ratioTxt(after.collRatio)}`) : undefined}
-                />
-                <Figure
-                  label="Safety ratio"
-                  tip="Liquidation limit over debt. At 100% the position is liquidated."
-                  value={<Shimmer on={posLoading} width="3.5rem" height="1.5rem">{now.safety != null ? ratioTxt(now.safety) : hasPosition ? "No debt" : "0%"}</Shimmer>}
-                  color={posLoading ? undefined : ratioColor(now.safety)}
-                  after={after ? (after.safety == null ? "No debt" : `${approx}${ratioTxt(after.safety)}`) : undefined}
-                  afterColor={red(after?.safety != null && after.safety < 1.1)}
-                />
-                <Figure
-                  label="Health factor"
-                  tip="Below 1.00 the position is liquidated."
-                  value={<Shimmer on={posLoading} width="3rem" height="1.5rem">{health != null ? health.toFixed(2) : hasPosition ? "No debt" : "N/A"}</Shimmer>}
-                  color={posLoading ? undefined : healthColor(health)}
-                  after={after ? (after.h == null ? "No debt" : `${approx}${after.h.toFixed(2)}`) : undefined}
-                  afterColor={red(after?.h != null && after.h < 1.1)}
-                  sub={protocol === "xoxno" && delta?.fresh ? "New position" : undefined}
-                />
-                <Figure
-                  label="Borrow power used"
-                  tip="Share of your borrow limit in use."
-                  value={<Shimmer on={posLoading} width="3rem" height="1.5rem">{Number.isFinite(now.used) ? pct(Math.min(now.used, 9.99) * 100, 0) : "N/A"}</Shimmer>}
-                  color={now.used > 0.9 ? "error.main" : now.used > 0.7 ? "orange.main" : undefined}
-                  after={after ? `${approx}${Number.isFinite(after.used) ? pct(Math.min(after.used, 9.99) * 100, 0) : "N/A"}` : undefined}
-                  afterColor={red(after != null && after.used > 1)}
-                />
-                <Figure
-                  label="Left to borrow"
-                  tip={
-                    minColl
-                      ? `How much more you can borrow. ${meta.name} needs ${formatUsd(minColl)} of collateral${isPool ? " (counted after collateral factors)" : ""} before any borrow.`
-                      : "How much more you can borrow."
-                  }
-                  value={<Shimmer on={posLoading} width="4.5rem" height="1.5rem">{formatUsd(now.left)}</Shimmer>}
-                  after={after ? `${approx}${formatUsd(after.left)}` : undefined}
-                  sub={minColl && (after ? after.belowMin : now.belowMin) ? `Borrowing opens at ${formatUsd(minColl)} collateral` : undefined}
-                />
-                <Figure
-                  label={liqShown ? `Liquidation price (${liqShown.code})` : "Liquidation price"}
-                  tip={
-                    liqShown
-                      ? `The ${liqShown.code} price at which this position is liquidated, as ${liqShown.code} ${liqShown.rises ? "rises" : "falls"} with other prices unchanged. Of all its assets, the one closest to that point.`
-                      : "The price at which this position is liquidated."
-                  }
-                  value={
-                    <Shimmer on={posLoading} width="4.5rem" height="1.5rem">
-                      {liqNow != null ? (liqNow.px <= 0 ? "None" : formatUsd(liqNow.px)) : debtUsd > 0.01 ? "N/A" : hasPosition ? "No debt" : "N/A"}
-                    </Shimmer>
-                  }
-                  sub={(() => {
-                    // The distance from today's price, from the "after" while an amount is typed.
-                    const l = after?.liqPx ?? liqNow;
-                    if (!l) return undefined;
-                    if (l.px <= 0) return "No single price move liquidates it";
-                    const move = (l.px / l.now - 1) * 100;
-                    return `Now ${formatUsd(l.now)} · ${move >= 0 ? "+" : "−"}${Math.abs(move).toFixed(1)}%`;
-                  })()}
-                  after={after ? (after.liqPx == null ? (after.debt > 0.01 ? "N/A" : "No debt") : after.liqPx.px <= 0 ? "None" : `${approx}${formatUsd(after.liqPx.px)}`) : undefined}
-                  afterColor={red(after?.liqPx != null && after.liqPx.px > 0 && Math.abs(after.liqPx.px / after.liqPx.now - 1) <= 0.1)}
-                />
-              </Box>
-            </>
-          )}
-        </Box>
-
-        {/* ---------- XOXNO: all positions in this hub, totalled ---------- */}
-        {protocol === "xoxno" && (
-          <Panel sx={{ gap: "1.25rem" }}>
-            <Box>
-              <Typography sx={{ fontSize: "1.125rem", fontWeight: 600, color: "common.black" }}>All positions</Typography>
-              <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>
-                {!isConnected
-                  ? "Connect a wallet to see your totals in this pool."
-                  : totals && totals.count > 0
-                    ? `Totals across your ${totals.count} position${totals.count === 1 ? "" : "s"} in ${pool.name}. What you earn on XOXNO is in each asset's supply APY.`
-                    : posLoading
-                      ? "Loading your positions…"
-                      : `You have no positions in ${pool.name} yet.`}
-              </Typography>
-            </Box>
-            {isConnected && totals && (
-              <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", md: "repeat(3, minmax(0, 1fr))" }, columnGap: "1.25rem", rowGap: "1.5rem" }}>
-                <Figure label="Total supplying" tip="Everything you supply in this pool, all positions." value={<Shimmer on={posLoading} width="6rem" height="1.5rem">{formatUsd(totals.sup)}</Shimmer>} />
-                <Figure label="Total borrowing" tip="Everything you owe in this pool, all positions." value={<Shimmer on={posLoading} width="6rem" height="1.5rem">{formatUsd(totals.debt)}</Shimmer>} />
-                <Figure label="Total net value" tip="Supplied minus borrowed, all positions." value={<Shimmer on={posLoading} width="6rem" height="1.5rem">{formatUsd(totals.net)}</Shimmer>} />
-                <Figure
-                  label="Supply APY"
-                  tip="What your supply earns, averaged by amount across all positions."
-                  value={<Shimmer on={posLoading} width="3.5rem" height="1.5rem">{totals.supApy != null ? pct(totals.supApy) : "N/A"}</Shimmer>}
-                  color={totals.supApy != null ? "green.main" : undefined}
-                />
-                <Figure
-                  label="Borrow APY"
-                  tip="What your debt costs, averaged by amount across all positions."
-                  value={<Shimmer on={posLoading} width="3.5rem" height="1.5rem">{totals.debtApy != null ? pct(totals.debtApy) : "No debt"}</Shimmer>}
-                />
-                <Figure
-                  label="Net APY"
-                  tip="Yearly interest earned minus interest paid, on your total net value."
-                  value={<Shimmer on={posLoading} width="3.5rem" height="1.5rem">{totals.netApy != null ? pct(totals.netApy) : "N/A"}</Shimmer>}
-                  color={totals.netApy != null && totals.netApy < 0 ? "error.main" : undefined}
-                  sub={totals.netApy != null ? `${formatUsd(totals.yearUsd)} / year` : undefined}
-                />
-              </Box>
-            )}
-          </Panel>
-        )}
-
-        {/* ---------- rewards (Blend) ---------- */}
-        {protocol === "blend" && (
-        <Panel sx={{ gap: "1rem" }}>
-          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
-            <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-              <TokenLogo code={protocol === "blend" ? "BLND" : "XLM"} size="2.25rem" />
-              <Box>
-                <Typography sx={{ fontSize: "1.125rem", fontWeight: 600, color: "common.black" }}>Rewards</Typography>
-                <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>
-                  {protocol === "blend" ? "BLND emissions earned by your supply and borrows in this pool" : "XOXNO pays no separate reward token"}
-                </Typography>
-              </Box>
-            </Box>
-            {protocol === "blend" && (
-              <Box sx={{ display: "flex", alignItems: "center", gap: "1rem" }}>
-                <Box sx={{ textAlign: "right" }}>
-                  <Typography sx={{ fontSize: "1.125rem", fontWeight: 600, color: claimable > 0 ? "green.main" : "common.black" }}>
-                    <Shimmer on={posLoading} width="5rem">{isConnected ? `${formatAmount(claimable, 4)} BLND` : "0 BLND"}</Shimmer>
-                  </Typography>
-                  <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>{claimable > 0 && blndPx ? `≈ ${formatUsd(claimable * blndPx)} claimable` : "Claimable"}</Typography>
-                </Box>
-                <MiniBtn
-                  label="Claim"
-                  disabled={!isConnected || posLoading || claimable <= 0.0001}
-                  tip={!isConnected ? "Connect a wallet" : claimable <= 0.0001 ? "Nothing to claim yet" : null}
-                  onClick={submitClaim}
-                />
-              </Box>
-            )}
-          </Box>
-          {protocol === "blend" ? (
-            emissions.length ? (
-              <Box sx={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                {emissions.map(({ x, side, apr }) => (
-                  <Box key={`${x.key}${side}`} sx={{ display: "flex", alignItems: "center", gap: "0.5rem", height: "2.25rem", px: "0.75rem", borderRadius: "999rem", backgroundColor: "overlay.white04", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
-                    <MarketLogo m={x} size="1.25rem" />
-                    <Typography sx={{ fontSize: "0.8125rem", color: "common.black" }}>
-                      {side === "supply" ? "Supply" : "Borrow"} {x.code}
-                    </Typography>
-                    <Typography sx={{ fontSize: "0.8125rem", fontWeight: 600, color: "green.main" }}>+{pct(apr)}</Typography>
-                  </Box>
-                ))}
-              </Box>
-            ) : (
-              <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>{blndPx ? "This pool isn't paying BLND emissions right now." : "Emission rates load with the BLND price…"}</Typography>
-            )
-          ) : null}
-        </Panel>
-        )}
-
-        {/* ---------- pool assets ---------- */}
-        <DataTable
-          variant="inset"
-          title={`Assets in ${pool.name}`}
-          columns={assetCols}
-          rows={pool.markets}
-          getRowId={(x) => x.key}
-          onRowClick={(x) => chooseAsset(x)}
-          defaultSort={{ id: "supplied", dir: "desc" }}
-        />
-
-        <Box sx={{ display: "flex", flexWrap: "wrap", gap: "1rem" }}>
-          <StatCard label="Total Supplied" value={compactUsd(pool.suppliedUsd)} />
-          <StatCard label="Total Borrowed" value={compactUsd(pool.borrowedUsd)} />
-          <StatCard label="Available Liquidity" value={compactUsd(pool.availableUsd)} />
-          <StatCard label="Utilization" value={pct(pool.suppliedUsd > 0 ? (pool.borrowedUsd / pool.suppliedUsd) * 100 : null, 1)} />
-        </Box>
-        <Box sx={{ display: "flex", flexWrap: "wrap", gap: "1rem", mt: "-0.5rem" }}>
-          <StatCard label="Supply APY" value={pct(poolApy("supply"))} color="green.main" sub="Average across the pool, by amount supplied" />
-          <StatCard label="Borrow APY" value={pct(poolApy("borrow"))} color="green.main" sub="Average across the pool, by amount borrowed" />
-        </Box>
-
-        <Box>
-          <Typography sx={{ fontSize: "1.125rem", fontWeight: 600, color: "common.black", mb: "0.5rem" }}>Transactions</Typography>
-          <ActivityTable items={poolActivity} loading={activity.loading && poolActivity.length === 0} multi={false} />
-        </Box>
-      </Main>
-
-      <Box sx={{ display: "flex", flexDirection: "column", gap: "1rem", ...pinnedColumn }} {...pinnedColumnProps}>
-        <ActionCard
-          tabs={tabs.map((t) => ({ ...t, blocked: actionBlock(m, t.id) }))}
-          active={tab}
-          openSignal={openSignal}
-          onTab={(id) => changeTab(id as LendAction)}
-          cta={
-            isConnected ? (tab === "leverage" ? (closing ? (closeFrac >= 1 ? "Close Position" : `Close ${Math.round(closeFrac * 100)}%`) : `${levSide === "long" ? "Long" : "Short"} ${m.code} ${lv.lev.toFixed(1)}x`) : `${tabLabel} ${m.code}`) : "Connect wallet"
-          }
-          blocker={isConnected ? (tab === "leverage" ? (closing ? closeBlocker : levBlocker) : blocker) : null}
-          onSubmit={() => (isConnected ? (tab === "leverage" ? (closing ? submitClose() : submitLeverage()) : submit()) : void openConnectModal())}
-        >
-          {tab === "leverage" && (
-            <Box sx={{ display: "flex", gap: "0.375rem" }}>
-              {[
-                ...(longable.length ? [{ id: "long", label: "Long", on: !closing && levSide === "long", pick: () => { setLevMode("open"); setLevSide("long"); } }] : []),
-                ...(shortable.length ? [{ id: "short", label: "Short", on: !closing && levSide === "short", pick: () => { setLevMode("open"); setLevSide("short"); } }] : []),
-                ...(canClose ? [{ id: "close", label: "Close", on: closing, pick: () => setLevMode("close") }] : []),
-              ].map((o) => (
-                <ButtonBase
-                  key={o.id}
-                  onClick={o.pick}
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: { xs: "52px minmax(0, 1fr)", sm: "64px minmax(0, 1fr) auto" },
+                gridTemplateAreas: {
+                  xs: `"logo title" "subrow subrow" "actions actions"`,
+                  sm: `"logo title actions" "logo subrow subrow"`,
+                },
+                columnGap: "14px",
+                rowGap: "6px",
+                alignItems: "center",
+              }}
+            >
+              {/* 64px Token Logo with bottom-right Protocol Badge */}
+              <Box sx={{ gridArea: "logo", position: "relative", width: { xs: "52px", sm: "64px" }, height: { xs: "52px", sm: "64px" } }}>
+                <TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} size="100%" />
+                <Box
                   sx={{
-                    flex: 1,
-                    height: "2.25rem",
-                    borderRadius: "999rem",
-                    fontSize: "0.875rem",
-                    fontWeight: 500,
-                    color: o.on ? "sidebar.white" : "grey.200",
-                    backgroundColor: o.on ? (o.id === "short" ? "error.main" : o.id === "long" ? "green.main" : "sidebar.primary") : "overlay.white04",
+                    position: "absolute",
+                    right: "-2px",
+                    bottom: "-2px",
+                    width: "22px",
+                    height: "22px",
+                    borderRadius: "50%",
+                    backgroundColor: "#0F0F0F",
+                    border: "2px solid #0A0A0A",
+                    overflow: "hidden",
+                    display: "grid",
+                    placeItems: "center",
                   }}
                 >
-                  {o.label}
-                </ButtonBase>
-              ))}
-            </Box>
-          )}
-          {closing ? (
-            <>
-              <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>
-                Collateral <b style={{ color: "inherit" }}>{m.code}</b> · repay debt in
-              </Typography>
-              <Box sx={{ display: "flex", gap: "0.375rem", flexWrap: "wrap" }}>
-                {poolDebts.map((d) => (
-                  <ButtonBase
-                    key={d.contract}
-                    onClick={() => setCloseDebtKey(d.contract)}
+                  <Box component="img" src={meta.logo} alt={meta.name} sx={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                </Box>
+              </Box>
+
+              {/* Title */}
+              <Box sx={{ gridArea: "title", minWidth: 0, display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                <Typography
+                  component="h1"
+                  sx={{
+                    fontSize: { xs: "24px", sm: "32px" },
+                    fontWeight: 500,
+                    lineHeight: 1.15,
+                    letterSpacing: "-0.03em",
+                    color: "common.black",
+                  }}
+                >
+                  {heroTitle}
+                </Typography>
+                <StatusPill info={status} />
+              </Box>
+
+              {/* Utility Icon Buttons */}
+              <Box sx={{ gridArea: "actions", display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                <HeroActionBtn
+                  label={copiedAddr ? "Copied address" : "Copy contract address"}
+                  onClick={() => copyText(contractId, "addr")}
+                >
+                  {copiedAddr ? <CheckRoundedIcon sx={{ fontSize: "15px", color: "#37AE7F" }} /> : <ContentCopyRoundedIcon sx={{ fontSize: "14px" }} />}
+                </HeroActionBtn>
+                <HeroActionBtn
+                  label={copiedUrl ? "Copied URL" : "Copy page URL"}
+                  onClick={() => copyText(typeof window !== "undefined" ? window.location.href : "", "url")}
+                >
+                  {copiedUrl ? <CheckRoundedIcon sx={{ fontSize: "15px", color: "#37AE7F" }} /> : <IosShareRoundedIcon sx={{ fontSize: "14px" }} />}
+                </HeroActionBtn>
+                <HeroActionBtn
+                  label="View contract on Stellar Expert"
+                  href={`https://stellar.expert/explorer/public/contract/${contractId}`}
+                >
+                  <OpenInNewRoundedIcon sx={{ fontSize: "14px" }} />
+                </HeroActionBtn>
+              </Box>
+
+              {/* Subrow: Pool/Protocol Pills + Sibling Switcher (left) | Underlying Asset Link Pill (right) */}
+              <Box
+                sx={{
+                  gridArea: "subrow",
+                  minWidth: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
+                  gap: "10px",
+                }}
+              >
+                <Box sx={{ display: "inline-flex", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                  <Typography sx={{ fontSize: "14px", fontWeight: 500, color: "rgba(255,255,255,0.62)", textTransform: "uppercase", letterSpacing: "0.02em" }}>
+                    {heroSub}
+                  </Typography>
+                  <Box
                     sx={{
-                      height: "2rem",
-                      px: "0.75rem",
-                      gap: "0.375rem",
-                      borderRadius: "999rem",
-                      fontSize: "0.8125rem",
-                      color: closeDebt?.contract === d.contract ? "sidebar.white" : "common.black",
-                      backgroundColor: closeDebt?.contract === d.contract ? "sidebar.primary" : "overlay.white08",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      height: "24px",
+                      px: "9px",
+                      borderRadius: "9999px",
+                      border: "1px solid rgba(255,255,255,0.10)",
+                      fontSize: "12.5px",
+                      fontWeight: 500,
+                      color: "rgba(255,255,255,0.65)",
                     }}
                   >
-                    <TokenLogo code={d.code} contract={d.contract} size="1.125rem" />
-                    {d.code}
-                  </ButtonBase>
-                ))}
+                    {m.canBorrow ? "Supply & Borrow" : "Supply Only"}
+                  </Box>
+                  {pool.markets.length > 1 && (
+                    <ButtonBase
+                      onClick={(e) => setMenuEl(e.currentTarget)}
+                      sx={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        height: "24px",
+                        px: "9px",
+                        borderRadius: "9999px",
+                        backgroundColor: "rgba(255,255,255,0.04)",
+                        border: "1px solid rgba(255,255,255,0.12)",
+                        fontSize: "12.5px",
+                        fontWeight: 500,
+                        color: "common.black",
+                        "&:hover": { backgroundColor: "rgba(255,255,255,0.09)" },
+                      }}
+                    >
+                      <span>{pool.markets.length} assets in {pool.name}</span>
+                      <KeyboardArrowDown sx={{ fontSize: "14px", color: "grey.200" }} />
+                    </ButtonBase>
+                  )}
+                </Box>
+
+                <Box
+                  component={Link}
+                  href={tokenPageHref}
+                  sx={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    height: "28px",
+                    pl: "6px",
+                    pr: "11px",
+                    borderRadius: "9999px",
+                    backgroundColor: "rgba(255,255,255,0.04)",
+                    border: "1px solid rgba(255,255,255,0.10)",
+                    textDecoration: "none",
+                    color: "#FFFFFF",
+                    fontSize: "13px",
+                    fontWeight: 500,
+                    transition: "background-color 140ms ease, border-color 140ms ease",
+                    "&:hover": { backgroundColor: "rgba(255,255,255,0.08)", borderColor: "rgba(255,255,255,0.18)" },
+                  }}
+                >
+                  <TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} size="16px" />
+                  {m.code}
+                </Box>
               </Box>
-              <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>How much of the position to close</Typography>
+            </Box>
+          </Box>
+
+          {status && (
+            <PortalsCard sx={{ p: "14px 18px", backgroundColor: "rgba(255, 255, 255, 0.03)" }}>
+              <Typography sx={{ fontSize: "13.5px", color: "common.black" }}>
+                <b>{status.label}.</b> {status.tip}
+              </Typography>
+            </PortalsCard>
+          )}
+
+          {/* CARD 1: SELECTED MARKET METRICS BENTO */}
+          <PortalsCard sx={{ p: "16px", display: "flex", flexDirection: "column", gap: "12px" }}>
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", md: "repeat(4, minmax(0, 1fr))" },
+                gap: "8px",
+              }}
+            >
+              <Box sx={{ p: "14px 16px", borderRadius: "20px", backgroundColor: "#141414", border: "1px solid rgba(255,255,255,0.08)" }}>
+                <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "grey.200", mb: "6px" }}>Supply APY</Typography>
+                <Typography sx={{ fontSize: "24px", fontWeight: 600, letterSpacing: "-0.02em", color: "#37AE7F", fontVariantNumeric: "tabular-nums" }}>
+                  {pct(effSupplyApy)}
+                </Typography>
+                <Typography sx={{ fontSize: "12px", color: "grey.200", mt: "4px", fontVariantNumeric: "tabular-nums" }}>
+                  {supplyBlnd != null ? `Base ${pct(m.supplyApy)} + ${pct(supplyBlnd)} BLND` : "Base interest rate"}
+                </Typography>
+              </Box>
+
+              <Box sx={{ p: "14px 16px", borderRadius: "20px", backgroundColor: "#141414", border: "1px solid rgba(255,255,255,0.08)" }}>
+                <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "grey.200", mb: "6px" }}>Borrow APY</Typography>
+                <Typography sx={{ fontSize: "24px", fontWeight: 600, letterSpacing: "-0.02em", color: m.canBorrow ? "common.black" : "grey.200", fontVariantNumeric: "tabular-nums" }}>
+                  {m.canBorrow ? pct(effBorrowApy) : "Supply only"}
+                </Typography>
+                <Typography sx={{ fontSize: "12px", color: "grey.200", mt: "4px", fontVariantNumeric: "tabular-nums" }}>
+                  {m.canBorrow ? (borrowBlnd != null ? `Base ${pct(m.borrowApy)} − ${pct(borrowBlnd)} BLND` : "Variable borrow rate") : "Not borrowable"}
+                </Typography>
+              </Box>
+
+              <Box sx={{ p: "14px 16px", borderRadius: "20px", backgroundColor: "#141414", border: "1px solid rgba(255,255,255,0.08)" }}>
+                <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "grey.200", mb: "6px" }}>Market Liquidity</Typography>
+                <Typography sx={{ fontSize: "24px", fontWeight: 600, letterSpacing: "-0.02em", color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+                  {compactUsd(m.suppliedUsd)}
+                </Typography>
+                <Typography sx={{ fontSize: "12px", color: "grey.200", mt: "4px", fontVariantNumeric: "tabular-nums" }}>
+                  {compactUsd(m.availableUsd)} available
+                </Typography>
+              </Box>
+
+              <Box sx={{ p: "14px 16px", borderRadius: "20px", backgroundColor: "#141414", border: "1px solid rgba(255,255,255,0.08)" }}>
+                <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "grey.200", mb: "6px" }}>Utilization &amp; LTV</Typography>
+                <Typography sx={{ fontSize: "24px", fontWeight: 600, letterSpacing: "-0.02em", color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+                  {pct(m.utilPct, 1)}
+                </Typography>
+                <Box sx={{ mt: "6px", display: "flex", alignItems: "center", gap: "8px" }}>
+                  <Box sx={{ flex: 1, height: "5px", borderRadius: "999px", backgroundColor: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
+                    <Box sx={{ width: `${Math.min(100, Math.max(0, m.utilPct ?? 0))}%`, height: "100%", borderRadius: "999px", backgroundColor: "#346CFF" }} />
+                  </Box>
+                  <Typography sx={{ fontSize: "11.5px", color: "grey.200", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+                    LTV {m.canCollateral && m.ltvPct != null ? `${m.ltvPct.toFixed(0)}%` : "0%"}
+                  </Typography>
+                </Box>
+              </Box>
+            </Box>
+          </PortalsCard>
+
+          {/* CARD 2: MY POSITION + XOXNO TOTALS + BLEND REWARDS */}
+          <PortalsCard sx={{ p: "18px 20px", display: "flex", flexDirection: "column", gap: "1.375rem" }}>
+            <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap" }}>
+              <Box>
+                <Typography sx={{ fontSize: "16px", fontWeight: 600, color: "common.black" }}>My Position</Typography>
+                <Typography sx={{ fontSize: "13px", color: "grey.200" }}>
+                  {pool.name} · {meta.name}
+                </Typography>
+              </Box>
+              {protocol === "xoxno" && hubAccounts.length > 0 && (
+                <PositionPicker
+                  nav
+                  list={hubAccounts}
+                  value={viewAccount}
+                  placeholder={freshView ? "New position" : undefined}
+                  onPick={choosePosition}
+                />
+              )}
+            </Box>
+
+            {!isConnected ? (
+              <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap", p: "14px 16px", borderRadius: "16px", backgroundColor: "#141414", border: "1px solid rgba(255,255,255,0.08)" }}>
+                <Typography sx={{ fontSize: "14px", color: "grey.200" }}>Connect a wallet to view your position, health factor, and rewards in this market.</Typography>
+                <MiniBtn label="Connect wallet" onClick={() => void openConnectModal()} />
+              </Box>
+            ) : (
+              <>
+                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" }, gap: "1.25rem" }}>
+                  <Box sx={{ display: "flex", flexDirection: "column", gap: "0.75rem", minWidth: 0, p: "14px 16px", borderRadius: "18px", backgroundColor: "#141414", border: "1px solid rgba(255,255,255,0.07)" }}>
+                    <Figure
+                      label="Supplying"
+                      inline
+                      tip="What you supply in this pool."
+                      value={<Shimmer on={posLoading} width="6rem" height="1.5rem">{formatUsd(supUsd)}</Shimmer>}
+                      after={after && Math.abs(after.sup - supUsd) > 0.005 ? `${approx}${formatUsd(after.sup)}` : undefined}
+                    />
+                    <SupplyBar slices={supSlices} />
+                    {after && Math.abs(after.sup - supUsd) > 0.005 && <SupplyPreview now={supUsd} after={after.sup} slices={after.supS} via={delta?.supMove?.code ?? m.code} />}
+                  </Box>
+                  <Box sx={{ display: "flex", flexDirection: "column", gap: "0.75rem", minWidth: 0, p: "14px 16px", borderRadius: "18px", backgroundColor: "#141414", border: "1px solid rgba(255,255,255,0.07)" }}>
+                    <Figure
+                      label="Borrowing"
+                      inline
+                      tip="What you owe in this pool."
+                      value={<Shimmer on={posLoading} width="6rem" height="1.5rem">{formatUsd(debtUsd)}</Shimmer>}
+                      after={after && Math.abs(after.debt - debtUsd) > 0.005 ? `${approx}${formatUsd(after.debt)}` : undefined}
+                      afterColor={red(after != null && after.debt > after.limit + 0.01)}
+                    />
+                    <BorrowBar bor={debtUsd} lim={lim} liq={liqLim} slices={debtSlices} />
+                    {after && (Math.abs(after.debt - debtUsd) > 0.005 || Math.abs(after.limit - lim) > 0.005) && <BorrowBar bor={after.debt} lim={after.limit} liq={after.liq} slices={after.debtS} />}
+                  </Box>
+                </Box>
+
+                <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", md: "repeat(4, minmax(0, 1fr))" }, columnGap: "1.25rem", rowGap: "1.25rem" }}>
+                  <Figure
+                    label="Net value"
+                    tip="Supplied minus borrowed."
+                    value={<Shimmer on={posLoading} width="6rem" height="1.5rem">{formatUsd(netUsd)}</Shimmer>}
+                    after={after ? `${approx}${formatUsd(after.net)}` : undefined}
+                  />
+                  <Figure
+                    label="Net APY"
+                    tip="Yearly interest earned minus interest paid, on your balance."
+                    value={<Shimmer on={posLoading} width="3.5rem" height="1.5rem">{pct(netApyNow ?? 0)}</Shimmer>}
+                    color={netApyNow != null && netApyNow < 0 ? "error.main" : undefined}
+                    after={after ? `${approx}${pct(after.netApy ?? 0)}` : undefined}
+                    afterColor={red(after?.netApy != null && after.netApy < 0)}
+                    sub={
+                      netApyNow != null
+                        ? `${formatUsd((netUsd * netApyNow) / 100)} / year${blndApyNow ? ` · +${pct(blndApyNow)} BLND` : ""}`
+                        : blndApyNow
+                          ? `+${pct(blndApyNow)} BLND`
+                          : undefined
+                    }
+                  />
+                  <Figure
+                    label="Collateral ratio"
+                    tip="Supplied over borrowed."
+                    value={<Shimmer on={posLoading} width="3.5rem" height="1.5rem">{now.collRatio != null ? ratioTxt(now.collRatio) : hasPosition ? "No debt" : "N/A"}</Shimmer>}
+                    after={after ? (after.collRatio == null ? "No debt" : `${approx}${ratioTxt(after.collRatio)}`) : undefined}
+                  />
+                  <Figure
+                    label="Safety ratio"
+                    tip="Liquidation limit over debt. At 100% the position is liquidated."
+                    value={<Shimmer on={posLoading} width="3.5rem" height="1.5rem">{now.safety != null ? ratioTxt(now.safety) : hasPosition ? "No debt" : "0%"}</Shimmer>}
+                    color={posLoading ? undefined : ratioColor(now.safety)}
+                    after={after ? (after.safety == null ? "No debt" : `${approx}${ratioTxt(after.safety)}`) : undefined}
+                    afterColor={red(after?.safety != null && after.safety < 1.1)}
+                  />
+                  <Figure
+                    label="Health factor"
+                    tip="Below 1.00 the position is liquidated."
+                    value={<Shimmer on={posLoading} width="3rem" height="1.5rem">{health != null ? health.toFixed(2) : hasPosition ? "No debt" : "N/A"}</Shimmer>}
+                    color={posLoading ? undefined : healthColor(health)}
+                    after={after ? (after.h == null ? "No debt" : `${approx}${after.h.toFixed(2)}`) : undefined}
+                    afterColor={red(after?.h != null && after.h < 1.1)}
+                    sub={protocol === "xoxno" && delta?.fresh ? "New position" : undefined}
+                  />
+                  <Figure
+                    label="Borrow power used"
+                    tip="Share of your borrow limit in use."
+                    value={<Shimmer on={posLoading} width="3rem" height="1.5rem">{Number.isFinite(now.used) ? pct(Math.min(now.used, 9.99) * 100, 0) : "N/A"}</Shimmer>}
+                    color={now.used > 0.9 ? "error.main" : now.used > 0.7 ? "orange.main" : undefined}
+                    after={after ? `${approx}${Number.isFinite(after.used) ? pct(Math.min(after.used, 9.99) * 100, 0) : "N/A"}` : undefined}
+                    afterColor={red(after != null && after.used > 1)}
+                  />
+                  <Figure
+                    label="Left to borrow"
+                    tip={
+                      minColl
+                        ? `How much more you can borrow. ${meta.name} needs ${formatUsd(minColl)} of collateral${isPool ? " (counted after collateral factors)" : ""} before any borrow.`
+                        : "How much more you can borrow."
+                    }
+                    value={<Shimmer on={posLoading} width="4.5rem" height="1.5rem">{formatUsd(now.left)}</Shimmer>}
+                    after={after ? `${approx}${formatUsd(after.left)}` : undefined}
+                    sub={minColl && (after ? after.belowMin : now.belowMin) ? `Borrowing opens at ${formatUsd(minColl)} collateral` : undefined}
+                  />
+                  <Figure
+                    label={liqShown ? `Liquidation price (${liqShown.code})` : "Liquidation price"}
+                    tip={
+                      liqShown
+                        ? `The ${liqShown.code} price at which this position is liquidated, as ${liqShown.code} ${liqShown.rises ? "rises" : "falls"} with other prices unchanged. Of all its assets, the one closest to that point.`
+                        : "The price at which this position is liquidated."
+                    }
+                    value={
+                      <Shimmer on={posLoading} width="4.5rem" height="1.5rem">
+                        {liqNow != null ? (liqNow.px <= 0 ? "None" : formatUsd(liqNow.px)) : debtUsd > 0.01 ? "N/A" : hasPosition ? "No debt" : "N/A"}
+                      </Shimmer>
+                    }
+                    sub={(() => {
+                      const l = after?.liqPx ?? liqNow;
+                      if (!l) return undefined;
+                      if (l.px <= 0) return "No single price move liquidates it";
+                      const move = (l.px / l.now - 1) * 100;
+                      return `Now ${formatUsd(l.now)} · ${move >= 0 ? "+" : "−"}${Math.abs(move).toFixed(1)}%`;
+                    })()}
+                    after={after ? (after.liqPx == null ? (after.debt > 0.01 ? "N/A" : "No debt") : after.liqPx.px <= 0 ? "None" : `${approx}${formatUsd(after.liqPx.px)}`) : undefined}
+                    afterColor={red(after?.liqPx != null && after.liqPx.px > 0 && Math.abs(after.liqPx.px / after.liqPx.now - 1) <= 0.1)}
+                  />
+                </Box>
+              </>
+            )}
+
+            {/* XOXNO: all positions in this hub, totalled */}
+            {protocol === "xoxno" && (
+              <Panel>
+                <Box>
+                  <Typography sx={{ fontSize: "15px", fontWeight: 600, color: "common.black" }}>All positions</Typography>
+                  <Typography sx={{ fontSize: "13px", color: "grey.200" }}>
+                    {!isConnected
+                      ? "Connect a wallet to see your totals in this hub."
+                      : totals && totals.count > 0
+                        ? `Totals across your ${totals.count} position${totals.count === 1 ? "" : "s"} in ${pool.name}.`
+                        : posLoading
+                          ? "Loading your positions…"
+                          : `You have no positions in ${pool.name} yet.`}
+                  </Typography>
+                </Box>
+                {isConnected && totals && (
+                  <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", md: "repeat(3, minmax(0, 1fr))" }, columnGap: "1.25rem", rowGap: "1.25rem" }}>
+                    <Figure label="Total supplying" tip="Everything you supply in this hub, all positions." value={<Shimmer on={posLoading} width="6rem" height="1.5rem">{formatUsd(totals.sup)}</Shimmer>} />
+                    <Figure label="Total borrowing" tip="Everything you owe in this hub, all positions." value={<Shimmer on={posLoading} width="6rem" height="1.5rem">{formatUsd(totals.debt)}</Shimmer>} />
+                    <Figure label="Total net value" tip="Supplied minus borrowed, all positions." value={<Shimmer on={posLoading} width="6rem" height="1.5rem">{formatUsd(totals.net)}</Shimmer>} />
+                    <Figure label="Supply APY" tip="Weighted average supply APY across all positions." value={<Shimmer on={posLoading} width="3.5rem" height="1.5rem">{totals.supApy != null ? pct(totals.supApy) : "N/A"}</Shimmer>} color={totals.supApy != null ? "green.main" : undefined} />
+                    <Figure label="Borrow APY" tip="Weighted average borrow APY across all positions." value={<Shimmer on={posLoading} width="3.5rem" height="1.5rem">{totals.debtApy != null ? pct(totals.debtApy) : "No debt"}</Shimmer>} />
+                    <Figure label="Net APY" tip="Yearly interest earned minus interest paid, on your total net value." value={<Shimmer on={posLoading} width="3.5rem" height="1.5rem">{totals.netApy != null ? pct(totals.netApy) : "N/A"}</Shimmer>} color={totals.netApy != null && totals.netApy < 0 ? "error.main" : undefined} sub={totals.netApy != null ? `${formatUsd(totals.yearUsd)} / year` : undefined} />
+                  </Box>
+                )}
+              </Panel>
+            )}
+
+            {/* Blend Rewards */}
+            {protocol === "blend" && (
+              <Panel sx={{ gap: "0.875rem" }}>
+                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                    <TokenLogo code="BLND" size="2rem" />
+                    <Box>
+                      <Typography sx={{ fontSize: "15px", fontWeight: 600, color: "common.black" }}>Rewards</Typography>
+                      <Typography sx={{ fontSize: "12.5px", color: "grey.200" }}>BLND emissions earned in {pool.name}</Typography>
+                    </Box>
+                  </Box>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: "1rem" }}>
+                    <Box sx={{ textAlign: "right" }}>
+                      <Typography sx={{ fontSize: "15px", fontWeight: 600, color: claimable > 0 ? "green.main" : "common.black" }}>
+                        <Shimmer on={posLoading} width="5rem">{isConnected ? `${formatAmount(claimable, 4)} BLND` : "0 BLND"}</Shimmer>
+                      </Typography>
+                      <Typography sx={{ fontSize: "12px", color: "grey.200" }}>{claimable > 0 && blndPx ? `≈ ${formatUsd(claimable * blndPx)} claimable` : "Claimable"}</Typography>
+                    </Box>
+                    <MiniBtn
+                      label="Claim"
+                      disabled={!isConnected || posLoading || claimable <= 0.0001}
+                      tip={!isConnected ? "Connect a wallet" : claimable <= 0.0001 ? "Nothing to claim yet" : null}
+                      onClick={submitClaim}
+                    />
+                  </Box>
+                </Box>
+                {emissions.length > 0 ? (
+                  <Box sx={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                    {emissions.map(({ x, side, apr }) => (
+                      <Box key={`${x.key}${side}`} sx={{ display: "flex", alignItems: "center", gap: "0.5rem", height: "2rem", px: "0.75rem", borderRadius: "999rem", backgroundColor: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
+                        <MarketLogo m={x} size="1.125rem" />
+                        <Typography sx={{ fontSize: "12.5px", color: "common.black" }}>
+                          {side === "supply" ? "Supply" : "Borrow"} {x.code}
+                        </Typography>
+                        <Typography sx={{ fontSize: "12.5px", fontWeight: 600, color: "green.main" }}>+{pct(apr)}</Typography>
+                      </Box>
+                    ))}
+                  </Box>
+                ) : (
+                  <Typography sx={{ fontSize: "12.5px", color: "grey.200" }}>
+                    {blndPx ? "This pool isn't paying BLND emissions right now." : "Emission rates load with the BLND price…"}
+                  </Typography>
+                )}
+              </Panel>
+            )}
+          </PortalsCard>
+
+          {/* CARD 3: SIBLING POOL ASSETS + POOL OVERVIEW & CONTRACTS BENTO */}
+          <PortalsCard sx={{ p: "16px", display: "flex", flexDirection: "column", gap: "16px" }}>
+            <DataTable
+              variant="inset"
+              title={`Assets in ${pool.name}`}
+              columns={assetCols}
+              rows={pool.markets}
+              getRowId={(x) => x.key}
+              onRowClick={(x) => chooseAsset(x)}
+              defaultSort={{ id: "supplied", dir: "desc" }}
+            />
+
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: { xs: "1fr", md: "minmax(0, 1.35fr) minmax(0, 1fr)" },
+                gap: "10px",
+              }}
+            >
+              {/* Pool Totals Bento Tile */}
+              <Box sx={{ p: "16px 18px", borderRadius: "20px", backgroundColor: "#141414", border: "1px solid rgba(255,255,255,0.08)", display: "flex", flexDirection: "column", gap: "12px" }}>
+                <Typography sx={{ fontSize: "14px", fontWeight: 600, color: "common.black" }}>Pool Totals</Typography>
+                <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "12px", fontVariantNumeric: "tabular-nums" }}>
+                  <Box>
+                    <Typography sx={{ fontSize: "12px", color: "grey.200" }}>Total Supplied</Typography>
+                    <Typography sx={{ fontSize: "16px", fontWeight: 600, color: "common.black" }}>{compactUsd(pool.suppliedUsd)}</Typography>
+                  </Box>
+                  <Box>
+                    <Typography sx={{ fontSize: "12px", color: "grey.200" }}>Total Borrowed</Typography>
+                    <Typography sx={{ fontSize: "16px", fontWeight: 600, color: "common.black" }}>{compactUsd(pool.borrowedUsd)}</Typography>
+                  </Box>
+                  <Box>
+                    <Typography sx={{ fontSize: "12px", color: "grey.200" }}>Available Liquidity</Typography>
+                    <Typography sx={{ fontSize: "16px", fontWeight: 600, color: "common.black" }}>{compactUsd(pool.availableUsd)}</Typography>
+                  </Box>
+                  <Box>
+                    <Typography sx={{ fontSize: "12px", color: "grey.200" }}>Pool Utilization</Typography>
+                    <Typography sx={{ fontSize: "16px", fontWeight: 600, color: "common.black" }}>
+                      {pct(pool.suppliedUsd > 0 ? (pool.borrowedUsd / pool.suppliedUsd) * 100 : null, 1)}
+                    </Typography>
+                  </Box>
+                  <Box>
+                    <Typography sx={{ fontSize: "12px", color: "grey.200" }}>Avg Supply APY</Typography>
+                    <Typography sx={{ fontSize: "15px", fontWeight: 600, color: "#37AE7F" }}>{pct(poolApy("supply"))}</Typography>
+                  </Box>
+                  <Box>
+                    <Typography sx={{ fontSize: "12px", color: "grey.200" }}>Avg Borrow APY</Typography>
+                    <Typography sx={{ fontSize: "15px", fontWeight: 600, color: "common.black" }}>{pct(poolApy("borrow"))}</Typography>
+                  </Box>
+                </Box>
+              </Box>
+
+              {/* Contracts Bento Tile */}
+              <Box sx={{ p: "16px 18px", borderRadius: "20px", backgroundColor: "#141414", border: "1px solid rgba(255,255,255,0.08)", display: "flex", flexDirection: "column", gap: "12px" }}>
+                <Typography sx={{ fontSize: "14px", fontWeight: 600, color: "common.black" }}>Contracts · Stellar</Typography>
+                {isPool ? (
+                  <ContractRow icon={<Box component="img" src={meta.logo} sx={{ width: "1.5rem", height: "1.5rem", borderRadius: "50%" }} />} label={`${pool.name} pool`} address={poolId} />
+                ) : (
+                  <ContractRow icon={<Box component="img" src={meta.logo} sx={{ width: "1.5rem", height: "1.5rem", borderRadius: "50%" }} />} label="XOXNO controller" address="CAUCMIN5KSXEVZ7NMXR3LZATGD5EFIEUI5XWTFLYRO2R5OTXI22WE5JX" />
+                )}
+                {m.contract && <ContractRow icon={<TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} size="1.5rem" />} label={m.code} address={m.contract} />}
+              </Box>
+            </Box>
+          </PortalsCard>
+        </Box>
+
+        {/* RIGHT STICKY ACTION COLUMN */}
+        <Box sx={{ display: "flex", flexDirection: "column", gap: "1rem", ...pinnedColumn }} {...pinnedColumnProps}>
+          <ActionCard
+            tabs={tabs.map((t) => ({ ...t, blocked: actionBlock(m, t.id) }))}
+            active={tab}
+            openSignal={openSignal}
+            onTab={(id) => changeTab(id as LendAction)}
+            cta={
+              isConnected ? (tab === "leverage" ? (closing ? (closeFrac >= 1 ? "Close Position" : `Close ${Math.round(closeFrac * 100)}%`) : `${levSide === "long" ? "Long" : "Short"} ${m.code} ${lv.lev.toFixed(1)}x`) : `${tabLabel} ${m.code}`) : "Connect wallet"
+            }
+            blocker={isConnected ? (tab === "leverage" ? (closing ? closeBlocker : levBlocker) : blocker) : null}
+            onSubmit={() => (isConnected ? (tab === "leverage" ? (closing ? submitClose() : submitLeverage()) : submit()) : void openConnectModal())}
+          >
+            {tab === "leverage" && (
               <Box sx={{ display: "flex", gap: "0.375rem" }}>
-                {[0.25, 0.5, 0.75, 1].map((f) => (
+                {[
+                  ...(longable.length ? [{ id: "long", label: "Long", on: !closing && levSide === "long", pick: () => { setLevMode("open"); setLevSide("long"); } }] : []),
+                  ...(shortable.length ? [{ id: "short", label: "Short", on: !closing && levSide === "short", pick: () => { setLevMode("open"); setLevSide("short"); } }] : []),
+                  ...(canClose ? [{ id: "close", label: "Close", on: closing, pick: () => setLevMode("close") }] : []),
+                ].map((o) => (
                   <ButtonBase
-                    key={f}
-                    onClick={() => setCloseFrac(f)}
+                    key={o.id}
+                    onClick={o.pick}
                     sx={{
                       flex: 1,
                       height: "2.25rem",
-                      borderRadius: "0.75rem",
+                      borderRadius: "999rem",
                       fontSize: "0.875rem",
-                      color: closeFrac === f ? "sidebar.white" : "common.black",
-                      backgroundColor: closeFrac === f ? "sidebar.primary" : "overlay.white04",
+                      fontWeight: 500,
+                      color: o.on ? "sidebar.white" : "grey.200",
+                      backgroundColor: o.on ? (o.id === "short" ? "error.main" : o.id === "long" ? "green.main" : "sidebar.primary") : "overlay.white04",
                     }}
                   >
-                    {f === 1 ? "All" : `${f * 100}%`}
+                    {o.label}
                   </ButtonBase>
                 ))}
               </Box>
-              <DetailRows rows={closeDetails} />
-              <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>
-                Sells part of your {m.code} for {closeDebt?.code ?? "the debt"} with a flash loan, repays it and returns the rest, in one transaction.
-              </Typography>
-            </>
-          ) : tab === "leverage" ? (
-            <>
-              {lv.coll && lv.debt && (
-                <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem", p: "0.625rem 0.875rem", borderRadius: "0.875rem", backgroundColor: "overlay.white04" }}>
-                  <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>{levSide === "long" ? "Long" : "Short"}</Typography>
-                  <ButtonBase
-                    onClick={canPick ? (e) => setMenuEl(e.currentTarget) : undefined}
-                    disabled={!canPick}
-                    sx={{ gap: "0.375rem", borderRadius: "999rem", px: "0.25rem" }}
-                  >
-                    <TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} size="1.125rem" />
-                    <Typography sx={{ fontSize: "0.8125rem", fontWeight: 600, color: "common.black" }}>{m.code}</Typography>
-                    {canPick && <KeyboardArrowDown sx={{ fontSize: "1rem", color: "grey.200" }} />}
-                  </ButtonBase>
-                  {/* The divider sits midway between the two halves; the second half keeps to the right edge. */}
-                  <Box sx={{ flex: 1, minWidth: "0.5rem" }} />
-                  <Box sx={{ width: "0.0625rem", alignSelf: "stretch", minHeight: "1.25rem", flexShrink: 0, backgroundColor: "overlay.white20" }} />
-                  <Box sx={{ flex: 1, minWidth: "0.5rem" }} />
-                  <Box>
-                    <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", whiteSpace: "nowrap" }}>
-                      <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>{levSide === "long" ? "Borrow" : "Collateral"}</Typography>
-                      <TokenLogo code={lv.other!.code} issuer={lv.other!.issuer} contract={lv.other!.contract} size="1.125rem" />
-                      <Typography sx={{ fontSize: "0.8125rem", fontWeight: 600, color: "common.black" }}>{lv.other!.code}</Typography>
-                      <Typography sx={{ fontSize: "0.8125rem", fontWeight: 600, color: "grey.200" }}>{lv.lev.toFixed(1)}x</Typography>
+            )}
+            {closing ? (
+              <>
+                <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>
+                  Collateral <b style={{ color: "inherit" }}>{m.code}</b> · repay debt in
+                </Typography>
+                <Box sx={{ display: "flex", gap: "0.375rem", flexWrap: "wrap" }}>
+                  {poolDebts.map((d) => (
+                    <ButtonBase
+                      key={d.contract}
+                      onClick={() => setCloseDebtKey(d.contract)}
+                      sx={{
+                        height: "2rem",
+                        px: "0.75rem",
+                        gap: "0.375rem",
+                        borderRadius: "999rem",
+                        fontSize: "0.8125rem",
+                        color: closeDebt?.contract === d.contract ? "sidebar.white" : "common.black",
+                        backgroundColor: closeDebt?.contract === d.contract ? "sidebar.primary" : "overlay.white08",
+                      }}
+                    >
+                      <TokenLogo code={d.code} contract={d.contract} size="1.125rem" />
+                      {d.code}
+                    </ButtonBase>
+                  ))}
+                </Box>
+                <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>How much of the position to close</Typography>
+                <Box sx={{ display: "flex", gap: "0.375rem" }}>
+                  {[0.25, 0.5, 0.75, 1].map((f) => (
+                    <ButtonBase
+                      key={f}
+                      onClick={() => setCloseFrac(f)}
+                      sx={{
+                        flex: 1,
+                        height: "2.25rem",
+                        borderRadius: "0.75rem",
+                        fontSize: "0.875rem",
+                        color: closeFrac === f ? "sidebar.white" : "common.black",
+                        backgroundColor: closeFrac === f ? "sidebar.primary" : "overlay.white04",
+                      }}
+                    >
+                      {f === 1 ? "All" : `${f * 100}%`}
+                    </ButtonBase>
+                  ))}
+                </Box>
+                <DetailRows rows={closeDetails} />
+                <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>
+                  Sells part of your {m.code} for {closeDebt?.code ?? "the debt"} with a flash loan, repays it and returns the rest, in one transaction.
+                </Typography>
+              </>
+            ) : tab === "leverage" ? (
+              <>
+                {lv.coll && lv.debt && (
+                  <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem", p: "0.625rem 0.875rem", borderRadius: "0.875rem", backgroundColor: "overlay.white04" }}>
+                    <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>{levSide === "long" ? "Long" : "Short"}</Typography>
+                    <ButtonBase
+                      onClick={canPick ? (e) => setMenuEl(e.currentTarget) : undefined}
+                      disabled={!canPick}
+                      sx={{ gap: "0.375rem", borderRadius: "999rem", px: "0.25rem" }}
+                    >
+                      <TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} size="1.125rem" />
+                      <Typography sx={{ fontSize: "0.8125rem", fontWeight: 600, color: "common.black" }}>{m.code}</Typography>
+                      {canPick && <KeyboardArrowDown sx={{ fontSize: "1rem", color: "grey.200" }} />}
+                    </ButtonBase>
+                    <Box sx={{ flex: 1, minWidth: "0.5rem" }} />
+                    <Box sx={{ width: "0.0625rem", alignSelf: "stretch", minHeight: "1.25rem", flexShrink: 0, backgroundColor: "overlay.white20" }} />
+                    <Box sx={{ flex: 1, minWidth: "0.5rem" }} />
+                    <Box>
+                      <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", whiteSpace: "nowrap" }}>
+                        <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>{levSide === "long" ? "Borrow" : "Collateral"}</Typography>
+                        <TokenLogo code={lv.other!.code} issuer={lv.other!.issuer} contract={lv.other!.contract} size="1.125rem" />
+                        <Typography sx={{ fontSize: "0.8125rem", fontWeight: 600, color: "common.black" }}>{lv.other!.code}</Typography>
+                        <Typography sx={{ fontSize: "0.8125rem", fontWeight: 600, color: "grey.200" }}>{lv.lev.toFixed(1)}x</Typography>
+                      </Box>
                     </Box>
                   </Box>
-                </Box>
-              )}
-              <AmountBox
-                label={`Deposit ${levColl.code} as collateral`}
-                token={{ code: levColl.code, issuer: levColl.issuer, contract: levColl.contract }}
-                amount={lv.amount}
-                onAmount={lv.setAmount}
-                balance={isConnected ? lv.walletBal : null}
-                balanceNote={isConnected ? undefined : "Connect a wallet"}
-                balanceLabel={levColl.code === "XLM" && !levColl.issuer ? "Spendable" : "Wallet"}
-                balanceLoading={balLoading}
-                price={levColl.priceUsd ?? null}
-                onMax={lv.walletBal ? () => lv.setAmount(floorAmount(lv.walletBal, levColl.decimals)) : undefined}
-                onTokenClick={levSide === "long" && canPick ? setMenuEl : undefined}
-              />
-              <LeverageFields lv={lv} />
-              <DetailRows rows={lv.details} />
-            </>
-          ) : (
-            <>
-              <AmountBox
-                label={`${tabLabel} ${m.code}`}
-                token={{ code: m.code, issuer: m.issuer, contract: m.contract }}
-                amount={amount}
-                onAmount={setAmount}
-                balance={isConnected ? available : null}
-                balanceNote={isConnected ? undefined : "Connect a wallet"}
-                balanceLabel={balanceLabel}
-                balanceLoading={isConnected && availLoading}
-                price={price}
-                onMax={maxFill ? () => setAmount(floorAmount(maxFill, m.decimals)) : undefined}
-                onTokenClick={canPick ? setMenuEl : undefined}
-              />
-              {tab === "supply" && isPool && (
-                <ButtonBase
-                  disabled={!m.canCollateral}
-                  onClick={() => setCollateral((c) => !c)}
-                  sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", p: "0.75rem 1rem", borderRadius: "0.875rem", backgroundColor: "overlay.white04", textAlign: "left" }}
-                >
-                  <Box>
-                    <Typography sx={{ fontSize: "0.875rem", color: "common.black" }}>Use as collateral</Typography>
-                    <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>
-                      {m.canCollateral ? (collateral ? "Counts toward your borrow limit" : "Earns interest only, can't be liquidated") : "This asset can't be collateral here"}
-                    </Typography>
-                  </Box>
-                  <Box sx={{ width: "2.5rem", height: "1.375rem", borderRadius: "999rem", p: "0.1875rem", backgroundColor: collateral ? "primary.main" : "overlay.white20", transition: "background-color 150ms" }}>
-                    <Box sx={{ width: "1rem", height: "1rem", borderRadius: "50%", backgroundColor: "common.white", transform: collateral ? "translateX(1.125rem)" : "none", transition: "transform 150ms" }} />
-                  </Box>
-                </ButtonBase>
-              )}
-              {protocol === "xoxno" && !!me && (tab === "supply" || actionAccounts.length > 0) && (
-                <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                  <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>
-                    {tab === "supply" ? "Supply into" : tab === "withdraw" ? "Withdraw from" : tab === "borrow" ? "Borrow on" : "Repay on"}
-                  </Typography>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-                    {tab === "supply" && (
-                      <ButtonBase
-                        onClick={() => setNewAcct(true)}
-                        sx={{ height: "2.25rem", px: "0.875rem", borderRadius: "999rem", fontSize: "0.8125rem", color: !account ? "sidebar.white" : "common.black", backgroundColor: !account ? "sidebar.primary" : "overlay.white08" }}
-                      >
-                        + New position
-                      </ButtonBase>
-                    )}
-                    {actionAccounts.length > 0 && (
-                      <PositionPicker list={actionAccounts} value={account ?? actionAccounts[0]} active={!!account} height="2.25rem" onPick={choosePosition} />
-                    )}
-                  </Box>
-                </Box>
-              )}
-              {tab === "supply" && protocol === "xoxno" && !account && supplySpokes.length > 0 && (
-                <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                  <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>XOXNO spoke</Typography>
-                  <Box sx={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                    {supplySpokes.map((s) => {
-                      const on = spokeId === s.spokeId;
-                      return (
-                        <Chip key={s.spokeId} on={on} onClick={() => setSpoke(s.spokeId)}>
-                          {s.spokeName}
-                          {s.canBeCollateral === false ? (
-                            <Box component="span" sx={{ color: on ? "sidebar.white" : "grey.200", opacity: on ? 0.75 : 1 }}>
-                              Not collateral
-                            </Box>
-                          ) : (
-                            <SpokeLtv on={on} code={m.code} pct={s.ltvBps / 100} />
-                          )}
-                        </Chip>
-                      );
-                    })}
-                  </Box>
-                </Box>
-              )}
-              <DetailRows rows={details} />
-            </>
-          )}
-          {sheetRows.length > 0 && (
-            <Box sx={{ ...sheetOnly, pt: "0.75rem", borderTop: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
-              <DetailRows rows={sheetRows} />
-            </Box>
-          )}
-        </ActionCard>
-
-        <Menu
-          anchorEl={menuEl}
-          open={!!menuEl}
-          onClose={() => setMenuEl(null)}
-          anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-          transformOrigin={{ vertical: "top", horizontal: "right" }}
-          slotProps={{ paper: { sx: { mt: "0.5rem", minWidth: "17rem", maxHeight: "22rem", borderRadius: "1rem", backgroundColor: "surfaceBg.section", backgroundImage: "none", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}` } } }}
-        >
-          {pickGroups.flatMap((g, gi) => [
-            ...(g.title
-              ? [
-                  <ListSubheader
-                    key={`h${gi}`}
-                    sx={{ lineHeight: "2rem", pt: gi ? "0.5rem" : 0, fontSize: "0.75rem", fontWeight: 600, color: "grey.200", backgroundColor: "surfaceBg.section" }}
+                )}
+                <AmountBox
+                  label={`Deposit ${levColl.code} as collateral`}
+                  token={{ code: levColl.code, issuer: levColl.issuer, contract: levColl.contract }}
+                  amount={lv.amount}
+                  onAmount={lv.setAmount}
+                  balance={isConnected ? lv.walletBal : null}
+                  balanceNote={isConnected ? undefined : "Connect a wallet"}
+                  balanceLabel={levColl.code === "XLM" && !levColl.issuer ? "Spendable" : "Wallet"}
+                  balanceLoading={balLoading}
+                  price={levColl.priceUsd ?? null}
+                  onMax={lv.walletBal ? () => lv.setAmount(floorAmount(lv.walletBal, levColl.decimals)) : undefined}
+                  onTokenClick={levSide === "long" && canPick ? setMenuEl : undefined}
+                />
+                <LeverageFields lv={lv} />
+                <DetailRows rows={lv.details} />
+              </>
+            ) : (
+              <>
+                <AmountBox
+                  label={`${tabLabel} ${m.code}`}
+                  token={{ code: m.code, issuer: m.issuer, contract: m.contract }}
+                  amount={amount}
+                  onAmount={setAmount}
+                  balance={isConnected ? available : null}
+                  balanceNote={isConnected ? undefined : "Connect a wallet"}
+                  balanceLabel={balanceLabel}
+                  balanceLoading={isConnected && availLoading}
+                  price={price}
+                  onMax={maxFill ? () => setAmount(floorAmount(maxFill, m.decimals)) : undefined}
+                  onTokenClick={canPick ? setMenuEl : undefined}
+                />
+                {tab === "supply" && isPool && (
+                  <ButtonBase
+                    disabled={!m.canCollateral}
+                    onClick={() => setCollateral((c) => !c)}
+                    sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", p: "0.75rem 1rem", borderRadius: "0.875rem", backgroundColor: "overlay.white04", textAlign: "left" }}
                   >
-                    {g.title}
-                  </ListSubheader>,
-                ]
-              : []),
-            ...(g.items.length === 0 && g.empty
-              ? [
-                  <MenuItem key={`e${gi}`} disabled sx={{ py: "0.625rem", fontSize: "0.8125rem" }}>
-                    {g.empty}
-                  </MenuItem>,
-                ]
-              : []),
-            ...g.items.map((it) => (
-              <MenuItem
-                key={`${gi}:${it.x.key}:${it.acct?.accountId ?? (it.fresh ? "new" : "")}`}
-                selected={it.x.key === m.key && !it.acct && !it.fresh}
-                onClick={() => choosePick(it)}
-                sx={{ gap: "0.75rem", py: "0.625rem" }}
-              >
-                <MarketLogo m={it.x} size="1.75rem" />
-                <Typography sx={{ flex: 1, fontSize: "0.9375rem", color: "common.black" }}>{it.x.code}</Typography>
-                <Typography sx={{ fontSize: "0.75rem", color: it.acct || it.fresh ? "primary.main" : "grey.200" }}>{it.note}</Typography>
-              </MenuItem>
-            )),
-          ])}
-        </Menu>
+                    <Box>
+                      <Typography sx={{ fontSize: "0.875rem", color: "common.black" }}>Use as collateral</Typography>
+                      <Typography sx={{ fontSize: "0.75rem", color: "grey.200" }}>
+                        {m.canCollateral ? (collateral ? "Counts toward your borrow limit" : "Earns interest only, can't be liquidated") : "This asset can't be collateral here"}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ width: "2.5rem", height: "1.375rem", borderRadius: "999rem", p: "0.1875rem", backgroundColor: collateral ? "primary.main" : "overlay.white20", transition: "background-color 150ms" }}>
+                      <Box sx={{ width: "1rem", height: "1rem", borderRadius: "50%", backgroundColor: "common.white", transform: collateral ? "translateX(1.125rem)" : "none", transition: "transform 150ms" }} />
+                    </Box>
+                  </ButtonBase>
+                )}
+                {protocol === "xoxno" && !!me && (tab === "supply" || actionAccounts.length > 0) && (
+                  <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                    <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>
+                      {tab === "supply" ? "Supply into" : tab === "withdraw" ? "Withdraw from" : tab === "borrow" ? "Borrow on" : "Repay on"}
+                    </Typography>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                      {tab === "supply" && (
+                        <ButtonBase
+                          onClick={() => setNewAcct(true)}
+                          sx={{ height: "2.25rem", px: "0.875rem", borderRadius: "999rem", fontSize: "0.8125rem", color: !account ? "sidebar.white" : "common.black", backgroundColor: !account ? "sidebar.primary" : "overlay.white08" }}
+                        >
+                          + New position
+                        </ButtonBase>
+                      )}
+                      {actionAccounts.length > 0 && (
+                        <PositionPicker list={actionAccounts} value={account ?? actionAccounts[0]} active={!!account} height="2.25rem" onPick={choosePosition} />
+                      )}
+                    </Box>
+                  </Box>
+                )}
+                {tab === "supply" && protocol === "xoxno" && !account && supplySpokes.length > 0 && (
+                  <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                    <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>XOXNO spoke</Typography>
+                    <Box sx={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                      {supplySpokes.map((s) => {
+                        const on = spokeId === s.spokeId;
+                        return (
+                          <Chip key={s.spokeId} on={on} onClick={() => setSpoke(s.spokeId)}>
+                            {s.spokeName}
+                            {s.canBeCollateral === false ? (
+                              <Box component="span" sx={{ color: on ? "sidebar.white" : "grey.200", opacity: on ? 0.75 : 1 }}>
+                                Not collateral
+                              </Box>
+                            ) : (
+                              <SpokeLtv on={on} code={m.code} pct={s.ltvBps / 100} />
+                            )}
+                          </Chip>
+                        );
+                      })}
+                    </Box>
+                  </Box>
+                )}
+                <DetailRows rows={details} />
+              </>
+            )}
+            {sheetRows.length > 0 && (
+              <Box sx={{ ...sheetOnly, pt: "0.75rem", borderTop: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
+                <DetailRows rows={sheetRows} />
+              </Box>
+            )}
+          </ActionCard>
 
-        <Box sx={{ borderRadius: "1.25rem", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`, backgroundColor: "surfaceBg.section", p: "1.25rem", display: "flex", flexDirection: "column", gap: "0.875rem" }}>
-          <Typography sx={{ fontSize: "1rem", fontWeight: 600, color: "common.black" }}>Stellar Network</Typography>
-          {isPool ? (
-            <ContractRow icon={<Box component="img" src={meta.logo} sx={{ width: "1.5rem", height: "1.5rem", borderRadius: "50%" }} />} label={`${pool.name} pool`} address={poolId} />
-          ) : (
-            <ContractRow icon={<Box component="img" src={meta.logo} sx={{ width: "1.5rem", height: "1.5rem", borderRadius: "50%" }} />} label="XOXNO controller" address="CAUCMIN5KSXEVZ7NMXR3LZATGD5EFIEUI5XWTFLYRO2R5OTXI22WE5JX" />
-          )}
-          {m.contract && <ContractRow icon={<TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} size="1.5rem" />} label={m.code} address={m.contract} />}
+          <Menu
+            anchorEl={menuEl}
+            open={!!menuEl}
+            onClose={() => setMenuEl(null)}
+            anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+            transformOrigin={{ vertical: "top", horizontal: "right" }}
+            slotProps={{ paper: { sx: { mt: "0.5rem", minWidth: "17rem", maxHeight: "22rem", borderRadius: "1rem", backgroundColor: "surfaceBg.section", backgroundImage: "none", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}` } } }}
+          >
+            {pickGroups.flatMap((g, gi) => [
+              ...(g.title
+                ? [
+                    <ListSubheader
+                      key={`h${gi}`}
+                      sx={{ lineHeight: "2rem", pt: gi ? "0.5rem" : 0, fontSize: "0.75rem", fontWeight: 600, color: "grey.200", backgroundColor: "surfaceBg.section" }}
+                    >
+                      {g.title}
+                    </ListSubheader>,
+                  ]
+                : []),
+              ...(g.items.length === 0 && g.empty
+                ? [
+                    <MenuItem key={`e${gi}`} disabled sx={{ py: "0.625rem", fontSize: "0.8125rem" }}>
+                      {g.empty}
+                    </MenuItem>,
+                  ]
+                : []),
+              ...g.items.map((it) => (
+                <MenuItem
+                  key={`${gi}:${it.x.key}:${it.acct?.accountId ?? (it.fresh ? "new" : "")}`}
+                  selected={it.x.key === m.key && !it.acct && !it.fresh}
+                  onClick={() => choosePick(it)}
+                  sx={{ gap: "0.75rem", py: "0.625rem" }}
+                >
+                  <MarketLogo m={it.x} size="1.75rem" />
+                  <Typography sx={{ flex: 1, fontSize: "0.9375rem", color: "common.black" }}>{it.x.code}</Typography>
+                  <Typography sx={{ fontSize: "0.75rem", color: it.acct || it.fresh ? "primary.main" : "grey.200" }}>{it.note}</Typography>
+                </MenuItem>
+              )),
+            ])}
+          </Menu>
         </Box>
-      </Box>
+      </Layout>
+
+      {/* FULL-WIDTH BOTTOM ACTIVITY CARD (matching VaultDetail & PoolPage) */}
+      <PortalsCard sx={{ p: "18px 20px", display: "flex", flexDirection: "column", gap: "12px" }}>
+        <StickyCardCap />
+        <Typography sx={{ fontSize: "16px", fontWeight: 600, color: "common.black" }}>Activity</Typography>
+        <ActivityTable items={poolActivity} loading={activity.loading && poolActivity.length === 0} multi={false} />
+      </PortalsCard>
+
       <TxDialog open={tx.open} title={tx.title} steps={tx.steps} error={tx.error} onClose={() => setTx((t) => ({ ...t, open: false }))} />
-    </Layout>
+    </Box>
   );
 }

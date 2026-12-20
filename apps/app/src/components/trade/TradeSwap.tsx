@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import { usePathname } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
+import { usePathname, useRouter } from "next/navigation";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import SwapLockedWidget from "@/components/swap/SwapLockedWidget";
@@ -9,12 +10,17 @@ import SwapWidget, { type SwapChartOverlay } from "@/components/swap/SwapWidget"
 import type { SwapToken } from "@/components/swap/TokenSelectDialog";
 import ActivityTable from "@/components/transactions/ActivityTable";
 import { useActivity } from "@/components/transactions/useActivity";
+import { PREDICT_ENABLED } from "@/lib/features";
 import { useWallet } from "@/wallet/WalletContext";
 import PairChart from "./PairChart";
 import Perps from "./Perps";
 import Bridge from "@/components/bridge/Bridge";
-import Predict from "@/components/predict/Predict";
 import { MarketLocked } from "./TradeLocked";
+
+const Predict =
+  process.env.NEXT_PUBLIC_ENABLE_PREDICT === "1"
+    ? dynamic(() => import("@/components/predict/Predict"))
+    : null;
 
 function SwapHistory() {
   const { address } = useWallet();
@@ -100,8 +106,17 @@ const tabOf = (path: string) =>
 
 export default function TradeSwap() {
   const pathname = usePathname();
+  const router = useRouter();
   const active = tabOf(pathname);
+  const blockedPredict = active === "predict" && !PREDICT_ENABLED;
+
+  useEffect(() => {
+    if (blockedPredict) router.replace("/trade/dex");
+  }, [blockedPredict, router]);
+
+  if (blockedPredict) return null;
+
   return (
-    <Box>{active === "predict" ? <Predict /> : active === "perps" ? <Perps /> : active === "bridge" ? <Bridge /> : <SwapTab />}</Box>
+    <Box>{active === "predict" && Predict ? <Predict /> : active === "perps" ? <Perps /> : active === "bridge" ? <Bridge /> : <SwapTab />}</Box>
   );
 }
