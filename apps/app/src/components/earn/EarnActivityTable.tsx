@@ -3,6 +3,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
+import Skeleton from "@mui/material/Skeleton";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
@@ -602,48 +603,20 @@ export default function EarnActivityTable({
 
         <Box component="tbody">
           {loading && rows.length === 0 ? (
-            Array.from({ length: 5 }).map((_, i) => (
-              <Box component="tr" key={`sk-${i}`}>
-                <Box component="td" sx={TD_SX}>
-                  <Box sx={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                    <Shimmer on width="4.5rem" height="0.85rem" />
-                    <Shimmer on width="8rem" height="1.05rem" />
-                    <Shimmer on width="9rem" height="0.85rem" />
-                  </Box>
-                </Box>
-                <Box component="td" sx={TD_SX}>
-                  <Shimmer on width="6.5rem" height="1.75rem" />
-                </Box>
-                <Box component="td" sx={{ ...TD_SX, textAlign: "right" }}>
-                  <Box sx={{ display: "inline-block" }}>
-                    <Shimmer on width="4.5rem" height="1.05rem" />
-                  </Box>
-                </Box>
-                <Box component="td" sx={{ ...TD_SX, pl: "22px" }}>
-                  <Box sx={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                    <Shimmer on width="8.5rem" height="1.15rem" />
-                    <Shimmer on width="7.5rem" height="1.15rem" />
-                  </Box>
-                </Box>
-                <Box component="td" sx={{ ...TD_SX, textAlign: "right" }}>
-                  <Box sx={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: "6px" }}>
-                    <Shimmer on width="5rem" height="1.05rem" />
-                    <Shimmer on width="4rem" height="0.9rem" />
-                  </Box>
-                </Box>
-                <Box component="td" sx={{ ...TD_SX, textAlign: "center" }}>
-                  <Box sx={{ display: "inline-block" }}>
-                    <Shimmer on width="4rem" height="1.05rem" />
-                  </Box>
-                </Box>
-                <Box component="td" sx={{ ...TD_SX, textAlign: "right" }}>
-                  <Box sx={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: "6px" }}>
-                    <Shimmer on width="5.5rem" height="1.05rem" />
-                    <Shimmer on width="4.2rem" height="0.9rem" />
-                  </Box>
+            <Box component="tr">
+              <Box component="td" colSpan={7} sx={{ p: "12px 16px" }}>
+                <Box sx={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <Skeleton
+                      key={`sk-${i}`}
+                      variant="rounded"
+                      height={58}
+                      sx={{ borderRadius: "12px", bgcolor: "rgba(255, 255, 255, 0.06)" }}
+                    />
+                  ))}
                 </Box>
               </Box>
-            ))
+            </Box>
           ) : pageRows.length === 0 ? (
             <Box component="tr">
               <Box component="td" colSpan={7} sx={{ py: "3.25rem", textAlign: "center" }}>

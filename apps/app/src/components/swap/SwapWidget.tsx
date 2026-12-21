@@ -36,7 +36,6 @@ import { useSwapTokens } from "./useSwapTokens";
 import { ReceiveFlow, SendFlow } from "./TransferFlows";
 import InsightsTab from "./InsightsTab";
 import type { LimitStrategy } from "@/components/automations/plans";
-import SwapOrderAutomations from "./SwapOrderAutomations";
 import SwapOrderModeTabs, { type SwapOrderMode } from "./SwapOrderModeTabs";
 import { fromBase, useSwapQuote, useTrustline } from "./useSwapQuote";
 import type { TvOrderLine } from "@/components/trade/perps/PerpsChart";
@@ -897,6 +896,49 @@ const TAB_IN = {
 /** Connected swap widget: Swap, Transfer (Send / Receive), wallet insights and any page-specific tabs. */
 type TransferMode = "send" | "receive";
 
+function AutomationsComingSoon({ mode }: { mode: "limit" | "dca" }) {
+  const isDca = mode === "dca";
+  return (
+    <Box
+      sx={{
+        px: "1.25rem",
+        py: "3.25rem",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        textAlign: "center",
+        gap: "0.625rem",
+      }}
+    >
+      <Box
+        sx={{
+          px: "0.75rem",
+          py: "0.25rem",
+          borderRadius: "9999px",
+          backgroundColor: "rgba(52, 108, 255, 0.14)",
+          border: "1px solid rgba(52, 108, 255, 0.28)",
+          color: "#7FA5FF",
+          fontSize: "0.75rem",
+          fontWeight: 600,
+          letterSpacing: "0.03em",
+          textTransform: "uppercase",
+        }}
+      >
+        Coming Soon
+      </Box>
+      <Typography sx={{ fontSize: "1.0625rem", fontWeight: 600, color: "common.black" }}>
+        {isDca ? "Recurring DCA Orders" : "Limit & Trigger Orders"}
+      </Typography>
+      <Typography sx={{ fontSize: "0.875rem", color: "grey.200", maxWidth: "18rem", lineHeight: 1.5 }}>
+        {isDca
+          ? "Automated dollar-cost averaging will unlock once Seidar smart-account contracts are live."
+          : "Automated limit, stop-loss, and take-profit orders will unlock once Seidar smart-account contracts are live."}
+      </Typography>
+    </Box>
+  );
+}
+
 export function SwapModalFlow({ tokens, onClose }: { tokens: SwapToken[]; onClose?: () => void }) {
   const [orderMode, setOrderMode] = useState<SwapOrderMode>("market");
   const [limitStrategy, setLimitStrategy] = useState<LimitStrategy>("take_profit");
@@ -941,16 +983,7 @@ export function SwapModalFlow({ tokens, onClose }: { tokens: SwapToken[]; onClos
             chartBaseContract={pair.chartPair.base?.contract ?? null}
           />
         ) : (
-          <SwapOrderAutomations
-            mode={orderMode}
-            limitStrategy={limitStrategy}
-            tokens={tokens}
-            fromC={pair.fromC}
-            toC={pair.toC}
-            setFromC={pair.setFromC}
-            setToC={pair.setToC}
-            chartBaseContract={pair.chartPair.base?.contract ?? null}
-          />
+          <AutomationsComingSoon mode={orderMode} />
         )}
       </Box>
     </Box>
@@ -1042,17 +1075,7 @@ export default function SwapWidget({
                     onChartOverlayChange={onChartOverlayChange}
                   />
                 ) : (
-                  <SwapOrderAutomations
-                    mode={orderMode}
-                    limitStrategy={limitStrategy}
-                    tokens={tokens}
-                    fromC={pair.fromC}
-                    toC={pair.toC}
-                    setFromC={pair.setFromC}
-                    setToC={pair.setToC}
-                    chartBaseContract={pair.chartPair.base?.contract ?? null}
-                    onChartOverlayChange={onChartOverlayChange}
-                  />
+                  <AutomationsComingSoon mode={orderMode} />
                 )}
               </>
             )}

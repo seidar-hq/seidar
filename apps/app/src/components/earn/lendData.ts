@@ -51,7 +51,11 @@ export type XoxnoMarket = {
   hubName?: string;
   supplyApy?: number;
   borrowApy?: number;
-  priceUsd?: number;
+  priceUsd?: number | null;
+  totalDepositsUsd?: number | null;
+  totalBorrowsUsd?: number | null;
+  availableLiquidityUsd?: number | null;
+  utilizationRate?: number | null;
   logoUrl?: string;
   spokes: XoxnoSpoke[];
 };
@@ -205,8 +209,8 @@ export function useLendMarkets() {
       seen.add(key);
       const t = tvl.get(`${pool}:${x.sac}`);
       const meta = byContract.get(x.sac) ?? tokens.find((k) => k.contract === x.sac);
-      const supplied = t?.suppliedUsd ?? 0;
-      const borrowed = t?.borrowedUsd ?? 0;
+      const supplied = t?.suppliedUsd ?? x.totalDepositsUsd ?? 0;
+      const borrowed = t?.borrowedUsd ?? x.totalBorrowsUsd ?? 0;
       const ltv = Math.max(0, ...x.spokes.filter((s) => s.canBeCollateral !== false).map((s) => s.ltvBps / 100));
       out.push({
         key,
@@ -223,8 +227,8 @@ export function useLendMarkets() {
         borrowApy: x.borrowApy != null ? x.borrowApy * 100 : null,
         suppliedUsd: supplied,
         borrowedUsd: borrowed,
-        availableUsd: t?.availableUsd ?? Math.max(0, supplied - borrowed),
-        utilPct: t?.utilPct ?? (supplied > 0 ? (borrowed / supplied) * 100 : null),
+        availableUsd: t?.availableUsd ?? x.availableLiquidityUsd ?? Math.max(0, supplied - borrowed),
+        utilPct: t?.utilPct ?? (x.utilizationRate != null ? x.utilizationRate * 100 : supplied > 0 ? (borrowed / supplied) * 100 : null),
         ltvPct: ltv > 0 ? ltv : null,
         canBorrow: x.spokes.some((s) => s.canBorrow),
         canCollateral: x.spokes.some((s) => s.canBeCollateral !== false && s.ltvBps > 0),

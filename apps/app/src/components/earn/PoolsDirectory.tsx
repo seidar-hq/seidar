@@ -353,7 +353,7 @@ function PoolGridCard({
       }}
     >
       {/* 1. Token pair logos */}
-      <PairLogos legs={pool.legs} size="2.4rem" />
+      <PairLogos legs={pool.legs} size="40px" />
 
       {/* 2. Pool title */}
       <Typography
@@ -990,14 +990,17 @@ export default function PoolsDirectory({
       {/* VIEW 1: Portals List Table */}
       {view === "list" ? (
         <Box sx={{ width: "100%", overflowX: "auto" }}>
-          <Box sx={{ minWidth: "780px" }}>
+          <Box role="table" sx={{ minWidth: "780px", width: "100%" }}>
+            {/* Portals Table Header Row — no bottom line under column headings (matching VaultsDirectory) */}
             <Box
+              role="rowgroup"
               sx={{
                 display: "grid",
                 gridTemplateColumns: GRID_COLUMNS_DESKTOP,
                 alignItems: "center",
-                px: "12px",
-                py: "6px",
+                px: "4px",
+                pt: "6px",
+                pb: "2px",
               }}
             >
               <PortalsHeadCell
@@ -1054,49 +1057,32 @@ export default function PoolsDirectory({
             </Box>
 
             {loading && rows.length === 0 ? (
-              <Box sx={{ display: "flex", flexDirection: "column", px: "12px", pb: "12px", gap: "4px" }}>
-                {Array.from({ length: 8 }).map((_, i) => (
-                  <Box
+              <Box sx={{ p: "12px 16px", display: "flex", flexDirection: "column", gap: "10px" }}>
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <Skeleton
                     key={i}
-                    sx={{
-                      display: "grid",
-                      gridTemplateColumns: GRID_COLUMNS_DESKTOP,
-                      alignItems: "center",
-                      height: "62px",
-                      px: "10px",
-                      borderTop: "1px solid rgba(255, 255, 255, 0.05)",
-                    }}
-                  >
-                    <Box sx={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                      <Skeleton variant="circular" width={36} height={36} sx={{ bgcolor: "rgba(255,255,255,0.06)" }} />
-                      <Box sx={{ display: "flex", flexDirection: "column", gap: "5px" }}>
-                        <Skeleton variant="rounded" width={120} height={14} sx={{ bgcolor: "rgba(255,255,255,0.06)" }} />
-                        <Skeleton variant="rounded" width={72} height={11} sx={{ bgcolor: "rgba(255,255,255,0.04)" }} />
-                      </Box>
-                    </Box>
-                    <Skeleton variant="rounded" width={78} height={14} sx={{ bgcolor: "rgba(255,255,255,0.05)" }} />
-                    <Skeleton variant="rounded" width={54} height={14} sx={{ ml: "auto", bgcolor: "rgba(255,255,255,0.05)" }} />
-                    <Skeleton variant="rounded" width={68} height={14} sx={{ ml: "auto", bgcolor: "rgba(255,255,255,0.05)" }} />
-                    <Skeleton variant="rounded" width={64} height={14} sx={{ ml: "auto", bgcolor: "rgba(255,255,255,0.05)" }} />
-                    <Skeleton variant="rounded" width={46} height={14} sx={{ ml: "auto", bgcolor: "rgba(255,255,255,0.05)" }} />
-                  </Box>
+                    variant="rounded"
+                    height={58}
+                    sx={{ borderRadius: "12px", bgcolor: "rgba(255, 255, 255, 0.06)" }}
+                  />
                 ))}
               </Box>
             ) : visible.length === 0 ? (
-              <Box sx={{ py: "3.5rem", px: "16px", textAlign: "center", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+              <Box sx={{ py: "4rem", px: "1.5rem", textAlign: "center" }}>
                 <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
                   No pools match your current filters.
                 </Typography>
               </Box>
             ) : (
-              <Box sx={{ display: "flex", flexDirection: "column", px: "12px", pb: "10px" }}>
-                {visible.map((p) => {
+              <Box role="rowgroup">
+                {visible.map((p, idx) => {
                   const meta = venueMeta(p.protocol);
                   const vol24 = p.volume24hUsd ?? (p.volume7dUsd != null ? p.volume7dUsd / 7 : null);
+                  const last = idx === visible.length - 1;
                   return (
                     <Box
                       key={p.key}
-                      role="button"
+                      role="row"
                       tabIndex={0}
                       onClick={() => onOpenPool(p)}
                       onKeyDown={(e) => {
@@ -1109,17 +1095,18 @@ export default function PoolsDirectory({
                         display: "grid",
                         gridTemplateColumns: GRID_COLUMNS_DESKTOP,
                         alignItems: "center",
-                        minHeight: "62px",
-                        borderTop: "1px solid rgba(255, 255, 255, 0.05)",
-                        borderRadius: "12px",
+                        minHeight: "82px",
+                        px: "4px",
+                        borderBottom: last ? "none" : "1px solid rgba(255, 255, 255, 0.06)",
                         cursor: "pointer",
-                        transition: "background-color 140ms ease",
-                        "&:hover": { backgroundColor: "rgba(255, 255, 255, 0.035)" },
+                        outline: "none",
+                        transition: "background-color 120ms ease",
+                        "&:hover, &:focus-visible": { backgroundColor: "rgba(255, 255, 255, 0.03)" },
                       }}
                     >
-                      {/* Pool Pair */}
-                      <Box sx={{ display: "flex", alignItems: "center", gap: "12px", px: "10px", minWidth: 0 }}>
-                        <PairLogos legs={p.legs} size="2.25rem" />
+                      {/* Pool Pair (40x40 tokens matching VaultsDirectory) */}
+                      <Box role="cell" sx={{ display: "flex", alignItems: "center", gap: "12px", px: "14px", py: "14px", minWidth: 0 }}>
+                        <PairLogos legs={p.legs} size="40px" />
                         <Box sx={{ minWidth: 0 }}>
                           <Typography
                             sx={{
@@ -1140,13 +1127,13 @@ export default function PoolsDirectory({
                       </Box>
 
                       {/* Protocol */}
-                      <Box sx={{ display: "flex", alignItems: "center", gap: "7px", px: "10px", minWidth: 0 }}>
+                      <Box role="cell" sx={{ display: "flex", alignItems: "center", gap: "8px", px: "14px", py: "14px", minWidth: 0 }}>
                         {meta.logo && (
                           <Box
                             component="img"
                             src={meta.logo}
                             alt=""
-                            sx={{ width: "18px", height: "18px", borderRadius: "5px", objectFit: "contain", flexShrink: 0 }}
+                            sx={{ width: "20px", height: "20px", borderRadius: "50%", objectFit: "cover", flexShrink: 0 }}
                           />
                         )}
                         <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }} noWrap>
@@ -1155,7 +1142,7 @@ export default function PoolsDirectory({
                       </Box>
 
                       {/* APY */}
-                      <Box sx={{ px: "10px", textAlign: "right" }}>
+                      <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right" }}>
                         {p.apyPct != null && ((p.rewardsApyPct ?? 0) > 0 || isConcentrated(p)) ? (
                           <Tooltip
                             arrow
@@ -1190,21 +1177,21 @@ export default function PoolsDirectory({
                       </Box>
 
                       {/* TVL */}
-                      <Box sx={{ px: "10px", textAlign: "right" }}>
+                      <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right" }}>
                         <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
                           {compactUsd(p.tvlUsd)}
                         </Typography>
                       </Box>
 
                       {/* 24h Volume */}
-                      <Box sx={{ px: "10px", textAlign: "right" }}>
+                      <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right" }}>
                         <Typography sx={{ ...TYPE_BODY_S, color: vol24 != null ? "common.black" : "grey.200", fontVariantNumeric: "tabular-nums" }}>
                           {vol24 != null ? compactUsd(vol24) : "—"}
                         </Typography>
                       </Box>
 
                       {/* Fee Tier */}
-                      <Box sx={{ px: "10px", textAlign: "right" }}>
+                      <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right" }}>
                         <Typography sx={{ ...TYPE_BODY_S, color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
                           {feeText(p.feeBps)}
                         </Typography>

@@ -589,44 +589,30 @@ async function resolveCodes(assets: string[]): Promise<(string | null)[]> {
   }
 }
 
-/** XOXNO rows via their public REST (supply + borrow APY, LTV per spoke/hub). */
+/** XOXNO rows via direct on-chain Soroban RPC (supply + borrow APY, LTV per spoke/hub). */
 async function xoxnoRows(): Promise<{ rows: PoolRow[]; assets: PoolAsset[]; loadedPools: Set<string> }> {
   try {
-    const reservesRes = await fetchJson("https://api.xoxno.com/stellar-lending/reserves", 30000);
-    const toArr = (d: unknown): Record<string, unknown>[] => {
-      const o = d as { reserves?: unknown[]; data?: unknown[] };
-      if (Array.isArray(d)) return d as Record<string, unknown>[];
-      return (o.reserves ?? o.data ?? []) as Record<string, unknown>[];
-    };
-    type R = {
-      spokeId: number; hubId: number; asset: string;
-      supplyApy: number; borrowApy: number;
-      collateralFactorBps: number; useAsCollateral: boolean;
-      totalDepositsUsd: number | null; totalBorrowsUsd: number | null;
-      availableLiquidityUsd: number | null;
-      capacityFilledPct: number | null; utilizationRate: number | null;
-    };
-    const numOrNull = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
-    const reserves = toArr(reservesRes)
+    const { getXoxnoOnChainMarkets } = await import("./xoxno-markets.js");
+    const { reserves: rawReserves } = await getXoxnoOnChainMarkets();
+    const reserves = rawReserves
       .map((r) => ({
-        spokeId: Number(r.spokeId),
-        hubId: Number(r.hubId),
-        asset: String(r.asset ?? ""),
-        supplyApy: Number(r.supplyApy ?? 0) * 100,
-        borrowApy: Number(r.borrowApy ?? 0) * 100,
-        collateralFactorBps: Number(r.collateralFactorBps ?? 0),
-        useAsCollateral: r.useAsCollateral !== false,
-        totalDepositsUsd: numOrNull(r.totalDepositsUsd),
-        totalBorrowsUsd: numOrNull(r.totalBorrowsUsd),
-        availableLiquidityUsd: numOrNull(r.availableLiquidityUsd),
-        capacityFilledPct: numOrNull(r.capacityFilledPct),
-        utilizationRate: numOrNull(r.utilizationRate),
+        spokeId: r.spokeId,
+        hubId: r.hubId,
+        asset: r.asset,
+        code: r.symbol,
+        supplyApy: r.supplyApy * 100,
+        borrowApy: r.borrowApy * 100,
+        collateralFactorBps: r.collateralFactorBps,
+        useAsCollateral: r.useAsCollateral,
+        totalDepositsUsd: r.totalDepositsUsd,
+        totalBorrowsUsd: r.totalBorrowsUsd,
+        availableLiquidityUsd: r.availableLiquidityUsd,
+        capacityFilledPct: r.capacityFilledPct,
+        utilizationRate: r.utilizationRate,
       }))
-      .filter((r) => r.asset.startsWith("C")) as (R & { code: string })[];
+      .filter((r) => r.asset.startsWith("C"));
     const codes = await resolveCodes(reserves.map((r) => r.asset));
-    const coded = reserves
-      .map((r, i) => ({ ...r, code: codes[i] }))
-      .filter((r) => r.code !== null) as (R & { code: string })[];
+    const coded = reserves.map((r, i) => ({ ...r, code: codes[i] ?? r.code }));
     const out: PoolRow[] = [];
     const assets: PoolAsset[] = [];
     const hubTotals = new Map<number, { supplied: number; borrowed: number }>();
@@ -767,11 +753,21 @@ async function preceptRows(): Promise<{ rows: PoolRow[]; assets: PoolAsset[]; po
           ? Math.max(0, p.totalSuppliedUsd - p.totalBorrowedUsd)
           : null;
 
+      const maxCollCFactor = Math.max(0, ...p.reserves.filter((x) => x.cFactor > 0).map((x) => x.cFactor));
+
       for (const r of p.reserves) {
         const supApy = r.rates.supplyApy * 100;
         const borApy = r.canBorrow ? r.rates.borrowApy * 100 : null;
         const supFillPct = r.supplyCap != null && r.supplyCap > 0 ? (r.supplied / r.supplyCap) * 100 : null;
         const borFillPct = r.supplied > 0 ? (r.borrowed / r.supplied) * 100 : null;
+        // Isolated Precept borrow-side reserves (e.g. USDC) have cFactor == 0 and lFactor > 0;
+        // surface the pool's effective pair Max LTV while keeping canCollateral: false.
+        const ltvPct =
+          r.cFactor > 0
+            ? r.cFactor * 100
+            : r.lFactor > 0 && maxCollCFactor > 0
+              ? maxCollCFactor * r.lFactor * 100
+              : null;
         assets.push({
           pool: p.id,
           poolName: p.name,
@@ -783,7 +779,7 @@ async function preceptRows(): Promise<{ rows: PoolRow[]; assets: PoolAsset[]; po
           borrowedUsd: r.borrowedUsd,
           supplyApy: supApy,
           borrowApy: borApy,
-          ltvPct: r.cFactor > 0 ? r.cFactor * 100 : null,
+          ltvPct,
           supFillPct,
           borFillPct,
           canCollateral: r.canCollateral,

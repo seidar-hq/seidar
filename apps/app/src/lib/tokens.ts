@@ -42,6 +42,7 @@ const PINNED: Record<string, TokenMeta> = {
   BENJI: { code: "BENJI", icon: "/tokens/benji.png", name: "Franklin OnChain U.S. Government Money Fund" },
   SOLVBTC: { code: "SOLVBTC", icon: "/tokens/solvbtc.png", name: "SolvBTC" },
   XSOLVBTC: { code: "XSOLVBTC", icon: "/tokens/xsolvbtc.png", name: "xSolvBTC" },
+  USPC: { code: "USPC", icon: "/tokens/uspc.svg", name: "USPC" },
 };
 
 export function pinnedTokenMeta(code: string): TokenMeta | null {

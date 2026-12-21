@@ -12,7 +12,6 @@
 import { cacheGet, cacheGetEntry, withCache } from "@seidar/cache";
 import { getPoolData } from "./pools.js";
 import { isTestnet } from "./net.js";
-import { tokenMetas } from "./token-meta.js";
 
 export interface LendAsset {
   asset: string;
@@ -42,34 +41,9 @@ export interface LendGroup {
   retired?: boolean;
 }
 
-type XRes = {
-  spokeId: number;
-  hubId: number;
-  asset: string;
-  symbol?: string;
-  decimals?: number;
-  supplyApy?: number;
-  totalDepositsUsd?: number | null;
-  totalBorrowsUsd?: number | null;
-  availableLiquidityUsd?: number | null;
-  useAsCollateral?: boolean;
-  collateralFactorBps?: number;
-};
-
 async function xoxnoGroups(): Promise<LendGroup[]> {
-  const r = await fetch("https://api.xoxno.com/stellar-lending/reserves", { signal: AbortSignal.timeout(30000) });
-  if (!r.ok) throw new Error(`xoxno reserves ${r.status}`);
-  const body = (await r.json()) as unknown;
-  const rows = (Array.isArray(body) ? body : ((body as { reserves?: unknown[] }).reserves ?? [])) as XRes[];
-  const byHubAsset = new Map<string, XRes[]>();
-  for (const x of rows) {
-    if (!String(x.asset).startsWith("C")) continue;
-    const k = `${x.hubId}|${x.asset}`;
-    byHubAsset.set(k, [...(byHubAsset.get(k) ?? []), x]);
-  }
-  const metas = await tokenMetas([...new Set(rows.map((x) => x.asset).filter((a) => String(a).startsWith("C")))]).catch(
-    () => ({}) as Record<string, { code: string; decimals: number }>,
-  );
+  const { getXoxnoOnChainMarkets } = await import("./xoxno-markets.js");
+  const { assets } = await getXoxnoOnChainMarkets();
   // Aqua LP share tokens (symbol "POOL") read as their pair: "LP XLM/AQUA".
   const lpPair = new Map<string, string>();
   try {
@@ -81,31 +55,34 @@ async function xoxnoGroups(): Promise<LendGroup[]> {
     /* plain codes */
   }
   const hubs = new Map<number, LendGroup>();
-  for (const members of byHubAsset.values()) {
-    const m0 = members[0];
-    // Deposit spoke: a collateral spoke that takes deposits, the busiest one.
-    const depositable = members.filter((m) => m.useAsCollateral !== false && (m.collateralFactorBps ?? 0) > 0);
+  for (const a of assets) {
+    const depositable = a.spokes.filter((s) => s.canSupply);
     if (depositable.length === 0) continue;
-    const spoke = [...depositable].sort((a, b) => (b.totalDepositsUsd ?? 0) - (a.totalDepositsUsd ?? 0))[0];
-    const sum = (f: (m: XRes) => number | null | undefined) => members.reduce((t, m) => t + (f(m) ?? 0), 0);
-    const supplied = sum((m) => m.totalDepositsUsd);
-    const borrowed = sum((m) => m.totalBorrowsUsd);
+    const spoke = depositable.find((s) => s.canBeCollateral && s.ltvBps > 0) ?? depositable[0];
+    const supplied = a.totalDepositsUsd ?? 0;
     const g =
-      hubs.get(m0.hubId) ??
-      ({ protocol: "xoxno", id: `xoxno-hub-${m0.hubId}`, name: `XOXNO Hub ${m0.hubId}`, hubId: m0.hubId, assets: [], tvlUsd: 0 } as LendGroup);
+      hubs.get(a.hubId) ??
+      ({
+        protocol: "xoxno",
+        id: `xoxno-hub-${a.hubId}`,
+        name: `XOXNO ${a.hubName}`,
+        hubId: a.hubId,
+        assets: [],
+        tvlUsd: 0,
+      } as LendGroup);
     g.assets.push({
-      asset: m0.asset,
-      code: lpPair.get(m0.asset) ?? metas[m0.asset]?.code ?? (String(m0.symbol ?? "") || m0.asset.slice(0, 4)),
-      decimals: Number(m0.decimals ?? metas[m0.asset]?.decimals ?? 7),
-      supplyApy: Math.max(...members.map((m) => Number(m.supplyApy ?? 0))) * 100,
-      suppliedUsd: supplied,
-      borrowedUsd: borrowed,
-      availableUsd: Math.max(0, supplied - borrowed),
-      utilPct: supplied > 0 ? (borrowed / supplied) * 100 : null,
+      asset: a.sac,
+      code: lpPair.get(a.sac) ?? a.symbol,
+      decimals: a.decimals,
+      supplyApy: a.supplyApy * 100,
+      suppliedUsd: a.totalDepositsUsd,
+      borrowedUsd: a.totalBorrowsUsd,
+      availableUsd: a.availableLiquidityUsd,
+      utilPct: a.utilizationRate != null ? a.utilizationRate * 100 : null,
       spokeId: spoke.spokeId,
     });
     g.tvlUsd += supplied;
-    hubs.set(m0.hubId, g);
+    hubs.set(a.hubId, g);
   }
   return [...hubs.values()];
 }

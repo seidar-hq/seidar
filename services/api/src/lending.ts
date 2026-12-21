@@ -385,12 +385,11 @@ export async function xoxnoLimits() {
   }
 }
 
-/** XOXNO markets with hub + per-spoke capability (canSupply/canBorrow...). */
+/** XOXNO markets with hub + per-spoke capability (canSupply/canBorrow...). Reads directly on-chain via Soroban RPC. */
 export async function xoxnoMarkets() {
   try {
-    const { createStellarLendingReadClient } = await import("@xoxno/sdk-js/stellar-lending/read");
-    const client = createStellarLendingReadClient({ baseUrl: "https://api.xoxno.com" });
-    const assets = await client.assets();
+    const { getXoxnoOnChainMarkets } = await import("./xoxno-markets.js");
+    const { assets } = await getXoxnoOnChainMarkets();
     return { status: 200, body: { ok: true, assets } };
   } catch (e) {
     return { status: 200, body: { ok: false, error: errMsg(e) } };
@@ -440,22 +439,14 @@ export async function buildXoxnoMultiply(body: {
     if (!(Number.isInteger(spokeId) && spokeId > 0)) return fail("spokeId required");
     if (!(slippageBps >= 1 && slippageBps <= 500)) return fail("slippage must be between 0.01% and 5%");
 
-    // Check the pair against XOXNO's live market list: collateral on this spoke, debt borrowable on it.
-    const { createStellarLendingReadClient } = await import("@xoxno/sdk-js/stellar-lending/read");
-    const assets = (await createStellarLendingReadClient({ baseUrl: "https://api.xoxno.com" }).assets()) as unknown as {
-      sac: string;
-      symbol: string;
-      decimals: number;
-      hubId: number;
-      priceUsd?: number;
-      spokes: { spokeId: number; ltvBps: number; canBorrow: boolean; canBeCollateral?: boolean; canOpenAccount?: boolean }[];
-    }[];
+    // Check the pair against XOXNO's live on-chain market list: collateral on this spoke, debt borrowable on it.
+    const { getXoxnoOnChainMarkets } = await import("./xoxno-markets.js");
+    const { assets } = await getXoxnoOnChainMarkets();
     const c = assets.find((a) => a.sac === collateral && a.spokes.some((s) => s.spokeId === spokeId));
     const d = assets.find((a) => a.sac === debt && a.spokes.some((s) => s.spokeId === spokeId));
     const cs = c?.spokes.find((s) => s.spokeId === spokeId);
     const ds = d?.spokes.find((s) => s.spokeId === spokeId);
     if (!c || !cs || cs.canBeCollateral === false || !(cs.ltvBps > 0)) return fail("This asset can't be collateral on that XOXNO spoke.");
-    if (cs.canOpenAccount === false) return fail("That XOXNO spoke isn't opening new positions right now.");
     if (!d || !ds?.canBorrow) return fail(`${d?.symbol ?? "That asset"} can't be borrowed on this XOXNO spoke.`);
     if (!(c.priceUsd! > 0) || !(d.priceUsd! > 0)) return fail("XOXNO has no price for one of these assets right now. Try again shortly.");
 

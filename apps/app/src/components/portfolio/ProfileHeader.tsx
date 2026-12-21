@@ -14,8 +14,6 @@ import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import { useProfile } from "@/lib/profile";
 import ProfileAvatar from "@/components/common/ProfileAvatar";
 import EditProfileDialog from "./EditProfileDialog";
-import IosShareRoundedIcon from "@mui/icons-material/IosShareRounded";
-import SharePortfolioDialog from "./SharePortfolioDialog";
 import Shimmer from "@/components/common/Shimmer";
 import { useAccountInfo } from "@/components/discover/discoverData";
 import { useFollow, useFollowing } from "@/lib/follows";
@@ -192,8 +190,6 @@ export default function ProfileHeader({
   const { info } = useAccountInfo(address);
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [sharing, setSharing] = useState(false);
-  const [shareTip, setShareTip] = useState(false);
   const [followingOpen, setFollowingOpen] = useState(false);
   const { profile } = useProfile(address);
   const following = useFollowing(own ? address : null);
@@ -285,36 +281,6 @@ export default function ProfileHeader({
               }}
             />
           )}
-          <Tooltip title="Share portfolio" arrow placement="top" open={shareTip && !sharing} onOpen={() => setShareTip(true)} onClose={() => setShareTip(false)}>
-            <ButtonBase
-              onClick={() => {
-                setShareTip(false);
-                setSharing(true);
-              }}
-              aria-label="Share portfolio"
-              sx={{
-                height: "2.25rem",
-                px: "0.875rem",
-                gap: "0.375rem",
-                borderRadius: "0.75rem",
-                backgroundColor: "overlay.white08",
-                border: (th) => `0.0625rem solid ${th.palette.overlay.white16}`,
-                color: "common.black",
-                fontSize: "0.875rem",
-                fontWeight: 500,
-                transition: "background-color 160ms ease, border-color 160ms ease",
-                "&:hover": {
-                  backgroundColor: "overlay.white16",
-                  borderColor: "overlay.white20",
-                },
-              }}
-            >
-              <IosShareRoundedIcon sx={{ fontSize: "1rem" }} />
-              <Typography component="span" sx={{ fontSize: "0.875rem", fontWeight: 500, lineHeight: 1 }}>
-                Share
-              </Typography>
-            </ButtonBase>
-          </Tooltip>
           {canFollow && <FollowButton follow={follow} />}
         </Box>
       </Box>
@@ -338,9 +304,6 @@ export default function ProfileHeader({
           busy={following.busy}
           onUnfollow={following.unfollow}
         />
-      )}
-      {sharing && address && (
-        <SharePortfolioDialog address={address} name={name} avatar={profile.avatar} portfolio={portfolio} onClose={() => setSharing(false)} />
       )}
     </Box>
   );

@@ -1054,22 +1054,6 @@ export default function Vaults() {
       >
         <StickyCardCap />
 
-        {/* Your Deposits table (when connected with vault balances) */}
-        {(mine.length > 0 || (portfolio.vaultsLoading && portfolio.addresses.length > 0)) && (
-          <Box sx={{ p: "16px 16px 12px", borderBottom: "1px solid rgba(255, 255, 255, 0.08)" }}>
-            <DataTable
-              from="portfolio"
-              title="Your Deposits"
-              columns={posColumns}
-              rows={mine}
-              isLoading={portfolio.vaultsLoading && mine.length === 0}
-              getRowId={(v) => `${v.wallet}:${v.vault}`}
-              onRowClick={(v) => open(v.vault, "withdraw")}
-              defaultSort={{ id: "amount", dir: "desc" }}
-            />
-          </Box>
-        )}
-
         {/* All Tracked Vaults (Portals List Table + 3-Col Hairline Card Grid) */}
         <VaultsDirectory
           rows={list}

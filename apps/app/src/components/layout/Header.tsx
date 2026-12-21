@@ -26,7 +26,6 @@ import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
 import { AUTOMATIONS_ENABLED, DISCOVER_ENABLED, EXPLORE_ENABLED, PREDICT_ENABLED } from "@/lib/features";
 import TravelExploreOutlinedIcon from "@mui/icons-material/TravelExploreOutlined";
 import AutoModeOutlinedIcon from "@mui/icons-material/AutoModeOutlined";
-import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import SettingsModal from "@/components/settings/SettingsModal";
 import HeaderWallet from "@/components/wallet/HeaderWallet";
 import { DerivativesDropdownIcon, PredictDropdownIcon, SearchIcon, SwapDropdownIcon } from "@/components/icons/HeaderIcons";
@@ -587,27 +586,12 @@ export default function Header() {
             </CircleIconButton>
           </Tooltip>
           <NotificationButton />
-          <Tooltip title="Settings" arrow placement="bottom">
-            <CircleIconButton
-              aria-label="Settings"
-              onClick={() => {
-                if (isDesktop) setSettingsOpen(true);
-                else navigate("/settings");
-              }}
-              sx={
-                settingsOpen || isActive("/settings")
-                  ? {
-                      backgroundColor: theme.palette.sidebar.primary,
-                      color: theme.palette.sidebar.white,
-                      "&:hover": { backgroundColor: theme.palette.sidebar.primary },
-                    }
-                  : { color: theme.palette.sidebar.heading }
-              }
-            >
-              <SettingsOutlinedIcon sx={{ fontSize: "1.25rem" }} />
-            </CircleIconButton>
-          </Tooltip>
-          <HeaderWallet />
+          <HeaderWallet
+            onOpenSettings={() => {
+              if (isDesktop) setSettingsOpen(true);
+              else navigate("/settings");
+            }}
+          />
         </RightCluster>
 
 

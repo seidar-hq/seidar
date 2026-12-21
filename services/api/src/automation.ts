@@ -620,11 +620,11 @@ export async function automationReserves(pool: string, spoke?: string, hub?: str
   if (!automationConfig().enabled) return fail(NOT_LIVE);
   try {
     if (pool === XOXNO_CONTROLLER) {
-      const r = await fetch("https://api.xoxno.com/stellar-lending/reserves", { signal: AbortSignal.timeout(30_000) });
-      const rows = ((await r.json()) as { spokeId: number; hubId: number; asset: string; decimals?: number; useAsCollateral?: boolean; liquidationThresholdBps?: number }[]) ?? [];
+      const { getXoxnoOnChainMarkets } = await import("./xoxno-markets.js");
+      const { reserves: rows } = await getXoxnoOnChainMarkets();
       const reserves = rows
-        .filter((x) => x.spokeId === Number(spoke ?? 1) && x.hubId === Number(hub ?? 1) && x.useAsCollateral !== false && (x.liquidationThresholdBps ?? 0) > 0)
-        .map((x) => ({ asset: x.asset, cf: (x.liquidationThresholdBps ?? 0) / 1e4, lf: 1, decimals: Number(x.decimals ?? 7) }));
+        .filter((x) => x.spokeId === Number(spoke ?? 1) && x.hubId === Number(hub ?? 1) && x.useAsCollateral && x.liquidationThresholdBps > 0)
+        .map((x) => ({ asset: x.asset, cf: x.liquidationThresholdBps / 1e4, lf: 1, decimals: x.decimals }));
       return { status: 200, body: { ok: true, reserves } };
     }
     const list = (await sorobanView(pool, "get_reserve_list")) as string[];

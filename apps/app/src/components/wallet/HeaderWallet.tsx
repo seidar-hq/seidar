@@ -12,7 +12,7 @@ import Typography from "@mui/material/Typography";
 import { styled, useTheme, type Theme } from "@mui/material/styles";
 import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
 import PowerSettingsNewRoundedIcon from "@mui/icons-material/PowerSettingsNewRounded";
-import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
+import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import ConnectWalletButton from "@/components/common/ConnectWalletButton";
 import { MODAL } from "@/components/common/GlassDialog";
 import { SwapModalFlow } from "@/components/swap/SwapWidget";
@@ -23,7 +23,6 @@ import { useProfile } from "@/lib/profile";
 import { displayMeta } from "@/lib/wallets";
 import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
-import AccountModal from "./AccountModal";
 import { CopyButton, UserWalletAvatar, glassMenuPaperSx } from "./WalletParts";
 
 const pillLine = (dark: boolean, t: Theme) => (dark ? t.palette.overlay.white08 : t.palette.border.main600);
@@ -58,11 +57,10 @@ const DisconnectRow = styled(ButtonBase)({
   "&:hover": { backgroundColor: MODAL.insetHover },
 });
 
-export default function HeaderWallet() {
+export default function HeaderWallet({ onOpenSettings }: { onOpenSettings?: () => void } = {}) {
   const theme = useTheme();
   const { activeWallet, disconnect, ready, signedIn } = useWallet();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const [accountOpen, setAccountOpen] = useState(false);
   const [actionModal, setActionModal] = useState<"deposit" | "send" | "swap" | null>(null);
   const address = activeWallet?.address ?? null;
   const { byAddress } = useBalances(address ? [address] : []);
@@ -128,12 +126,12 @@ export default function HeaderWallet() {
               {activeWallet.name || meta?.name}
             </Typography>
           </Box>
-          <Tooltip title="Account details" arrow placement="top">
+          <Tooltip title="Settings" arrow placement="top">
             <IconButton
-              aria-label="Account details"
+              aria-label="Settings"
               onClick={() => {
                 setAnchor(null);
-                setAccountOpen(true);
+                onOpenSettings?.();
               }}
               sx={{
                 color: "#E3E3E3",
@@ -143,7 +141,7 @@ export default function HeaderWallet() {
                 "&:hover": { backgroundColor: MODAL.insetHover },
               }}
             >
-              <VisibilityOutlinedIcon sx={{ fontSize: "1.125rem" }} />
+              <SettingsOutlinedIcon sx={{ fontSize: "1.125rem" }} />
             </IconButton>
           </Tooltip>
         </Box>
@@ -284,8 +282,6 @@ export default function HeaderWallet() {
         {actionModal === "send" && <SendFlow tokens={swapTokens} onClose={() => setActionModal(null)} />}
         {actionModal === "swap" && <SwapModalFlow tokens={swapTokens} onClose={() => setActionModal(null)} />}
       </Dialog>
-
-      <AccountModal open={accountOpen} onClose={() => setAccountOpen(false)} />
     </>
   );
 }

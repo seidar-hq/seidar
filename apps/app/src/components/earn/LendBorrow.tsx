@@ -1004,14 +1004,14 @@ export default function LendBorrow() {
                           width: "32px",
                           height: "32px",
                           borderRadius: "50%",
-                          backgroundColor: "#1a1a1a",
-                          border: "1px solid rgba(255, 255, 255, 0.10)",
+                          backgroundColor: m.protocol === "blend" ? "#00C86F" : m.protocol === "precept" ? "#0C1E40" : "#0B0B0D",
+                          overflow: "hidden",
                           display: "grid",
                           placeItems: "center",
                           flexShrink: 0,
                         }}
                       >
-                        <Box component="img" src={proto.logo} alt="" sx={{ width: "22px", height: "22px", borderRadius: "50%", objectFit: "cover" }} />
+                        <Box component="img" src={proto.logo} alt="" sx={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
                       </Box>
                       <Box sx={{ minWidth: 0 }}>
                         <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }} noWrap>
@@ -1108,22 +1108,6 @@ export default function LendBorrow() {
                 </Box>
               ))}
             </Box>
-          </Box>
-        )}
-
-        {/* Your Positions (when connected with lending positions) */}
-        {(mine.length > 0 || posFirstLoad) && (
-          <Box sx={{ p: "16px 16px 12px", borderBottom: "1px solid rgba(255, 255, 255, 0.08)" }}>
-            <DataTable
-              from="portfolio"
-              title="Your Positions"
-              columns={posCols}
-              rows={mine}
-              isLoading={posFirstLoad}
-              getRowId={(r) => r.key}
-              onRowClick={(r) => router.push(poolHref({ protocol: r.protocol, pool: r.poolId }, { account: r.accountId }))}
-              defaultSort={{ id: "supplied", dir: "desc" }}
-            />
           </Box>
         )}
 

@@ -972,20 +972,6 @@ export default function Pools() {
       >
         <StickyCardCap />
 
-        {lp.length > 0 && (
-          <Box sx={{ p: "16px 16px 12px", borderBottom: "1px solid rgba(255, 255, 255, 0.08)" }}>
-            <DataTable
-              from="portfolio"
-              title="Your Liquidity"
-              columns={posColumns}
-              rows={lp}
-              getRowId={(r) => `${r.wallet}:${r.pool}`}
-              onRowClick={(r) => open({ protocol: r.protocol as Pool["protocol"], address: r.pool }, "withdraw")}
-              defaultSort={{ id: "value", dir: "desc" }}
-            />
-          </Box>
-        )}
-
         <PoolsDirectory rows={list} loading={loading} onOpenPool={(p) => open(p)} />
       </Box>
     </Box>

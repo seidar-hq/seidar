@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Paper from "@mui/material/Paper";
-import { Measured } from "@/components/common/Skeleton";
+import Skeleton from "@mui/material/Skeleton";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
@@ -166,17 +166,6 @@ type Props<Row> = {
   skeletonId?: string;
 };
 
-/** Stands in for a cell while the first rows load: skullet draws a bone over it in the real column. */
-function PlaceholderCell({ first }: { first: boolean }) {
-  if (!first) return <span>000000</span>;
-  return (
-    <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem" }}>
-      <Box skullet-block="" sx={{ width: "2.5rem", height: "2.5rem", borderRadius: "50%", flexShrink: 0 }} />
-      <span>0000000</span>
-    </Box>
-  );
-}
-
 // Table styled after the material-react-table setup the original app used.
 export default function DataTable<Row>({
   columns,
@@ -244,26 +233,23 @@ export default function DataTable<Row>({
     </Box>
   );
 
-  // Loading with nothing on screen yet: placeholder rows in the real columns, for skullet to measure.
-  const placeholders = isLoading && rows.length === 0 ? Math.min(perPage || (emptyMinHeight ? 4 : 10), 10) : 0;
+  // Loading with nothing on screen yet: rounded skeletal cards matching Vaults/Pools/Lending tables.
+  const showSkeleton = isLoading && rows.length === 0;
+  const skeletonCount = Math.min(perPage || (emptyMinHeight ? 4 : 6), 8);
   const body = (
     <>
-      <Measured
-        loading={isLoading}
-        id={skeletonId ?? (typeof title === "string" ? `table:${title}` : undefined)}
-        sx={
-          fill
-            ? {
-                flex: "0 1 auto",
-                minHeight: 0,
-                display: "flex",
-                flexDirection: "column",
-                overflow: "hidden",
-                "& > [skullet-pane]": { flex: "0 1 auto", minHeight: 0, display: "flex", flexDirection: "column" },
-              }
-            : undefined
-        }
-      >
+      {showSkeleton ? (
+        <Box sx={{ p: from === "portfolio" || inset ? "12px 4px" : "12px 16px", display: "flex", flexDirection: "column", gap: "10px" }}>
+          {Array.from({ length: skeletonCount }).map((_, i) => (
+            <Skeleton
+              key={`sk-${i}`}
+              variant="rounded"
+              height={58}
+              sx={{ borderRadius: "12px", bgcolor: "rgba(255, 255, 255, 0.06)" }}
+            />
+          ))}
+        </Box>
+      ) : (
         <Paper
           elevation={0}
           sx={{
@@ -328,15 +314,6 @@ export default function DataTable<Row>({
                 </TableRow>
               </TableHead>
               <TableBody>
-                {Array.from({ length: placeholders }, (_, r) => (
-                  <TableRow key={`placeholder-${r}`} sx={{ "& td": { border: "none", borderBottom: line }, "&:last-of-type td": inset ? { borderBottom: "none" } : {} }}>
-                    {columns.map((c, ci) => (
-                      <TableCell key={c.id} align={c.align} sx={{ height: "5.25rem", padding: "0.875rem 0.75rem", whiteSpace: "nowrap", backgroundColor: "transparent" }}>
-                        <PlaceholderCell first={ci === 0} />
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                ))}
                 {visible.map((row, i) => (
                   <TableRow
                     key={getRowId ? getRowId(row, i) : i}
@@ -362,7 +339,7 @@ export default function DataTable<Row>({
             </Table>
           </TableContainer>
         </Paper>
-      </Measured>
+      )}
       {empty && (
         <Box sx={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <EmptyState message={emptyDataText} minHeight={emptyMinHeight} />

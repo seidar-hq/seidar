@@ -44,7 +44,6 @@ const TYPE_BODY_XS = {
 } as const;
 
 const UP = "#37AE7F";
-const VIEW_STORAGE_KEY = "seidar:lend:view";
 
 type SortKey = "primary" | "tvl" | "secondary" | "util" | "ltv" | "name";
 type SortState = { id: SortKey; dir: "asc" | "desc" } | null;
@@ -272,30 +271,6 @@ function PortalsHeadCell({
   );
 }
 
-function GridViewIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <rect width="7" height="7" x="3" y="3" rx="1.5" />
-      <rect width="7" height="7" x="14" y="3" rx="1.5" />
-      <rect width="7" height="7" x="14" y="14" rx="1.5" />
-      <rect width="7" height="7" x="3" y="14" rx="1.5" />
-    </svg>
-  );
-}
-
-function ListViewIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <line x1="8" x2="21" y1="6" y2="6" />
-      <line x1="8" x2="21" y1="12" y2="12" />
-      <line x1="8" x2="21" y1="18" y2="18" />
-      <circle cx="4" cy="6" r="1" fill="currentColor" />
-      <circle cx="4" cy="12" r="1" fill="currentColor" />
-      <circle cx="4" cy="18" r="1" fill="currentColor" />
-    </svg>
-  );
-}
-
 function FilterPill({
   label,
   active,
@@ -316,8 +291,8 @@ function FilterPill({
         display: "inline-flex",
         alignItems: "center",
         gap: "5px",
-        height: "32px",
-        px: "12px",
+        height: "28px",
+        px: "11px",
         borderRadius: "9999px",
         border: `1px solid ${active ? "rgba(255, 255, 255, 0.24)" : t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
         backgroundColor: active ? "rgba(255, 255, 255, 0.08)" : "rgba(255, 255, 255, 0.02)",
@@ -405,27 +380,49 @@ function PopoverOption({
   );
 }
 
-/** Portals-style Market identity cell: circular protocol mark + "Blend Fixed USDC" + uppercase pool/protocol tag. */
+function ProtocolBadgeIcon({ protocol, size = 40 }: { protocol: LendProtocol; size?: number }) {
+  const proto = LEND_PROTOCOLS[protocol];
+  const bg =
+    protocol === "blend"
+      ? "#00C86F"
+      : protocol === "precept"
+        ? "#0C1E40"
+        : "#0B0B0D";
+  return (
+    <Box
+      sx={{
+        position: "relative",
+        width: `${size}px`,
+        height: `${size}px`,
+        borderRadius: "50%",
+        flexShrink: 0,
+        backgroundColor: bg,
+        overflow: "hidden",
+        display: "grid",
+        placeItems: "center",
+      }}
+    >
+      <Box
+        component="img"
+        src={proto.logo}
+        alt={proto.name}
+        sx={{
+          width: "100%",
+          height: "100%",
+          objectFit: "cover",
+          display: "block",
+        }}
+      />
+    </Box>
+  );
+}
+
+/** Portals-style Market identity cell: 40x40 full-bleed protocol circle + name + uppercase subtitle. */
 function MarketIdentityCell({ m }: { m: EnrichedMarket }) {
-  const proto = LEND_PROTOCOLS[m.protocol];
   const st = marketStatus(m.status);
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
-      <Box
-        sx={{
-          position: "relative",
-          width: "36px",
-          height: "36px",
-          borderRadius: "50%",
-          flexShrink: 0,
-          backgroundColor: "#1a1a1a",
-          border: "1px solid rgba(255, 255, 255, 0.10)",
-          display: "grid",
-          placeItems: "center",
-        }}
-      >
-        <Box component="img" src={proto.logo} alt={proto.name} sx={{ width: "26px", height: "26px", borderRadius: "50%", objectFit: "cover" }} />
-      </Box>
+      <ProtocolBadgeIcon protocol={m.protocol} size={40} />
       <Box sx={{ minWidth: 0 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
           <Typography
@@ -459,12 +456,12 @@ function MarketIdentityCell({ m }: { m: EnrichedMarket }) {
   );
 }
 
-/** Underlying Asset cell matching Portals.fi second column (`[TokenLogo] USDC`). */
+/** Underlying Asset cell (icon + name, no pill). */
 function AssetPillCell({ m }: { m: EnrichedMarket }) {
   return (
-    <Box sx={{ display: "inline-flex", alignItems: "center", gap: "7px", minWidth: 0 }}>
-      <TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} size="20px" />
-      <Typography sx={{ ...TYPE_BODY_XS, fontSize: "13.5px", fontWeight: 500, color: "common.black", letterSpacing: "0.01em" }} noWrap>
+    <Box sx={{ display: "inline-flex", alignItems: "center", gap: "8px", minWidth: 0, maxWidth: "100%" }}>
+      <TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} size="24px" />
+      <Typography component="span" sx={{ ...TYPE_BODY_S, color: "common.black" }} noWrap>
         {m.code}
       </Typography>
     </Box>
@@ -511,7 +508,6 @@ export default function LendDirectory({
   onModeChange: (next: LendIndexMode) => void;
   onOpenMarket: (m: Market, mode: LendIndexMode) => void;
 }) {
-  const [view, setView] = useState<"list" | "grid">("list");
   const [sort, setSort] = useState<SortState>({ id: "tvl", dir: "desc" });
   const [justClickedCol, setJustClickedCol] = useState<SortKey | null>(null);
   const [protocolFilter, setProtocolFilter] = useState<LendProtocol | null>(null);
@@ -519,20 +515,6 @@ export default function LendDirectory({
   const [minTvl, setMinTvl] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [anchor, setAnchor] = useState<{ kind: "sort" | "protocol" | "apy" | "tvl"; el: HTMLElement } | null>(null);
-
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(VIEW_STORAGE_KEY);
-      if (saved === "grid" || saved === "list") setView(saved);
-    } catch {}
-  }, []);
-
-  const setViewAndSave = (next: "list" | "grid") => {
-    setView(next);
-    try {
-      window.localStorage.setItem(VIEW_STORAGE_KEY, next);
-    } catch {}
-  };
 
   // Reset default sort cleanly when switching modes
   useEffect(() => {
@@ -621,7 +603,7 @@ export default function LendDirectory({
         case "util":
           return m.utilPct ?? -Infinity;
         case "ltv":
-          return m.canCollateral && m.ltvPct != null ? m.ltvPct : -1;
+          return m.ltvPct != null ? m.ltvPct : -1;
         case "name":
           return 0;
       }
@@ -686,182 +668,143 @@ export default function LendDirectory({
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", width: "100%" }}>
-      {/* Mode Switcher + Toolbar */}
+      {/* Single-line Toolbar: Supply/Borrow/Multiply + Sort / Protocol / APY / TVL + Search */}
       <Box
         sx={{
           display: "flex",
-          flexDirection: "column",
-          gap: "12px",
-          p: "16px 16px 14px",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "10px",
+          px: "16px",
+          py: "12px",
         }}
       >
-        {/* Top Row: Supply / Borrow / Multiply segmented tabs + View switcher */}
-        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap" }}>
-          <Box sx={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
-            <Box
-              role="tablist"
-              aria-label="Lending mode"
-              sx={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "4px",
-                p: "4px",
-                borderRadius: "9999px",
-                backgroundColor: "#141414",
-                border: "1px solid rgba(255, 255, 255, 0.10)",
-              }}
-            >
-              {MODE_TABS.map((t) => {
-                const active = mode === t.id;
-                return (
-                  <ButtonBase
-                    key={t.id}
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => onModeChange(t.id)}
-                    sx={{
-                      height: "30px",
-                      px: "14px",
-                      borderRadius: "9999px",
-                      fontSize: "13.5px",
-                      fontWeight: active ? 600 : 500,
-                      color: active ? "#FFFFFF" : "grey.200",
-                      backgroundColor: active ? "#346CFF" : "transparent",
-                      transition: "background-color 140ms ease, color 140ms ease",
-                      "&:hover": {
-                        color: "#FFFFFF",
-                        backgroundColor: active ? "#346CFF" : "rgba(255, 255, 255, 0.06)",
-                      },
-                    }}
-                  >
-                    {t.label}
-                  </ButtonBase>
-                );
-              })}
-            </Box>
-
-            <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
-              {loading ? "Loading markets…" : `${sorted.length} ${sorted.length === 1 ? "market" : "markets"}`}
-            </Typography>
-          </Box>
-
-          {/* Grid / List View Switcher */}
+        {/* Left: Supply / Borrow / Multiply segmented tabs + market count */}
+        <Box sx={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", minWidth: 0 }}>
           <Box
+            role="tablist"
+            aria-label="Lending mode"
             sx={{
               display: "inline-flex",
               alignItems: "center",
+              gap: "4px",
               p: "3px",
               borderRadius: "9999px",
               backgroundColor: "#141414",
               border: "1px solid rgba(255, 255, 255, 0.10)",
-              gap: "2px",
             }}
           >
-            {(["list", "grid"] as const).map((v) => {
-              const active = view === v;
+            {MODE_TABS.map((t) => {
+              const active = mode === t.id;
               return (
                 <ButtonBase
-                  key={v}
-                  onClick={() => setViewAndSave(v)}
-                  aria-label={v === "list" ? "List view" : "Grid view"}
-                  aria-pressed={active}
+                  key={t.id}
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => onModeChange(t.id)}
                   sx={{
-                    width: "30px",
                     height: "28px",
+                    px: "13px",
                     borderRadius: "9999px",
-                    display: "grid",
-                    placeItems: "center",
-                    color: active ? "common.black" : "grey.200",
-                    backgroundColor: active ? "rgba(255, 255, 255, 0.12)" : "transparent",
+                    fontSize: "13px",
+                    fontWeight: active ? 600 : 500,
+                    color: active ? "#FFFFFF" : "grey.200",
+                    backgroundColor: active ? "#346CFF" : "transparent",
                     transition: "background-color 140ms ease, color 140ms ease",
-                    "&:hover": { color: "common.black" },
+                    "&:hover": {
+                      color: "#FFFFFF",
+                      backgroundColor: active ? "#346CFF" : "rgba(255, 255, 255, 0.06)",
+                    },
                   }}
                 >
-                  {v === "list" ? <ListViewIcon /> : <GridViewIcon />}
+                  {t.label}
                 </ButtonBase>
               );
             })}
           </Box>
+
+          <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+            {loading ? "Loading…" : `${sorted.length} ${sorted.length === 1 ? "market" : "markets"}`}
+          </Typography>
         </Box>
 
-        {/* Filter Bar Row: Sort pill + Protocol / APY / TVL popovers + Search */}
-        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
-          <Box sx={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-            <FilterPill
-              label={`Sort ${activeSortLabel}`}
-              open={anchor?.kind === "sort"}
-              onClick={(e) => setAnchor({ kind: "sort", el: e.currentTarget })}
-            />
-            <FilterPill
-              label={protocolFilter ? LEND_PROTOCOLS[protocolFilter].name : "Protocol"}
-              active={protocolFilter != null}
-              open={anchor?.kind === "protocol"}
-              onClick={(e) => setAnchor({ kind: "protocol", el: e.currentTarget })}
-              onClear={() => setProtocolFilter(null)}
-            />
-            <FilterPill
-              label={minApy != null ? `APY ≥ ${minApy}%` : "APY"}
-              active={minApy != null}
-              open={anchor?.kind === "apy"}
-              onClick={(e) => setAnchor({ kind: "apy", el: e.currentTarget })}
-              onClear={() => setMinApy(null)}
-            />
-            <FilterPill
-              label={minTvl != null ? `TVL ≥ ${compactUsd(minTvl)}` : mode === "borrow" ? "Available" : "TVL"}
-              active={minTvl != null}
-              open={anchor?.kind === "tvl"}
-              onClick={(e) => setAnchor({ kind: "tvl", el: e.currentTarget })}
-              onClear={() => setMinTvl(null)}
-            />
-            {hasFilters && (
-              <ButtonBase
-                onClick={clearFilters}
-                sx={{
-                  height: "32px",
-                  px: "10px",
-                  borderRadius: "9999px",
-                  ...TYPE_BODY_XS,
-                  color: "grey.200",
-                  "&:hover": { color: "common.black", backgroundColor: "rgba(255, 255, 255, 0.05)" },
-                }}
-              >
-                Clear
-              </ButtonBase>
-            )}
-          </Box>
+        {/* Right: Sort + Protocol / APY / TVL filters + Search on the same line */}
+        <Box sx={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap", minWidth: 0 }}>
+          <FilterPill
+            label={`Sort ${activeSortLabel}`}
+            open={anchor?.kind === "sort"}
+            onClick={(e) => setAnchor({ kind: "sort", el: e.currentTarget })}
+          />
+          <FilterPill
+            label={protocolFilter ? LEND_PROTOCOLS[protocolFilter].name : "Protocol"}
+            active={protocolFilter != null}
+            open={anchor?.kind === "protocol"}
+            onClick={(e) => setAnchor({ kind: "protocol", el: e.currentTarget })}
+            onClear={() => setProtocolFilter(null)}
+          />
+          <FilterPill
+            label={minApy != null ? `APY ≥ ${minApy}%` : "APY"}
+            active={minApy != null}
+            open={anchor?.kind === "apy"}
+            onClick={(e) => setAnchor({ kind: "apy", el: e.currentTarget })}
+            onClear={() => setMinApy(null)}
+          />
+          <FilterPill
+            label={minTvl != null ? `TVL ≥ ${compactUsd(minTvl)}` : mode === "borrow" ? "Available" : "TVL"}
+            active={minTvl != null}
+            open={anchor?.kind === "tvl"}
+            onClick={(e) => setAnchor({ kind: "tvl", el: e.currentTarget })}
+            onClear={() => setMinTvl(null)}
+          />
+          {hasFilters && (
+            <ButtonBase
+              onClick={clearFilters}
+              sx={{
+                height: "28px",
+                px: "8px",
+                borderRadius: "9999px",
+                ...TYPE_BODY_XS,
+                color: "grey.200",
+                "&:hover": { color: "common.black", backgroundColor: "rgba(255, 255, 255, 0.05)" },
+              }}
+            >
+              Clear
+            </ButtonBase>
+          )}
 
           {/* Compact Search Pill */}
           <Box
             sx={{
-              display: "flex",
+              display: "inline-flex",
               alignItems: "center",
               gap: "6px",
-              height: "32px",
-              px: "11px",
+              height: "28px",
+              px: "10px",
               borderRadius: "9999px",
               backgroundColor: "rgba(255, 255, 255, 0.03)",
               border: "1px solid rgba(255, 255, 255, 0.10)",
-              width: { xs: "100%", sm: "210px" },
+              width: { xs: "100%", sm: "11.5rem" },
               transition: "border-color 140ms ease, background-color 140ms ease",
               "&:focus-within": { borderColor: "rgba(255, 255, 255, 0.28)", backgroundColor: "rgba(255, 255, 255, 0.05)" },
             }}
           >
-            <SearchRoundedIcon sx={{ fontSize: "15px", color: "grey.200", flexShrink: 0 }} />
+            <SearchRoundedIcon sx={{ fontSize: "14px", color: "grey.200", flexShrink: 0 }} />
             <InputBase
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search market or asset"
+              placeholder="Search markets"
               fullWidth
               inputProps={{ "aria-label": "Filter lending markets" }}
               sx={{
                 ...TYPE_BODY_XS,
                 color: "common.black",
-                "& input": { p: 0, "&::placeholder": { color: "#808080", opacity: 1 } },
+                "& input": { p: 0, "&::placeholder": { color: "rgba(255, 255, 255, 0.45)", opacity: 1 } },
               }}
             />
             {search && (
               <ButtonBase onClick={() => setSearch("")} aria-label="Clear search" sx={{ color: "grey.200", "&:hover": { color: "common.black" } }}>
-                <CloseRoundedIcon sx={{ fontSize: "14px" }} />
+                <CloseRoundedIcon sx={{ fontSize: "13px" }} />
               </ButtonBase>
             )}
           </Box>
@@ -915,7 +858,7 @@ export default function LendDirectory({
               key={id}
               selected={protocolFilter === id}
               label={meta.name}
-              icon={<Box component="img" src={meta.logo} alt="" sx={{ width: "16px", height: "16px", borderRadius: "50%", objectFit: "cover" }} />}
+              icon={<ProtocolBadgeIcon protocol={id} size={18} />}
               right={<Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>{count}</Typography>}
               onClick={() => {
                 setProtocolFilter(id);
@@ -968,21 +911,20 @@ export default function LendDirectory({
         ))}
       </Popover>
 
-      {/* ==================== LIST VIEW ==================== */}
-      {view === "list" ? (
-        <Box sx={{ width: "100%", overflowX: "auto" }}>
-          <Box sx={{ minWidth: "700px" }}>
-            {/* Header Row */}
-            <Box
-              role="row"
-              sx={{
-                display: "grid",
-                gridTemplateColumns: TABLE_GRID,
-                borderTop: "1px solid rgba(255, 255, 255, 0.08)",
-                borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
-                px: "6px",
-              }}
-            >
+      {/* ==================== LIST VIEW (Portals table matching VaultsDirectory) ==================== */}
+      <Box sx={{ width: "100%", overflowX: "auto" }}>
+        <Box role="table" sx={{ minWidth: "700px", width: "100%" }}>
+          {/* Header Row — no top/bottom borders (matching VaultsDirectory) */}
+          <Box
+            role="rowgroup"
+            sx={{
+              display: "grid",
+              gridTemplateColumns: TABLE_GRID,
+              px: "4px",
+              pt: "6px",
+              pb: "2px",
+            }}
+          >
               <PortalsHeadCell
                 label="Market"
                 sortable
@@ -1122,28 +1064,18 @@ export default function LendDirectory({
 
             {/* Rows */}
             {loading && !sorted.length ? (
-              Array.from({ length: 8 }).map((_, i) => (
-                <Box
-                  key={i}
-                  sx={{
-                    display: "grid",
-                    gridTemplateColumns: TABLE_GRID,
-                    alignItems: "center",
-                    px: "20px",
-                    height: "64px",
-                    borderBottom: "1px solid rgba(255, 255, 255, 0.06)",
-                  }}
-                >
-                  <Skeleton variant="rounded" width="70%" height={24} />
-                  <Skeleton variant="rounded" width="60%" height={20} />
-                  <Skeleton variant="rounded" width="55%" height={20} sx={{ justifySelf: "end" }} />
-                  <Skeleton variant="rounded" width="60%" height={20} sx={{ justifySelf: "end" }} />
-                  <Skeleton variant="rounded" width="50%" height={20} sx={{ justifySelf: "end" }} />
-                  <Skeleton variant="rounded" width="45%" height={20} sx={{ justifySelf: "end" }} />
-                </Box>
-              ))
+              <Box sx={{ p: "12px 16px", display: "flex", flexDirection: "column", gap: "10px" }}>
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <Skeleton
+                    key={i}
+                    variant="rounded"
+                    height={58}
+                    sx={{ borderRadius: "12px", bgcolor: "rgba(255, 255, 255, 0.06)" }}
+                  />
+                ))}
+              </Box>
             ) : !sorted.length ? (
-              <Box sx={{ py: "3.5rem", px: "1rem", textAlign: "center" }}>
+              <Box sx={{ py: "4rem", px: "1.5rem", textAlign: "center" }}>
                 <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
                   {hasFilters
                     ? "No lending markets match those filters."
@@ -1153,215 +1085,113 @@ export default function LendDirectory({
                 </Typography>
               </Box>
             ) : (
-              sorted.map((m, idx) => (
-                <Box
-                  key={m.key}
-                  role="row"
-                  tabIndex={0}
-                  onClick={() => onOpenMarket(m, mode)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      onOpenMarket(m, mode);
-                    }
-                  }}
-                  sx={{
-                    display: "grid",
-                    gridTemplateColumns: TABLE_GRID,
-                    alignItems: "center",
-                    px: "6px",
-                    minHeight: "64px",
-                    cursor: "pointer",
-                    borderBottom: idx < sorted.length - 1 ? "1px solid rgba(255, 255, 255, 0.06)" : "none",
-                    transition: "background-color 120ms ease",
-                    "&:hover": { backgroundColor: "rgba(255, 255, 255, 0.035)" },
-                  }}
-                >
-                  <Box sx={{ px: "14px", py: "10px", minWidth: 0 }}>
-                    <MarketIdentityCell m={m} />
-                  </Box>
-                  <Box sx={{ px: "14px", py: "10px", minWidth: 0 }}>
-                    <AssetPillCell m={m} />
-                  </Box>
+              <Box role="rowgroup">
+                {sorted.map((m, idx) => (
+                  <Box
+                    key={m.key}
+                    role="row"
+                    tabIndex={0}
+                    onClick={() => onOpenMarket(m, mode)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onOpenMarket(m, mode);
+                      }
+                    }}
+                    sx={{
+                      display: "grid",
+                      gridTemplateColumns: TABLE_GRID,
+                      alignItems: "center",
+                      px: "4px",
+                      minHeight: "82px",
+                      cursor: "pointer",
+                      outline: "none",
+                      borderBottom: idx < sorted.length - 1 ? "1px solid rgba(255, 255, 255, 0.06)" : "none",
+                      transition: "background-color 120ms ease",
+                      "&:hover, &:focus-visible": { backgroundColor: "rgba(255, 255, 255, 0.03)" },
+                    }}
+                  >
+                    <Box role="cell" sx={{ px: "14px", py: "14px", minWidth: 0 }}>
+                      <MarketIdentityCell m={m} />
+                    </Box>
+                    <Box role="cell" sx={{ px: "14px", py: "14px", minWidth: 0 }}>
+                      <AssetPillCell m={m} />
+                    </Box>
 
-                  {mode === "supply" && (
-                    <>
-                      <Box sx={{ px: "14px", py: "10px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                        <Typography sx={{ ...TYPE_BODY_S, color: m.effSupplyApy != null && m.effSupplyApy > 0 ? UP : "common.black" }}>
-                          {pct(m.effSupplyApy)}
-                        </Typography>
-                        {m.supplyBlndApr != null && (
-                          <Typography sx={{ fontSize: "11px", color: "grey.200", lineHeight: 1.25 }}>
-                            +{pct(m.supplyBlndApr)} BLND
+                    {mode === "supply" && (
+                      <>
+                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                          <Typography sx={{ ...TYPE_BODY_S, color: m.effSupplyApy != null && m.effSupplyApy > 0 ? UP : "common.black" }}>
+                            {pct(m.effSupplyApy)}
                           </Typography>
-                        )}
-                      </Box>
-                      <Box sx={{ px: "14px", py: "10px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                        <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{compactUsd(m.suppliedUsd)}</Typography>
-                      </Box>
-                      <Box sx={{ px: "14px", py: "10px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                        <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{pct(m.utilPct, 1)}</Typography>
-                      </Box>
-                      <Box sx={{ px: "14px", py: "10px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                        <Typography sx={{ ...TYPE_BODY_S, color: m.canCollateral && m.ltvPct != null ? "common.black" : "grey.200" }}>
-                          {m.canCollateral && m.ltvPct != null ? `${m.ltvPct.toFixed(0)}%` : "—"}
-                        </Typography>
-                      </Box>
-                    </>
-                  )}
-
-                  {mode === "borrow" && (
-                    <>
-                      <Box sx={{ px: "14px", py: "10px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                        <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{pct(m.effBorrowApy)}</Typography>
-                        {m.borrowBlndApr != null && (
-                          <Typography sx={{ fontSize: "11px", color: UP, lineHeight: 1.25 }}>
-                            −{pct(m.borrowBlndApr)} BLND
+                          {m.supplyBlndApr != null && (
+                            <Typography sx={{ fontSize: "11px", color: "grey.200", lineHeight: 1.25 }}>
+                              +{pct(m.supplyBlndApr)} BLND
+                            </Typography>
+                          )}
+                        </Box>
+                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                          <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{compactUsd(m.suppliedUsd)}</Typography>
+                        </Box>
+                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                          <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{pct(m.utilPct, 1)}</Typography>
+                        </Box>
+                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                          <Typography sx={{ ...TYPE_BODY_S, color: m.ltvPct != null ? "common.black" : "grey.200" }}>
+                            {m.ltvPct != null ? `${m.ltvPct.toFixed(0)}%` : "—"}
                           </Typography>
-                        )}
-                      </Box>
-                      <Box sx={{ px: "14px", py: "10px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                        <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{compactUsd(m.availableUsd)}</Typography>
-                      </Box>
-                      <Box sx={{ px: "14px", py: "10px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                        <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>{compactUsd(m.borrowedUsd)}</Typography>
-                      </Box>
-                      <Box sx={{ px: "14px", py: "10px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                        <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{pct(m.utilPct, 1)}</Typography>
-                      </Box>
-                    </>
-                  )}
+                        </Box>
+                      </>
+                    )}
 
-                  {mode === "multiply" && (
-                    <>
-                      <Box sx={{ px: "14px", py: "10px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                        <Typography sx={{ ...TYPE_BODY_S, color: UP, fontWeight: 600 }}>
-                          {m.maxMult != null ? `${m.maxMult.toFixed(1)}x` : "—"}
-                        </Typography>
-                      </Box>
-                      <Box sx={{ px: "14px", py: "10px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                        <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{pct(m.effSupplyApy)}</Typography>
-                      </Box>
-                      <Box sx={{ px: "14px", py: "10px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                        <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{compactUsd(m.suppliedUsd)}</Typography>
-                      </Box>
-                      <Box sx={{ px: "14px", py: "10px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                        <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>
-                          {m.canCollateral && m.ltvPct != null ? `${m.ltvPct.toFixed(0)}%` : "—"}
-                        </Typography>
-                      </Box>
-                    </>
-                  )}
-                </Box>
-              ))
+                    {mode === "borrow" && (
+                      <>
+                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                          <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{pct(m.effBorrowApy)}</Typography>
+                          {m.borrowBlndApr != null && (
+                            <Typography sx={{ fontSize: "11px", color: UP, lineHeight: 1.25 }}>
+                              −{pct(m.borrowBlndApr)} BLND
+                            </Typography>
+                          )}
+                        </Box>
+                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                          <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{compactUsd(m.availableUsd)}</Typography>
+                        </Box>
+                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                          <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>{compactUsd(m.borrowedUsd)}</Typography>
+                        </Box>
+                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                          <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{pct(m.utilPct, 1)}</Typography>
+                        </Box>
+                      </>
+                    )}
+
+                    {mode === "multiply" && (
+                      <>
+                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                          <Typography sx={{ ...TYPE_BODY_S, color: UP, fontWeight: 600 }}>
+                            {m.maxMult != null ? `${m.maxMult.toFixed(1)}x` : "—"}
+                          </Typography>
+                        </Box>
+                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                          <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{pct(m.effSupplyApy)}</Typography>
+                        </Box>
+                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                          <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{compactUsd(m.suppliedUsd)}</Typography>
+                        </Box>
+                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                          <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>
+                            {m.ltvPct != null ? `${m.ltvPct.toFixed(0)}%` : "—"}
+                          </Typography>
+                        </Box>
+                      </>
+                    )}
+                  </Box>
+                ))}
+              </Box>
             )}
           </Box>
         </Box>
-      ) : (
-        /* ==================== 4-COL HAIRLINE GRID VIEW ==================== */
-        <Box sx={{ px: "16px", pb: "16px" }}>
-          {loading && !sorted.length ? (
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", md: "repeat(3, minmax(0, 1fr))", xl: "repeat(4, minmax(0, 1fr))" },
-                gap: "10px",
-              }}
-            >
-              {Array.from({ length: 8 }).map((_, i) => (
-                <Skeleton key={i} variant="rounded" height={152} sx={{ borderRadius: "20px" }} />
-              ))}
-            </Box>
-          ) : !sorted.length ? (
-            <Box sx={{ py: "3.5rem", textAlign: "center" }}>
-              <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>No lending markets match those filters.</Typography>
-            </Box>
-          ) : (
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", md: "repeat(3, minmax(0, 1fr))", xl: "repeat(4, minmax(0, 1fr))" },
-                gap: "10px",
-              }}
-            >
-              {sorted.map((m) => (
-                <Box
-                  key={m.key}
-                  onClick={() => onOpenMarket(m, mode)}
-                  sx={{
-                    display: "flex",
-                    flexDirection: "column",
-                    justifyContent: "space-between",
-                    gap: "14px",
-                    p: "16px",
-                    borderRadius: "20px",
-                    backgroundColor: "#141414",
-                    border: "1px solid rgba(255, 255, 255, 0.08)",
-                    cursor: "pointer",
-                    transition: "background-color 140ms ease, border-color 140ms ease, transform 140ms ease",
-                    "&:hover": {
-                      backgroundColor: "#191919",
-                      borderColor: "rgba(255, 255, 255, 0.16)",
-                      transform: "translateY(-1px)",
-                    },
-                  }}
-                >
-                  <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "8px" }}>
-                    <MarketIdentityCell m={m} />
-                  </Box>
-
-                  <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-                    <AssetPillCell m={m} />
-                    <Box sx={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                      <Typography sx={{ fontSize: "11px", color: "grey.200", lineHeight: 1.2 }}>
-                        {mode === "supply" ? "Supply APY" : mode === "borrow" ? "Borrow APY" : "Max Multiply"}
-                      </Typography>
-                      <Typography
-                        sx={{
-                          fontSize: "18px",
-                          fontWeight: 600,
-                          color: mode === "borrow" ? "common.black" : UP,
-                          lineHeight: 1.25,
-                        }}
-                      >
-                        {mode === "supply"
-                          ? pct(m.effSupplyApy)
-                          : mode === "borrow"
-                            ? pct(m.effBorrowApy)
-                            : m.maxMult != null
-                              ? `${m.maxMult.toFixed(1)}x`
-                              : "—"}
-                      </Typography>
-                    </Box>
-                  </Box>
-
-                  <Box
-                    sx={{
-                      pt: "10px",
-                      borderTop: "1px solid rgba(255, 255, 255, 0.07)",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      fontVariantNumeric: "tabular-nums",
-                    }}
-                  >
-                    <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>
-                      {mode === "borrow" ? `Avail ${compactUsd(m.availableUsd)}` : `Supplied ${compactUsd(m.suppliedUsd)}`}
-                    </Typography>
-                    <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>
-                      {mode === "borrow"
-                        ? `Util ${pct(m.utilPct, 0)}`
-                        : m.canCollateral && m.ltvPct != null
-                          ? `LTV ${m.ltvPct.toFixed(0)}%`
-                          : `Util ${pct(m.utilPct, 0)}`}
-                    </Typography>
-                  </Box>
-                </Box>
-              ))}
-            </Box>
-          )}
-        </Box>
-      )}
     </Box>
   );
 }

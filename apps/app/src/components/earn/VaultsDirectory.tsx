@@ -1105,22 +1105,11 @@ export default function VaultsDirectory({
                       </Box>
                     </Box>
 
-                    {/* 2. Underlying tokens (Portals avatar__avatarContainer--size_md = 24px) */}
+                    {/* 2. Underlying tokens (icon + name, no pill) */}
                     <Box role="cell" sx={{ px: "14px", py: "14px", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                      <Box
-                        sx={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "7px",
-                          px: "10px",
-                          py: "4px",
-                          borderRadius: "9999px",
-                          backgroundColor: "rgba(255, 255, 255, 0.04)",
-                          border: "1px solid rgba(255, 255, 255, 0.08)",
-                        }}
-                      >
+                      <Box sx={{ display: "inline-flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
                         <TokenLogo code={r.assetCode} issuer={issuerOf(r.asset)} contract={r.asset} size="24px" />
-                        <Typography component="span" sx={{ ...TYPE_BODY_XS, color: "common.black" }}>
+                        <Typography component="span" sx={{ ...TYPE_BODY_S, color: "common.black" }} noWrap>
                           {r.assetCode}
                         </Typography>
                       </Box>
