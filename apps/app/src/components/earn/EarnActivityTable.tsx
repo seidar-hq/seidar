@@ -3,9 +3,11 @@
 import { useMemo, useState, type ReactNode } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
+import Popover from "@mui/material/Popover";
 import Skeleton from "@mui/material/Skeleton";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import SwapHorizRoundedIcon from "@mui/icons-material/SwapHorizRounded";
 import Shimmer from "@/components/common/Shimmer";
@@ -428,8 +430,31 @@ export function BaseQuoteToggle({
   );
 }
 
-/** All / My activity segmented pill for the Activity card header. */
+/** All / My activity pill + dropdown, matching the vault index filter pills. */
 export type ActivityScope = "all" | "mine";
+
+function ChevronDownSm({ rotated }: { rotated?: boolean }) {
+  return (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      style={{
+        transition: "transform 140ms ease",
+        transform: rotated ? "rotate(180deg)" : "none",
+        flexShrink: 0,
+      }}
+    >
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
 
 export function ActivityScopeToggle({
   scope,
@@ -442,66 +467,116 @@ export function ActivityScopeToggle({
   disabled?: boolean;
   disabledHint?: string;
 }) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const active = scope === "mine";
   const options: { key: ActivityScope; label: string }[] = [
-    { key: "all", label: "All" },
+    { key: "all", label: "All activity" },
     { key: "mine", label: "My activity" },
   ];
 
   return (
-    <Box
-      role="tablist"
-      aria-label="Activity filter"
-      sx={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: "2px",
-        height: "36px",
-        p: "3px",
-        borderRadius: "10px",
-        backgroundColor: "rgba(255,255,255,0.03)",
-        border: "1px solid rgba(255,255,255,0.09)",
-      }}
-    >
-      {options.map((o) => {
-        const on = scope === o.key;
-        const optionDisabled = disabled && o.key === "mine";
-        const button = (
-          <ButtonBase
-            key={o.key}
-            role="tab"
-            aria-selected={on}
-            disabled={optionDisabled}
-            onClick={() => onChange(o.key)}
-            sx={{
-              height: "28px",
-              px: "11px",
-              borderRadius: "8px",
-              fontSize: "13px",
-              fontWeight: 500,
-              lineHeight: "18px",
-              whiteSpace: "nowrap",
-              color: on ? "#FFFFFF" : optionDisabled ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.6)",
-              backgroundColor: on ? "#171717" : "transparent",
-              border: `1px solid ${on ? "rgba(255,255,255,0.08)" : "transparent"}`,
-              transition: "background-color 140ms ease, color 140ms ease",
-              "&:hover:not(:disabled)": {
-                color: "#FFFFFF",
-                backgroundColor: on ? "#171717" : "rgba(255,255,255,0.05)",
-              },
-            }}
-          >
-            {o.label}
-          </ButtonBase>
-        );
-        return optionDisabled ? (
-          <Tooltip key={o.key} title={disabledHint} arrow placement="top">
-            <span>{button}</span>
-          </Tooltip>
-        ) : (
-          button
-        );
-      })}
-    </Box>
+    <>
+      <ButtonBase
+        onClick={(e) => setAnchor(e.currentTarget)}
+        aria-haspopup="menu"
+        aria-expanded={Boolean(anchor)}
+        sx={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "5px",
+          height: "28px",
+          px: "10px",
+          borderRadius: "9999px",
+          border: "1px solid",
+          borderColor: active || anchor ? "rgba(255, 255, 255, 0.28)" : "rgba(255, 255, 255, 0.12)",
+          backgroundColor: active || anchor ? "rgba(255, 255, 255, 0.07)" : "transparent",
+          color: active || anchor ? "#FFFFFF" : "rgba(255, 255, 255, 0.6)",
+          fontSize: "13px",
+          fontWeight: 500,
+          lineHeight: "18px",
+          whiteSpace: "nowrap",
+          transition: "background-color 120ms ease, border-color 120ms ease, color 120ms ease",
+          "&:hover": {
+            color: "#FFFFFF",
+            borderColor: "rgba(255, 255, 255, 0.24)",
+            backgroundColor: "rgba(255, 255, 255, 0.05)",
+          },
+        }}
+      >
+        {active ? "My activity" : "All activity"}
+        <ChevronDownSm rotated={Boolean(anchor)} />
+      </ButtonBase>
+
+      <Popover
+        open={Boolean(anchor)}
+        anchorEl={anchor}
+        onClose={() => setAnchor(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+        transformOrigin={{ vertical: "top", horizontal: "right" }}
+        slotProps={{
+          paper: {
+            sx: {
+              mt: "6px",
+              borderRadius: "14px",
+              backgroundColor: "#141414",
+              backgroundImage: "none",
+              border: "1px solid rgba(255, 255, 255, 0.12)",
+              boxShadow: "0 12px 32px rgba(0, 0, 0, 0.55)",
+              p: "10px",
+              minWidth: "180px",
+            },
+          },
+        }}
+      >
+        <Box role="menu" sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+          {options.map((o) => {
+            const selected = scope === o.key;
+            const optionDisabled = disabled && o.key === "mine";
+            const row = (
+              <ButtonBase
+                key={o.key}
+                role="menuitemradio"
+                aria-checked={selected}
+                disabled={optionDisabled}
+                onClick={() => {
+                  onChange(o.key);
+                  setAnchor(null);
+                }}
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "10px",
+                  width: "100%",
+                  px: "10px",
+                  py: "7px",
+                  borderRadius: "8px",
+                  color: optionDisabled ? "rgba(255,255,255,0.3)" : selected ? "#FFFFFF" : "rgba(255,255,255,0.6)",
+                  backgroundColor: selected ? "rgba(255, 255, 255, 0.06)" : "transparent",
+                  fontSize: "13px",
+                  fontWeight: 500,
+                  lineHeight: "18px",
+                  "&:hover:not(:disabled)": {
+                    backgroundColor: "rgba(255, 255, 255, 0.06)",
+                    color: "#FFFFFF",
+                  },
+                }}
+              >
+                {o.label}
+                {selected && <CheckRoundedIcon sx={{ fontSize: "15px", color: "#37AE7F" }} />}
+              </ButtonBase>
+            );
+            return optionDisabled ? (
+              <Tooltip key={o.key} title={disabledHint} arrow placement="left">
+                <span>{row}</span>
+              </Tooltip>
+            ) : (
+              row
+            );
+          })}
+        </Box>
+      </Popover>
+    </>
   );
 }
 
