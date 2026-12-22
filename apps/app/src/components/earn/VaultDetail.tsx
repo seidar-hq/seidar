@@ -14,6 +14,9 @@ import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
 import IosShareRoundedIcon from "@mui/icons-material/IosShareRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import PercentRoundedIcon from "@mui/icons-material/PercentRounded";
+import ShowChartRoundedIcon from "@mui/icons-material/ShowChartRounded";
+import VerifiedUserOutlinedIcon from "@mui/icons-material/VerifiedUserOutlined";
+import WaterDropOutlinedIcon from "@mui/icons-material/WaterDropOutlined";
 import { useAlerts } from "@/components/common/Alerts";
 import TokenLogo from "@/components/common/TokenLogo";
 import { EarnDetailPageSkeleton } from "@/components/layout/PageSkeletons";
@@ -23,8 +26,8 @@ import { useShared } from "@/lib/useShared";
 import { usePortfolio, useTokenCatalogue } from "@/portfolio/usePortfolio";
 import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
-import EarnActivityTable, { type EarnActivityRow } from "./EarnActivityTable";
-import { Breadcrumbs } from "./EarnUI";
+import EarnActivityTable, { ActivityScopeToggle, type ActivityScope, type EarnActivityRow } from "./EarnActivityTable";
+import { BentoSection, BentoSectionPills, Breadcrumbs, type BentoSectionSpec } from "./EarnUI";
 import { useVaultList, vaultProtocol, type VaultDetailInfo } from "./vaultData";
 import VaultActionPanel, { type VaultActionMode } from "./VaultActionPanel";
 import {
@@ -163,6 +166,18 @@ export default function VaultDetail() {
   const [tab, setTab] = useState<VaultActionMode>(params.get("mode") === "withdraw" ? "withdraw" : "deposit");
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [activityScope, setActivityScope] = useState<ActivityScope>("all");
+  const [bentoSection, setBentoSection] = useState("performance");
+
+  const jumpToBento = (key: string) => {
+    setBentoSection(key);
+    document.getElementById(`vault-bento-${key}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const bentoSections: BentoSectionSpec[] = [
+    { key: "performance", label: "Performance", icon: <ShowChartRoundedIcon /> },
+    { key: "liquidity", label: "Liquidity", icon: <WaterDropOutlinedIcon /> },
+    { key: "safety", label: "Safety", icon: <VerifiedUserOutlinedIcon /> },
+  ];
 
   const detailResp = useShared<{ ok?: boolean; detail?: VaultDetailInfo } | null>(
     vault ? `vaultdetail:${vault.protocol}:${address}` : null,
@@ -222,6 +237,11 @@ export default function VaultDetail() {
       })),
     }));
   }, [vaultActResp.value, byContract, vault?.asset, vault?.assetCode, issuer, price]);
+
+  const visibleVaultActivityRows =
+    activityScope === "mine" && me
+      ? vaultActivityRows.filter((r) => r.account != null && r.account === me)
+      : vaultActivityRows;
 
   // Match underlying token in market list for token link and mark-to-market TVL fallback when snapshots are sparse
   const underlyingMarket = useMemo(() => {
@@ -641,136 +661,167 @@ export default function VaultDetail() {
             />
           </PortalsCard>
 
-          {/* CARD 3: 8-COLUMN BENTO OVERVIEW (APY / TVL / Flow / Revenue / Signal / Depth / Contracts / Position) */}
-          <PortalsCard sx={{ p: "16px", display: "flex", flexDirection: "column", gap: "18px" }}>
-            {/* ROW 1 + ROW 2 + ROW 3: 8-COLUMN BENTO MOSAIC */}
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: {
-                  xs: "1fr",
-                  sm: "repeat(4, minmax(0, 1fr))",
-                  md: "repeat(8, minmax(0, 1fr))",
-                },
-                gap: "8px",
-                alignItems: "stretch",
-              }}
-            >
-              {/* ROW 1: APY Gauge (4 cols) + Flow Dot-Matrix (2 cols) + Net Daily Flow Hatched Bar (2 cols) */}
+          {/* CARD 3: GROUPED VAULT BENTO OVERVIEW (Performance / Liquidity / Safety pills + labelled sections) */}
+          <PortalsCard sx={{ p: "16px", display: "flex", flexDirection: "column", gap: "22px" }}>
+            <BentoSectionPills
+              sections={bentoSections}
+              active={bentoSection}
+              onSelect={jumpToBento}
+              label="Vault overview sections"
+            />
+
+            <BentoSection id="vault-bento-performance" label="Performance" icon={<ShowChartRoundedIcon />}>
               <Box
-                sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column" }}
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: {
+                    xs: "1fr",
+                    sm: "repeat(4, minmax(0, 1fr))",
+                    md: "repeat(8, minmax(0, 1fr))",
+                  },
+                  gap: "8px",
+                  alignItems: "stretch",
+                }}
               >
-                <ApyBentoTile vault={vault} detail={detail} apySeries={seriesByMetric.apy} />
-              </Box>
+                {/* APY Gauge (4 cols) + Flow Dot-Matrix (2 cols) + Net Daily Flow Hatched Bar (2 cols) */}
+                <Box sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column" }}>
+                  <ApyBentoTile vault={vault} detail={detail} apySeries={seriesByMetric.apy} />
+                </Box>
 
-              <Box sx={{ gridColumn: { xs: "span 1", sm: "span 2", md: "span 2" }, display: "flex", flexDirection: "column" }}>
-                <FlowMatrixBentoTile flowSeries={seriesByMetric.flow} />
-              </Box>
+                <Box sx={{ gridColumn: { xs: "span 1", sm: "span 2", md: "span 2" }, display: "flex", flexDirection: "column" }}>
+                  <FlowMatrixBentoTile flowSeries={seriesByMetric.flow} />
+                </Box>
 
-              <Box sx={{ gridColumn: { xs: "span 1", sm: "span 2", md: "span 2" }, display: "flex", flexDirection: "column" }}>
-                <NetFlowBentoTile vault={vault} netDailyFlowUsd={netDailyFlowUsd} />
+                <Box sx={{ gridColumn: { xs: "span 1", sm: "span 2", md: "span 2" }, display: "flex", flexDirection: "column" }}>
+                  <NetFlowBentoTile vault={vault} netDailyFlowUsd={netDailyFlowUsd} />
+                </Box>
               </Box>
+            </BentoSection>
 
-              {/* ROW 2: TVL Baseline Mini-Chart (4 cols) + Contracts & Depositors Tree (3 cols) + Fee/Exit Stack (1 col) */}
+            <BentoSection id="vault-bento-liquidity" label="Liquidity" icon={<WaterDropOutlinedIcon />}>
               <Box
-                sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column" }}
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: {
+                    xs: "1fr",
+                    sm: "repeat(4, minmax(0, 1fr))",
+                    md: "repeat(8, minmax(0, 1fr))",
+                  },
+                  gap: "8px",
+                  alignItems: "stretch",
+                }}
               >
-                <TvlBentoTile vault={vault} tvlSeries={seriesByMetric.tvl} protocolName={meta.name} />
-              </Box>
+                {/* TVL Baseline Mini-Chart (4 cols) + Contracts & Depositors Tree (3 cols) + Fee/Exit Stack (1 col) */}
+                <Box sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column" }}>
+                  <TvlBentoTile vault={vault} tvlSeries={seriesByMetric.tvl} protocolName={meta.name} />
+                </Box>
 
-              <Box sx={{ gridColumn: { xs: "span 1", sm: "span 3", md: "span 3" }, display: "flex", flexDirection: "column" }}>
-                <ContractsTreeBentoTile
-                  vault={vault}
-                  detail={detail}
-                  detailLoading={detailLoading}
-                  onCopyAddress={(addr) => copyText(addr, "addr")}
-                />
-              </Box>
+                <Box sx={{ gridColumn: { xs: "span 1", sm: "span 3", md: "span 3" }, display: "flex", flexDirection: "column" }}>
+                  <ContractsTreeBentoTile
+                    vault={vault}
+                    detail={detail}
+                    detailLoading={detailLoading}
+                    onCopyAddress={(addr) => copyText(addr, "addr")}
+                  />
+                </Box>
 
-              <Box sx={{ gridColumn: { xs: "span 1", sm: "span 1", md: "span 1" }, display: "flex", flexDirection: "column" }}>
-                <ExitTermsMiniStack vault={vault} perfFeeBps={perfFeeBps} detailLoading={detailLoading} />
+                <Box sx={{ gridColumn: { xs: "span 1", sm: "span 1", md: "span 1" }, display: "flex", flexDirection: "column" }}>
+                  <ExitTermsMiniStack vault={vault} perfFeeBps={perfFeeBps} detailLoading={detailLoading} />
+                </Box>
               </Box>
+            </BentoSection>
 
-              {/* ROW 3: Risk 4-Tier Bar (2 cols) + Wrapping Depth Arcs (2 cols) + Revenue Model (4 cols) */}
+            <BentoSection id="vault-bento-safety" label="Safety" icon={<VerifiedUserOutlinedIcon />}>
               <Box
-                sx={{ gridColumn: { xs: "span 1", sm: "span 2", md: "span 2" }, display: "flex", flexDirection: "column" }}
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: {
+                    xs: "1fr",
+                    sm: "repeat(4, minmax(0, 1fr))",
+                    md: "repeat(8, minmax(0, 1fr))",
+                  },
+                  gap: "8px",
+                  alignItems: "stretch",
+                }}
               >
-                <RiskBentoTile vault={vault} hasHistory={hasHistory} />
-              </Box>
+                {/* Risk 4-Tier Bar (2 cols) + Wrapping Depth Arcs (2 cols) + Revenue Model (4 cols) */}
+                <Box sx={{ gridColumn: { xs: "span 1", sm: "span 2", md: "span 2" }, display: "flex", flexDirection: "column" }}>
+                  <RiskBentoTile vault={vault} hasHistory={hasHistory} />
+                </Box>
 
-              <Box sx={{ gridColumn: { xs: "span 1", sm: "span 2", md: "span 2" }, display: "flex", flexDirection: "column" }}>
-                <WrappingDepthBentoTile vault={vault} detail={detail} issuer={issuer} tokenPageHref={tokenPageHref} />
-              </Box>
+                <Box sx={{ gridColumn: { xs: "span 1", sm: "span 2", md: "span 2" }, display: "flex", flexDirection: "column" }}>
+                  <WrappingDepthBentoTile vault={vault} detail={detail} issuer={issuer} tokenPageHref={tokenPageHref} />
+                </Box>
 
-              <Box sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column" }}>
-                <RevenueModelBentoTile
-                  vault={vault}
-                  detail={detail}
-                  issuer={issuer}
-                  tokenPageHref={tokenPageHref}
-                  strategiesCount={strategies.length}
-                />
-              </Box>
+                <Box sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column" }}>
+                  <RevenueModelBentoTile
+                    vault={vault}
+                    detail={detail}
+                    issuer={issuer}
+                    tokenPageHref={tokenPageHref}
+                    strategiesCount={strategies.length}
+                  />
+                </Box>
 
-              {/* Optional live Active Strategies strip when vault exposes underlying Soroban strategies */}
-              {strategies.length > 0 && (
-                <BentoTile sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 8" }, gap: "10px" }}>
-                  <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                    <AccountTreeOutlinedIcon sx={{ fontSize: "15px", color: "rgba(255,255,255,0.52)" }} />
-                    <Typography sx={{ fontSize: "13.5px", fontWeight: 500, color: "rgba(255,255,255,0.78)" }}>
-                      Active Strategies
-                    </Typography>
-                  </Box>
-                  <Box
-                    sx={{
-                      display: "grid",
-                      gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" },
-                      gap: "8px",
-                    }}
-                  >
-                    {strategies.map((s) => (
-                      <Box
-                        key={s.address}
-                        sx={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          gap: "12px",
-                          px: "12px",
-                          py: "8px",
-                          borderRadius: "12px",
-                          backgroundColor: "rgba(255,255,255,0.03)",
-                          border: "1px solid rgba(255,255,255,0.06)",
-                        }}
-                      >
+                {/* Optional live Active Strategies strip when vault exposes underlying Soroban strategies */}
+                {strategies.length > 0 && (
+                  <BentoTile sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 8" }, gap: "10px" }}>
+                    <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                      <AccountTreeOutlinedIcon sx={{ fontSize: "15px", color: "rgba(255,255,255,0.52)" }} />
+                      <Typography sx={{ fontSize: "13.5px", fontWeight: 500, color: "rgba(255,255,255,0.78)" }}>
+                        Active Strategies
+                      </Typography>
+                    </Box>
+                    <Box
+                      sx={{
+                        display: "grid",
+                        gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))" },
+                        gap: "8px",
+                      }}
+                    >
+                      {strategies.map((s) => (
                         <Box
-                          component="a"
-                          href={`https://stellar.expert/explorer/public/contract/${s.address}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                          key={s.address}
                           sx={{
-                            fontSize: "13px",
-                            fontWeight: 500,
-                            color: "rgba(255,255,255,0.88)",
-                            textDecoration: "none",
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                            "&:hover": { color: "#FFFFFF", textDecoration: "underline" },
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: "12px",
+                            px: "12px",
+                            py: "8px",
+                            borderRadius: "12px",
+                            backgroundColor: "rgba(255,255,255,0.03)",
+                            border: "1px solid rgba(255,255,255,0.06)",
                           }}
                         >
-                          {s.name.replace(/_/g, " ")}
+                          <Box
+                            component="a"
+                            href={`https://stellar.expert/explorer/public/contract/${s.address}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            sx={{
+                              fontSize: "13px",
+                              fontWeight: 500,
+                              color: "rgba(255,255,255,0.88)",
+                              textDecoration: "none",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                              "&:hover": { color: "#FFFFFF", textDecoration: "underline" },
+                            }}
+                          >
+                            {s.name.replace(/_/g, " ")}
+                          </Box>
+                          <Typography sx={{ fontSize: "12px", fontWeight: 600, color: s.paused ? ORANGE : GREEN, flexShrink: 0 }}>
+                            {s.paused ? "Paused" : "Active"}
+                          </Typography>
                         </Box>
-                        <Typography sx={{ fontSize: "12px", fontWeight: 600, color: s.paused ? ORANGE : GREEN, flexShrink: 0 }}>
-                          {s.paused ? "Paused" : "Active"}
-                        </Typography>
-                      </Box>
-                    ))}
-                  </Box>
-                </BentoTile>
-              )}
-            </Box>
-
+                      ))}
+                    </Box>
+                  </BentoTile>
+                )}
+              </Box>
+            </BentoSection>
           </PortalsCard>
         </Box>
 
@@ -855,13 +906,15 @@ export default function VaultDetail() {
             <ActivityGlyph />
             Activity
           </Box>
+          <ActivityScopeToggle scope={me ? activityScope : "all"} onChange={setActivityScope} disabled={!me} />
         </Box>
         <Box sx={{ px: "16px", pb: "16px", width: "100%", overflowX: "auto" }}>
           <EarnActivityTable
+            key={activityScope}
             mode="vault"
-            rows={vaultActivityRows}
+            rows={visibleVaultActivityRows}
             loading={vaultActResp.loading}
-            emptyText="No recent activity in this vault"
+            emptyText={activityScope === "mine" ? "No activity from your wallet in this vault" : "No recent activity in this vault"}
             tvlUsd={vault.tvlUsd}
             volume24hUsd={vaultActResp.value?.volume24hUsd ?? null}
             avgUsd={vaultActResp.value?.avgUsd ?? null}

@@ -556,3 +556,88 @@ export function AssetStack({ markets, max = 4, size = "1.75rem" }: { markets: Pi
     </Box>
   );
 }
+
+// ---------- Grouped bento card chrome ----------
+
+export type BentoSectionSpec = { key: string; label: string; icon: React.ReactNode };
+
+/**
+ * Category pill row at the top of a grouped bento card (Performance / Liquidity / Safety).
+ * Pills jump to their section; the active pill mirrors the last one selected.
+ */
+export function BentoSectionPills({
+  sections,
+  active,
+  onSelect,
+  label = "Bento sections",
+}: {
+  sections: BentoSectionSpec[];
+  active: string;
+  onSelect: (key: string) => void;
+  label?: string;
+}) {
+  return (
+    <Box role="tablist" aria-label={label} sx={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+      {sections.map((s) => {
+        const on = s.key === active;
+        return (
+          <ButtonBase
+            key={s.key}
+            role="tab"
+            aria-selected={on}
+            onClick={() => onSelect(s.key)}
+            sx={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              height: "36px",
+              px: "14px",
+              borderRadius: "10px",
+              fontSize: "13.5px",
+              fontWeight: 500,
+              color: on ? "#FFFFFF" : "rgba(255,255,255,0.6)",
+              backgroundColor: on ? "#171717" : "transparent",
+              border: `1px solid ${on ? "rgba(255,255,255,0.10)" : "transparent"}`,
+              transition: "background-color 140ms ease, border-color 140ms ease, color 140ms ease",
+              "&:hover": { color: "#FFFFFF", backgroundColor: on ? "#171717" : "rgba(255,255,255,0.04)" },
+              "& svg": { fontSize: "15px" },
+            }}
+          >
+            {s.icon}
+            {s.label}
+          </ButtonBase>
+        );
+      })}
+    </Box>
+  );
+}
+
+/** Icon + heading above a group of bento tiles, with a jump anchor for the pill row. */
+export function BentoSection({
+  id,
+  label,
+  icon,
+  children,
+}: {
+  id: string;
+  label: string;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <Box
+      component="section"
+      id={id}
+      aria-label={label}
+      sx={{ display: "flex", flexDirection: "column", gap: "10px", minWidth: 0, scrollMarginTop: "7.5rem" }}
+    >
+      <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", px: "2px" }}>
+        <Box sx={{ display: "inline-flex", color: "rgba(255,255,255,0.52)", "& svg": { fontSize: "15px" } }}>{icon}</Box>
+        <Typography component="h3" sx={{ fontSize: "14px", fontWeight: 600, color: "#FFFFFF", letterSpacing: "-0.01em" }}>
+          {label}
+        </Typography>
+      </Box>
+      {children}
+    </Box>
+  );
+}

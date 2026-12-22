@@ -428,6 +428,83 @@ export function BaseQuoteToggle({
   );
 }
 
+/** All / My activity segmented pill for the Activity card header. */
+export type ActivityScope = "all" | "mine";
+
+export function ActivityScopeToggle({
+  scope,
+  onChange,
+  disabled = false,
+  disabledHint = "Connect wallet to see your activity",
+}: {
+  scope: ActivityScope;
+  onChange: (scope: ActivityScope) => void;
+  disabled?: boolean;
+  disabledHint?: string;
+}) {
+  const options: { key: ActivityScope; label: string }[] = [
+    { key: "all", label: "All" },
+    { key: "mine", label: "My activity" },
+  ];
+
+  return (
+    <Box
+      role="tablist"
+      aria-label="Activity filter"
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "2px",
+        height: "36px",
+        p: "3px",
+        borderRadius: "10px",
+        backgroundColor: "rgba(255,255,255,0.03)",
+        border: "1px solid rgba(255,255,255,0.09)",
+      }}
+    >
+      {options.map((o) => {
+        const on = scope === o.key;
+        const optionDisabled = disabled && o.key === "mine";
+        const button = (
+          <ButtonBase
+            key={o.key}
+            role="tab"
+            aria-selected={on}
+            disabled={optionDisabled}
+            onClick={() => onChange(o.key)}
+            sx={{
+              height: "28px",
+              px: "11px",
+              borderRadius: "8px",
+              fontSize: "13px",
+              fontWeight: 500,
+              lineHeight: "18px",
+              whiteSpace: "nowrap",
+              color: on ? "#FFFFFF" : optionDisabled ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.6)",
+              backgroundColor: on ? "#171717" : "transparent",
+              border: `1px solid ${on ? "rgba(255,255,255,0.08)" : "transparent"}`,
+              transition: "background-color 140ms ease, color 140ms ease",
+              "&:hover:not(:disabled)": {
+                color: "#FFFFFF",
+                backgroundColor: on ? "#171717" : "rgba(255,255,255,0.05)",
+              },
+            }}
+          >
+            {o.label}
+          </ButtonBase>
+        );
+        return optionDisabled ? (
+          <Tooltip key={o.key} title={disabledHint} arrow placement="top">
+            <span>{button}</span>
+          </Tooltip>
+        ) : (
+          button
+        );
+      })}
+    </Box>
+  );
+}
+
 // Portals bodyS typography (15px / 20px / 500) & bodyXs (13px / 18px / 500)
 const BODY_S = {
   fontSize: "15px",

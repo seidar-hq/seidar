@@ -24,6 +24,8 @@ const RED = "#E85B5B";
 const ORANGE = "#D48655";
 const ASH = "#8A8F98";
 const PIN_BLUE = "#75A5FF";
+// Unselected metric numbers keep the TVL text color until their tab is clicked/highlighted.
+const TVL_TEXT_COLOR = "rgba(255, 255, 255, 0.85)";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const TIMEFRAMES: Timeframe[] = ["1D", "7D", "1M", "3M", "ALL"];
 const TF_DAYS: Record<Timeframe, number | null> = {
@@ -682,7 +684,7 @@ export default function VaultChartCard({
                     letterSpacing: "normal",
                     lineHeight: "24px",
                     fontVariantNumeric: "tabular-nums",
-                    color: isActive ? "#FFFFFF" : "rgba(255,255,255,0.85)",
+                    color: isActive ? "#FFFFFF" : TVL_TEXT_COLOR,
                     maxWidth: "100%",
                   }}
                 >

@@ -21,7 +21,7 @@ import { useShared } from "@/lib/useShared";
 import { usePortfolio } from "@/portfolio/usePortfolio";
 import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
-import EarnActivityTable, { BaseQuoteToggle, type EarnActivityRow } from "./EarnActivityTable";
+import EarnActivityTable, { ActivityScopeToggle, BaseQuoteToggle, type ActivityScope, type EarnActivityRow } from "./EarnActivityTable";
 import { Breadcrumbs } from "./EarnUI";
 import PoolActionPanel, { type ClPosition, type PoolActionMode } from "./PoolActionPanel";
 import PoolCompositionPill, { type CompositionLeg } from "./PoolCompositionPill";
@@ -151,6 +151,7 @@ export default function PoolPage() {
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [invertPair, setInvertPair] = useState(false);
+  const [activityScope, setActivityScope] = useState<ActivityScope>("all");
 
   const legs = useMemo(() => pool?.legs ?? [], [pool?.legs]);
   const { assets: marketAssets } = useMarketAssets();
@@ -421,6 +422,11 @@ export default function PoolPage() {
       };
     }),
   }));
+
+  const visibleActivityRows =
+    activityScope === "mine" && me
+      ? activityRows.filter((r) => r.account != null && r.account === me)
+      : activityRows;
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", width: "100%", pb: "3rem" }}>
@@ -789,21 +795,25 @@ export default function PoolPage() {
             <ActivityGlyph />
             Activity
           </Box>
-          {legs.length >= 2 && (
-            <BaseQuoteToggle
-              baseCode={legs[0].code}
-              quoteCode={legs[1].code}
-              inverted={invertPair}
-              onToggle={() => setInvertPair((v) => !v)}
-            />
-          )}
+          <Box sx={{ display: "inline-flex", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: "8px" }}>
+            {legs.length >= 2 && (
+              <BaseQuoteToggle
+                baseCode={legs[0].code}
+                quoteCode={legs[1].code}
+                inverted={invertPair}
+                onToggle={() => setInvertPair((v) => !v)}
+              />
+            )}
+            <ActivityScopeToggle scope={me ? activityScope : "all"} onChange={setActivityScope} disabled={!me} />
+          </Box>
         </Box>
         <Box sx={{ px: "16px", pb: "16px", width: "100%", overflowX: "auto" }}>
           <EarnActivityTable
+            key={activityScope}
             mode="pool"
-            rows={activityRows}
+            rows={visibleActivityRows}
             loading={trades.loading}
-            emptyText="No recent activity in this pool"
+            emptyText={activityScope === "mine" ? "No activity from your wallet in this pool" : "No recent activity in this pool"}
             tvlUsd={pool.tvlUsd}
             volume24hUsd={vol24}
             baseCode={legs[0]?.code}
