@@ -27,3 +27,6 @@ contracts/zap/test_snapshots/
 
 # Local debug screenshots
 interceptor-screenshot-*.png
+
+# Local handoff notes (kept on disk, never committed)
+HANDOFF.md
