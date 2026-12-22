@@ -6,7 +6,7 @@ sidebar_label: Introduction
 description: "Seidar is a non-custodial DeFi workspace for Stellar. Track every position, swap, trade perps, lend, provide liquidity, deposit into vaults and bridge in, from one place."
 ---
 
-<p className="lead">Seidar is a non-custodial DeFi workspace built only for Stellar. Connect a wallet once and see, manage and act on everything you hold across Stellar's protocols.</p>
+<p className="lead">Seidar is a non-custodial DeFi workspace for Stellar. Connect a wallet once and see, manage and act on everything you hold across Stellar's protocols.</p>
 
 Stellar has lending markets, DEXs, perpetuals and yield vaults, but each lives in its own app with its own view of your money. Seidar reads all of them from the chain, puts your positions side by side, and builds the transactions you need, which your wallet then signs.
 
@@ -31,10 +31,6 @@ Stellar has lending markets, DEXs, perpetuals and yield vaults, but each lives i
 2. **Build.** When you act, Seidar builds and simulates the Soroban transaction so you can see what will happen before anything is signed.
 3. **Sign.** Your wallet shows the transaction and you approve it. Seidar never sees your keys and never holds funds.
 4. **Track.** The result appears in your portfolio and history as soon as the ledger closes.
-
-:::info Stellar mainnet only
-Seidar runs on Stellar mainnet. There are no other chains to switch to; the Bridge exists to bring funds *into* Stellar.
-:::
 
 ## Start here
 

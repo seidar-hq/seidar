@@ -80,19 +80,31 @@ manual and gated on explicit owner approval** (see §3).
 
 ## 1. What Seidar is
 
-**Seidar is a non-custodial DeFi workspace for Stellar mainnet only.** One dark-theme app to see
-and act on everything a user holds across Stellar protocols:
+**Seidar is a non-custodial DeFi workspace for Stellar.** One app to see and act on everything a
+user holds across Stellar protocols, and to move value between Stellar and other chains:
 
-- Portfolio aggregation across linked wallets/portfolios, public read-only profiles, watchlists and
-  a feed.
-- Trade: swap aggregation, Zenex perps, inbound/outbound bridge, Predict markets (Polymarket on
-  Polygon settled from/to Stellar via CCTP).
-- Earn: Lend & Borrow (Blend, XOXNO, Templar Precept), DEX pools, and vaults.
-- History, token pages, notifications, settings, analytics.
+- **Portfolio & social:** aggregation across linked wallets and named portfolios, public read-only
+  profiles, follow/unfollow with trade alerts, watchlist, feed, notifications, share sheet, activity.
+- **Trade:** best-route swap aggregation (Soroswap + XOXNO across Soroswap, Aquarius, Phoenix,
+  Sushi, SDEX, with Comet/Curve pool data), Zenex perps (XLM/USD), and inbound/outbound bridging
+  (Allbridge Core CCTP V2 and NEAR Intents, LayerZero V2 Ondo USDY, Circle CCTP V2). Predict
+  (Polymarket on Polygon through a Privy embedded EOA + Gnosis Safe + CLOB, settled from/to Stellar
+  via CCTP) is built but currently on hold behind `NEXT_PUBLIC_ENABLE_PREDICT=0`.
+- **Earn:** Lend & Borrow (Blend, XOXNO, Templar Precept; one-tx Blend leverage and XOXNO multiply,
+  migrate routes), DEX pools (Soroswap, Aquarius incl. CLMM, Phoenix, Sushi V3, Comet, Curve), and
+  vaults (DeFindex, Upshift Gami, Sentora deposit vaults and Evergreen USDC).
+- **More:** token pages with charts, stats, holders/activity and buy/sell; decoded transaction
+  history with CSV export; settings, wallets, public analytics; a read-only AI agent in the API
+  (off in the UI); Explore in dev only.
+
+**Built but not live / next:** SeidarZap single-transaction vault, perps and pool zaps; automation
+contracts + keeper (smart accounts, guard, limit/DCA, lending protection, LP exit); the in-app AI
+Agent (chat, MCP, smart accounts); Predict re-enablement. Limit/DCA tabs in the swap widget show
+"Coming soon" until smart-account contracts are live.
 
 The wallet signs every transaction; Seidar builds, simulates and submits them through its API. It is
-modelled on a Cropr/Portals-style UX over Stellar protocols, with protocol machinery ported from the
-old Seidar (`real_seidar`).
+modelled on a Portals-style UX over Stellar protocols, with protocol machinery ported from the old
+Seidar (`real_seidar`).
 
 Live hosts:
 - `https://seidar.xyz` - marketing site (`apps/web`)
@@ -125,8 +137,8 @@ own contracts and are still dev-only/unshipped.
    explicitly says we are ready.** Do not run `wrangler deploy`, `wrangler pages deploy`, or
    mainnet contract deployments unless explicitly instructed. Commit messages: `area: summary`.
 2. **No "Cropr" text or assets anywhere.** Everything is Seidar.
-3. **Stellar mainnet only. Dark theme only.** No chain pickers, no theme toggle, no testnet UI
-   (dev testnet mode exists only for local development).
+3. **No chain pickers, no theme toggle, no testnet UI** (dev testnet mode exists only for local
+   development).
 4. **Give straight answers** when something is not done or does not work; report gaps as
    prominently as successes.
 5. **Never commit secrets.** Ignored: `.env*.local`, `services/api/.dev.vars`,

@@ -12,7 +12,7 @@ Using Seidar is free. You pay Stellar network fees (usually a fraction of a cent
 
 ### Which networks does Seidar support?
 
-Stellar mainnet only. To bring funds from Ethereum, Solana, Tron or another chain, use the [Bridge](/features/bridge).
+Seidar is built for Stellar. To bring funds from Ethereum, Solana, Tron or another chain, use the [Bridge](/features/bridge).
 
 ### Which wallets can I use?
 
