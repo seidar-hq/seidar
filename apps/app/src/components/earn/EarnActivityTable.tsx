@@ -10,7 +10,6 @@ import Typography from "@mui/material/Typography";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import SwapHorizRoundedIcon from "@mui/icons-material/SwapHorizRounded";
-import Shimmer from "@/components/common/Shimmer";
 import TokenLogo from "@/components/common/TokenLogo";
 import TokenName from "@/components/common/TokenName";
 import { explorerTx } from "@/lib/tx";
