@@ -8,7 +8,7 @@ const siteUrl = 'https://seidar.xyz';
 const config: Config = {
   title: 'Seidar Docs',
   tagline: 'Stellar DeFi, all in one place',
-  favicon: 'img/favicon.svg',
+  favicon: 'img/favicon.png',
 
   url: 'https://docs.seidar.xyz',
   baseUrl: '/',

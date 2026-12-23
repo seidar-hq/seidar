@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   title: "Seidar | Stellar DeFi Portfolio and Execution Platform",
   description:
     "Connect your Stellar wallets, analyse positions and exposure, and trade, earn and bridge across Stellar DeFi without giving up custody.",
-  icons: { icon: "/assets/favicon.svg" },
+  icons: { icon: "/assets/favicon.png", apple: "/assets/favicon.png" },
   openGraph: {
     type: "website",
     siteName: "Seidar",
