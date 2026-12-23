@@ -88,7 +88,7 @@ const config: Config = {
       title: 'Seidar',
       logo: {
         alt: 'Seidar',
-        src: 'img/logo.svg',
+        src: 'img/favicon.png',
         href: '/',
       },
       items: [

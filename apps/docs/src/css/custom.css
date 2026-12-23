@@ -47,7 +47,7 @@
   --ifm-global-radius: 10px;
   --ifm-hover-overlay: rgba(255, 255, 255, 0.05);
 
-  --ifm-navbar-height: 64px;
+  --ifm-navbar-height: 56px;
   --ifm-navbar-background-color: rgba(11, 11, 15, 0.85);
   --ifm-navbar-link-color: var(--seidar-muted);
   --ifm-navbar-link-hover-color: #ffffff;
@@ -61,6 +61,11 @@
   --ifm-footer-title-color: #ffffff;
 
   --docusaurus-highlighted-code-line-bg: rgba(52, 108, 255, 0.18);
+}
+
+/* Theme token declared later in the Docusaurus bundle: raise specificity to win the cascade. */
+:root:root {
+  --doc-sidebar-width: 250px;
 }
 
 html,
@@ -90,9 +95,18 @@ body {
   pointer-events: none;
 }
 
+.navbar__brand {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Tab-icon mark: square transparent PNG, centered against the wordmark. */
 .navbar__logo {
-  height: 14px;
+  display: block;
+  width: 26px;
+  height: 26px;
   margin-right: 0.5rem;
+  object-fit: contain;
 }
 
 .navbar__title {
@@ -131,6 +145,43 @@ body {
 /* Sidebar */
 .theme-doc-sidebar-container {
   border-right: 1px solid var(--seidar-line) !important;
+}
+
+/* Sidebar scrollbar: invisible until the pointer is inside the sidebar, then a slim rounded thumb. */
+.theme-doc-sidebar-container .menu {
+  overflow-y: auto;
+  scrollbar-gutter: auto;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.theme-doc-sidebar-container:hover .menu {
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+.theme-doc-sidebar-container .menu::-webkit-scrollbar {
+  width: 8px;
+}
+
+.theme-doc-sidebar-container .menu::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.theme-doc-sidebar-container .menu::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.theme-doc-sidebar-container:hover .menu::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  background-clip: padding-box;
+}
+
+.theme-doc-sidebar-container .menu::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.3);
+  background-clip: padding-box;
 }
 
 .menu {
