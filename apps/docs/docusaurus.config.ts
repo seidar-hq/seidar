@@ -61,6 +61,21 @@ const config: Config = {
     ],
   ],
 
+  themes: [
+    [
+      require.resolve('@easyops-cn/docusaurus-search-local'),
+      {
+        hashed: true,
+        indexDocs: true,
+        indexBlog: false,
+        docsRouteBasePath: '/',
+        language: ['en'],
+        highlightSearchTermsOnTargetPage: true,
+        searchBarPosition: 'left',
+      },
+    ],
+  ],
+
   themeConfig: {
     image: 'img/og-image.png',
     metadata: [
@@ -91,12 +106,7 @@ const config: Config = {
         src: 'img/favicon.png',
         href: '/',
       },
-      items: [
-        {type: 'docSidebar', sidebarId: 'docs', position: 'left', label: 'Documentation'},
-        {to: '/getting-started', label: 'Getting Started', position: 'left'},
-        {to: '/faq', label: 'FAQ', position: 'left'},
-        {href: appUrl, label: 'Launch App', position: 'right', className: 'navbar-launch'},
-      ],
+      items: [{href: appUrl, label: 'Launch App', position: 'right', className: 'navbar-launch'}],
     },
     footer: {
       style: 'dark',
@@ -105,7 +115,7 @@ const config: Config = {
           title: 'Docs',
           items: [
             {label: 'Introduction', to: '/'},
-            {label: 'Getting Started', to: '/getting-started'},
+            {label: 'Quick Start', to: '/quick-start'},
             {label: 'FAQ', to: '/faq'},
           ],
         },

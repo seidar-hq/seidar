@@ -3,7 +3,7 @@ id: home
 title: Home
 sidebar_label: Home
 # Home is still in development: visible in `npm start`, left out of production builds until it ships
-# (then remove `draft`, and add it back to sidebars.ts, the footer, index.md and getting-started.md).
+# (then remove `draft`, and add it back to sidebars.ts, the footer, index.md and quick-start.md).
 draft: true
 description: "The Stellar market at a glance: DeFi TVL, assets by category, top assets, protocols and network activity."
 ---

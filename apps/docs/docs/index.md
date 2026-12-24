@@ -35,7 +35,7 @@ Stellar has lending markets, DEXs, perpetuals and yield vaults, but each lives i
 ## Start here
 
 <div className="card-grid">
-  <a href="/getting-started"><strong>Getting Started</strong><span>Connect a wallet, set up a portfolio and make your first move.</span></a>
+  <a href="/quick-start"><strong>Quick Start</strong><span>Connect a wallet, set up a portfolio and make your first move.</span></a>
   <a href="/protocols"><strong>Supported Protocols</strong><span>Every Stellar protocol Seidar reads from and writes to.</span></a>
   <a href="/security"><strong>Security & Custody</strong><span>What Seidar can and cannot do with your funds.</span></a>
   <a href="/faq"><strong>FAQ</strong><span>Fees, failed transactions, missing positions and more.</span></a>

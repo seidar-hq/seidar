@@ -61,6 +61,14 @@
   --ifm-footer-title-color: #ffffff;
 
   --docusaurus-highlighted-code-line-bg: rgba(52, 108, 255, 0.18);
+
+  --search-local-modal-background: var(--seidar-surface);
+  --search-local-hit-background: var(--seidar-surface-2);
+  --search-local-hit-color: var(--seidar-text);
+  --search-local-muted-color: var(--seidar-muted);
+  --search-local-highlight-color: var(--seidar-blue-soft);
+  --search-local-hit-active-color: #ffffff;
+  --search-local-input-active-border-color: var(--seidar-blue);
 }
 
 /* Theme token declared later in the Docusaurus bundle: raise specificity to win the cascade. */
@@ -124,12 +132,85 @@ body {
   color: #ffffff;
 }
 
+/* Navbar search: centered between the brand and Launch App on desktop, compact icon after the menu toggle on mobile. */
+.navbar__inner {
+  position: relative;
+}
+
+.navbar__items--right > div:has(> .navbar__search) > .navbar__search {
+  margin-left: 0;
+}
+
+@media (min-width: 997px) {
+  .navbar__items--right > div:has(> .navbar__search) {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    margin: 0;
+    padding: 0;
+  }
+
+  .navbar__search .navbar__search-input {
+    width: 240px;
+  }
+
+  .navbar__inner .navbar__items--right .navbar__search [class*='dropdownMenu'] {
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%);
+  }
+}
+
+@media (max-width: 996px) {
+  .navbar__items--right > div:has(> .navbar__search) {
+    position: absolute;
+    left: calc(var(--ifm-navbar-padding-horizontal) + 2.5rem);
+    right: auto;
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 0;
+  }
+
+  .navbar__inner .navbar__items--right .navbar__search [class*='dropdownMenu'] {
+    left: -2.5rem !important;
+    right: auto !important;
+    transform: none;
+  }
+}
+
+.navbar__search .navbar__search-input {
+  height: 34px;
+  border: 1px solid var(--seidar-line);
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.05);
+  color: var(--seidar-text);
+  font-size: 0.88rem;
+  transition: border-color 150ms ease, background-color 150ms ease, width 150ms ease;
+}
+
+.navbar__search .navbar__search-input::placeholder {
+  color: var(--seidar-muted);
+}
+
+.navbar__search .navbar__search-input:hover {
+  border-color: var(--seidar-line-strong);
+}
+
+.navbar__search .navbar__search-input:focus {
+  outline: none;
+  border-color: rgba(52, 108, 255, 0.7);
+  background-color: rgba(255, 255, 255, 0.07);
+}
+
 .navbar-launch {
   margin-left: 0.5rem;
-  padding: 0.45rem 1.1rem;
+  padding: 0.32rem 0.85rem;
   border-radius: 999px;
   background: var(--seidar-blue);
   color: #ffffff !important;
+  font-size: 0.85rem;
+  line-height: 1.4;
   font-weight: 600;
 }
 

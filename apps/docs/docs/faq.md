@@ -16,7 +16,7 @@ Seidar is built for Stellar. To bring funds from Ethereum, Solana, Tron or anoth
 
 ### Which wallets can I use?
 
-Freighter, xBull, LOBSTR, Albedo, Rabet and HANA. See [Getting Started](/getting-started#2-connect-a-wallet).
+Freighter, xBull, LOBSTR, Albedo, Rabet and HANA. See [Quick Start](/quick-start#2-connect-a-wallet).
 
 ### Is Seidar custodial?
 

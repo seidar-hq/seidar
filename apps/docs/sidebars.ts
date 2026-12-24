@@ -2,8 +2,12 @@ import type {SidebarsConfig} from '@docusaurus/plugin-content-docs';
 
 const sidebars: SidebarsConfig = {
   docs: [
-    'index',
-    'getting-started',
+    {
+      type: 'category',
+      label: 'Getting Started',
+      collapsed: false,
+      items: ['index', 'quick-start'],
+    },
     {
       type: 'category',
       label: 'Features',

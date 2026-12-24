@@ -1,6 +1,6 @@
 ---
-id: getting-started
-title: Getting Started
+id: quick-start
+title: Quick Start
 description: "Connect a Stellar wallet to Seidar, set up a portfolio and make your first transaction."
 ---
 
