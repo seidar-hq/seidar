@@ -162,19 +162,19 @@ body {
   }
 
   .navbar__items--right .navbar__search .navbar__search-input {
-    width: min(22rem, calc(100vw - 4rem));
-    height: 44px;
-    padding: 0 3.75rem 0 2.75rem;
+    width: min(20rem, calc(100vw - 4rem));
+    height: 40px;
+    padding: 0 3.25rem 0 2.5rem;
     border-color: rgba(255, 255, 255, 0.12);
-    border-radius: 14px;
+    border-radius: 12px;
     background-color: rgba(255, 255, 255, 0.015);
-    font-size: 1.05rem;
+    font-size: 0.95rem;
   }
 
   .navbar__search [class*='searchIcon'] {
-    left: 1rem;
-    width: 1.125rem;
-    height: 1.125rem;
+    left: 0.875rem;
+    width: 1rem;
+    height: 1rem;
   }
 
   .navbar__search [class*='searchHintContainer'] {
