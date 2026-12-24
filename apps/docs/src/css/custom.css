@@ -73,7 +73,7 @@
 
 /* Theme token declared later in the Docusaurus bundle: raise specificity to win the cascade. */
 :root:root {
-  --doc-sidebar-width: 250px;
+  --doc-sidebar-width: 270px;
 }
 
 html,
