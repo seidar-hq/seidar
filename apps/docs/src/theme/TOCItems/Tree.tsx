@@ -1,5 +1,8 @@
-import React, {useMemo} from 'react';
+import React, {useEffect, useLayoutEffect, useMemo, useRef} from 'react';
 import Link from '@docusaurus/Link';
+
+const useIsomorphicLayoutEffect =
+  typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 type TocHeading = {
   id: string;
@@ -87,7 +90,92 @@ function curveVars(prevDepth: number | null, depth: number): CssVars | null {
 
 function TOCItemTree({toc, className, linkClassName}: TOCItemTreeProps) {
   const rowMeta = useMemo(() => collectRowMeta(toc), [toc]);
+  const listRef = useRef<HTMLUListElement>(null);
   const cursor = {index: 0};
+
+  // Keep the single active marker element in sync with the highlighted link.
+  // Moving between links changes the CSS variables on the list, and the marker
+  // transitions its transform so it slides along the rail instead of jumping.
+  useIsomorphicLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) {
+      return undefined;
+    }
+
+    list.removeAttribute('data-toc-marker-visible');
+    list.removeAttribute('data-toc-marker-snap');
+
+    let shown = false;
+    let activeLink: HTMLAnchorElement | null = null;
+    let cancelled = false;
+
+    const apply = (animate: boolean) => {
+      const link = list.querySelector<HTMLAnchorElement>(
+        '.table-of-contents__link--active',
+      );
+
+      if (!link) {
+        if (shown) {
+          shown = false;
+          list.removeAttribute('data-toc-marker-visible');
+        }
+        activeLink = null;
+        return;
+      }
+
+      const listRect = list.getBoundingClientRect();
+      const linkRect = link.getBoundingClientRect();
+      const style = getComputedStyle(link);
+      const railX =
+        Number.parseFloat(style.getPropertyValue('--toc-x')) || RAIL_X;
+      const x = linkRect.left - listRect.left + railX - 1.5;
+      const y = linkRect.top - listRect.top + 6.5;
+      const shouldAnimate = animate && shown && activeLink !== link;
+
+      if (!shouldAnimate) {
+        list.setAttribute('data-toc-marker-snap', '');
+      }
+      list.style.setProperty('--toc-marker-x', `${x}px`);
+      list.style.setProperty('--toc-marker-y', `${y}px`);
+      if (!shouldAnimate) {
+        // Force the snapped position to resolve while transitions are off.
+        void getComputedStyle(list, '::after').transform;
+        list.removeAttribute('data-toc-marker-snap');
+      }
+      if (!shown) {
+        shown = true;
+        list.setAttribute('data-toc-marker-visible', '');
+      }
+      activeLink = link;
+    };
+
+    apply(false);
+
+    const mutationObserver = new MutationObserver(() => apply(true));
+    mutationObserver.observe(list, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class'],
+    });
+
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => apply(false))
+        : null;
+    resizeObserver?.observe(list);
+
+    document.fonts?.ready.then(() => {
+      if (!cancelled) {
+        apply(false);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      mutationObserver.disconnect();
+      resizeObserver?.disconnect();
+    };
+  }, [toc]);
 
   const renderItems = (items: TocHeading[], depth: number): React.ReactNode =>
     items.map((heading) => {
@@ -124,7 +212,11 @@ function TOCItemTree({toc, className, linkClassName}: TOCItemTreeProps) {
     return null;
   }
 
-  return <ul className={className}>{renderItems(toc, 0)}</ul>;
+  return (
+    <ul className={className} ref={listRef}>
+      {renderItems(toc, 0)}
+    </ul>
+  );
 }
 
 export default React.memo(TOCItemTree);

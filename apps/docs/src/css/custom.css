@@ -566,19 +566,35 @@ body {
     color: var(--toc-active);
   }
 
-  /* Active marker: a blue segment on the rail ending in a dot. */
-  .theme-doc-toc-desktop .table-of-contents__link--active::after {
+  /* Active marker: a blue segment on the rail ending in a dot. It is a single
+     element on the list, positioned with CSS variables by Tree.tsx, so it can
+     glide between rows (including across indent levels) instead of jumping. */
+  .theme-doc-toc-desktop .table-of-contents::after {
     content: '';
     position: absolute;
-    left: calc(var(--toc-x, 8px) - 1.5px);
-    top: 6.5px;
+    left: 0;
+    top: 0;
     width: 4px;
     height: 22px;
     background:
       radial-gradient(circle at 50% calc(100% - 2px), var(--toc-active) 0 1.9px, transparent 2.1px) 0 0 / 4px 100% no-repeat,
       linear-gradient(var(--toc-active), var(--toc-active)) 50% 0 / 1px 20px no-repeat;
+    opacity: 0;
+    transform: translate3d(var(--toc-marker-x, 0px), var(--toc-marker-y, 0px), 0);
+    transition:
+      transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 160ms ease;
+    will-change: transform;
     pointer-events: none;
     z-index: 2;
+  }
+
+  .theme-doc-toc-desktop .table-of-contents[data-toc-marker-visible]::after {
+    opacity: 1;
+  }
+
+  .theme-doc-toc-desktop .table-of-contents[data-toc-marker-snap]::after {
+    transition: none;
   }
 }
 
