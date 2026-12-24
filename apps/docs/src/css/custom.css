@@ -29,7 +29,8 @@
   --ifm-font-size-base: 16px;
   --ifm-line-height-base: 1.7;
   --ifm-heading-font-weight: 600;
-  --ifm-code-font-size: 88%;
+  --ifm-code-font-size: 0.8125rem;
+  --ifm-pre-line-height: 1.428571;
 
   --ifm-background-color: var(--seidar-bg);
   --ifm-background-surface-color: var(--seidar-bg);
@@ -55,10 +56,6 @@
   --ifm-menu-color-active: #ffffff;
   --ifm-menu-color-background-active: rgba(52, 108, 255, 0.16);
   --ifm-menu-color-background-hover: rgba(255, 255, 255, 0.05);
-  --ifm-footer-background-color: #08080b;
-  --ifm-footer-link-color: var(--seidar-muted);
-  --ifm-footer-link-hover-color: #ffffff;
-  --ifm-footer-title-color: #ffffff;
 
   --docusaurus-highlighted-code-line-bg: rgba(52, 108, 255, 0.18);
 
@@ -256,42 +253,62 @@ body {
   border-right: 1px solid var(--seidar-line) !important;
 }
 
-/* Sidebar scrollbar: invisible until the pointer is inside the sidebar, then a slim rounded thumb. */
+/* Sidebar scrollbars: the left menu and right outline share the same slim,
+   rounded bar; a dark track with a lighter thumb. */
 .theme-doc-sidebar-container .menu {
   padding-top: 1.5rem;
   overflow-y: auto;
   scrollbar-gutter: auto;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
 }
 
-.theme-doc-sidebar-container:hover .menu {
-  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+.theme-doc-sidebar-container .menu,
+.theme-doc-toc-desktop.thin-scrollbar {
+  /* Reset the stock thin-scrollbar so the WebKit rules below take over. */
+  scrollbar-width: auto;
+  scrollbar-color: auto;
 }
 
-.theme-doc-sidebar-container .menu::-webkit-scrollbar {
-  width: 8px;
+.theme-doc-sidebar-container .menu::-webkit-scrollbar,
+.theme-doc-toc-desktop.thin-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
 
-.theme-doc-sidebar-container .menu::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.theme-doc-sidebar-container .menu::-webkit-scrollbar-thumb {
-  background: transparent;
+.theme-doc-sidebar-container .menu::-webkit-scrollbar-track,
+.theme-doc-toc-desktop.thin-scrollbar::-webkit-scrollbar-track {
+  background: #262626;
   border-radius: 999px;
-  border: 2px solid transparent;
-  background-clip: padding-box;
 }
 
-.theme-doc-sidebar-container:hover .menu::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.16);
-  background-clip: padding-box;
+.theme-doc-sidebar-container .menu::-webkit-scrollbar-thumb,
+.theme-doc-toc-desktop.thin-scrollbar::-webkit-scrollbar-thumb {
+  background: #525252;
+  border-radius: 999px;
 }
 
-.theme-doc-sidebar-container .menu::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.3);
-  background-clip: padding-box;
+.theme-doc-sidebar-container .menu::-webkit-scrollbar-thumb:hover,
+.theme-doc-toc-desktop.thin-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #646464;
+}
+
+.theme-doc-sidebar-container .menu::-webkit-scrollbar-button,
+.theme-doc-toc-desktop.thin-scrollbar::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.theme-doc-sidebar-container .menu::-webkit-scrollbar-corner,
+.theme-doc-toc-desktop.thin-scrollbar::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+@supports (-moz-appearance: none) {
+  .theme-doc-sidebar-container .menu,
+  .theme-doc-toc-desktop.thin-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: #525252 #262626;
+  }
 }
 
 .menu {
@@ -317,23 +334,53 @@ body {
   color: #ffffff;
 }
 
-/* Content */
-.markdown h1 {
-  font-size: clamp(2rem, 1.4rem + 2.4vw, 2.75rem);
-  line-height: 1.1;
-  letter-spacing: -0.035em;
+/* Content. Type scale follows the public docs reference. */
+.markdown {
+  line-height: 1.75;
+}
+
+.markdown h1,
+.markdown h1:first-child {
+  font-size: 1.75rem;
+  line-height: 1.5;
+  letter-spacing: normal;
+  margin-bottom: 1rem;
 }
 
 .markdown h2 {
-  font-size: clamp(1.45rem, 1.2rem + 1vw, 1.8rem);
-  letter-spacing: -0.025em;
-  margin-top: 2.75rem;
+  font-size: 1.5rem;
+  line-height: 1.333333;
+  letter-spacing: normal;
+  margin: 3rem 0 1.5rem;
 }
 
 .markdown h3 {
-  font-size: 1.2rem;
-  letter-spacing: -0.015em;
-  margin-top: 2rem;
+  font-size: 1.25rem;
+  line-height: 1.6;
+  letter-spacing: normal;
+  margin: 2rem 0 0.75rem;
+}
+
+.markdown p {
+  margin: 20px 0;
+}
+
+.markdown p:first-child {
+  margin-top: 0;
+}
+
+.markdown p:last-child {
+  margin-bottom: 0;
+}
+
+.markdown ul,
+.markdown ol {
+  margin: 20px 0;
+  padding-left: 16px;
+}
+
+.markdown li {
+  margin: 8px 0;
 }
 
 .markdown p,
@@ -343,17 +390,29 @@ body {
 
 .markdown strong {
   color: #ffffff;
-  font-weight: 600;
+  font-weight: 500;
 }
 
-.markdown a {
-  text-underline-offset: 3px;
+.markdown p a,
+.markdown li a,
+.markdown td a,
+.markdown th a {
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3.5px;
 }
 
 /* Tables stay horizontally scrollable on phones; never a vertical scrollbar */
 .markdown table {
-  font-size: 0.93rem;
+  font-size: 0.86rem;
+  line-height: 1.7142857;
+  border-radius: 8px;
   overflow-y: hidden;
+}
+
+.markdown table th,
+.markdown table td {
+  padding: 10px;
 }
 
 .markdown table th {
@@ -362,19 +421,22 @@ body {
   color: #ffffff;
 }
 
-.markdown code {
-  border: 0;
-  padding: 0.12rem 0.38rem;
+.markdown :not(pre) > code {
+  padding: 3px;
+  border: 1px solid var(--seidar-line-strong);
+  border-radius: 5px;
+  line-height: 1.7142857;
 }
 
 .markdown img {
   border-radius: 12px;
 }
 
-.lead {
-  font-size: 1.15rem;
+.markdown p.lead {
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+  margin: 0 0 2rem;
   color: var(--seidar-muted) !important;
-  margin-bottom: 2rem;
 }
 
 /* Right-hand "On this page" table of contents: tree rail + active marker. */
@@ -621,7 +683,7 @@ body {
   flex-shrink: 0;
 }
 
-/* Pager + footer */
+/* Pager */
 .pagination-nav__link {
   border-color: var(--seidar-line);
   background: var(--seidar-surface);
@@ -637,21 +699,6 @@ body {
 
 .pagination-nav__label {
   color: #ffffff;
-}
-
-.footer {
-  border-top: 1px solid var(--seidar-line);
-}
-
-.footer__title {
-  font-size: 0.8rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.footer__copyright {
-  color: var(--seidar-muted);
-  font-size: 0.85rem;
 }
 
 /* Mobile */

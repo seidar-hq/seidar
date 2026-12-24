@@ -3,7 +3,6 @@ import type {Config} from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
 
 const appUrl = 'https://app.seidar.xyz';
-const siteUrl = 'https://seidar.xyz';
 
 const config: Config = {
   title: 'Seidar Docs',
@@ -110,36 +109,6 @@ const config: Config = {
         href: '/',
       },
       items: [{href: appUrl, label: 'Launch App', position: 'right', className: 'navbar-launch'}],
-    },
-    footer: {
-      style: 'dark',
-      links: [
-        {
-          title: 'Docs',
-          items: [
-            {label: 'Introduction', to: '/'},
-            {label: 'Quick Start', to: '/quick-start'},
-            {label: 'FAQ', to: '/faq'},
-          ],
-        },
-        {
-          title: 'Product',
-          items: [
-            {label: 'Portfolio', to: '/features/portfolio'},
-            {label: 'Swap', to: '/features/trading/swap'},
-            {label: 'Earn', to: '/features/earn/overview'},
-            {label: 'Bridge', to: '/features/bridge'},
-          ],
-        },
-        {
-          title: 'Seidar',
-          items: [
-            {label: 'Launch App', href: appUrl},
-            {label: 'Website', href: siteUrl},
-          ],
-        },
-      ],
-      copyright: `© ${new Date().getFullYear()} Seidar. All rights reserved.`,
     },
     prism: {
       theme: prismThemes.vsDark,
