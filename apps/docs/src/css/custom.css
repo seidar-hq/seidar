@@ -377,6 +377,85 @@ body {
   margin-bottom: 2rem;
 }
 
+/* Right-hand "On this page" table of contents. */
+@media (min-width: 997px) {
+  .theme-doc-toc-desktop::before {
+    content: 'On this page';
+    display: block;
+    height: 22px;
+    margin-bottom: 0.85rem;
+    padding-left: 28px;
+    line-height: 22px;
+    font-size: 0.93rem;
+    font-weight: 500;
+    color: var(--seidar-muted);
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18' fill='none' stroke='%23a3a3ad' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M2.5 4.5h13M2.5 9h13M2.5 13.5h9'/%3E%3C/svg%3E")
+      left center / 18px 18px no-repeat;
+  }
+
+  .theme-doc-toc-desktop .table-of-contents {
+    --ifm-toc-padding-horizontal: 0;
+    --ifm-toc-padding-vertical: 0;
+    border-left: 1px solid var(--seidar-line-strong);
+    padding: 0.35rem 0 0.35rem 18px;
+    font-size: 0.92rem;
+    line-height: 1.4;
+  }
+
+  .theme-doc-toc-desktop .table-of-contents li {
+    margin: 0;
+  }
+
+  .theme-doc-toc-desktop .table-of-contents ul {
+    margin: 0;
+    padding-left: 0.95rem;
+  }
+
+  .theme-doc-toc-desktop .table-of-contents__link {
+    position: relative;
+    display: block;
+    padding: 0.36rem 0;
+    color: var(--seidar-muted);
+    transition: color 150ms ease;
+  }
+
+  .theme-doc-toc-desktop .table-of-contents ul ul .table-of-contents__link {
+    --toc-extra-indent: 0.95rem;
+  }
+
+  .theme-doc-toc-desktop .table-of-contents__link:hover {
+    color: #ffffff;
+  }
+
+  .theme-doc-toc-desktop .table-of-contents__link--active,
+  .theme-doc-toc-desktop .table-of-contents__link--active:hover {
+    color: var(--seidar-blue-soft);
+    font-weight: 500;
+  }
+
+  .theme-doc-toc-desktop .table-of-contents__link--active::before {
+    content: '';
+    position: absolute;
+    left: calc(-19px - var(--toc-extra-indent, 0px));
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    border-radius: 999px;
+    background: var(--seidar-blue-soft);
+  }
+
+  .theme-doc-toc-desktop .table-of-contents__link--active::after {
+    content: '';
+    position: absolute;
+    left: calc(-21px - var(--toc-extra-indent, 0px));
+    bottom: 0;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--seidar-blue-soft);
+  }
+}
+
 /* Breadcrumbs */
 .breadcrumbs__link {
   color: var(--seidar-muted);
