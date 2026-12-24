@@ -1,6 +1,7 @@
 ---
 id: quick-start
 title: Quick Start
+sidebar_label: Quickstart
 description: "Connect a Stellar wallet to Seidar, set up a portfolio and make your first transaction."
 ---
 

@@ -4,7 +4,8 @@ const sidebars: SidebarsConfig = {
   docs: [
     {
       type: 'category',
-      label: 'Getting Started',
+      label: 'Get Started',
+      collapsible: false,
       collapsed: false,
       items: ['index', 'quick-start'],
     },
