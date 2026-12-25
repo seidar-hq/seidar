@@ -17,7 +17,7 @@ import { WatchOnlyError } from "@/lib/wallets";
 import { useWallet } from "@/wallet/WalletContext";
 import ActionCard, { sanitizeAmount, type DetailRow } from "../ActionCard";
 import { actionBlock, compactUsd, pct, type BlendPoolInfo, type Market, type UserLeg } from "../lendData";
-import { CollapsibleDetails, GREEN, InputPanel, ORANGE, RED, SpaceRow, TokenPill, WalletGlyph } from "./LendActionPrimitives";
+import { CollapsibleDetails, GREEN, InputPanel, LtvHealthBar, ORANGE, RED, SpaceRow, TokenPill, WalletGlyph } from "./LendActionPrimitives";
 import { computeBorrowHealthSim, effectiveRates, pairRiskFactors, SAFE_BORROW_HEALTH } from "./lendRateMath";
 
 export type BorrowActionTab = "borrow" | "repay";
@@ -216,13 +216,28 @@ export default function LendBorrowAction({
   };
 
   const healthColor = (h: number | null) =>
-    h == null ? "rgba(255,255,255,0.65)" : h < 1.25 ? RED : h < 1.6 ? ORANGE : GREEN;
+    h == null ? undefined : h < 1.25 ? RED : h < 1.6 ? ORANGE : GREEN;
 
   const isAtomicTwoAction =
     (collateral.protocol === "blend" || collateral.protocol === "precept") &&
     ((tab === "borrow" && nColl > 0 && nDebt > 0) || (tab === "repay" && nDebt > 0 && withWithdraw && nColl > 0));
 
+  const hfSummary =
+    sim.healthBefore != null || sim.healthAfter != null
+      ? `${sim.healthBefore != null ? sim.healthBefore.toFixed(2) : "∞"}${
+          nColl > 0 || nDebt > 0 ? ` → ${sim.healthAfter != null ? sim.healthAfter.toFixed(2) : "∞"}` : ""
+        }`
+      : "∞";
+  const liqPriceSummary =
+    sim.liqPriceAfter != null && sim.liqPriceAfter > 0
+      ? `${sim.liqPriceAfter >= 1 ? sim.liqPriceAfter.toFixed(4) : sim.liqPriceAfter.toPrecision(4)}${
+          sim.liqMoveAfterPct != null ? ` (${sim.liqMoveAfterPct.toFixed(1)}%)` : ""
+        }`
+      : "—";
+
   const detailRows: DetailRow[] = [
+    { label: "Health factor", value: hfSummary, color: healthColor(sim.healthAfter) },
+    { label: `Liq. price (${collateral.code}/${debt.code})`, value: liqPriceSummary },
     { label: `${debt.code} Borrow APY`, value: pct(dRates.effBorrowApy) },
     { label: `${collateral.code} Collateral APY`, value: pct(cRates.effSupplyApy), color: (cRates.effSupplyApy ?? 0) > 0 ? GREEN : undefined },
     { label: "Max LTV / Liq. threshold", value: `${(ltv * 100).toFixed(0)}% / ${(liqThreshold * 100).toFixed(0)}%` },
@@ -261,12 +276,12 @@ export default function LendBorrowAction({
         }
       >
         {tab === "borrow" ? (
-          <>
-            {/* Box 1: Deposit Collateral (exact VaultActionPanel InputPanel geometry) */}
+          <Box sx={{ display: "flex", flexDirection: "column", gap: "0.375rem" }}>
+            {/* Box 1: Deposit (tight stack with You borrow) */}
             <InputPanel sx={nColl > spendableColl + 1e-9 && isConnected ? { borderColor: "error.main" } : undefined}>
               <SpaceRow>
                 <Typography variant="subtitle1" color="grey.200">
-                  Deposit Collateral{sim.collPostedTokens > 0 ? " (optional)" : ""}
+                  Deposit
                 </Typography>
                 <ButtonBase
                   disabled={!isConnected || spendableColl <= 0}
@@ -416,7 +431,7 @@ export default function LendBorrowAction({
                 </SpaceRow>
               )}
             </InputPanel>
-          </>
+          </Box>
         ) : (
           <>
             {/* Repay Debt Box */}
@@ -558,41 +573,12 @@ export default function LendBorrowAction({
           </>
         )}
 
-        {/* Live Before -> After Health & Liquidation Summary */}
-        <Box
-          sx={{
-            px: "12px",
-            py: "10px",
-            borderRadius: "14px",
-            backgroundColor: "rgba(255,255,255,0.025)",
-            border: "1px solid rgba(255,255,255,0.06)",
-            display: "flex",
-            flexDirection: "column",
-            gap: "6px",
-          }}
-        >
-          <SpaceRow>
-            <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.56)" }}>Health Factor</Typography>
-            <Typography sx={{ fontSize: "13px", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: healthColor(sim.healthAfter) }}>
-              {sim.healthBefore != null ? sim.healthBefore.toFixed(2) : "∞"}
-              {(nColl > 0 || nDebt > 0) && (
-                <> → {sim.healthAfter != null ? sim.healthAfter.toFixed(2) : "∞"}</>
-              )}
-            </Typography>
-          </SpaceRow>
-          <SpaceRow>
-            <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.56)" }}>
-              Liq. Price ({collateral.code}/{debt.code})
-            </Typography>
-            <Typography sx={{ fontSize: "13px", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "#FFFFFF" }}>
-              {sim.liqPriceAfter != null && sim.liqPriceAfter > 0
-                ? `${sim.liqPriceAfter >= 1 ? sim.liqPriceAfter.toFixed(4) : sim.liqPriceAfter.toPrecision(4)}${
-                    sim.liqMoveAfterPct != null ? ` (${sim.liqMoveAfterPct.toFixed(1)}%)` : ""
-                  }`
-                : "—"}
-            </Typography>
-          </SpaceRow>
-        </Box>
+        {/* Segmented LTV Health Bar */}
+        <LtvHealthBar
+          ltvPct={sim.ltvAfterPct}
+          maxLtvPct={ltv * 100}
+          liqThresholdPct={liqThreshold * 100}
+        />
       </ActionCard>
 
       <TxDialog

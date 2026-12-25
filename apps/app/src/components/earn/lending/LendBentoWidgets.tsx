@@ -19,6 +19,7 @@ import { BentoSection, BentoSectionPills, type BentoSectionSpec } from "../EarnU
 import { BentoTile } from "../VaultBentoWidgets";
 import { LEND_PROTOCOLS, compactUsd, pct, supplyHref, type BlendPoolInfo, type Market } from "../lendData";
 import type { LevSide } from "../leverage";
+import { LtvHealthBar } from "./LendActionPrimitives";
 import {
   MIN_HEALTH,
   buildRateCurveSeries,
@@ -433,7 +434,6 @@ export function LendBorrowBento({
 
   const ltvCapPct = Math.max(1, ltv * 100);
   const liqCapPct = Math.max(ltvCapPct, liqThreshold * 100);
-  const barUsedPct = Math.min(100, sim.ltvAfterPct);
   const hfColor = sim.healthAfter == null ? "#FFFFFF" : sim.healthAfter < 1.25 ? RED : sim.healthAfter < 1.6 ? ORANGE : GREEN;
 
   return (
@@ -494,31 +494,13 @@ export function LendBorrowBento({
               ))}
             </Box>
 
-            {/* Visual LTV / Liquidation Bar */}
-            <Box sx={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-              <Box sx={{ position: "relative", height: "10px", borderRadius: "9999px", backgroundColor: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
-                <Box
-                  sx={{
-                    width: `${barUsedPct}%`,
-                    height: "100%",
-                    borderRadius: "9999px",
-                    backgroundColor: barUsedPct >= ltvCapPct * 0.9 ? RED : barUsedPct >= ltvCapPct * 0.7 ? ORANGE : GREEN,
-                    transition: "width 180ms ease",
-                  }}
-                />
-                {/* Max LTV marker */}
-                <Box sx={{ position: "absolute", top: 0, bottom: 0, left: `${Math.min(99, ltvCapPct)}%`, width: "2px", backgroundColor: "#FFFFFF" }} />
-                {/* Liquidation threshold marker */}
-                {liqCapPct > ltvCapPct + 0.5 && (
-                  <Box sx={{ position: "absolute", top: 0, bottom: 0, left: `${Math.min(99, liqCapPct)}%`, width: "2px", backgroundColor: RED }} />
-                )}
-              </Box>
-              <Box sx={{ display: "flex", justifyContent: "space-between", fontSize: "11.5px", color: "rgba(255,255,255,0.52)" }}>
-                <span>0% LTV</span>
-                <span>Max LTV {ltvCapPct.toFixed(0)}%</span>
-                <span style={{ color: RED }}>Liquidation {liqCapPct.toFixed(0)}%</span>
-              </Box>
-            </Box>
+            {/* Segmented LTV Health Bar */}
+            <LtvHealthBar
+              ltvPct={sim.ltvAfterPct}
+              maxLtvPct={ltvCapPct}
+              liqThresholdPct={liqCapPct}
+              ticks={64}
+            />
           </BentoTile>
         </Box>
       </BentoSection>
