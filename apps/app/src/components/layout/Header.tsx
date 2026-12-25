@@ -86,8 +86,8 @@ function SeidarBrandLogo({
   onClick?: () => void;
   clickable?: boolean;
 }) {
-  const iconSize = size === "drawer" ? "2.55rem" : "2.1rem";
-  const wordH = size === "drawer" ? "1.5rem" : "1.22rem";
+  const iconSize = size === "drawer" ? "2.65rem" : "2.15rem";
+  const wordH = size === "drawer" ? "1.65rem" : "1.35rem";
   return (
     <Box
       onClick={onClick}
@@ -111,12 +111,11 @@ function SeidarBrandLogo({
           objectFit: "contain",
           display: "block",
           flexShrink: 0,
-          transform: size === "drawer" ? "translateY(2px)" : "translateY(1.5px)",
         }}
       />
       <Box
         component="svg"
-        viewBox="47 5.18 85 21.35"
+        viewBox="46 4 87 24"
         fill="none"
         aria-hidden
         sx={{
