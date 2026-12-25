@@ -893,7 +893,7 @@ export function EcosystemHighlight() {
     perps?.openInterest?.total ??
     ((perps?.openInterest?.longNotional ?? perps?.openInterest?.long ?? 0) +
       (perps?.openInterest?.shortNotional ?? perps?.openInterest?.short ?? 0));
-  const perpMaxLev = perps?.limits?.maxLeverage ?? 25;
+  const perpMaxLev = perps?.limits?.maxLeverage ?? 50;
 
   const totalRows = (showPerp ? 1 : 0) + protocols.length;
 

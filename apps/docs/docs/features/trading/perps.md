@@ -2,7 +2,7 @@
 id: perps
 title: Perpetuals
 sidebar_label: Perps
-description: "Trade XLM perpetual futures with up to 20x leverage on Zenex, with market, limit and stop orders, take-profit and stop-loss."
+description: "Trade XLM perpetual futures with up to 50x leverage on Zenex, with market, limit and stop orders, take-profit and stop-loss."
 ---
 
 <p className="lead">Perps lets you go long or short XLM with leverage, settled in USDC, through Zenex: a fully on-chain perpetuals exchange on Stellar.</p>
@@ -20,12 +20,12 @@ So a market order isn't filled inside your own transaction: it's placed, then a 
 | Parameter | Current value |
 | --- | --- |
 | Settlement and margin | USDC |
-| Max leverage | 20x |
-| Initial margin | 5% of position size |
-| Maintenance margin | 2% of position size |
+| Max leverage | 50x |
+| Initial margin | 2% of position size |
+| Maintenance margin | 1% of position size |
 | Min order | $1 notional, $1 margin |
-| Max position | $500 notional |
-| Trading fee | 0.06% on the side with more open interest, 0.04% on the other |
+| Max position | $2,000 notional |
+| Trading fee | 0.07% on the side with more open interest, 0.03% on the other |
 | Execution (keeper) fee | $0.01 per order |
 | Liquidation fee | 0.5% |
 
@@ -83,7 +83,7 @@ Both accrue every second and settle against your margin when the position change
 
 ## Liquidation
 
-If your equity falls below the maintenance margin (2% of size), a keeper liquidates the whole position and charges the 0.5% liquidation fee. You can lose all the margin in that position. Watch the liquidation price, and add margin or reduce size if the market moves against you.
+If your equity falls below the maintenance margin (1% of size), a keeper liquidates the whole position and charges the 0.5% liquidation fee. You can lose all the margin in that position. Watch the liquidation price, and add margin or reduce size if the market moves against you.
 
 :::caution
 Stop-losses and take-profits are executed by keepers once the oracle price crosses the trigger. In a fast market they can fill later, and at a worse price, than the level you set.

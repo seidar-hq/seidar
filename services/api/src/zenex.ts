@@ -301,7 +301,7 @@ export async function zenexMarket(id?: string) {
         },
         rates,
         limits: {
-          // Leverage cap from the initial margin ratio (e.g. 0.05 -> 20x).
+          // Leverage cap from the initial margin ratio (e.g. 0.02 -> 50x).
           maxLeverage: c.init_margin ? Math.floor(Number(SCALAR) / Number(c.init_margin)) : null,
           initMargin: Number(c.init_margin ?? 0n) / 1e18,
           maintenanceMargin: Number(c.maintenance_margin ?? 0n) / 1e18,

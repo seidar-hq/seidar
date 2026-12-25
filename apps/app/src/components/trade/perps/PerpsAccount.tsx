@@ -63,7 +63,7 @@ function PositionDialog({
   const minMargin = market?.limits.minOrderMargin ?? 1;
   const minNotional = market?.limits.minOrderNotional ?? 1;
   const minPosition = market?.limits.minPositionNotional ?? 1;
-  const maxLev = market?.limits.maxLeverage ?? 20;
+  const maxLev = market?.limits.maxLeverage ?? 50;
   const reduceBy = (position.notional * part) / 100;
   // Leverage once the margin move fills (Zenex checks it at fill time, not when the order is placed).
   const equityAfter = mode === "add" ? position.equity + n : mode === "withdraw" ? position.equity - n : position.equity;

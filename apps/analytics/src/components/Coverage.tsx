@@ -38,7 +38,7 @@ export default function Coverage({ data }: { data: Summary | null }) {
         <Stat loading={loading} title="Lending markets" value={n(c?.lendMarkets)} sub={`${n(c?.lendPools)} pools · ${usd(c?.lendTvlUsd)} supplied`} />
         <Stat loading={loading} title="DEX pools" value={n(c?.dexPools)} sub={`${usd(c?.dexTvlUsd)} TVL across 4 DEXs`} />
         <Stat loading={loading} title="Vaults" value={n(c?.vaults)} sub={`${usd(c?.vaultTvlUsd)} TVL · DeFindex, Upshift, Sentora`} />
-        <Stat loading={loading} title="Perps markets" value={n(c?.perpsMarkets)} sub="Zenex, up to 20x" />
+        <Stat loading={loading} title="Perps markets" value={n(c?.perpsMarkets)} sub="Zenex, up to 50x" />
       </Box>
       <Card sx={{ mt: "1rem" }}>
         <Typography variant="subtitle2" color="common.black" sx={{ mb: "1rem" }}>

@@ -282,7 +282,7 @@ export default function OrderEntry({ market, marketId, account }: { market: Perp
   const theme = useTheme();
 
   const L = market?.limits;
-  const maxLev = Math.max(2, L?.maxLeverage ?? 25);
+  const maxLev = Math.max(2, L?.maxLeverage ?? 50);
   const isLong = side === "long";
   const accent = isLong ? LONG_ACCENT : SHORT_ACCENT;
   const baseCode = (market?.market.symbol?.split("/")[0] || "XLM").toUpperCase();
