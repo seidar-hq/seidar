@@ -502,10 +502,9 @@ export default function LendDetailShell() {
           label: "Borrow APY",
           kind: "time",
           value: pct(dRates.effBorrowApy),
-          delta: <LendDeltaRow value={snapDelta(borPts, 86_400_000, "pp")} suffix="pp" invertPolarity note={dRates.borBlnd != null ? `−${pct(dRates.borBlnd)} BLND` : debt.code} />,
+          delta: <LendDeltaRow value={snapDelta(borPts, 86_400_000, "pp")} suffix="pp" note={dRates.borBlnd != null ? `−${pct(dRates.borBlnd)} BLND` : debt.code} />,
           formatVal: (v) => `${v.toFixed(2)}%`,
           formatAxis: (v) => `${v.toFixed(1)}%`,
-          invertPolarity: true,
           points: borPts,
         },
         {

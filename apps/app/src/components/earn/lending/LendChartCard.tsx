@@ -31,8 +31,6 @@ export type LendChartTabSpec = {
   formatAxis: (v: number) => string;
   points?: ChartPoint[];
   zeroBaseline?: boolean;
-  /** Lower is better (e.g. Borrow APY): drops render green, spikes amber. */
-  invertPolarity?: boolean;
   /** Split-rail metrics shown on the left of Tab 0 ("My Supply" / "My Loan" / "My Position"). */
   railStats?: LendRailStat[];
   /** Optional horizontal liquidation price overlay on C/D Price charts. */
@@ -150,13 +148,11 @@ export function LendDeltaRow({
   suffix = "%",
   note,
   decimals = 2,
-  invertPolarity = false,
 }: {
   value?: number | null;
   suffix?: string;
   note?: string;
   decimals?: number;
-  invertPolarity?: boolean;
 }) {
   if (value == null || !Number.isFinite(value)) {
     return (
@@ -167,9 +163,7 @@ export function LendDeltaRow({
   }
   const isUp = value > 0.0005;
   const isDown = value < -0.0005;
-  const positive = invertPolarity ? isDown : isUp;
-  const negative = invertPolarity ? isUp : isDown;
-  const color = negative ? RED : positive ? GREEN : GREEN;
+  const color = isDown ? RED : isUp ? GREEN : GREEN;
   const Icon = isDown ? SouthEastRoundedIcon : NorthEastRoundedIcon;
   const mag = Math.abs(value);
   const formatted = mag >= 100 ? mag.toFixed(0) : mag.toFixed(decimals);
@@ -415,7 +409,7 @@ export default function LendChartCard({
 
   const lastTime = primaryCoords[primaryCoords.length - 1] ?? null;
   const lastPinned = pinnedCoords[pinnedCoords.length - 1] ?? null;
-  const isBelowBase = (v: number) => (activeTab?.invertPolarity ? v > baselineVal + 1e-9 : v < baselineVal - 1e-9);
+  const isBelowBase = (v: number) => v < baselineVal - 1e-9;
   const latestColor = isFlatZero ? ASH : lastTime && isBelowBase(lastTime.v) ? ORANGE : GREEN;
   const hoveredColor = isFlatZero ? ASH : hoveredTime && isBelowBase(hoveredTime.v) ? ORANGE : GREEN;
 
@@ -701,12 +695,9 @@ export default function LendChartCard({
                     {rcGeom.ticks.map((v, i) => {
                       const y = rcGeom.yOfApy(v);
                       return (
-                        <g key={i}>
-                          <line x1={padLeft} y1={y} x2={padLeft + plotW} y2={y} stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
-                          <text x={padLeft + plotW + 8} y={y + 4} fill="rgba(255,255,255,0.44)" fontSize="11" fontWeight="500">
-                            {v >= 100 ? `${v.toFixed(0)}%` : `${v.toFixed(1)}%`}
-                          </text>
-                        </g>
+                        <text key={i} x={padLeft + plotW + 8} y={y + 4} fill="rgba(255,255,255,0.44)" fontSize="11" fontWeight="500">
+                          {v >= 100 ? `${v.toFixed(0)}%` : `${v.toFixed(1)}%`}
+                        </text>
                       );
                     })}
                     {/* Kink vertical reference */}
@@ -800,12 +791,9 @@ export default function LendChartCard({
                     {lcGeom.ticks.map((v, i) => {
                       const y = padTop + (i / 4) * plotH;
                       return (
-                        <g key={i}>
-                          <line x1={padLeft} y1={y} x2={padLeft + plotW} y2={y} stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
-                          <text x={padLeft + plotW + 8} y={y + 4} fill="rgba(255,255,255,0.44)" fontSize="11" fontWeight="500">
-                            {v >= 0 ? `+${v.toFixed(1)}%` : `${v.toFixed(1)}%`}
-                          </text>
-                        </g>
+                        <text key={i} x={padLeft + plotW + 8} y={y + 4} fill="rgba(255,255,255,0.44)" fontSize="11" fontWeight="500">
+                          {v >= 0 ? `+${v.toFixed(1)}%` : `${v.toFixed(1)}%`}
+                        </text>
                       );
                     })}
                     <line
@@ -872,12 +860,9 @@ export default function LendChartCard({
                     {timeScale.ticks.map((v, i) => {
                       const y = yOfTime(v);
                       return (
-                        <g key={i}>
-                          <line x1={padLeft} y1={y} x2={padLeft + plotW} y2={y} stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
-                          <text x={padLeft + plotW + 8} y={y + 4} fill="rgba(255,255,255,0.44)" fontSize="11" fontWeight="500">
-                            {activeTab.formatAxis(v)}
-                          </text>
-                        </g>
+                        <text key={i} x={padLeft + plotW + 8} y={y + 4} fill="rgba(255,255,255,0.44)" fontSize="11" fontWeight="500">
+                          {activeTab.formatAxis(v)}
+                        </text>
                       );
                     })}
 
@@ -892,23 +877,24 @@ export default function LendChartCard({
                         );
                       })}
 
-                    {/* Baseline dashed guide */}
-                    <line
-                      x1={padLeft}
-                      y1={baselineY}
-                      x2={padLeft + plotW}
-                      y2={baselineY}
-                      stroke="rgba(255,255,255,0.14)"
-                      strokeDasharray="3 4"
-                      strokeWidth="1"
-                    />
+                    {/* Subtle dashed baseline (matches VaultChartCard) */}
+                    {!isFlatSeries && (
+                      <line
+                        x1={padLeft}
+                        y1={baselineY}
+                        x2={padLeft + plotW}
+                        y2={baselineY}
+                        stroke="rgba(255,255,255,0.16)"
+                        strokeDasharray="3 5"
+                        strokeWidth="1"
+                      />
+                    )}
 
                     {/* Split-baseline primary curve */}
                     {primarySegments.map((seg, i) => {
                       const above = seg.side === "above";
-                      const isPositiveSeg = activeTab.invertPolarity ? !above : above;
-                      const fillId = isFlatZero ? `lend-ash-${uid}` : isPositiveSeg ? `lend-up-${uid}` : `lend-down-${uid}`;
-                      const strokeCol = isFlatZero ? ASH : isPositiveSeg ? GREEN : ORANGE;
+                      const fillId = isFlatZero ? `lend-ash-${uid}` : above ? `lend-up-${uid}` : `lend-down-${uid}`;
+                      const strokeCol = isFlatZero ? ASH : above ? GREEN : ORANGE;
                       return (
                         <g key={i}>
                           <path d={seg.areaPath} fill={`url(#${fillId})`} />
