@@ -4,7 +4,9 @@
 // DEFINDEX_API_KEY stays server-side. DeFindex detail reads need the key;
 // Upshift reads are on-chain. Each op returns {status, body}.
 
+import { withCache } from "@seidar/cache";
 import { apyFromSeries, shortVaultName, type PpsPoint } from "@seidar/vaults";
+import { pricesByContract } from "./contract-price.js";
 import { ensureSchema, getPool, isoAgo } from "./db.js";
 import { sorobanView as sharedView } from "./rpc.js";
 import { invokeFor } from "./invoke.js";
@@ -278,6 +280,93 @@ export async function deleteWatch(body: Record<string, unknown>) {
 
 // ---------- snapshots ----------
 
+type DefindexHistoryBackfill = {
+  points: PpsPoint[];
+  apy: { t: number; v: number }[];
+  tvl: { t: number; v: number }[];
+};
+
+async function defindexSnapshotBackfill(address: string, days: number): Promise<DefindexHistoryBackfill> {
+  if (!defindexKey()) return { points: [], apy: [], tvl: [] };
+  const period = days <= 7 ? "7d" : "30d";
+  try {
+    const res = await withCache(
+      `vaults:defindex:hist:v1:${address}:${period}`,
+      15 * 60_000,
+      async () => {
+        const hist = (await defindexGet(
+          `/vault/${address}/history?network=mainnet&period=${period}&interval=daily`,
+          20_000,
+        )) as {
+          currentState?: { assets?: { address?: unknown }[] };
+          data?: {
+            timestamp?: unknown;
+            vaultPPS?: unknown;
+            totalManagedFundsDisplay?: unknown;
+            ppsChangeFromPrevious?: unknown;
+          }[];
+        } | null;
+        const rows = Array.isArray(hist?.data) ? hist.data : [];
+        if (!rows.length) return { points: [], apy: [], tvl: [] } as DefindexHistoryBackfill;
+
+        const firstAsset =
+          typeof hist?.currentState?.assets?.[0]?.address === "string"
+            ? hist.currentState.assets[0].address
+            : null;
+        let assetPx: number | null = null;
+        if (firstAsset) {
+          const px = await pricesByContract([firstAsset]).catch(() => ({ prices: {} as Record<string, number | null> }));
+          const v = px.prices[firstAsset];
+          if (typeof v === "number" && Number.isFinite(v) && v > 0) assetPx = v;
+        }
+
+        const points: PpsPoint[] = [];
+        const apy: { t: number; v: number }[] = [];
+        const tvl: { t: number; v: number }[] = [];
+
+        for (let i = 0; i < rows.length; i++) {
+          const r = rows[i];
+          const t = Date.parse(String(r.timestamp ?? ""));
+          if (!Number.isFinite(t)) continue;
+          const pps = Number(r.vaultPPS);
+          if (Number.isFinite(pps) && pps > 0) {
+            points.push({ t, pps });
+          }
+
+          // Realized daily APY from DeFindex's ppsChangeFromPrevious (percent) or consecutive PPS points
+          const dailyPct = Number(r.ppsChangeFromPrevious);
+          let annApy: number | null = null;
+          if (Number.isFinite(dailyPct) && dailyPct > -10 && dailyPct < 10) {
+            annApy = (Math.pow(1 + dailyPct / 100, 365) - 1) * 100;
+          } else if (i > 0 && points.length >= 2) {
+            const prev = points[points.length - 2];
+            const cur = points[points.length - 1];
+            const dtDays = (cur.t - prev.t) / 86_400_000;
+            if (dtDays > 0.25 && prev.pps > 0) {
+              const rate = cur.pps / prev.pps - 1;
+              annApy = (Math.pow(Math.max(0.01, 1 + rate), 365 / dtDays) - 1) * 100;
+            }
+          }
+          if (annApy != null && Number.isFinite(annApy) && annApy >= -50 && annApy <= 500) {
+            apy.push({ t, v: annApy });
+          }
+
+          const dispRaw = String(r.totalManagedFundsDisplay ?? "").replace(/,/g, "");
+          const tokens = Number(dispRaw);
+          if (Number.isFinite(tokens) && tokens > 0 && assetPx != null) {
+            tvl.push({ t, v: tokens * assetPx });
+          }
+        }
+        return { points, apy, tvl } as DefindexHistoryBackfill;
+      },
+      { swr: true },
+    );
+    return res.value ?? { points: [], apy: [], tvl: [] };
+  } catch {
+    return { points: [], apy: [], tvl: [] };
+  }
+}
+
 export async function getSnapshots(protocol: string, address: string, daysRaw: unknown) {
   const days = Math.min(365, Math.max(1, Number(daysRaw) || 30));
   if (!isProto(protocol) || !isContract(address)) {
@@ -297,27 +386,53 @@ export async function getSnapshots(protocol: string, address: string, daysRaw: u
       [protocol, address, isoAgo(days * 86400_000)],
     );
     rows.reverse();
-    const points = rows
+    let points = rows
       .map((r) => ({
         t: new Date(r.created_at).getTime(),
         pps: typeof r.share_price === "number" ? r.share_price : NaN,
       }))
       .filter((p) => Number.isFinite(p.t) && p.pps > 0);
+    let apy = rows
+      .map((r) => ({
+        t: new Date(r.created_at).getTime(),
+        v: typeof r.apy_pct === "number" ? r.apy_pct : NaN,
+      }))
+      .filter((p) => Number.isFinite(p.t) && Number.isFinite(p.v));
+    let tvl = rows
+      .map((r) => ({
+        t: new Date(r.created_at).getTime(),
+        v: typeof r.tvl_usd === "number" ? r.tvl_usd : 0,
+      }))
+      .filter((p) => Number.isFinite(p.t) && p.v > 0);
+
+    // Backfill DeFindex daily history when our DB snapshots don't yet span the window.
+    if (protocol === "defindex") {
+      const needApy = apy.length < 2 || apy[0].t > Date.now() - Math.min(days, 25) * 86_400_000;
+      const needTvl = tvl.length < 2 || tvl[0].t > Date.now() - Math.min(days, 25) * 86_400_000;
+      if (needApy || needTvl) {
+        const bf = await defindexSnapshotBackfill(address, days);
+        if (bf.points.length) {
+          const firstT = points.length ? points[0].t : Infinity;
+          points = [...bf.points.filter((p) => p.t < firstT - 15 * 60_000), ...points].sort((a, b) => a.t - b.t);
+        }
+        if (bf.apy.length) {
+          const firstT = apy.length ? apy[0].t : Infinity;
+          apy = [...bf.apy.filter((p) => p.t < firstT - 15 * 60_000), ...apy].sort((a, b) => a.t - b.t);
+        }
+        if (bf.tvl.length) {
+          const firstT = tvl.length ? tvl[0].t : Infinity;
+          tvl = [...bf.tvl.filter((p) => p.t < firstT - 15 * 60_000), ...tvl].sort((a, b) => a.t - b.t);
+        }
+      }
+    }
+
     return {
       status: 200,
       body: {
         ok: true,
         points,
-        apy: rows
-          .map((r) => ({
-            t: new Date(r.created_at).getTime(),
-            v: typeof r.apy_pct === "number" ? r.apy_pct : NaN,
-          }))
-          .filter((p) => Number.isFinite(p.t) && Number.isFinite(p.v)),
-        tvl: rows.map((r) => ({
-          t: new Date(r.created_at).getTime(),
-          v: typeof r.tvl_usd === "number" ? r.tvl_usd : 0,
-        })),
+        apy,
+        tvl,
         ownApy7d: apyFromSeries(points, 7),
         ownApy30d: apyFromSeries(points, 30),
       },

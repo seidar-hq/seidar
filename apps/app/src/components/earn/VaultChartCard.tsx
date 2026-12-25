@@ -329,6 +329,36 @@ export default function VaultChartCard({
     return ((pts[pts.length - 1].v - pts[0].v) / pts[0].v) * 100;
   }, [seriesByMetric.price]);
 
+  // 24h APY & TVL deltas (prefer server snapshot delta, fall back to live historical series)
+  const apyDelta1d = useMemo(() => {
+    if (vault.apyChange1dPp != null && Number.isFinite(vault.apyChange1dPp)) return vault.apyChange1dPp;
+    const pts = seriesByMetric.apy;
+    if (pts.length < 2) return null;
+    const last = pts[pts.length - 1];
+    const targetT = last.t - 20 * 3_600_000;
+    let prev = pts[pts.length - 2];
+    for (let i = pts.length - 2; i >= 0; i--) {
+      if (pts[i].t <= targetT) {
+        prev = pts[i];
+        break;
+      }
+    }
+    const diff = last.v - prev.v;
+    return Number.isFinite(diff) ? diff : null;
+  }, [vault.apyChange1dPp, seriesByMetric.apy]);
+
+  const tvlDelta1d = useMemo(() => {
+    const server = vault.tvlChange1dPct ?? vault.tvlChange7dPct;
+    if (server != null && Number.isFinite(server)) return server;
+    const pts = seriesByMetric.tvl;
+    if (pts.length < 2) return null;
+    const last = pts[pts.length - 1];
+    const prev = pts[pts.length - 2];
+    if (!(prev.v > 0)) return null;
+    const pctDiff = ((last.v - prev.v) / prev.v) * 100;
+    return Number.isFinite(pctDiff) ? pctDiff : null;
+  }, [vault.tvlChange1dPct, vault.tvlChange7dPct, seriesByMetric.tvl]);
+
   // My Deposit percentage & USD move over the selected timeframe
   const depositMove = useMemo(() => {
     const pts = filterByTimeframe(seriesByMetric.position, timeframe);
@@ -522,10 +552,10 @@ export default function VaultChartCard({
           : apyText({ apyPct: vault.apyPct ?? detail?.apyPct ?? detail?.ownApy7d ?? detail?.ownApy30d ?? null }),
       delta: (
         <DeltaRow
-          value={vault.apyChange1dPp}
+          value={apyDelta1d}
           suffix="pp"
           decimals={2}
-          note={vault.apyChange1dPp == null ? (vault.apySource === "advertised" ? "Advertised" : "On-chain") : undefined}
+          note={apyDelta1d == null ? (vault.apySource === "advertised" ? "Advertised" : "On-chain") : undefined}
         />
       ),
       chartable: true,
@@ -539,7 +569,7 @@ export default function VaultChartCard({
         : hoveredPinned && pinned === "tvl"
           ? fmtMetricVal("tvl", hoveredPinned.v)
           : compactUsd(vault.tvlUsd),
-      delta: <DeltaRow value={vault.tvlChange1dPct ?? vault.tvlChange7dPct} suffix="%" decimals={1} />,
+      delta: <DeltaRow value={tvlDelta1d} suffix="%" decimals={1} />,
       chartable: true,
       hasSeries: seriesByMetric.tvl.length >= 2,
     },
