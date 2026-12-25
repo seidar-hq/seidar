@@ -62,7 +62,8 @@ const RED = "#E85B5B";
 const ORANGE = "#D48655";
 const ASH = "#8A8F98";
 const PIN_BLUE = "#75A5FF";
-const INACTIVE_NUM = "rgba(255, 255, 255, 0.85)";
+const LABEL_COLOR = "rgba(255, 255, 255, 0.6)";
+const INACTIVE_NUM = LABEL_COLOR;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const TIMEFRAMES: Timeframe[] = ["1D", "7D", "1M", "3M", "ALL"];
 const TF_DAYS: Record<Timeframe, number | null> = {
@@ -520,7 +521,7 @@ export default function LendChartCard({
                   "&:hover": !isActive ? { backgroundColor: "rgba(255, 255, 255, 0.025)" } : {},
                 }}
               >
-                <Typography noWrap sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.6)", lineHeight: "18px" }}>
+                <Typography noWrap sx={{ fontSize: "13px", fontWeight: 500, color: LABEL_COLOR, lineHeight: "18px" }}>
                   {t.label}
                 </Typography>
                 <Typography
