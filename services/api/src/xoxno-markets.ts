@@ -22,14 +22,38 @@ const HUB_NAMES: Record<number, string> = {
   4: "Growth",
 };
 
-const KNOWN_SYMBOLS: Record<string, string> = {
-  CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA: "XLM",
-  CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75: "USDC",
-  CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV: "EURC",
-  CC64WBDGS6QQP22QTTIACYIXT3WF7BBQEYOQPLTP7GTKYY7PZ74QYGSL: "deJAAA",
-  CCIMELDVXPSNVYLMZB3YA7X52IIETA63PLHBVQJGQW3WSGEKHUC3EAPC: "USPC",
-  CCL3WITWFFXIHV2I52ECV5DPIEOFSTU3PBPR53ILPLF2IP5KHECXRUTY: "earnUSDC",
+const KNOWN_TOKENS: Record<string, { symbol: string; name: string }> = {
+  CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA: { symbol: "XLM", name: "Stellar Lumens" },
+  CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75: { symbol: "USDC", name: "USD Coin" },
+  CDTKPWPLOURQA2SGTKTUQOWRCBZEORB4BWBOMJ3D3ZTQQSGE5F6JBQLV: { symbol: "EURC", name: "Euro Coin" },
+  CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2: { symbol: "PYUSD", name: "PayPal USD" },
+  CBSJZEIO5C7KC2SF3MKSNXXJSW5G3VTNBX4ATMKUI3B2MR4JKM4R26YF: { symbol: "USDT0", name: "USDT0" },
+  CCNOV6XVI2O5BSTA3232GIRUQULDEBV7IWGKM6QKI6II5OIIQTU24JJN: { symbol: "USDE", name: "USDe" },
+  CACSKWC753QVGC4J6YPDBIR2BEHFVWIAE7CBSS3HOVYMN623OAIQYE2M: { symbol: "SUSDE", name: "Staked USDe" },
+  CBZ4DCE7PYMUTOAKKUTRSUPT3FJFVOWCSKWUM5A72D6SAVMUJE5JN2PJ: { symbol: "USST", name: "USST" },
+  CBI7UCH5KGSVQRO5H4SUCZUTZABCITZLRHQQZTWL2TK4RZ72TAR6IHRV: { symbol: "DEJTRSY", name: "Centrifuge deJTRSY" },
+  CC64WBDGS6QQP22QTTIACYIXT3WF7BBQEYOQPLTP7GTKYY7PZ74QYGSL: { symbol: "deJAAA", name: "Centrifuge deJAAA" },
+  CBLV4ATSIWU67CFSQU2NVRKINQIKUZ2ODSZBUJTJ43VJVRSBTZYOPNUR: { symbol: "USTRY", name: "Etherfuse USTRY" },
+  CAL6ER2TI6CTRAY6BFXWNWA7WTYXUXTQCHUBCIBU5O6KM3HJFG6Z6VXV: { symbol: "CETES", name: "Etherfuse CETES" },
+  CB3YA656OYIHU57657I5KGSBRHE5I3OZU4VFC22PYAOANFZHEWNYGAGP: { symbol: "USDY", name: "Ondo US Dollar Yield" },
+  CC2RBGYNCFBCVENIDL5BFBWPH4OUZM2UA3OD2K2N54GLMWCC4KWPVAGO: { symbol: "XAUM", name: "Matrixdock Gold" },
+  CBIJBDNZNF4X35BJ4FFZWCDBSCKOP5NB4PLG4SNENRMLAPYG4P5FM6VN: { symbol: "SolvBTC", name: "SolvBTC" },
+  CAUP7NFABXE5TJRL3FKTPMWRLC7IAXYDCTHQRFSCLR5TMGKHOOQO772J: { symbol: "xSolvBTC", name: "Solv xSolvBTC" },
+  CAUIKL3IYGMERDRUN6YSCLWVAKIFG5Q4YJHUKM4S4NJZQIA3BAS6OJPK: { symbol: "AQUA", name: "AQUA Token" },
+  CCIMELDVXPSNVYLMZB3YA7X52IIETA63PLHBVQJGQW3WSGEKHUC3EAPC: { symbol: "USPC", name: "USPC" },
+  CCL3WITWFFXIHV2I52ECV5DPIEOFSTU3PBPR53ILPLF2IP5KHECXRUTY: { symbol: "earnUSDC", name: "Gami Earn USDC" },
+  CAVKLYY4RWFQBRA2YI5GTGGXKUKJQI3JLAHDGXMS7L5RDH6X6A47NMOZ: { symbol: "XLM/USDC LP", name: "Aquarius XLM/USDC LP" },
+  CAPPL34NF6X7M3EQFIPDXZHQX2PT3EOE2LYCDORH3PF2LTRDSFGWV6NL: { symbol: "XLM/SolvBTC LP", name: "Aquarius XLM/SolvBTC LP" },
+  CDZ4QRNY63YKJY7FLBTJUVPX3Z3U56JY5KHNHQEYI5F5MYLMC5YNRIXE: { symbol: "xSolvBTC/SolvBTC LP", name: "Aquarius xSolvBTC/SolvBTC LP" },
+  CB2WUVUP2SKZVFZFNU33EZCISH65DKHQP4WBEHJ4WE3BF7QOABYGCQMS: { symbol: "CETES/USDC LP", name: "Aquarius CETES/USDC LP" },
+  CCLJBNY2KMUOSAW7URIZHREO5ORQREDX7NIHLFRAT6KAZ5GO7652OA4I: { symbol: "USTRY/USDC LP", name: "Aquarius USTRY/USDC LP" },
+  CCYD4C2WFWIIDF235SCDXEWL5RT6S53WQWLDHUTQ5USZ5VNF5NHJGVW7: { symbol: "USDY/USDC LP", name: "Aquarius USDY/USDC LP" },
+  CD3EQXQGRYUKM7LZ6MZVTXSW74ROXU6YI2SXHJ6KTB5BQ425E5KXRDBC: { symbol: "PYUSD/USDC LP", name: "Aquarius PYUSD/USDC LP" },
+  CBOHAVUYKQD4C7FIVXEDJCVLUZYUO6RN3VIKEDOTIJGDDV3QN33Y4T4D: { symbol: "XLM/AQUA LP", name: "Aquarius XLM/AQUA LP" },
+  CDOY7ILRR7PDGLBXZUPSENB6XOET77PR2JY3HXDGQS3TS4T764OYBUGO: { symbol: "AQUA/USDC LP", name: "Aquarius AQUA/USDC LP" },
 };
+
+const xoxnoLogoUrl = (sac: string) => `https://media.xoxno.com/tokens/${sac}/logo.png`;
 
 export type XoxnoSpokeInfo = {
   spokeId: number;
@@ -57,6 +81,7 @@ export type XoxnoAssetMarket = {
   totalBorrowsUsd: number | null;
   availableLiquidityUsd: number | null;
   utilizationRate: number | null;
+  logoUrl: string;
   spokes: XoxnoSpokeInfo[];
 };
 
@@ -315,7 +340,7 @@ async function fetchXoxnoOnChain(): Promise<XoxnoMarketSnapshot> {
   const [spokeEntries, priceMaps, metas] = await Promise.all([
     getEntriesBatched(spokeKeys),
     Promise.all(priceChunks.map((chunk) => xoxnoDisplayPrices(chunk).catch(() => new Map<string, number>()))),
-    tokenMetas(uniqueAssets.filter((a) => !KNOWN_SYMBOLS[a])).catch(
+    tokenMetas(uniqueAssets.filter((a) => !KNOWN_TOKENS[a])).catch(
       () => ({}) as Record<string, { code: string; decimals: number }>,
     ),
   ]);
@@ -345,7 +370,9 @@ async function fetchXoxnoOnChain(): Promise<XoxnoMarketSnapshot> {
     const id = `${p.hubId}:${p.asset}`;
     const decimals = Number(p.params.asset_decimals ?? metas[p.asset]?.decimals ?? 7);
     const unit = 10 ** decimals;
-    const symbol = KNOWN_SYMBOLS[p.asset] ?? metas[p.asset]?.code ?? p.asset.slice(0, 6);
+    const known = KNOWN_TOKENS[p.asset];
+    const symbol = known?.symbol ?? metas[p.asset]?.code ?? p.asset.slice(0, 6);
+    const name = known?.name ?? symbol;
     const hubName = HUB_NAMES[p.hubId] ?? `Hub ${p.hubId}`;
     const r = computeRates(p.state, p.params);
     const priceUsd = priceByAsset.get(p.asset) ?? null;
@@ -421,7 +448,7 @@ async function fetchXoxnoOnChain(): Promise<XoxnoMarketSnapshot> {
     assets.push({
       sac: p.asset,
       symbol,
-      name: symbol,
+      name,
       decimals,
       hubId: p.hubId,
       hubName,
@@ -432,6 +459,7 @@ async function fetchXoxnoOnChain(): Promise<XoxnoMarketSnapshot> {
       totalBorrowsUsd,
       availableLiquidityUsd,
       utilizationRate: r.util,
+      logoUrl: xoxnoLogoUrl(p.asset),
       spokes,
     });
   }
@@ -440,7 +468,7 @@ async function fetchXoxnoOnChain(): Promise<XoxnoMarketSnapshot> {
   return { assets, reserves };
 }
 
-const SNAPSHOT_KEY = "xoxno:onchain-markets:v1";
+const SNAPSHOT_KEY = "xoxno:onchain-markets:v2";
 
 /** Cached live on-chain XOXNO markets & flat spoke reserves (5 min SWR). */
 export async function getXoxnoOnChainMarkets(): Promise<XoxnoMarketSnapshot> {

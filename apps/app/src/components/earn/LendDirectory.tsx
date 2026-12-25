@@ -531,7 +531,7 @@ function fmtLtv(v: number | null | undefined): string {
 function AssetPillCell({ m }: { m: EnrichedMarket }) {
   return (
     <Box sx={{ display: "inline-flex", alignItems: "center", gap: "8px", minWidth: 0, maxWidth: "100%" }}>
-      <TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} size="24px" />
+      <TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} src={m.xoxno?.logoUrl} size="24px" />
       <Typography component="span" sx={{ ...TYPE_BODY_S, color: "common.black" }} noWrap>
         {m.code}
       </Typography>
@@ -539,40 +539,16 @@ function AssetPillCell({ m }: { m: EnrichedMarket }) {
   );
 }
 
-/** Borrow tab Collateral cell: token icon, symbol + borrowable count badge, and token name subtitle. */
+/** Borrow tab Collateral cell: token icon, symbol, and token name subtitle. */
 function CollateralCell({ m }: { m: EnrichedMarket }) {
   const showSub = m.tokenName && m.tokenName.toLowerCase() !== m.code.toLowerCase();
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0, maxWidth: "100%" }}>
-      <TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} size="28px" />
+      <TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} src={m.xoxno?.logoUrl} size="28px" />
       <Box sx={{ minWidth: 0 }}>
-        <Box sx={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
-          <Typography component="span" sx={{ ...TYPE_BODY_S, color: "common.black", fontWeight: 600 }} noWrap>
-            {m.code}
-          </Typography>
-          <Box
-            component="span"
-            sx={{
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              minWidth: "20px",
-              height: "18px",
-              px: "5px",
-              borderRadius: "6px",
-              backgroundColor: "rgba(255, 255, 255, 0.08)",
-              border: "1px solid rgba(255, 255, 255, 0.08)",
-              fontSize: "11px",
-              fontWeight: 600,
-              lineHeight: 1,
-              color: "grey.200",
-              fontVariantNumeric: "tabular-nums",
-              flexShrink: 0,
-            }}
-          >
-            {m.borrowOptions.length}
-          </Box>
-        </Box>
+        <Typography component="span" sx={{ ...TYPE_BODY_S, color: "common.black", fontWeight: 600, display: "block" }} noWrap>
+          {m.code}
+        </Typography>
         {showSub && (
           <Typography
             sx={{
@@ -650,25 +626,24 @@ const YouCanBorrowCell = memo(function YouCanBorrowCell({
             flexShrink: 0,
           }}
         >
-          <TokenLogo code={opt.market.code} issuer={opt.market.issuer} contract={opt.market.contract} size="22px" />
+          <TokenLogo code={opt.market.code} issuer={opt.market.issuer} contract={opt.market.contract} src={opt.market.xoxno?.logoUrl} size="22px" />
         </Box>
       ))}
       {extra > 0 && (
         <Box
           sx={{
-            height: "24px",
-            minWidth: "24px",
-            px: "5px",
+            width: "26px",
+            height: "26px",
             ml: "-6px",
             position: "relative",
-            zIndex: 0,
-            borderRadius: "9999px",
-            backgroundColor: "#1E1E1E",
-            border: "1.5px solid rgba(255, 255, 255, 0.16)",
+            zIndex: shown.length + 2,
+            borderRadius: "50%",
+            backgroundColor: "#262626",
+            border: "none",
             display: "inline-flex",
             alignItems: "center",
             justifyContent: "center",
-            fontSize: "11px",
+            fontSize: "10.5px",
             fontWeight: 600,
             lineHeight: 1,
             color: "common.black",
@@ -776,7 +751,7 @@ function BorrowAgainstCard({
               }}
             >
               <Box sx={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
-                <TokenLogo code={opt.market.code} issuer={opt.market.issuer} contract={opt.market.contract} size="28px" />
+                <TokenLogo code={opt.market.code} issuer={opt.market.issuer} contract={opt.market.contract} src={opt.market.xoxno?.logoUrl} size="28px" />
                 <Box sx={{ minWidth: 0 }}>
                   <Typography sx={{ fontSize: "14px", fontWeight: 600, color: "common.black", lineHeight: 1.25 }} noWrap>
                     {opt.market.code}
