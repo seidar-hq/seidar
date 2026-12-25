@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -124,7 +124,7 @@ function ProtocolSharePie({ shares }: { shares: number[] }) {
 }
 
 /** Portals-style inline summary sentence matching Vaults & Pools index pages. */
-function LendSummaryLine({ markets, totalTvl, loading }: { markets: Market[]; totalTvl: number; loading: boolean }) {
+const LendSummaryLine = memo(function LendSummaryLine({ markets, totalTvl, loading }: { markets: Market[]; totalTvl: number; loading: boolean }) {
   const { activeCount, shares, leader } = useMemo(() => {
     const byProto = new Map<LendProtocol, number>();
     for (const m of markets) {
@@ -191,10 +191,10 @@ function LendSummaryLine({ markets, totalTvl, loading }: { markets: Market[]; to
       </Box>
     </Box>
   );
-}
+});
 
 /** Portals-style Tracked TVL baseline chart tile (matching Vaults & Pools). */
-function TrackedLendTvlTile({
+const TrackedLendTvlTile = memo(function TrackedLendTvlTile({
   markets,
   totalTvl,
   assets,
@@ -433,10 +433,10 @@ function TrackedLendTvlTile({
       </Box>
     </Box>
   );
-}
+});
 
 /** Portals-style Weighted APY histogram tile (adapts to Supply / Borrow mode). */
-function WeightedLendApyTile({
+const WeightedLendApyTile = memo(function WeightedLendApyTile({
   markets,
   blndPx,
   mode,
@@ -583,7 +583,7 @@ function WeightedLendApyTile({
       </Box>
     </Box>
   );
-}
+});
 
 type PoolPos = {
   key: string;
@@ -737,9 +737,12 @@ export default function LendBorrow() {
       .slice(0, 5);
   }, [markets, blndPx, lendMode]);
 
-  const openMarket = (m: Market, mode: LendIndexMode) => {
-    router.push(marketHref(m, mode === "multiply" ? "leverage" : mode));
-  };
+  const openMarket = useCallback(
+    (m: Market, mode: LendIndexMode) => {
+      router.push(marketHref(m, mode === "multiply" ? "leverage" : mode));
+    },
+    [router],
+  );
 
   const posCols: Column<PoolPos>[] = [
     {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useEffect, useState } from "react";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -64,12 +64,19 @@ const Root = styled(Box)(({ theme }) => ({
   overflow: "clip",
   "& > .MuiPaper-root": {
     flex: 1,
+    minHeight: 0,
     display: "flex",
     flexDirection: "column",
     backgroundColor: "transparent",
     backgroundImage: "none",
     border: "none",
     borderRadius: "0 !important",
+  },
+  "& .MuiCollapse-root, & .MuiCollapse-wrapper, & .MuiCollapse-wrapperInner, & [role='region'], & .MuiAccordionDetails-root": {
+    flex: 1,
+    display: "flex",
+    flexDirection: "column",
+    minHeight: 0,
   },
 }));
 
@@ -1010,12 +1017,30 @@ export default function SwapWidget({
   const [orderMode, setOrderMode] = useState<SwapOrderMode>("market");
   const [limitStrategy, setLimitStrategy] = useState<LimitStrategy>("take_profit");
   const [transferMode, setTransferMode] = useState<TransferMode>("send");
+  const [swapHeight, setSwapHeight] = useState<number | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   // The pill moves at once; the tab's content (e.g. a long token list) renders just after, so the
   // slide never waits on it.
   const shown = useDeferredValue(tab);
   const { address } = useWallet();
   const tokens = useSwapTokens(address);
   const pair = useSharedPairState(tokens);
+  const onSwapMarket = shown === "swap" && orderMode === "market";
+
+  // Capture the natural card height on the Swap (Market) phase so every other phase matches it exactly.
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || !onSwapMarket) return;
+    const measure = () => {
+      const h = Math.round(el.getBoundingClientRect().height);
+      if (h > 0) setSwapHeight((prev) => (prev === h ? prev : h));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [onSwapMarket]);
 
   // Notify parent of canonical chart pair only when both tokens exist, so switching
   // Market <-> Limit <-> DCA never emits (null, null) or reloads the chart.
@@ -1034,12 +1059,25 @@ export default function SwapWidget({
   const compactTabs = rawTabs.length >= 5;
   const tabs = compactTabs ? rawTabs.map((t) => ({ ...t, padding: "0 0.35rem" })) : rawTabs;
 
+  const lockedHeight = !onSwapMarket ? (swapHeight != null ? `${swapHeight}px` : "38.5rem") : undefined;
+
   return (
-    <Root>
-      <SwapAccordion elevation={0} expanded sx={{ flex: 1 }}>
+    <Root
+      ref={rootRef}
+      sx={
+        lockedHeight
+          ? {
+              height: lockedHeight,
+              maxHeight: lockedHeight,
+            }
+          : undefined
+      }
+    >
+      <SwapAccordion elevation={0} expanded sx={{ flex: 1, minHeight: 0 }}>
         <SwapSummary
-          sx={
-            compactTabs
+          sx={{
+            flexShrink: 0,
+            ...(compactTabs
               ? {
                   "& .MuiAccordionSummary-content": {
                     overflowX: "auto",
@@ -1047,16 +1085,28 @@ export default function SwapWidget({
                     "&::-webkit-scrollbar": { display: "none" },
                   },
                 }
-              : undefined
-          }
+              : {}),
+          }}
         >
           <Tabs tabs={tabs} activeTab={tab} setActiveTab={setTab} isPathProvided={false} fullWidth />
         </SwapSummary>
-        <SwapDetails sx={{ p: 0 }}>
-          <Box key={shown} sx={TAB_IN}>
+        <SwapDetails sx={{ p: 0, flex: 1, minHeight: 0, overflow: "hidden" }}>
+          <Box
+            key={shown}
+            sx={{
+              ...TAB_IN,
+              flex: 1,
+              minHeight: 0,
+              display: "flex",
+              flexDirection: "column",
+              overflowY: shown === "feed" ? "hidden" : "auto",
+              overscrollBehaviorY: "contain",
+              scrollbarWidth: "thin",
+            }}
+          >
             {shown === "swap" && (
               <>
-                <Box sx={{ px: "1rem", pt: "0.75rem" }}>
+                <Box sx={{ px: "1rem", pt: "0.75rem", flexShrink: 0 }}>
                   <SwapOrderModeTabs
                     orderMode={orderMode}
                     onOrderModeChange={setOrderMode}
@@ -1075,13 +1125,15 @@ export default function SwapWidget({
                     onChartOverlayChange={onChartOverlayChange}
                   />
                 ) : (
-                  <AutomationsComingSoon mode={orderMode} />
+                  <Box sx={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <AutomationsComingSoon mode={orderMode} />
+                  </Box>
                 )}
               </>
             )}
             {shown === "transfer" && (
               <>
-                <Box sx={{ px: "1rem", pt: "0.75rem" }}>
+                <Box sx={{ px: "1rem", pt: "0.75rem", flexShrink: 0 }}>
                   <Tabs
                     tabs={TRANSFER_MODES}
                     activeTab={transferMode}
@@ -1091,13 +1143,19 @@ export default function SwapWidget({
                     variant="underline"
                   />
                 </Box>
-                <Box key={transferMode} sx={TAB_IN}>
+                <Box key={transferMode} sx={{ ...TAB_IN, flex: 1, minHeight: 0 }}>
                   {transferMode === "send" ? <SendFlow tokens={tokens} hideHeader /> : <ReceiveFlow hideHeader />}
                 </Box>
               </>
             )}
             {showInsights && shown === "insights" && <InsightsTab />}
-            {extraTabs.map((t) => (t.id === shown ? <Box key={t.id}>{t.node}</Box> : null))}
+            {extraTabs.map((t) =>
+              t.id === shown ? (
+                <Box key={t.id} sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+                  {t.node}
+                </Box>
+              ) : null,
+            )}
           </Box>
         </SwapDetails>
       </SwapAccordion>

@@ -357,6 +357,12 @@ app.get("/vaults/activity", async (c) => {
   return c.json(r.body, r.status as 200);
 });
 
+app.get("/vaults/holders", async (c) => {
+  const { vaultHolders } = await import("./vault-holders.js");
+  const r = await vaultHolders(c.req.query("address") ?? "");
+  return c.json(r.body, r.status as 200);
+});
+
 app.get("/vaults/detail", async (c) => {
   const r = await getVaultDetail(c.req.query("protocol") ?? "", c.req.query("address") ?? "");
   return c.json(r.body, r.status as 200);

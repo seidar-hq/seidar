@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
+import Fade from "@mui/material/Fade";
 import InputBase from "@mui/material/InputBase";
 import Popover from "@mui/material/Popover";
+import Popper from "@mui/material/Popper";
 import Skeleton from "@mui/material/Skeleton";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
@@ -12,6 +14,7 @@ import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import TokenLogo from "@/components/common/TokenLogo";
+import { useTokenCatalogue } from "@/portfolio/usePortfolio";
 import { StatusPill } from "./EarnUI";
 import { canLeverage, leverageSpokes, maxLeverage } from "./leverage";
 import {
@@ -48,15 +51,31 @@ const UP = "#37AE7F";
 type SortKey = "primary" | "tvl" | "secondary" | "util" | "ltv" | "name";
 type SortState = { id: SortKey; dir: "asc" | "desc" } | null;
 
+export type BorrowOption = {
+  market: Market;
+  tokenName: string;
+  effBorrowApy: number | null;
+  borrowBlndApr: number | null;
+  maxLtvPct: number | null;
+};
+
 export type EnrichedMarket = Market & {
   displayName: string;
   subtitle: string;
+  tokenName: string;
   effSupplyApy: number | null;
   supplyBlndApr: number | null;
   effBorrowApy: number | null;
   borrowBlndApr: number | null;
   maxMult: number | null;
   canMult: boolean;
+  /** Assets borrowable when posting this market as collateral (same Blend/Precept pool or shared XOXNO spoke). */
+  borrowOptions: BorrowOption[];
+  bestBorrowApy: number | null;
+  bestBorrowBlndApr: number | null;
+  borrowAvailUsd: number;
+  borrowBorrowedUsd: number;
+  maxPairLtvPct: number | null;
 };
 
 const APY_PRESETS = [
@@ -128,6 +147,7 @@ function PortalsSortChevrons() {
 
 function PortalsHeadCell({
   label,
+  sublabel,
   tip,
   align = "left",
   sortable,
@@ -137,6 +157,7 @@ function PortalsHeadCell({
   onMouseLeave,
 }: {
   label: string;
+  sublabel?: string;
   tip?: string;
   align?: "left" | "center" | "right";
   sortable?: boolean;
@@ -152,13 +173,38 @@ function PortalsHeadCell({
       sx={{
         position: "relative",
         zIndex: 1,
-        ...TYPE_BODY_XS,
-        fontWeight: active ? 700 : 500,
-        color: "inherit",
-        whiteSpace: "nowrap",
+        display: "inline-flex",
+        flexDirection: "column",
+        alignItems: align === "right" ? "flex-end" : align === "center" ? "center" : "flex-start",
+        lineHeight: 1.2,
       }}
     >
-      {label}
+      <Box
+        component="span"
+        sx={{
+          ...TYPE_BODY_XS,
+          fontWeight: active ? 700 : 500,
+          color: "inherit",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {label}
+      </Box>
+      {sublabel && (
+        <Box
+          component="span"
+          sx={{
+            fontSize: "11px",
+            lineHeight: "14px",
+            fontWeight: 500,
+            color: "grey.200",
+            opacity: 0.78,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {sublabel}
+        </Box>
+      )}
     </Box>
   );
 
@@ -456,6 +502,31 @@ function MarketIdentityCell({ m }: { m: EnrichedMarket }) {
   );
 }
 
+const KNOWN_TOKEN_NAMES: Record<string, string> = {
+  XLM: "Stellar Lumens",
+  USDC: "USD Coin",
+  EURC: "Euro Coin",
+  PYUSD: "PayPal USD",
+  BLND: "Blend",
+  AQUA: "Aquarius",
+  CETES: "Etherfuse CETES",
+  USTRY: "Etherfuse USTRY",
+  TESOURO: "Etherfuse TESOURO",
+  USDY: "Ondo US Dollar Yield",
+  BENJI: "Franklin OnChain U.S. Gov",
+  EARNUSDC: "Gami Earn USDC",
+  EARNXLM: "Gami Earn XLM",
+  SENTUSDC: "Sentora Evergreen USDC",
+  USPC: "USPC",
+  DEJAAA: "Centrifuge deJAAA",
+};
+
+function fmtLtv(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return "—";
+  const rounded = Math.round(v * 10) / 10;
+  return Math.abs(rounded - Math.round(rounded)) < 0.05 ? `${Math.round(rounded)}%` : `${rounded.toFixed(1)}%`;
+}
+
 /** Underlying Asset cell (icon + name, no pill). */
 function AssetPillCell({ m }: { m: EnrichedMarket }) {
   return (
@@ -466,6 +537,373 @@ function AssetPillCell({ m }: { m: EnrichedMarket }) {
       </Typography>
     </Box>
   );
+}
+
+/** Borrow tab Collateral cell: token icon, symbol + borrowable count badge, and token name subtitle. */
+function CollateralCell({ m }: { m: EnrichedMarket }) {
+  const showSub = m.tokenName && m.tokenName.toLowerCase() !== m.code.toLowerCase();
+  return (
+    <Box sx={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0, maxWidth: "100%" }}>
+      <TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} size="28px" />
+      <Box sx={{ minWidth: 0 }}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+          <Typography component="span" sx={{ ...TYPE_BODY_S, color: "common.black", fontWeight: 600 }} noWrap>
+            {m.code}
+          </Typography>
+          <Box
+            component="span"
+            sx={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              minWidth: "20px",
+              height: "18px",
+              px: "5px",
+              borderRadius: "6px",
+              backgroundColor: "rgba(255, 255, 255, 0.08)",
+              border: "1px solid rgba(255, 255, 255, 0.08)",
+              fontSize: "11px",
+              fontWeight: 600,
+              lineHeight: 1,
+              color: "grey.200",
+              fontVariantNumeric: "tabular-nums",
+              flexShrink: 0,
+            }}
+          >
+            {m.borrowOptions.length}
+          </Box>
+        </Box>
+        {showSub && (
+          <Typography
+            sx={{
+              fontSize: "12px",
+              lineHeight: "16px",
+              color: "grey.200",
+              mt: "1px",
+            }}
+            noWrap
+          >
+            {m.tokenName}
+          </Typography>
+        )}
+      </Box>
+    </Box>
+  );
+}
+
+/** Overlapping borrowable token stack in the Borrow tab; hovering opens the "Borrow against <CODE>" card. */
+const YouCanBorrowCell = memo(function YouCanBorrowCell({
+  m,
+  onEnter,
+  onLeave,
+  onToggle,
+}: {
+  m: EnrichedMarket;
+  onEnter: (market: EnrichedMarket, el: HTMLElement) => void;
+  onLeave: () => void;
+  onToggle: (market: EnrichedMarket, el: HTMLElement) => void;
+}) {
+  const shown = m.borrowOptions.slice(0, 3);
+  const extra = m.borrowOptions.length - shown.length;
+  return (
+    <Box
+      role="button"
+      tabIndex={0}
+      aria-label={`View ${m.borrowOptions.length} borrowable ${m.borrowOptions.length === 1 ? "asset" : "assets"} against ${m.code}`}
+      onMouseEnter={(e) => onEnter(m, e.currentTarget)}
+      onMouseLeave={onLeave}
+      onFocus={(e) => onEnter(m, e.currentTarget)}
+      onBlur={onLeave}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle(m, e.currentTarget);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+          onToggle(m, e.currentTarget);
+        }
+      }}
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        cursor: "pointer",
+        outline: "none",
+      }}
+    >
+      {shown.map((opt, idx) => (
+        <Box
+          key={opt.market.key}
+          sx={{
+            width: "26px",
+            height: "26px",
+            borderRadius: "50%",
+            border: "2px solid #141414",
+            backgroundColor: "#141414",
+            display: "grid",
+            placeItems: "center",
+            overflow: "hidden",
+            ml: idx === 0 ? 0 : "-8px",
+            position: "relative",
+            zIndex: shown.length - idx + 1,
+            flexShrink: 0,
+          }}
+        >
+          <TokenLogo code={opt.market.code} issuer={opt.market.issuer} contract={opt.market.contract} size="22px" />
+        </Box>
+      ))}
+      {extra > 0 && (
+        <Box
+          sx={{
+            height: "24px",
+            minWidth: "24px",
+            px: "5px",
+            ml: "-6px",
+            position: "relative",
+            zIndex: 0,
+            borderRadius: "9999px",
+            backgroundColor: "#1E1E1E",
+            border: "1.5px solid rgba(255, 255, 255, 0.16)",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: "11px",
+            fontWeight: 600,
+            lineHeight: 1,
+            color: "common.black",
+            fontVariantNumeric: "tabular-nums",
+            flexShrink: 0,
+          }}
+        >
+          +{extra}
+        </Box>
+      )}
+    </Box>
+  );
+});
+
+/** Floating hover card listing every asset borrowable against `market`, using Seidar dark surface tokens. */
+function BorrowAgainstCard({
+  market,
+  onSelect,
+}: {
+  market: EnrichedMarket;
+  onSelect: (borrowMarket: Market) => void;
+}) {
+  const count = market.borrowOptions.length;
+  return (
+    <Box
+      sx={{
+        width: "min(360px, calc(100vw - 24px))",
+        borderRadius: "16px",
+        backgroundColor: "#141414",
+        border: "1px solid rgba(255, 255, 255, 0.12)",
+        boxShadow: "0 18px 44px rgba(0, 0, 0, 0.68)",
+        overflow: "hidden",
+      }}
+    >
+      {/* Header */}
+      <Box
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "12px",
+          px: "16px",
+          py: "12px",
+          borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
+        }}
+      >
+        <Typography sx={{ fontSize: "15px", fontWeight: 600, color: "common.black", lineHeight: 1.25 }} noWrap>
+          Borrow against {market.code}
+        </Typography>
+        <Typography
+          sx={{
+            fontSize: "12.5px",
+            fontWeight: 500,
+            color: "grey.200",
+            fontVariantNumeric: "tabular-nums",
+            flexShrink: 0,
+          }}
+        >
+          {count} {count === 1 ? "asset" : "assets"}
+        </Typography>
+      </Box>
+
+      {/* Column labels */}
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: "minmax(0, 1.55fr) minmax(76px, 0.85fr) minmax(60px, 0.6fr)",
+          alignItems: "center",
+          gap: "8px",
+          px: "16px",
+          pt: "10px",
+          pb: "6px",
+        }}
+      >
+        <Typography sx={{ fontSize: "12px", fontWeight: 500, color: "grey.200" }}>Asset</Typography>
+        <Typography sx={{ fontSize: "12px", fontWeight: 500, color: "grey.200", textAlign: "right" }}>Borrow APY</Typography>
+        <Typography sx={{ fontSize: "12px", fontWeight: 500, color: "grey.200", textAlign: "right" }}>Max LTV</Typography>
+      </Box>
+
+      {/* Borrowable asset rows */}
+      <Box sx={{ maxHeight: "320px", overflowY: "auto", px: "8px", pb: "8px", display: "flex", flexDirection: "column", gap: "2px" }}>
+        {market.borrowOptions.map((opt) => {
+          const showSub = opt.tokenName && opt.tokenName.toLowerCase() !== opt.market.code.toLowerCase();
+          return (
+            <ButtonBase
+              key={opt.market.key}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelect(opt.market);
+              }}
+              sx={{
+                display: "grid",
+                gridTemplateColumns: "minmax(0, 1.55fr) minmax(76px, 0.85fr) minmax(60px, 0.6fr)",
+                alignItems: "center",
+                gap: "8px",
+                width: "100%",
+                px: "8px",
+                py: "8px",
+                borderRadius: "10px",
+                textAlign: "left",
+                transition: "background-color 120ms ease",
+                "&:hover, &:focus-visible": {
+                  backgroundColor: "rgba(255, 255, 255, 0.06)",
+                },
+              }}
+            >
+              <Box sx={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+                <TokenLogo code={opt.market.code} issuer={opt.market.issuer} contract={opt.market.contract} size="28px" />
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography sx={{ fontSize: "14px", fontWeight: 600, color: "common.black", lineHeight: 1.25 }} noWrap>
+                    {opt.market.code}
+                  </Typography>
+                  {showSub && (
+                    <Typography sx={{ fontSize: "12px", color: "grey.200", lineHeight: 1.25 }} noWrap>
+                      {opt.tokenName}
+                    </Typography>
+                  )}
+                </Box>
+              </Box>
+              <Box sx={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                <Typography sx={{ fontSize: "14px", fontWeight: 600, color: "common.black", lineHeight: 1.25 }}>
+                  {pct(opt.effBorrowApy)}
+                </Typography>
+                {opt.borrowBlndApr != null && (
+                  <Typography sx={{ fontSize: "10.5px", color: UP, lineHeight: 1.2 }}>
+                    −{pct(opt.borrowBlndApr)} BLND
+                  </Typography>
+                )}
+              </Box>
+              <Typography
+                sx={{
+                  fontSize: "14px",
+                  fontWeight: 500,
+                  color: "grey.200",
+                  textAlign: "right",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {fmtLtv(opt.maxLtvPct)}
+              </Typography>
+            </ButtonBase>
+          );
+        })}
+      </Box>
+    </Box>
+  );
+}
+
+type MarketIndex = {
+  byPool: Map<string, Market[]>;
+  xoxnoBorrowBySpoke: Map<number, Market[]>;
+};
+
+function buildMarketIndex(allMarkets: Market[]): MarketIndex {
+  const byPool = new Map<string, Market[]>();
+  const xoxnoBorrowBySpoke = new Map<number, Market[]>();
+  for (const b of allMarkets) {
+    if (b.protocol === "blend" || b.protocol === "precept") {
+      const k = `${b.protocol}:${b.pool}`;
+      let list = byPool.get(k);
+      if (!list) {
+        list = [];
+        byPool.set(k, list);
+      }
+      list.push(b);
+    } else if (b.protocol === "xoxno" && b.xoxno && b.canBorrow) {
+      for (const s of b.xoxno.spokes) {
+        if (!s.canBorrow) continue;
+        let list = xoxnoBorrowBySpoke.get(s.spokeId);
+        if (!list) {
+          list = [];
+          xoxnoBorrowBySpoke.set(s.spokeId, list);
+        }
+        list.push(b);
+      }
+    }
+  }
+  return { byPool, xoxnoBorrowBySpoke };
+}
+
+function computeBorrowOptions(
+  m: Market,
+  idx: MarketIndex,
+  blndPx: number | null,
+  tokenNameOf: (x: Market) => string,
+): BorrowOption[] {
+  if (!m.canCollateral || !(m.ltvPct && m.ltvPct > 0)) return [];
+  if (m.status != null && m.status >= 2) return [];
+
+  const out: BorrowOption[] = [];
+  if (m.protocol === "blend" || m.protocol === "precept") {
+    const peers = idx.byPool.get(`${m.protocol}:${m.pool}`) ?? [];
+    for (const b of peers) {
+      if (b.key === m.key || (m.contract && b.contract === m.contract)) continue;
+      if (!b.canBorrow || actionBlock(b, "borrow")) continue;
+      const borrowBlndApr = blndApr(b, "borrow", blndPx);
+      const effBorrowApy = b.borrowApy != null ? Math.max(0, b.borrowApy - (borrowBlndApr ?? 0)) : null;
+      const lf = b.lFactor != null && b.lFactor > 0 ? b.lFactor : 1;
+      const maxLtvPct = m.ltvPct != null ? m.ltvPct * lf : null;
+      out.push({
+        market: b,
+        tokenName: tokenNameOf(b),
+        effBorrowApy,
+        borrowBlndApr,
+        maxLtvPct,
+      });
+    }
+  } else if (m.protocol === "xoxno" && m.xoxno) {
+    const collSpokes = m.xoxno.spokes.filter((s) => s.canBeCollateral !== false && s.ltvBps > 0);
+    if (!collSpokes.length) return [];
+    const bestByKey = new Map<string, { market: Market; ltv: number }>();
+    for (const s of collSpokes) {
+      const candidates = idx.xoxnoBorrowBySpoke.get(s.spokeId);
+      if (!candidates) continue;
+      const ltv = s.ltvBps / 100;
+      for (const b of candidates) {
+        if (b.key === m.key || (m.contract && b.contract === m.contract)) continue;
+        const prev = bestByKey.get(b.key);
+        if (!prev || ltv > prev.ltv) bestByKey.set(b.key, { market: b, ltv });
+      }
+    }
+    for (const { market: b, ltv } of bestByKey.values()) {
+      const effBorrowApy = b.borrowApy != null ? Math.max(0, b.borrowApy) : null;
+      out.push({
+        market: b,
+        tokenName: tokenNameOf(b),
+        effBorrowApy,
+        borrowBlndApr: null,
+        maxLtvPct: ltv,
+      });
+    }
+  }
+
+  out.sort((a, b) => b.market.availableUsd - a.market.availableUsd || b.market.suppliedUsd - a.market.suppliedUsd);
+  return out;
 }
 
 function computeMaxMultiply(m: Market, allMarkets: Market[]): number | null {
@@ -492,8 +930,158 @@ function computeMaxMultiply(m: Market, allMarkets: Market[]): number | null {
 }
 
 const TABLE_GRID = "minmax(220px, 2.35fr) minmax(105px, 1.05fr) minmax(110px, 1fr) minmax(110px, 1fr) minmax(96px, 0.9fr) minmax(88px, 0.85fr)";
+const BORROW_TABLE_GRID = "minmax(205px, 2.05fr) minmax(140px, 1.25fr) minmax(136px, 1.15fr) minmax(104px, 0.9fr) minmax(88px, 0.8fr) minmax(118px, 1.05fr)";
 
-export default function LendDirectory({
+/** Memoized table body so hovering "You can borrow" tokens never re-renders the table rows. */
+const LendTableRows = memo(function LendTableRows({
+  rows,
+  mode,
+  activeGrid,
+  onOpenMarket,
+  onBorrowEnter,
+  onBorrowLeave,
+  onBorrowToggle,
+}: {
+  rows: EnrichedMarket[];
+  mode: LendIndexMode;
+  activeGrid: string;
+  onOpenMarket: (m: Market, mode: LendIndexMode) => void;
+  onBorrowEnter: (market: EnrichedMarket, el: HTMLElement) => void;
+  onBorrowLeave: () => void;
+  onBorrowToggle: (market: EnrichedMarket, el: HTMLElement) => void;
+}) {
+  return (
+    <Box role="rowgroup">
+      {rows.map((m, idx) => {
+        const openRow = () => {
+          if (mode === "borrow") {
+            onOpenMarket(m.borrowOptions[0]?.market ?? m, "borrow");
+          } else {
+            onOpenMarket(m, mode);
+          }
+        };
+        return (
+          <Box
+            key={m.key}
+            role="row"
+            tabIndex={0}
+            onClick={openRow}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                openRow();
+              }
+            }}
+            sx={{
+              display: "grid",
+              gridTemplateColumns: activeGrid,
+              alignItems: "center",
+              px: "4px",
+              minHeight: "82px",
+              cursor: "pointer",
+              outline: "none",
+              borderBottom: idx < rows.length - 1 ? "1px solid rgba(255, 255, 255, 0.06)" : "none",
+              transition: "background-color 120ms ease",
+              "&:hover, &:focus-visible": { backgroundColor: "rgba(255, 255, 255, 0.03)" },
+            }}
+          >
+            <Box role="cell" sx={{ px: "14px", py: "14px", minWidth: 0 }}>
+              <MarketIdentityCell m={m} />
+            </Box>
+            <Box role="cell" sx={{ px: "14px", py: "14px", minWidth: 0 }}>
+              {mode === "borrow" ? <CollateralCell m={m} /> : <AssetPillCell m={m} />}
+            </Box>
+
+            {mode === "supply" && (
+              <>
+                <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                  <Typography sx={{ ...TYPE_BODY_S, color: m.effSupplyApy != null && m.effSupplyApy > 0 ? UP : "common.black" }}>
+                    {pct(m.effSupplyApy)}
+                  </Typography>
+                  {m.supplyBlndApr != null && (
+                    <Typography sx={{ fontSize: "11px", color: "grey.200", lineHeight: 1.25 }}>
+                      +{pct(m.supplyBlndApr)} BLND
+                    </Typography>
+                  )}
+                </Box>
+                <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                  <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{compactUsd(m.suppliedUsd)}</Typography>
+                </Box>
+                <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                  <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{pct(m.utilPct, 1)}</Typography>
+                </Box>
+                <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                  <Typography sx={{ ...TYPE_BODY_S, color: m.ltvPct != null ? "common.black" : "grey.200" }}>
+                    {m.ltvPct != null ? `${m.ltvPct.toFixed(0)}%` : "—"}
+                  </Typography>
+                </Box>
+              </>
+            )}
+
+            {mode === "borrow" && (
+              <>
+                <Box role="cell" sx={{ px: "14px", py: "12px", minWidth: 0 }}>
+                  <YouCanBorrowCell
+                    m={m}
+                    onEnter={onBorrowEnter}
+                    onLeave={onBorrowLeave}
+                    onToggle={onBorrowToggle}
+                  />
+                </Box>
+                <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                  <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{pct(m.bestBorrowApy)}</Typography>
+                  {m.bestBorrowBlndApr != null ? (
+                    <Typography sx={{ fontSize: "11px", color: UP, lineHeight: 1.25 }}>
+                      −{pct(m.bestBorrowBlndApr)} BLND
+                    </Typography>
+                  ) : m.borrowOptions.length > 1 ? (
+                    <Typography sx={{ fontSize: "11px", color: "grey.200", lineHeight: 1.25 }}>
+                      from lowest
+                    </Typography>
+                  ) : null}
+                </Box>
+                <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                  <Typography sx={{ ...TYPE_BODY_S, color: (m.maxPairLtvPct ?? m.ltvPct) != null ? "common.black" : "grey.200" }}>
+                    {fmtLtv(m.maxPairLtvPct ?? m.ltvPct)}
+                  </Typography>
+                </Box>
+                <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                  <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{compactUsd(m.borrowAvailUsd)}</Typography>
+                  <Typography sx={{ fontSize: "12px", color: "grey.200", lineHeight: 1.3 }}>
+                    {compactUsd(m.borrowBorrowedUsd)}
+                  </Typography>
+                </Box>
+              </>
+            )}
+
+            {mode === "multiply" && (
+              <>
+                <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                  <Typography sx={{ ...TYPE_BODY_S, color: UP, fontWeight: 600 }}>
+                    {m.maxMult != null ? `${m.maxMult.toFixed(1)}x` : "—"}
+                  </Typography>
+                </Box>
+                <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                  <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{pct(m.effSupplyApy)}</Typography>
+                </Box>
+                <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                  <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{compactUsd(m.suppliedUsd)}</Typography>
+                </Box>
+                <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                  <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>
+                    {m.ltvPct != null ? `${m.ltvPct.toFixed(0)}%` : "—"}
+                  </Typography>
+                </Box>
+              </>
+            )}
+          </Box>
+        );
+      })}
+    </Box>
+  );
+});
+
+const LendDirectory = memo(function LendDirectory({
   markets,
   blndPx,
   loading,
@@ -508,22 +1096,101 @@ export default function LendDirectory({
   onModeChange: (next: LendIndexMode) => void;
   onOpenMarket: (m: Market, mode: LendIndexMode) => void;
 }) {
-  const [sort, setSort] = useState<SortState>({ id: "tvl", dir: "desc" });
+  const { tokens: catalogueTokens } = useTokenCatalogue();
+  const [sort, setSort] = useState<SortState>(() =>
+    mode === "multiply" ? { id: "primary", dir: "desc" } : { id: "tvl", dir: "desc" },
+  );
   const [justClickedCol, setJustClickedCol] = useState<SortKey | null>(null);
   const [protocolFilter, setProtocolFilter] = useState<LendProtocol | null>(null);
   const [minApy, setMinApy] = useState<number | null>(null);
   const [minTvl, setMinTvl] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [anchor, setAnchor] = useState<{ kind: "sort" | "protocol" | "apy" | "tvl"; el: HTMLElement } | null>(null);
+  const [borrowHover, setBorrowHover] = useState<{ market: EnrichedMarket; el: HTMLElement } | null>(null);
+  const lastHoverRef = useRef<{ market: EnrichedMarket; el: HTMLElement } | null>(null);
+  const closeHoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const popperRef = useRef<HTMLDivElement | null>(null);
 
-  // Reset default sort cleanly when switching modes
+  if (borrowHover) lastHoverRef.current = borrowHover;
+
+  const cancelHoverClose = useCallback(() => {
+    if (closeHoverTimer.current) {
+      clearTimeout(closeHoverTimer.current);
+      closeHoverTimer.current = null;
+    }
+  }, []);
+  const scheduleHoverClose = useCallback(() => {
+    cancelHoverClose();
+    closeHoverTimer.current = setTimeout(() => setBorrowHover(null), 150);
+  }, [cancelHoverClose]);
+  const openBorrowHover = useCallback(
+    (market: EnrichedMarket, el: HTMLElement) => {
+      cancelHoverClose();
+      setBorrowHover((prev) => (prev?.market.key === market.key && prev.el === el ? prev : { market, el }));
+    },
+    [cancelHoverClose],
+  );
+  const toggleBorrowHover = useCallback(
+    (market: EnrichedMarket, el: HTMLElement) => {
+      cancelHoverClose();
+      setBorrowHover((prev) => (prev?.market.key === market.key ? null : { market, el }));
+    },
+    [cancelHoverClose],
+  );
+
+  const handleModeChange = useCallback(
+    (next: LendIndexMode) => {
+      if (next === mode) return;
+      cancelHoverClose();
+      setBorrowHover(null);
+      setSort(next === "multiply" ? { id: "primary", dir: "desc" } : { id: "tvl", dir: "desc" });
+      onModeChange(next);
+    },
+    [mode, cancelHoverClose, onModeChange],
+  );
+
+  useEffect(() => () => cancelHoverClose(), [cancelHoverClose]);
+
   useEffect(() => {
-    if (mode === "multiply") setSort({ id: "primary", dir: "desc" });
-    else if (mode === "borrow") setSort({ id: "tvl", dir: "desc" });
-    else setSort({ id: "tvl", dir: "desc" });
-  }, [mode]);
+    if (!borrowHover) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setBorrowHover(null);
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (borrowHover.el.contains(target) || popperRef.current?.contains(target)) return;
+      setBorrowHover(null);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [borrowHover]);
+
+  const tokenNameByKey = useMemo(() => {
+    const byContract = new Map<string, string>();
+    const byCode = new Map<string, string>();
+    for (const t of catalogueTokens) {
+      const name = t.name?.trim();
+      if (!name) continue;
+      if (t.contract) byContract.set(t.contract, name);
+      const codeUp = t.code.toUpperCase();
+      if (!byCode.has(codeUp)) byCode.set(codeUp, name);
+    }
+    return { byContract, byCode };
+  }, [catalogueTokens]);
 
   const enriched = useMemo<EnrichedMarket[]>(() => {
+    const tokenNameOf = (x: Market) =>
+      (x.contract ? tokenNameByKey.byContract.get(x.contract) : undefined) ??
+      x.xoxno?.name?.trim() ??
+      tokenNameByKey.byCode.get(x.code.toUpperCase()) ??
+      KNOWN_TOKEN_NAMES[x.code.toUpperCase()] ??
+      "";
+    const idx = buildMarketIndex(markets);
     return markets
       .filter((m) => m.suppliedUsd >= 1 || (m.status ?? 0) < 6)
       .map((m) => {
@@ -533,23 +1200,45 @@ export default function LendDirectory({
         const effBorrowApy = m.borrowApy != null ? Math.max(0, m.borrowApy - (borrowBlndApr ?? 0)) : null;
         const canMult = canLeverage(m, markets);
         const maxMult = canMult ? computeMaxMultiply(m, markets) : null;
+        const borrowOptions = computeBorrowOptions(m, idx, blndPx, tokenNameOf);
+        let bestOpt: BorrowOption | null = null;
+        let borrowAvailUsd = 0;
+        let borrowBorrowedUsd = 0;
+        let maxPairLtvPct: number | null = null;
+        for (const opt of borrowOptions) {
+          borrowAvailUsd += opt.market.availableUsd;
+          borrowBorrowedUsd += opt.market.borrowedUsd;
+          if (opt.effBorrowApy != null && (bestOpt == null || bestOpt.effBorrowApy == null || opt.effBorrowApy < bestOpt.effBorrowApy)) {
+            bestOpt = opt;
+          }
+          if (opt.maxLtvPct != null && (maxPairLtvPct == null || opt.maxLtvPct > maxPairLtvPct)) {
+            maxPairLtvPct = opt.maxLtvPct;
+          }
+        }
         return {
           ...m,
           displayName: marketDisplayName(m),
           subtitle: marketSubtitle(m),
+          tokenName: tokenNameOf(m),
           effSupplyApy,
           supplyBlndApr,
           effBorrowApy,
           borrowBlndApr,
           maxMult,
           canMult,
+          borrowOptions,
+          bestBorrowApy: bestOpt?.effBorrowApy ?? null,
+          bestBorrowBlndApr: bestOpt?.borrowBlndApr ?? null,
+          borrowAvailUsd,
+          borrowBorrowedUsd,
+          maxPairLtvPct,
         };
       });
-  }, [markets, blndPx]);
+  }, [markets, blndPx, tokenNameByKey]);
 
   const modeRows = useMemo(() => {
     if (mode === "borrow") {
-      return enriched.filter((m) => m.canBorrow && !actionBlock(m, "borrow"));
+      return enriched.filter((m) => m.borrowOptions.length > 0);
     }
     if (mode === "multiply") {
       return enriched.filter((m) => m.canMult && m.maxMult != null && !actionBlock(m, "leverage"));
@@ -569,15 +1258,21 @@ export default function LendDirectory({
     return modeRows.filter((m) => {
       if (protocolFilter && m.protocol !== protocolFilter) return false;
       if (minApy != null) {
-        const rate = mode === "borrow" ? m.effBorrowApy : m.effSupplyApy;
-        if (rate == null || rate < minApy) return false;
+        if (mode === "borrow") {
+          const ok = m.borrowOptions.some((o) => o.effBorrowApy != null && o.effBorrowApy >= minApy);
+          if (!ok) return false;
+        } else {
+          const rate = m.effSupplyApy;
+          if (rate == null || rate < minApy) return false;
+        }
       }
       if (minTvl != null) {
-        const liq = mode === "borrow" ? m.availableUsd : m.suppliedUsd;
+        const liq = mode === "borrow" ? m.borrowAvailUsd : m.suppliedUsd;
         if (liq < minTvl) return false;
       }
       if (q) {
-        const hay = `${m.displayName} ${m.code} ${m.poolName} ${LEND_PROTOCOLS[m.protocol].name}`.toLowerCase();
+        const borrowHay = mode === "borrow" ? m.borrowOptions.map((o) => `${o.market.code} ${o.tokenName}`).join(" ") : "";
+        const hay = `${m.displayName} ${m.code} ${m.tokenName} ${m.poolName} ${LEND_PROTOCOLS[m.protocol].name} ${borrowHay}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -592,18 +1287,18 @@ export default function LendDirectory({
       switch (active.id) {
         case "primary":
           if (mode === "supply") return m.effSupplyApy ?? -Infinity;
-          if (mode === "borrow") return m.effBorrowApy ?? Infinity;
+          if (mode === "borrow") return m.bestBorrowApy ?? Infinity;
           return m.maxMult ?? -Infinity;
         case "tvl":
-          return mode === "borrow" ? m.availableUsd : m.suppliedUsd;
+          return mode === "borrow" ? m.borrowAvailUsd : m.suppliedUsd;
         case "secondary":
-          if (mode === "borrow") return m.borrowedUsd;
+          if (mode === "borrow") return m.borrowBorrowedUsd;
           if (mode === "multiply") return m.effSupplyApy ?? -Infinity;
           return m.utilPct ?? -Infinity;
         case "util":
           return m.utilPct ?? -Infinity;
         case "ltv":
-          return m.ltvPct != null ? m.ltvPct : -1;
+          return mode === "borrow" ? (m.maxPairLtvPct ?? m.ltvPct ?? -1) : (m.ltvPct != null ? m.ltvPct : -1);
         case "name":
           return 0;
       }
@@ -651,8 +1346,8 @@ export default function LendDirectory({
         ? [
             { id: "tvl", dir: "desc", label: "by highest Available" },
             { id: "primary", dir: "asc", label: "by lowest Borrow APY" },
+            { id: "ltv", dir: "desc", label: "by highest Max LTV" },
             { id: "secondary", dir: "desc", label: "by most Borrowed" },
-            { id: "util", dir: "desc", label: "by highest Utilization" },
             { id: "name", dir: "asc", label: "from A→Z" },
           ]
         : [
@@ -662,6 +1357,8 @@ export default function LendDirectory({
             { id: "ltv", dir: "desc", label: "by highest Max LTV" },
             { id: "name", dir: "asc", label: "from A→Z" },
           ];
+
+  const activeGrid = mode === "borrow" ? BORROW_TABLE_GRID : TABLE_GRID;
 
   const activeSortLabel =
     sortOptions.find((o) => sort && o.id === sort.id && o.dir === sort.dir)?.label ?? sortOptions[0].label;
@@ -702,7 +1399,7 @@ export default function LendDirectory({
                   key={t.id}
                   role="tab"
                   aria-selected={active}
-                  onClick={() => onModeChange(t.id)}
+                  onClick={() => handleModeChange(t.id)}
                   sx={{
                     height: "28px",
                     px: "13px",
@@ -913,13 +1610,13 @@ export default function LendDirectory({
 
       {/* ==================== LIST VIEW (Portals table matching VaultsDirectory) ==================== */}
       <Box sx={{ width: "100%", overflowX: "auto" }}>
-        <Box role="table" sx={{ minWidth: "700px", width: "100%" }}>
+        <Box role="table" sx={{ minWidth: mode === "borrow" ? "790px" : "700px", width: "100%" }}>
           {/* Header Row — no top/bottom borders (matching VaultsDirectory) */}
           <Box
             role="rowgroup"
             sx={{
               display: "grid",
-              gridTemplateColumns: TABLE_GRID,
+              gridTemplateColumns: activeGrid,
               px: "4px",
               pt: "6px",
               pb: "2px",
@@ -933,7 +1630,7 @@ export default function LendDirectory({
                 onClick={() => cycleSort("name")}
                 onMouseLeave={() => setJustClickedCol(null)}
               />
-              <PortalsHeadCell label="Asset" sortDir="none" />
+              <PortalsHeadCell label={mode === "borrow" ? "Collateral" : "Asset"} sortDir="none" />
               {mode === "supply" && (
                 <>
                   <PortalsHeadCell
@@ -980,8 +1677,13 @@ export default function LendDirectory({
               {mode === "borrow" && (
                 <>
                   <PortalsHeadCell
+                    label="You can borrow"
+                    tip="Hover the tokens to inspect every asset borrowable against this collateral, with its Borrow APY and Max LTV."
+                    sortDir="none"
+                  />
+                  <PortalsHeadCell
                     label="Borrow APY"
-                    tip="Annual borrowing rate (net of BLND borrow offsets where active)."
+                    tip="Lowest effective annual borrow rate across assets borrowable against this collateral."
                     align="right"
                     sortable
                     sortDir={sortDirOf("primary")}
@@ -990,31 +1692,24 @@ export default function LendDirectory({
                     onMouseLeave={() => setJustClickedCol(null)}
                   />
                   <PortalsHeadCell
+                    label="Max LTV"
+                    tip="Highest effective loan-to-value ratio when borrowing against this collateral."
+                    align="right"
+                    sortable
+                    sortDir={sortDirOf("ltv")}
+                    justClicked={justClickedCol === "ltv"}
+                    onClick={() => cycleSort("ltv")}
+                    onMouseLeave={() => setJustClickedCol(null)}
+                  />
+                  <PortalsHeadCell
                     label="Available"
-                    tip="Liquidity currently available to borrow."
+                    sublabel="Borrowed"
+                    tip="Liquidity currently available to borrow (top) and total borrowed (bottom) across borrowable assets in this market."
                     align="right"
                     sortable
                     sortDir={sortDirOf("tvl")}
                     justClicked={justClickedCol === "tvl"}
                     onClick={() => cycleSort("tvl")}
-                    onMouseLeave={() => setJustClickedCol(null)}
-                  />
-                  <PortalsHeadCell
-                    label="Borrowed"
-                    align="right"
-                    sortable
-                    sortDir={sortDirOf("secondary")}
-                    justClicked={justClickedCol === "secondary"}
-                    onClick={() => cycleSort("secondary")}
-                    onMouseLeave={() => setJustClickedCol(null)}
-                  />
-                  <PortalsHeadCell
-                    label="Utilization"
-                    align="right"
-                    sortable
-                    sortDir={sortDirOf("util")}
-                    justClicked={justClickedCol === "util"}
-                    onClick={() => cycleSort("util")}
                     onMouseLeave={() => setJustClickedCol(null)}
                   />
                 </>
@@ -1085,113 +1780,62 @@ export default function LendDirectory({
                 </Typography>
               </Box>
             ) : (
-              <Box role="rowgroup">
-                {sorted.map((m, idx) => (
-                  <Box
-                    key={m.key}
-                    role="row"
-                    tabIndex={0}
-                    onClick={() => onOpenMarket(m, mode)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        onOpenMarket(m, mode);
-                      }
-                    }}
-                    sx={{
-                      display: "grid",
-                      gridTemplateColumns: TABLE_GRID,
-                      alignItems: "center",
-                      px: "4px",
-                      minHeight: "82px",
-                      cursor: "pointer",
-                      outline: "none",
-                      borderBottom: idx < sorted.length - 1 ? "1px solid rgba(255, 255, 255, 0.06)" : "none",
-                      transition: "background-color 120ms ease",
-                      "&:hover, &:focus-visible": { backgroundColor: "rgba(255, 255, 255, 0.03)" },
-                    }}
-                  >
-                    <Box role="cell" sx={{ px: "14px", py: "14px", minWidth: 0 }}>
-                      <MarketIdentityCell m={m} />
-                    </Box>
-                    <Box role="cell" sx={{ px: "14px", py: "14px", minWidth: 0 }}>
-                      <AssetPillCell m={m} />
-                    </Box>
-
-                    {mode === "supply" && (
-                      <>
-                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                          <Typography sx={{ ...TYPE_BODY_S, color: m.effSupplyApy != null && m.effSupplyApy > 0 ? UP : "common.black" }}>
-                            {pct(m.effSupplyApy)}
-                          </Typography>
-                          {m.supplyBlndApr != null && (
-                            <Typography sx={{ fontSize: "11px", color: "grey.200", lineHeight: 1.25 }}>
-                              +{pct(m.supplyBlndApr)} BLND
-                            </Typography>
-                          )}
-                        </Box>
-                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                          <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{compactUsd(m.suppliedUsd)}</Typography>
-                        </Box>
-                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                          <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{pct(m.utilPct, 1)}</Typography>
-                        </Box>
-                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                          <Typography sx={{ ...TYPE_BODY_S, color: m.ltvPct != null ? "common.black" : "grey.200" }}>
-                            {m.ltvPct != null ? `${m.ltvPct.toFixed(0)}%` : "—"}
-                          </Typography>
-                        </Box>
-                      </>
-                    )}
-
-                    {mode === "borrow" && (
-                      <>
-                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                          <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{pct(m.effBorrowApy)}</Typography>
-                          {m.borrowBlndApr != null && (
-                            <Typography sx={{ fontSize: "11px", color: UP, lineHeight: 1.25 }}>
-                              −{pct(m.borrowBlndApr)} BLND
-                            </Typography>
-                          )}
-                        </Box>
-                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                          <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{compactUsd(m.availableUsd)}</Typography>
-                        </Box>
-                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                          <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>{compactUsd(m.borrowedUsd)}</Typography>
-                        </Box>
-                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                          <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{pct(m.utilPct, 1)}</Typography>
-                        </Box>
-                      </>
-                    )}
-
-                    {mode === "multiply" && (
-                      <>
-                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                          <Typography sx={{ ...TYPE_BODY_S, color: UP, fontWeight: 600 }}>
-                            {m.maxMult != null ? `${m.maxMult.toFixed(1)}x` : "—"}
-                          </Typography>
-                        </Box>
-                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                          <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{pct(m.effSupplyApy)}</Typography>
-                        </Box>
-                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                          <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{compactUsd(m.suppliedUsd)}</Typography>
-                        </Box>
-                        <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                          <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>
-                            {m.ltvPct != null ? `${m.ltvPct.toFixed(0)}%` : "—"}
-                          </Typography>
-                        </Box>
-                      </>
-                    )}
-                  </Box>
-                ))}
-              </Box>
+              <LendTableRows
+                rows={sorted}
+                mode={mode}
+                activeGrid={activeGrid}
+                onOpenMarket={onOpenMarket}
+                onBorrowEnter={openBorrowHover}
+                onBorrowLeave={scheduleHoverClose}
+                onBorrowToggle={toggleBorrowHover}
+              />
             )}
           </Box>
         </Box>
+
+      {/* Smoothly animated hover card beside the "You can borrow" tokens */}
+      <Popper
+        open={mode === "borrow" && !!borrowHover}
+        anchorEl={borrowHover?.el ?? lastHoverRef.current?.el ?? null}
+        placement="right-start"
+        transition
+        modifiers={[
+          { name: "offset", options: { offset: [-8, 12] } },
+          { name: "flip", options: { fallbackPlacements: ["left-start", "bottom-start", "top-start"] } },
+          { name: "preventOverflow", options: { padding: 12 } },
+        ]}
+        sx={{ zIndex: 1300 }}
+      >
+        {({ TransitionProps }) => {
+          const shownMarket = borrowHover?.market ?? lastHoverRef.current?.market ?? null;
+          if (!shownMarket) return null;
+          const isEntering = Boolean(TransitionProps?.in);
+          return (
+            <Fade {...TransitionProps} timeout={{ enter: 220, exit: 150 }}>
+              <Box
+                ref={popperRef}
+                onMouseEnter={cancelHoverClose}
+                onMouseLeave={scheduleHoverClose}
+                sx={{
+                  transform: isEntering ? "translate3d(0, 0, 0) scale(1)" : "translate3d(-6px, 0, 0) scale(0.985)",
+                  transition: "transform 220ms cubic-bezier(0.16, 1, 0.3, 1)",
+                  willChange: "transform, opacity",
+                }}
+              >
+                <BorrowAgainstCard
+                  market={shownMarket}
+                  onSelect={(borrowMarket) => {
+                    setBorrowHover(null);
+                    onOpenMarket(borrowMarket, "borrow");
+                  }}
+                />
+              </Box>
+            </Fade>
+          );
+        }}
+      </Popper>
     </Box>
   );
-}
+});
+
+export default LendDirectory;

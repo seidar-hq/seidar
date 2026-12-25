@@ -38,7 +38,7 @@ const EXTRA_TABS = [
     id: "feed",
     label: "Feed",
     node: (
-      <Box sx={{ height: "34.25rem", display: "flex", flexDirection: "column" }}>
+      <Box sx={{ flex: 1, minHeight: 0, height: "100%", display: "flex", flexDirection: "column" }}>
         <Feed />
       </Box>
     ),

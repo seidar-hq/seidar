@@ -11,6 +11,7 @@ import { styled } from "@mui/material/styles";
 import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
+import GroupOutlinedIcon from "@mui/icons-material/GroupOutlined";
 import IosShareRoundedIcon from "@mui/icons-material/IosShareRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import PercentRoundedIcon from "@mui/icons-material/PercentRounded";
@@ -27,6 +28,7 @@ import { usePortfolio, useTokenCatalogue } from "@/portfolio/usePortfolio";
 import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
 import EarnActivityTable, { ActivityScopeToggle, type ActivityScope, type EarnActivityRow } from "./EarnActivityTable";
+import VaultHoldersTable, { type VaultHoldersData } from "./VaultHoldersTable";
 import { BentoSection, BentoSectionPills, Breadcrumbs, type BentoSectionSpec } from "./EarnUI";
 import { useVaultList, vaultProtocol, type VaultDetailInfo } from "./vaultData";
 import VaultActionPanel, { type VaultActionMode } from "./VaultActionPanel";
@@ -166,6 +168,7 @@ export default function VaultDetail() {
   const [tab, setTab] = useState<VaultActionMode>(params.get("mode") === "withdraw" ? "withdraw" : "deposit");
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [bottomTab, setBottomTab] = useState<"activity" | "holders">("activity");
   const [activityScope, setActivityScope] = useState<ActivityScope>("all");
   const [bentoSection, setBentoSection] = useState("performance");
 
@@ -219,6 +222,17 @@ export default function VaultDetail() {
     () => apiJson(`/api/vaults/activity?address=${address}&limit=50`, undefined, 60_000),
     60_000,
   );
+  // Live replayed depositor / holder breakdown (loaded lazily when the Holders tab is opened).
+  const vaultHoldersResp = useShared<VaultHoldersData | null>(
+    vault && bottomTab === "holders" ? `vaultholders:${address}` : null,
+    () => apiJson(`/api/vaults/holders?address=${address}`, undefined, 90_000),
+    300_000,
+  );
+  const myHolderRow = useMemo(
+    () => (me && vaultHoldersResp.value?.holders ? vaultHoldersResp.value.holders.find((h) => h.address === me) ?? null : null),
+    [me, vaultHoldersResp.value?.holders],
+  );
+  const holdersCountBadge = vaultHoldersResp.value?.holderCount ?? detail?.depositors ?? null;
   const vaultActivityRows = useMemo<EarnActivityRow[]>(() => {
     const evs = vaultActResp.value?.events ?? [];
     return evs.map((e, i) => ({
@@ -861,7 +875,7 @@ export default function VaultDetail() {
         </Box>
       </Layout>
 
-      {/* FULL-WIDTH BOTTOM ACTIVITY CARD (spans entire width below the 2-col layout with sticky header) */}
+      {/* FULL-WIDTH BOTTOM ACTIVITY / HOLDERS CARD (spans entire width below the 2-col layout with sticky header) */}
       <PortalsCard
         className="seidar-card"
         sx={{
@@ -879,6 +893,7 @@ export default function VaultDetail() {
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
+            flexWrap: "wrap",
             gap: "8px",
             px: "16px",
             py: "12px",
@@ -888,38 +903,131 @@ export default function VaultDetail() {
             borderTopRightRadius: "24px",
           }}
         >
-          <Box
-            sx={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "7px",
-              height: "36px",
-              px: "14px",
-              borderRadius: "10px",
-              backgroundColor: "#171717",
-              border: "1px solid rgba(255,255,255,0.08)",
-              fontSize: "13.5px",
-              fontWeight: 500,
-              color: "#FFFFFF",
-            }}
-          >
-            <ActivityGlyph />
-            Activity
+          <Box role="tablist" aria-label="Vault activity and holders" sx={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+            <ButtonBase
+              type="button"
+              role="tab"
+              aria-selected={bottomTab === "activity"}
+              onClick={() => setBottomTab("activity")}
+              sx={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "7px",
+                height: "36px",
+                px: "14px",
+                borderRadius: "10px",
+                backgroundColor: bottomTab === "activity" ? "#171717" : "transparent",
+                border: "1px solid",
+                borderColor: bottomTab === "activity" ? "rgba(255,255,255,0.10)" : "transparent",
+                fontSize: "13.5px",
+                fontWeight: 500,
+                color: bottomTab === "activity" ? "#FFFFFF" : "rgba(255,255,255,0.56)",
+                transition: "background-color 140ms ease, border-color 140ms ease, color 140ms ease",
+                "&:hover": {
+                  color: "#FFFFFF",
+                  backgroundColor: bottomTab === "activity" ? "#171717" : "rgba(255,255,255,0.04)",
+                },
+              }}
+            >
+              <ActivityGlyph />
+              Activity
+            </ButtonBase>
+
+            <ButtonBase
+              type="button"
+              role="tab"
+              aria-selected={bottomTab === "holders"}
+              onClick={() => setBottomTab("holders")}
+              sx={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "7px",
+                height: "36px",
+                px: "14px",
+                borderRadius: "10px",
+                backgroundColor: bottomTab === "holders" ? "#171717" : "transparent",
+                border: "1px solid",
+                borderColor: bottomTab === "holders" ? "rgba(255,255,255,0.10)" : "transparent",
+                fontSize: "13.5px",
+                fontWeight: 500,
+                color: bottomTab === "holders" ? "#FFFFFF" : "rgba(255,255,255,0.56)",
+                transition: "background-color 140ms ease, border-color 140ms ease, color 140ms ease",
+                "&:hover": {
+                  color: "#FFFFFF",
+                  backgroundColor: bottomTab === "holders" ? "#171717" : "rgba(255,255,255,0.04)",
+                },
+              }}
+            >
+              <GroupOutlinedIcon sx={{ fontSize: "16px" }} />
+              Holders
+              {typeof holdersCountBadge === "number" && holdersCountBadge > 0 && (
+                <Box
+                  component="span"
+                  sx={{
+                    px: "6px",
+                    py: "1px",
+                    borderRadius: "9999px",
+                    backgroundColor: "rgba(255,255,255,0.08)",
+                    fontSize: "11.5px",
+                    fontWeight: 600,
+                    lineHeight: "16px",
+                    color: bottomTab === "holders" ? "#FFFFFF" : "rgba(255,255,255,0.64)",
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  {holdersCountBadge}
+                </Box>
+              )}
+            </ButtonBase>
           </Box>
-          <ActivityScopeToggle scope={me ? activityScope : "all"} onChange={setActivityScope} disabled={!me} />
+
+          {bottomTab === "activity" ? (
+            <ActivityScopeToggle scope={me ? activityScope : "all"} onChange={setActivityScope} disabled={!me} />
+          ) : myHolderRow ? (
+            <Box
+              sx={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                height: "28px",
+                px: "10px",
+                borderRadius: "9999px",
+                backgroundColor: "rgba(55, 174, 127, 0.12)",
+                border: "1px solid rgba(55, 174, 127, 0.28)",
+                fontSize: "12.5px",
+                fontWeight: 600,
+                color: GREEN,
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              Your rank #{myHolderRow.rank} · {myHolderRow.pct < 0.01 ? "<0.01%" : `${myHolderRow.pct.toFixed(2)}%`}
+            </Box>
+          ) : null}
         </Box>
         <Box sx={{ px: "16px", pb: "16px", width: "100%", overflowX: "auto" }}>
-          <EarnActivityTable
-            key={activityScope}
-            mode="vault"
-            rows={visibleVaultActivityRows}
-            loading={vaultActResp.loading}
-            emptyText={activityScope === "mine" ? "No activity from your wallet in this vault" : "No recent activity in this vault"}
-            tvlUsd={vault.tvlUsd}
-            volume24hUsd={vaultActResp.value?.volume24hUsd ?? null}
-            avgUsd={vaultActResp.value?.avgUsd ?? null}
-            pageSize={10}
-          />
+          {bottomTab === "activity" ? (
+            <EarnActivityTable
+              key={activityScope}
+              mode="vault"
+              rows={visibleVaultActivityRows}
+              loading={vaultActResp.loading}
+              emptyText={activityScope === "mine" ? "No activity from your wallet in this vault" : "No recent activity in this vault"}
+              tvlUsd={vault.tvlUsd}
+              volume24hUsd={vaultActResp.value?.volume24hUsd ?? null}
+              avgUsd={vaultActResp.value?.avgUsd ?? null}
+              pageSize={10}
+            />
+          ) : (
+            <VaultHoldersTable
+              data={vaultHoldersResp.value}
+              loading={vaultHoldersResp.loading}
+              assetCode={vault.assetCode}
+              assetContract={vault.asset}
+              assetIssuer={issuer}
+              me={me}
+              pageSize={10}
+            />
+          )}
         </Box>
       </PortalsCard>
     </Box>
