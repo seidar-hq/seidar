@@ -73,6 +73,31 @@ export type PoolRow = {
   borrowPaused?: boolean;
 };
 
+export type RateModel =
+  | {
+      kind: "blend";
+      targetUtil: number;
+      maxUtil: number;
+      rBase: number;
+      rOne: number;
+      rTwo: number;
+      rThree: number;
+      irMod: number;
+      backstopRate: number;
+    }
+  | {
+      kind: "xoxno";
+      midUtil: number;
+      optimalUtil: number;
+      maxUtil: number;
+      baseRate: number;
+      maxRate: number;
+      slope1: number;
+      slope2: number;
+      slope3: number;
+      reserveFactor: number;
+    };
+
 export type PoolAsset = {
   pool: string;
   poolName: string;
@@ -103,6 +128,14 @@ export type PoolAsset = {
   borrowBlnd?: number | null;
   /** Precept minimum nonzero collateral/supply position size in token units (null when unconstrained). */
   minPosition?: number | null;
+  /** On-chain supply cap in whole tokens (null when uncapped). */
+  supplyCap?: number | null;
+  /** Pool oracle contract address, when readable. */
+  oracle?: string | null;
+  /** Blend / Precept backstop take rate (0..1). */
+  backstopRate?: number | null;
+  /** On-chain 3-slope interest rate parameters for live Rate Curve visualization. */
+  rateModel?: RateModel | null;
 };
 
 /** BLND per year per token from a reserve's emission config (null when there is none or it ended). */
@@ -215,10 +248,12 @@ async function blendRows(poolIds: string[]): Promise<{ rows: PoolRow[]; assets: 
         // means a partial RPC read. Fail loudly into the retry path
         // instead of silently delisting the pool.
         if (pool.reserves.size === 0) throw new Error("empty reserves");
-        const rawStatus = Number(
-          (pool.metadata as { status?: unknown })?.status ?? NaN,
-        );
+        const poolMeta = pool.metadata as { status?: unknown; backstopRate?: unknown; oracle?: unknown; minCollateral?: bigint } | null;
+        const rawStatus = Number(poolMeta?.status ?? NaN);
         const poolStatus = Number.isFinite(rawStatus) ? rawStatus : null;
+        const poolOracleAddr = typeof poolMeta?.oracle === "string" && poolMeta.oracle.startsWith("C") ? poolMeta.oracle : null;
+        const rawBackstop = Number(poolMeta?.backstopRate ?? NaN);
+        const backstopRate = Number.isFinite(rawBackstop) ? (rawBackstop > 1 ? rawBackstop / 10_000_000 : rawBackstop) : 0;
         let poolUsd: { supply: number | null; borrow: number | null } = { supply: null, borrow: null };
         // One oracle load shared by the estimate and the fallback below —
         // halves per-pool RPC calls against the throttled endpoint.
@@ -290,7 +325,22 @@ async function blendRows(poolIds: string[]): Promise<{ rows: PoolRow[]; assets: 
             const res = r as {
               supplyApr?: number;
               borrowApr?: number;
-              config?: { decimals?: number; c_factor?: number | bigint; l_factor?: number | bigint; enabled?: boolean; util?: number | bigint; max_util?: number | bigint; supply_cap?: number | bigint };
+              config?: {
+                decimals?: number;
+                c_factor?: number | bigint;
+                l_factor?: number | bigint;
+                enabled?: boolean;
+                util?: number | bigint;
+                max_util?: number | bigint;
+                r_base?: number | bigint;
+                r_one?: number | bigint;
+                r_two?: number | bigint;
+                r_three?: number | bigint;
+                supply_cap?: number | bigint;
+              };
+              data?: {
+                interestRateModifier?: number | bigint;
+              };
             };
             const util = Number(res.config?.util ?? 0) / 10_000_000;
             const maxUtil = Number(res.config?.max_util ?? 1) / 10_000_000;
@@ -301,6 +351,21 @@ async function blendRows(poolIds: string[]): Promise<{ rows: PoolRow[]; assets: 
                 ? capRaw / 10 ** decimals
                 : 0;
             const supplyCap = capTokens > 0 && capTokens < 1e12 ? capTokens : null;
+            const irModRaw = Number(res.data?.interestRateModifier ?? 10_000_000);
+            const rateModel: RateModel | null =
+              util > 0 && maxUtil > 0
+                ? {
+                    kind: "blend",
+                    targetUtil: util,
+                    maxUtil,
+                    rBase: Number(res.config?.r_base ?? 0) / 10_000_000,
+                    rOne: Number(res.config?.r_one ?? 0) / 10_000_000,
+                    rTwo: Number(res.config?.r_two ?? 0) / 10_000_000,
+                    rThree: Number(res.config?.r_three ?? 0) / 10_000_000,
+                    irMod: Number.isFinite(irModRaw) && irModRaw > 0 ? irModRaw / 10_000_000 : 1,
+                    backstopRate,
+                  }
+                : null;
             return {
               asset,
               supplyApy: (res.supplyApr ?? 0) * 100,
@@ -311,6 +376,7 @@ async function blendRows(poolIds: string[]): Promise<{ rows: PoolRow[]; assets: 
               enabled: res.config?.enabled !== false,
               decimals,
               supplyCap,
+              rateModel,
               borrowShut: util >= maxUtil,
             };
           })
@@ -427,6 +493,10 @@ async function blendRows(poolIds: string[]): Promise<{ rows: PoolRow[]; assets: 
             priceUsd: px,
             supplyBlnd,
             borrowBlnd,
+            supplyCap: r.supplyCap,
+            oracle: poolOracleAddr,
+            backstopRate,
+            rateModel: r.rateModel,
           });
         }
         for (const r of withCode) {
@@ -791,6 +861,23 @@ async function preceptRows(): Promise<{ rows: PoolRow[]; assets: PoolAsset[]; po
           supplyBlnd: null,
           borrowBlnd: null,
           minPosition: r.minPosition,
+          supplyCap: r.supplyCap,
+          oracle: p.config.oracle || null,
+          backstopRate: Number(p.config.bstop_rate ?? 0) / 10_000_000,
+          rateModel:
+            r.config.util > 0 && r.config.max_util > 0
+              ? {
+                  kind: "blend",
+                  targetUtil: Number(r.config.util) / 10_000_000,
+                  maxUtil: Number(r.config.max_util) / 10_000_000,
+                  rBase: Number(r.config.r_base) / 10_000_000,
+                  rOne: Number(r.config.r_one) / 10_000_000,
+                  rTwo: Number(r.config.r_two) / 10_000_000,
+                  rThree: Number(r.config.r_three) / 10_000_000,
+                  irMod: Number(r.data.ir_mod || 10_000_000n) / 10_000_000,
+                  backstopRate: Number(p.config.bstop_rate ?? 0) / 10_000_000,
+                }
+              : null,
         });
 
         const cats: PoolRow["cats"] = ["yield"];
@@ -878,7 +965,7 @@ async function fetchProtocol(p: PoolProtocol): Promise<Omit<PoolData, "cached" |
     let merged = fresh;
     let mergedAssets = assets;
     try {
-      const prev = await cacheGetEntry<PoolData>(KEYS.pool("precept-v2"));
+      const prev = await cacheGetEntry<PoolData>(KEYS.pool("precept-v3"));
       if (prev?.value && Date.now() - prev.at < 2 * 60 * 60 * 1000 && Array.isArray(prev.value.rows)) {
         const freshPools = new Set(fresh.map((r) => r.pool));
         const carried = (prev.value.rows as PoolRow[]).filter((r) => !freshPools.has(r.pool));
@@ -908,7 +995,7 @@ async function fetchProtocol(p: PoolProtocol): Promise<Omit<PoolData, "cached" |
     let merged = fresh;
     let mergedAssets = assets;
     try {
-      const prev = await cacheGetEntry<PoolData>(KEYS.pool("blend-v2"));
+      const prev = await cacheGetEntry<PoolData>(KEYS.pool("blend-v3"));
       if (
         prev?.value &&
         Date.now() - prev.at < 2 * 60 * 60 * 1000 &&
@@ -950,8 +1037,8 @@ async function fetchProtocol(p: PoolProtocol): Promise<Omit<PoolData, "cached" |
 
 /** One protocol, shared-cache read-through (SWR + keep-last-good). */
 export async function getPoolData(p: PoolProtocol): Promise<PoolData> {
-  // v2: asset rows carry contract, decimals and per-reserve USD totals.
-  const key = KEYS.pool(`${p}-v2`);
+  // v3: asset rows carry rateModel, oracle, supplyCap, and backstopRate.
+  const key = KEYS.pool(`${p}-v3`);
   const out = await withCache(key, TTL_MS, () => fetchProtocol(p), { swr: true });
   const v = out.value as Omit<PoolData, "cached" | "updatedAt"> | null;
   if (!v) {

@@ -9,6 +9,31 @@ import { useTokenCatalogue } from "@/portfolio/usePortfolio";
 // Lending markets across Blend (isolated pools, each with an admin status), XOXNO (hubs with
 // spokes), and Precept (Templar isolated institutional pools), normalised to one row per (venue, pool/hub, asset).
 
+export type RateModel =
+  | {
+      kind: "blend";
+      targetUtil: number;
+      maxUtil: number;
+      rBase: number;
+      rOne: number;
+      rTwo: number;
+      rThree: number;
+      irMod: number;
+      backstopRate: number;
+    }
+  | {
+      kind: "xoxno";
+      midUtil: number;
+      optimalUtil: number;
+      maxUtil: number;
+      baseRate: number;
+      maxRate: number;
+      slope1: number;
+      slope2: number;
+      slope3: number;
+      reserveFactor: number;
+    };
+
 type BlendAsset = {
   pool: string;
   poolName: string;
@@ -29,6 +54,10 @@ type BlendAsset = {
   supplyBlnd?: number | null;
   borrowBlnd?: number | null;
   minPosition?: number | null;
+  supplyCap?: number | null;
+  oracle?: string | null;
+  backstopRate?: number | null;
+  rateModel?: RateModel | null;
 };
 
 export type XoxnoSpoke = {
@@ -58,6 +87,8 @@ export type XoxnoMarket = {
   availableLiquidityUsd?: number | null;
   utilizationRate?: number | null;
   logoUrl?: string;
+  oracle?: string | null;
+  rateModel?: RateModel | null;
   spokes: XoxnoSpoke[];
 };
 
@@ -97,6 +128,14 @@ export type Market = {
   borrowBlnd?: number | null;
   /** Precept minimum nonzero collateral/supply position size (token units). */
   minPosition?: number | null;
+  /** On-chain supply cap in whole tokens (null when uncapped). */
+  supplyCap?: number | null;
+  /** Pool oracle contract address (when available). */
+  oracle?: string | null;
+  /** Blend / Precept backstop take rate (0..1). */
+  backstopRate?: number | null;
+  /** On-chain 3-slope interest rate parameters for live Rate Curve visualization. */
+  rateModel?: RateModel | null;
   xoxno?: XoxnoMarket;
 };
 
@@ -198,6 +237,10 @@ export function useLendMarkets() {
           supplyBlnd: a.supplyBlnd ?? null,
           borrowBlnd: a.borrowBlnd ?? null,
           minPosition: a.minPosition ?? null,
+          supplyCap: a.supplyCap ?? null,
+          oracle: a.oracle ?? null,
+          backstopRate: a.backstopRate ?? null,
+          rateModel: a.rateModel ?? null,
         });
       }
     };
@@ -234,6 +277,8 @@ export function useLendMarkets() {
         canBorrow: x.spokes.some((s) => s.canBorrow),
         canCollateral: x.spokes.some((s) => s.canBeCollateral !== false && s.ltvBps > 0),
         priceUsd: x.priceUsd ?? null,
+        oracle: x.oracle ?? null,
+        rateModel: x.rateModel ?? null,
         xoxno: x,
       });
     }
@@ -423,6 +468,119 @@ export const poolHref = (p: { protocol: LendProtocol; pool: string }, opts: { as
 /** Link to a market: its pool's page with that asset picked. */
 export const marketHref = (m: Pick<Market, "protocol" | "pool" | "contract" | "code">, mode: LendAction = "supply", accountId?: string) =>
   poolHref(m, { asset: m.contract ?? m.code, mode, account: accountId });
+
+/** Canonical Supply detail link. */
+export const supplyHref = (
+  m: Pick<Market, "protocol" | "pool" | "contract" | "code">,
+  opts: { action?: "supply" | "withdraw"; account?: string } = {},
+) =>
+  `/earn/lending&borrow/view?mode=supply&protocol=${m.protocol}&pool=${encodeURIComponent(m.pool)}&asset=${encodeURIComponent(m.contract ?? m.code)}${
+    opts.action && opts.action !== "supply" ? `&action=${opts.action}` : ""
+  }${opts.account ? `&account=${encodeURIComponent(opts.account)}` : ""}`;
+
+/** Canonical pair-scoped Borrow detail link (preserves both collateral and debt asset). */
+export const borrowHref = (
+  coll: Pick<Market, "protocol" | "pool" | "contract" | "code">,
+  debt?: Pick<Market, "contract" | "code"> | null,
+  opts: { action?: "borrow" | "repay"; spoke?: number; account?: string } = {},
+) =>
+  `/earn/lending&borrow/view?mode=borrow&protocol=${coll.protocol}&pool=${encodeURIComponent(coll.pool)}&collateral=${encodeURIComponent(coll.contract ?? coll.code)}${
+    debt ? `&debt=${encodeURIComponent(debt.contract ?? debt.code)}` : ""
+  }${opts.action && opts.action !== "borrow" ? `&action=${opts.action}` : ""}${
+    opts.spoke ? `&spoke=${opts.spoke}` : ""
+  }${opts.account ? `&account=${encodeURIComponent(opts.account)}` : ""}`;
+
+/** Canonical pair-scoped Multiply detail link. */
+export const multiplyHref = (
+  coll: Pick<Market, "protocol" | "pool" | "contract" | "code">,
+  debt?: Pick<Market, "contract" | "code"> | null,
+  opts: { side?: "long" | "short"; action?: "multiply" | "close"; spoke?: number; account?: string } = {},
+) =>
+  `/earn/lending&borrow/view?mode=multiply&protocol=${coll.protocol}&pool=${encodeURIComponent(coll.pool)}&collateral=${encodeURIComponent(coll.contract ?? coll.code)}${
+    debt ? `&debt=${encodeURIComponent(debt.contract ?? debt.code)}` : ""
+  }&side=${opts.side ?? "long"}${opts.action && opts.action !== "multiply" ? `&action=${opts.action}` : ""}${
+    opts.spoke ? `&spoke=${opts.spoke}` : ""
+  }${opts.account ? `&account=${encodeURIComponent(opts.account)}` : ""}`;
+
+export type LendSnapshotPoint = {
+  t: number;
+  supplyApy: number | null;
+  borrowApy: number | null;
+  blndSupplyApr: number | null;
+  blndBorrowApr: number | null;
+  suppliedUsd: number;
+  borrowedUsd: number;
+  availableUsd: number;
+  utilPct: number | null;
+  priceUsd: number | null;
+};
+
+/** Live hourly snapshots for a single lending market (protocol + pool + asset). */
+export function useLendSnapshots(
+  protocol: LendProtocol | null,
+  pool: string | null,
+  asset: string | null,
+  days = 90,
+) {
+  const key = protocol && pool && asset ? `lend:snap:${protocol}:${pool}:${asset}:${days}` : null;
+  const r = useShared<{ ok?: boolean; points?: LendSnapshotPoint[] } | null>(
+    key,
+    () =>
+      apiJson(
+        `/api/lending/snapshots?protocol=${encodeURIComponent(protocol!)}&pool=${encodeURIComponent(pool!)}&asset=${encodeURIComponent(asset!)}&days=${days}`,
+        undefined,
+        25_000,
+      ),
+    120_000,
+  );
+  return {
+    points: r.value?.points ?? [],
+    loading: r.loading && !r.value,
+  };
+}
+
+export type LendActivityLeg = {
+  code: string;
+  contract: string;
+  amount: number;
+  priceUsd: number | null;
+};
+
+export type LendActivityEvent = {
+  type: "supply" | "withdraw" | "borrow" | "repay" | "multiply" | "liquidate";
+  time: number | null;
+  account: string | null;
+  tx: string | null;
+  legs: LendActivityLeg[];
+  usd: number | null;
+};
+
+/** Live public on-chain activity for a lending market or collateral/debt pair. */
+export function useLendActivity(
+  protocol: LendProtocol | null,
+  pool: string | null,
+  assets: (string | null | undefined)[],
+  limit = 50,
+) {
+  const assetList = assets.filter((a): a is string => Boolean(a && a.startsWith("C"))).sort().join(",");
+  const key = protocol && pool ? `lend:act:${protocol}:${pool}:${assetList}:${limit}` : null;
+  const r = useShared<{ ok?: boolean; events?: LendActivityEvent[] } | null>(
+    key,
+    () =>
+      apiJson(
+        `/api/lending/activity?protocol=${encodeURIComponent(protocol!)}&pool=${encodeURIComponent(pool!)}${
+          assetList ? `&assets=${encodeURIComponent(assetList)}` : ""
+        }&limit=${limit}`,
+        undefined,
+        25_000,
+      ),
+    60_000,
+  );
+  return {
+    events: r.value?.events ?? [],
+    loading: r.loading && !r.value,
+  };
+}
 
 /** Portals-style flat market title, e.g. "Blend Fixed USDC", "XOXNO Main USDC", "Precept Gami USDC". */
 export function marketDisplayName(m: Pick<Market, "protocol" | "poolName" | "code">): string {

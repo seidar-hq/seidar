@@ -52,7 +52,7 @@ export interface LendingBuildBody {
   signer?: string;
   actions?: LendingAction[];
   pool?: string;
-  xoxno?: { accountId?: string; spokeId?: number; hubId?: number };
+  xoxno?: { accountId?: string; spokeId?: number; hubId?: number; resolveLatestAccount?: boolean };
 }
 
 const isContract = (v: string) => /^C[A-Z2-7]{55}$/.test(v);
@@ -201,14 +201,30 @@ async function buildBlend(from: string, pool: string, actions: LendingAction[], 
 async function buildXoxno(
   from: string,
   actions: LendingAction[],
-  x: { accountId?: string; spokeId?: number; hubId?: number },
+  x: { accountId?: string; spokeId?: number; hubId?: number; resolveLatestAccount?: boolean },
   signer?: string,
 ): Promise<Built> {
   const sdk = await import("@stellar/stellar-sdk");
   const lend = await import("@xoxno/sdk-js/stellar-lending");
   const hubId = Number(x.hubId);
   if (!Number.isInteger(hubId) || hubId <= 0) throw new Error("XOXNO hubId required");
-  const accountId = x.accountId && /^\d+$/.test(x.accountId) ? x.accountId : "0";
+  let accountId = x.accountId && /^\d+$/.test(x.accountId) ? x.accountId : "0";
+  // After step 1 of a compound [supply, borrow] opens a new XOXNO account, look up the newest matching accountId.
+  if (accountId === "0" && x.resolveLatestAccount) {
+    try {
+      const { createStellarLendingReadClient } = await import("@xoxno/sdk-js/stellar-lending/read");
+      const client = createStellarLendingReadClient({ baseUrl: "https://api.xoxno.com" });
+      const accounts = await client.positions(from);
+      const matching = accounts
+        .filter((a) => !x.spokeId || a.spokeId === x.spokeId)
+        .sort((a, b) => Number(b.accountId) - Number(a.accountId));
+      if (matching[0]?.accountId && /^\d+$/.test(String(matching[0].accountId))) {
+        accountId = String(matching[0].accountId);
+      }
+    } catch {
+      /* fall through to clear error below */
+    }
+  }
   const [first0, ...rest] = actions;
   // XOXNO lends through a spoke where the asset isn't collateral: same
   // supply / withdraw calls, the caller picks that spoke + account.
@@ -261,8 +277,9 @@ async function buildXoxno(
   const env = sdk.TransactionBuilder.fromXDR(built.xdr, networkPassphrase()) as InstanceType<typeof sdk.Transaction>;
   const opXdr = env.toEnvelope().v1().tx().operations()[0].toXDR("base64");
   const { xdr } = await invokeAs(from, signer, opXdr);
+  const nextXoxno = accountId === "0" && first.action === "supply" ? { ...x, resolveLatestAccount: true } : { ...x, accountId };
   const next: LendingBuildBody | null =
-    rest.length > 0 ? { protocol: "xoxno", from, signer, actions: rest, xoxno: x } : null;
+    rest.length > 0 ? { protocol: "xoxno", from, signer, actions: rest, xoxno: nextXoxno } : null;
   return { ok: true, xdr, label: LABEL[first.action], next };
 }
 
@@ -510,6 +527,120 @@ export async function buildXoxnoMultiply(body: {
         next: null,
         quote: { amountOut: q.amountOut, amountOutMin: q.amountOutMin, priceImpact: q.priceImpact ?? null },
         health,
+      },
+    };
+  } catch (e) {
+    return fail(friendly("xoxno", errMsg(e)));
+  }
+}
+
+/**
+ * One-transaction close / deleverage on XOXNO (`repay_debt_with_collateral`):
+ * withdraws `collateralAmount`, swaps into the debt asset through XOXNO's aggregator,
+ * repays debt, and when `fraction >= 0.9999` closes the whole position (`closePosition: true`).
+ *
+ *   POST /lending/xoxno/multiply/close { from, signer?, accountId, collateral, debt, fraction, slippageBps }
+ */
+export async function buildXoxnoMultiplyClose(body: {
+  from?: string;
+  signer?: string;
+  accountId?: string | number;
+  collateral?: string;
+  debt?: string;
+  fraction?: number;
+  slippageBps?: number;
+} | null): Promise<{ status: number; body: Built | Fail }> {
+  try {
+    if (isTestnet()) return fail("XOXNO is mainnet only — turn Testnet mode off to use it.");
+    const from = String(body?.from ?? "");
+    const signer = body?.signer ? String(body.signer) : undefined;
+    const accountIdStr = String(body?.accountId ?? "").trim();
+    const collateral = String(body?.collateral ?? "");
+    const debt = String(body?.debt ?? "");
+    const fraction = Number(body?.fraction ?? 1);
+    const slippageBps = Number(body?.slippageBps ?? 50);
+
+    if (!(isAccount(from) || (isContract(from) && signer && isAccount(signer))))
+      return fail("from (wallet or smart account + signer) required");
+    if (!/^\d+$/.test(accountIdStr) || Number(accountIdStr) <= 0) return fail("valid XOXNO accountId required");
+    if (!isContract(collateral) || !isContract(debt) || collateral === debt)
+      return fail("collateral and debt must be two different token contracts");
+    if (!(fraction > 0 && fraction <= 1)) return fail("fraction must be between 0 and 1");
+    if (!(slippageBps >= 1 && slippageBps <= 500)) return fail("slippage must be between 0.01% and 5%");
+
+    const [{ xoxnoPosition }, { getXoxnoOnChainMarkets }, lend, sdk] = await Promise.all([
+      import("./xoxno-position.js"),
+      import("./xoxno-markets.js"),
+      import("@xoxno/sdk-js/stellar-lending"),
+      import("@stellar/stellar-sdk"),
+    ]);
+
+    const [pos, { assets }] = await Promise.all([xoxnoPosition(Number(accountIdStr), from), getXoxnoOnChainMarkets()]);
+    const cLeg = pos.legs.find((l) => l.asset === collateral);
+    const dLeg = pos.legs.find((l) => l.asset === debt);
+    if (!cLeg || cLeg.collateral <= 0n) return fail("No collateral of this asset in that XOXNO position.");
+    if (!dLeg || dLeg.debt <= 0n) return fail("No debt of this asset in that XOXNO position.");
+
+    const full = fraction >= 0.9999;
+    const part = (v: bigint) => (v * BigInt(Math.round(fraction * 1_000_000))) / 1_000_000n;
+    const targetDebt = full ? dLeg.debt + dLeg.debt / 500n + 1n : part(dLeg.debt);
+    if (targetDebt <= 0n) return fail("Amount too small to close.");
+
+    // Size collateral to sell so swap output covers targetDebt (with slippage + 0.5% margin).
+    const sizeColl = (debtOut: bigint) =>
+      cLeg.price > 0n && dLeg.price > 0n
+        ? (debtOut * dLeg.price * cLeg.scalar * BigInt(10_000 + slippageBps + 50)) /
+          (cLeg.price * dLeg.scalar * 10_000n)
+        : 0n;
+    let sellColl = sizeColl(targetDebt);
+    if (sellColl <= 0n) return fail("Unable to price collateral for close right now.");
+    if (sellColl > cLeg.collateral) sellColl = cLeg.collateral;
+
+    type Q = { amountOutMin?: string; routeXdr?: string };
+    let quote: unknown = null;
+    for (let i = 0; i < 2; i++) {
+      const q = (await lend.getStellarAggregatorQuote(
+        { from: collateral, to: debt, amountIn: sellColl.toString(), slippage: slippageBps / 10_000, platform: "aggregator" } as never,
+        { baseUrl: XOXNO_SWAP_URL },
+      )) as unknown as Q;
+      const minOut = baseUnits(q?.amountOutMin);
+      if (q?.routeXdr && minOut > 0n && (!full || minOut >= targetDebt || sellColl === cLeg.collateral)) {
+        quote = q;
+        break;
+      }
+      if (minOut > 0n && minOut < targetDebt && sellColl < cLeg.collateral) {
+        const grown = (sellColl * targetDebt * 1005n) / (minOut * 1000n);
+        sellColl = grown > cLeg.collateral ? cLeg.collateral : grown;
+      } else {
+        break;
+      }
+    }
+    if (!quote) return fail("No swap route deep enough to close this XOXNO position right now. Try repaying manually.");
+
+    const opts = xoxnoOpts(from, signer);
+    const built = lend.buildStellarRepayDebtWithCollateralTx(opts as never, {
+      accountNonce: accountIdStr,
+      collateral: { hubId: cLeg.hubId, asset: collateral },
+      collateralAmount: sellColl.toString(),
+      debt: { hubId: dLeg.hubId, asset: debt },
+      steps: lend.mapQuoteResponseToStrategySwap(quote as never),
+      closePosition: full,
+    });
+    const env = sdk.TransactionBuilder.fromXDR(built.xdr, networkPassphrase()) as InstanceType<typeof sdk.Transaction>;
+    const opXdr = env.toEnvelope().v1().tx().operations()[0].toXDR("base64");
+    const { xdr } = await invokeAs(from, signer, opXdr);
+
+    const cSym = assets.find((a) => a.sac === collateral)?.symbol ?? collateral.slice(0, 6);
+    const dSym = assets.find((a) => a.sac === debt)?.symbol ?? debt.slice(0, 6);
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        xdr,
+        label: full
+          ? `Close XOXNO ${cSym} / ${dSym} position (one transaction)`
+          : `Close ${Math.round(fraction * 100)}% of XOXNO ${cSym} / ${dSym} (one transaction)`,
+        next: null,
       },
     };
   } catch (e) {

@@ -1,12 +1,12 @@
 import { Suspense } from "react";
-import LendPool from "@/components/earn/LendPool";
+import LendDetailShell from "@/components/earn/lending/LendDetailShell";
 import { EarnDetailPageSkeleton } from "@/components/layout/PageSkeletons";
 
-// The page reads its pool from the URL (useSearchParams), which static export needs inside Suspense.
+// The page reads its mode and pool/pair from the URL (useSearchParams), which static export needs inside Suspense.
 export default function Page() {
   return (
     <Suspense fallback={<EarnDetailPageSkeleton />}>
-      <LendPool />
+      <LendDetailShell />
     </Suspense>
   );
 }

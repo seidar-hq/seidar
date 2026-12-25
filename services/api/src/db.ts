@@ -166,6 +166,26 @@ async function runSchema(): Promise<void> {
     );
     CREATE INDEX IF NOT EXISTS vault_snapshots_vault_idx ON vault_snapshots (protocol, vault_address, id DESC);
     CREATE INDEX IF NOT EXISTS vault_snapshots_created_idx ON vault_snapshots (created_at DESC);
+    -- Lending market snapshots: hourly APY, TVL, borrowed, available & utilization history
+    -- powering Supply / Borrow / Multiply detail charts (live data only).
+    CREATE TABLE IF NOT EXISTS lending_snapshots (
+      id SERIAL PRIMARY KEY,
+      protocol TEXT NOT NULL,
+      pool TEXT NOT NULL,
+      asset TEXT NOT NULL,
+      supply_apy DOUBLE PRECISION,
+      borrow_apy DOUBLE PRECISION,
+      blnd_supply_apr DOUBLE PRECISION,
+      blnd_borrow_apr DOUBLE PRECISION,
+      supplied_usd DOUBLE PRECISION NOT NULL DEFAULT 0,
+      borrowed_usd DOUBLE PRECISION NOT NULL DEFAULT 0,
+      available_usd DOUBLE PRECISION NOT NULL DEFAULT 0,
+      util_pct DOUBLE PRECISION,
+      price_usd DOUBLE PRECISION,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS lending_snapshots_mkt_idx ON lending_snapshots (protocol, pool, asset, id DESC);
+    CREATE INDEX IF NOT EXISTS lending_snapshots_created_idx ON lending_snapshots (created_at DESC);
     -- Per-wallet APY watchlists for drop alerts.
     CREATE TABLE IF NOT EXISTS vault_watches (
       id SERIAL PRIMARY KEY,
@@ -421,6 +441,9 @@ CREATE INDEX IF NOT EXISTS notifications_wallet_idx ON notifications (wallet, id
 CREATE TABLE IF NOT EXISTS vault_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, protocol TEXT NOT NULL, vault_address TEXT NOT NULL, share_price REAL, tvl_usd REAL NOT NULL DEFAULT 0, apy_pct REAL, created_at ${TS});
 CREATE INDEX IF NOT EXISTS vault_snapshots_vault_idx ON vault_snapshots (protocol, vault_address, id DESC);
 CREATE INDEX IF NOT EXISTS vault_snapshots_created_idx ON vault_snapshots (created_at DESC);
+CREATE TABLE IF NOT EXISTS lending_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, protocol TEXT NOT NULL, pool TEXT NOT NULL, asset TEXT NOT NULL, supply_apy REAL, borrow_apy REAL, blnd_supply_apr REAL, blnd_borrow_apr REAL, supplied_usd REAL NOT NULL DEFAULT 0, borrowed_usd REAL NOT NULL DEFAULT 0, available_usd REAL NOT NULL DEFAULT 0, util_pct REAL, price_usd REAL, created_at ${TS});
+CREATE INDEX IF NOT EXISTS lending_snapshots_mkt_idx ON lending_snapshots (protocol, pool, asset, id DESC);
+CREATE INDEX IF NOT EXISTS lending_snapshots_created_idx ON lending_snapshots (created_at DESC);
 CREATE TABLE IF NOT EXISTS vault_watches (id INTEGER PRIMARY KEY AUTOINCREMENT, wallet TEXT NOT NULL, protocol TEXT NOT NULL, vault_address TEXT NOT NULL, threshold_pp REAL NOT NULL DEFAULT 2, last_notified_at TEXT, created_at ${TS}, UNIQUE (wallet, protocol, vault_address));
 CREATE INDEX IF NOT EXISTS vault_watches_wallet_idx ON vault_watches (wallet, id DESC);
 CREATE TABLE IF NOT EXISTS price_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, asset TEXT NOT NULL, px REAL NOT NULL, at ${TS});

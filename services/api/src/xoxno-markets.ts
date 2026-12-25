@@ -67,6 +67,19 @@ export type XoxnoSpokeInfo = {
   borrowCapacity?: { amount: string; usd: number };
 };
 
+export type XoxnoRateModel = {
+  kind: "xoxno";
+  midUtil: number;
+  optimalUtil: number;
+  maxUtil: number;
+  baseRate: number;
+  maxRate: number;
+  slope1: number;
+  slope2: number;
+  slope3: number;
+  reserveFactor: number;
+};
+
 export type XoxnoAssetMarket = {
   sac: string;
   symbol: string;
@@ -82,6 +95,8 @@ export type XoxnoAssetMarket = {
   availableLiquidityUsd: number | null;
   utilizationRate: number | null;
   logoUrl: string;
+  oracle?: string | null;
+  rateModel?: XoxnoRateModel | null;
   spokes: XoxnoSpokeInfo[];
 };
 
@@ -445,6 +460,24 @@ async function fetchXoxnoOnChain(): Promise<XoxnoMarketSnapshot> {
 
     if (spokes.length === 0) continue;
 
+    const optUtil = Number(big(p.params.optimal_utilization)) / RAY;
+    const maxUtilParam = Number(big(p.params.max_utilization)) / RAY;
+    const rateModel: XoxnoRateModel | null =
+      maxUtilParam > 0
+        ? {
+            kind: "xoxno",
+            midUtil: Number(big(p.params.mid_utilization)) / RAY,
+            optimalUtil: optUtil,
+            maxUtil: maxUtilParam,
+            baseRate: Number(big(p.params.base_borrow_rate)) / RAY,
+            maxRate: Number(big(p.params.max_borrow_rate)) / RAY,
+            slope1: Number(big(p.params.slope1)) / RAY,
+            slope2: Number(big(p.params.slope2)) / RAY,
+            slope3: Number(big(p.params.slope3)) / RAY,
+            reserveFactor: Number(p.params.reserve_factor ?? 0) / 10_000,
+          }
+        : null;
+
     assets.push({
       sac: p.asset,
       symbol,
@@ -460,6 +493,8 @@ async function fetchXoxnoOnChain(): Promise<XoxnoMarketSnapshot> {
       availableLiquidityUsd,
       utilizationRate: r.util,
       logoUrl: xoxnoLogoUrl(p.asset),
+      oracle: aggId,
+      rateModel,
       spokes,
     });
   }
@@ -468,7 +503,7 @@ async function fetchXoxnoOnChain(): Promise<XoxnoMarketSnapshot> {
   return { assets, reserves };
 }
 
-const SNAPSHOT_KEY = "xoxno:onchain-markets:v2";
+const SNAPSHOT_KEY = "xoxno:onchain-markets:v3";
 
 /** Cached live on-chain XOXNO markets & flat spoke reserves (5 min SWR). */
 export async function getXoxnoOnChainMarkets(): Promise<XoxnoMarketSnapshot> {

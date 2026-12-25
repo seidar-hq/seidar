@@ -24,13 +24,16 @@ import {
   LEND_PROTOCOLS,
   actionBlock,
   blndApr,
+  borrowHref,
   compactUsd,
   groupPools,
   marketDisplayName,
   marketHref,
   marketStatus,
+  multiplyHref,
   pct,
   poolHref,
+  supplyHref,
   useBlndPrice,
   useLendMarkets,
   useLendPositions,
@@ -738,8 +741,20 @@ export default function LendBorrow() {
   }, [markets, blndPx, lendMode]);
 
   const openMarket = useCallback(
-    (m: Market, mode: LendIndexMode) => {
-      router.push(marketHref(m, mode === "multiply" ? "leverage" : mode));
+    (m: Market, mode: LendIndexMode, pair?: { collateral?: Market; debt?: Market }) => {
+      if (mode === "borrow") {
+        if (pair?.collateral) {
+          router.push(borrowHref(pair.collateral, pair.debt));
+        } else {
+          router.push(marketHref(m, "borrow"));
+        }
+        return;
+      }
+      if (mode === "multiply") {
+        router.push(multiplyHref(pair?.collateral ?? m, pair?.debt, { side: "long" }));
+        return;
+      }
+      router.push(supplyHref(m));
     },
     [router],
   );

@@ -48,7 +48,7 @@ export type EarnActivityRow = {
 };
 
 type Props = {
-  mode: "vault" | "pool";
+  mode: "vault" | "pool" | "lending";
   rows: EarnActivityRow[];
   loading: boolean;
   emptyText?: string;
@@ -344,13 +344,18 @@ function describeTime(ts: number | null, now: number) {
   return { badge, badgeLabel, relative, exact: `${datePart} (${timePart})` };
 }
 
-type NormalizedAction = "deposit" | "withdraw" | "swap" | "other";
+type NormalizedAction = "deposit" | "withdraw" | "swap" | "supply" | "borrow" | "repay" | "multiply" | "liquidate" | "other";
 
 function normalizeAction(rawType: string): NormalizedAction {
   const t = rawType.toLowerCase();
   if (t === "swap" || t === "exchange") return "swap";
+  if (t === "supply" || t === "supply_collateral") return "supply";
+  if (t === "borrow") return "borrow";
+  if (t === "repay") return "repay";
+  if (t === "multiply" || t === "leverage" || t === "flash_loan") return "multiply";
+  if (t === "liquidate" || t === "liquidation" || t === "fill_auction" || t === "new_auction") return "liquidate";
   if (t === "deposit" || t === "mint" || t === "provide_liquidity" || t === "add_liquidity") return "deposit";
-  if (t === "withdraw" || t === "burn" || t === "withdraw_liquidity" || t === "remove_liquidity" || t === "collect") return "withdraw";
+  if (t === "withdraw" || t === "withdraw_collateral" || t === "burn" || t === "withdraw_liquidity" || t === "remove_liquidity" || t === "collect") return "withdraw";
   return "other";
 }
 
@@ -732,7 +737,9 @@ export default function EarnActivityTable({
                 tip={
                   mode === "pool"
                     ? "Execution price for swaps (in Quote / Base) or live USD token prices for liquidity actions."
-                    : "Current USD price of each underlying vault asset."
+                    : mode === "lending"
+                      ? "Current oracle / market USD price of each asset in the event."
+                      : "Current USD price of each underlying vault asset."
                 }
               />
             </Box>
@@ -740,7 +747,7 @@ export default function EarnActivityTable({
               <HeaderTip
                 label="Size"
                 align="center"
-                tip={`Transaction value as a share of total ${mode === "pool" ? "pool" : "vault"} TVL.`}
+                tip={`Transaction value as a share of total ${mode === "pool" ? "pool" : mode === "lending" ? "market" : "vault"} TVL.`}
               />
             </Box>
             <Box component="th" sx={{ ...TH_SX, textAlign: "right", width: "11%" }}>
@@ -787,9 +794,9 @@ export default function EarnActivityTable({
               const avgMult = usd != null && enriched.avgUsd != null && enriched.avgUsd > 0 ? usd / enriched.avgUsd : null;
 
               const valueSign: "+" | "-" | "" =
-                action === "deposit" || swapSide === "buy"
+                action === "deposit" || action === "supply" || action === "repay" || swapSide === "buy"
                   ? "+"
-                  : action === "withdraw" || swapSide === "sell"
+                  : action === "withdraw" || action === "borrow" || action === "liquidate" || swapSide === "sell"
                     ? "-"
                     : "";
               const valueColor =
@@ -876,7 +883,7 @@ export default function EarnActivityTable({
 
                   {/* 2. Type — Portals `tag__root` glow & stacked pills */}
                   <Box component="td" sx={TD_SX}>
-                    {action === "deposit" ? (
+                    {action === "deposit" || action === "supply" || action === "repay" ? (
                       <Box
                         sx={{
                           display: "inline-flex",
@@ -892,9 +899,9 @@ export default function EarnActivityTable({
                         }}
                       >
                         <ArrowDownToLineIcon />
-                        <span>Deposit</span>
+                        <span>{action === "supply" ? "Supply" : action === "repay" ? "Repay" : "Deposit"}</span>
                       </Box>
-                    ) : action === "withdraw" ? (
+                    ) : action === "withdraw" || action === "liquidate" ? (
                       <Box
                         sx={{
                           display: "inline-flex",
@@ -910,7 +917,24 @@ export default function EarnActivityTable({
                         }}
                       >
                         <ArrowUpFromLineIcon />
-                        <span>Withdraw</span>
+                        <span>{action === "liquidate" ? "Liquidation" : "Withdraw"}</span>
+                      </Box>
+                    ) : action === "borrow" || action === "multiply" ? (
+                      <Box
+                        sx={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          px: "10px",
+                          py: "3px",
+                          borderRadius: "9999px",
+                          backgroundColor: "rgba(117, 165, 255, 0.14)",
+                          color: INFORMATIVE,
+                          ...BODY_S,
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        <span>{action === "multiply" ? "Multiply" : "Borrow"}</span>
                       </Box>
                     ) : action === "swap" ? (
                       <Box

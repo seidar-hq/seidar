@@ -936,7 +936,7 @@ const LendTableRows = memo(function LendTableRows({
   rows: EnrichedMarket[];
   mode: LendIndexMode;
   activeGrid: string;
-  onOpenMarket: (m: Market, mode: LendIndexMode) => void;
+  onOpenMarket: (m: Market, mode: LendIndexMode, pair?: { collateral?: Market; debt?: Market }) => void;
   onBorrowEnter: (market: EnrichedMarket, el: HTMLElement) => void;
   onBorrowLeave: () => void;
   onBorrowToggle: (market: EnrichedMarket, el: HTMLElement) => void;
@@ -946,7 +946,9 @@ const LendTableRows = memo(function LendTableRows({
       {rows.map((m, idx) => {
         const openRow = () => {
           if (mode === "borrow") {
-            onOpenMarket(m.borrowOptions[0]?.market ?? m, "borrow");
+            onOpenMarket(m, "borrow", { collateral: m, debt: m.borrowOptions[0]?.market });
+          } else if (mode === "multiply") {
+            onOpenMarket(m, "multiply", { collateral: m });
           } else {
             onOpenMarket(m, mode);
           }
@@ -1098,7 +1100,7 @@ const LendDirectory = memo(function LendDirectory({
   loading: boolean;
   mode: LendIndexMode;
   onModeChange: (next: LendIndexMode) => void;
-  onOpenMarket: (m: Market, mode: LendIndexMode) => void;
+  onOpenMarket: (m: Market, mode: LendIndexMode, pair?: { collateral?: Market; debt?: Market }) => void;
 }) {
   const { tokens: catalogueTokens } = useTokenCatalogue();
   const [sort, setSort] = useState<SortState>(() =>
@@ -1840,7 +1842,7 @@ const LendDirectory = memo(function LendDirectory({
                   market={shownMarket}
                   onSelect={(borrowMarket) => {
                     setBorrowHover(null);
-                    onOpenMarket(borrowMarket, "borrow");
+                    onOpenMarket(borrowMarket, "borrow", { collateral: shownMarket, debt: borrowMarket });
                   }}
                 />
               </Box>

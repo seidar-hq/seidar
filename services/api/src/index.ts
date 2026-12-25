@@ -653,6 +653,34 @@ app.post("/lending/xoxno/multiply", async (c) => {
   const r = await buildXoxnoMultiply(await c.req.json().catch(() => null));
   return c.json(r.body, r.status as 200);
 });
+app.post("/lending/xoxno/multiply/close", async (c) => {
+  const { buildXoxnoMultiplyClose } = await import("./lending.js");
+  const r = await buildXoxnoMultiplyClose(await c.req.json().catch(() => null));
+  return c.json(r.body, r.status as 200);
+});
+
+// Lending market historical snapshots (hourly APY / TVL / utilization) and live public activity.
+app.get("/lending/snapshots", async (c) => {
+  const { getLendSnapshots } = await import("./lending-snapshots.js");
+  const r = await getLendSnapshots(
+    c.req.query("protocol") ?? "",
+    c.req.query("pool") ?? "",
+    c.req.query("asset") ?? "",
+    c.req.query("days"),
+  );
+  return c.json(r.body, r.status as 200);
+});
+
+app.get("/lending/activity", async (c) => {
+  const { lendingActivity } = await import("./lending-activity.js");
+  const r = await lendingActivity(
+    c.req.query("protocol") ?? "",
+    c.req.query("pool") ?? "",
+    c.req.query("assets") ?? c.req.query("asset") ?? "",
+    Number(c.req.query("limit") ?? 50),
+  );
+  return c.json(r.body, r.status as 200);
+});
 
 app.post("/lending/migrate/blend-xoxno", async (c) => {
   const r = await buildBlendToXoxno(await c.req.json().catch(() => null));
@@ -1155,8 +1183,12 @@ export async function runWarmersOnce(at: Date): Promise<void> {
   if (m % 5 === 2)
     jobs.push(
       withNetwork("mainnet", async () => {
-        const { getLendMarkets } = await import("./lend-markets.js");
+        const [{ getLendMarkets }, { snapshotLendMarkets }] = await Promise.all([
+          import("./lend-markets.js"),
+          import("./lending-snapshots.js"),
+        ]);
         await Promise.allSettled([getVaults(), getPoolData("blend"), getPoolData("xoxno"), getPoolData("precept"), getLendMarkets()]);
+        await snapshotLendMarkets();
       }),
     );
   await Promise.allSettled(jobs);
@@ -1187,6 +1219,11 @@ export function startWarmers(): void {
   const checkFollowsNow = () =>
     withNetwork("mainnet", () => import("./follow-alerts.js").then((m) => m.checkFollowTradeAlerts())).catch(() => null);
   setInterval(checkFollowsNow, 60_000);
+  // Hourly lending market snapshots (DB-deduped at 55 min).
+  const snapLendNow = () =>
+    withNetwork("mainnet", () => import("./lending-snapshots.js").then((m) => m.snapshotLendMarkets())).catch(() => null);
+  setTimeout(snapLendNow, 25_000);
+  setInterval(snapLendNow, 30 * 60_000);
 }
 
 // Balances stream helper route: clients prefer Horizon SSE
