@@ -556,15 +556,14 @@ export default function LendChartCard({
                       right: "8px",
                       width: "22px",
                       height: "22px",
-                      borderRadius: "9999px",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
-                      color: isPinned ? "#0B0B0D" : "rgba(255,255,255,0.7)",
-                      backgroundColor: isPinned ? PIN_BLUE : "rgba(255,255,255,0.08)",
+                      color: isPinned ? PIN_BLUE : "rgba(255,255,255,0.48)",
+                      backgroundColor: "transparent",
                       opacity: isPinned ? 1 : 0,
-                      transition: "opacity 140ms ease, background-color 140ms ease",
-                      "&:hover": { backgroundColor: isPinned ? PIN_BLUE : "rgba(255,255,255,0.16)" },
+                      transition: "opacity 120ms ease, color 120ms ease",
+                      "&:hover": { opacity: 1, color: isPinned ? PIN_BLUE : "#FFFFFF", backgroundColor: "transparent" },
                     }}
                   >
                     <PinIcon filled={isPinned} />

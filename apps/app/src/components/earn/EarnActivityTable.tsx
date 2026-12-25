@@ -1047,6 +1047,7 @@ export default function EarnActivityTable({
                           whiteSpace: "nowrap",
                         }}
                       >
+                        <ArrowUpFromLineIcon />
                         <span>{action === "multiply" ? "Multiply" : "Borrow"}</span>
                       </Box>
                     ) : action === "swap" ? (

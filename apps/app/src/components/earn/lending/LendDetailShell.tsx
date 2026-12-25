@@ -688,7 +688,15 @@ export default function LendDetailShell() {
     side,
   ]);
 
-  // Activity rows mapped into EarnActivityRow
+  // Activity rows mapped into EarnActivityRow (with full issuer metadata for crisp token logos)
+  const issuerByContract = useMemo(() => {
+    const map = new Map<string, string | null>();
+    for (const m of markets) {
+      if (m.contract && !map.has(m.contract)) map.set(m.contract, m.issuer ?? null);
+    }
+    return map;
+  }, [markets]);
+
   const activityRows = useMemo<EarnActivityRow[]>(() => {
     return activity.events
       .filter((ev) => {
@@ -706,10 +714,16 @@ export default function LendDetailShell() {
         time: ev.time,
         account: ev.account,
         tx: ev.tx,
-        legs: ev.legs.map((l) => ({ code: l.code, contract: l.contract, amount: l.amount, priceUsd: l.priceUsd })),
+        legs: ev.legs.map((l) => ({
+          code: l.code,
+          contract: l.contract,
+          issuer: issuerByContract.get(l.contract) ?? null,
+          amount: l.amount,
+          priceUsd: l.priceUsd,
+        })),
         usd: ev.usd,
       }));
-  }, [activity.events, actFilter, actScope, me]);
+  }, [activity.events, actFilter, actScope, me, issuerByContract]);
 
   // Loading & not-found guards
   const stillLoading =
@@ -1122,8 +1136,16 @@ export default function LendDetailShell() {
         </Box>
       </Layout>
 
-      {/* FULL-WIDTH BOTTOM ACTIVITY CARD (Public On-Chain Events + All / My Activity Scope) */}
-      <PortalsCard className="seidar-card" sx={{ width: "100%", minHeight: "18rem", display: "flex", flexDirection: "column" }}>
+      {/* FULL-WIDTH BOTTOM ACTIVITY CARD (exact VaultDetail chrome & padding) */}
+      <PortalsCard
+        className="seidar-card"
+        sx={{
+          width: "100%",
+          minHeight: "20rem",
+          display: "flex",
+          flexDirection: "column",
+        }}
+      >
         <Box
           sx={{
             position: "sticky",
@@ -1142,7 +1164,7 @@ export default function LendDetailShell() {
             borderTopRightRadius: "24px",
           }}
         >
-          <Box sx={{ display: "inline-flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
             <Box
               sx={{
                 display: "inline-flex",
@@ -1179,18 +1201,21 @@ export default function LendDetailShell() {
                 ] as const
               }
             />
-            <ActivityScopeToggle scope={actScope} onChange={setActScope} disabled={!me} />
+            <ActivityScopeToggle scope={me ? actScope : "all"} onChange={setActScope} disabled={!me} />
           </Box>
         </Box>
 
-        <Box sx={{ width: "100%", overflowX: "auto" }}>
+        <Box sx={{ px: "16px", pb: "16px", width: "100%", overflowX: "auto" }}>
           <EarnActivityTable
+            key={`${actScope}:${actFilter}`}
             mode="lending"
             rows={activityRows}
             loading={activity.loading}
-            emptyText={actScope === "mine" ? "No recent lending activity for your wallet in this market." : "No recent on-chain lending activity for this market."}
+            emptyText={actScope === "mine" ? "No activity from your wallet in this market" : "No recent activity in this market"}
             tvlUsd={activeMarket.suppliedUsd}
-            volume24hUsd={null}
+            volume24hUsd={activity.volume24hUsd}
+            avgUsd={activity.avgUsd}
+            pageSize={10}
           />
         </Box>
       </PortalsCard>

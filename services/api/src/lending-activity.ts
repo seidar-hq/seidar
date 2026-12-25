@@ -137,16 +137,23 @@ function extractContracts(topics: unknown[], dataStr: string): string[] {
   return found;
 }
 
-function extractAccount(topics: unknown[], dataStr: string): string | null {
+function extractAccount(topics: unknown[], dataStr: string, assetContract: string | null, hasSeparateTopic0: boolean): string | null {
   const named = dataStr.match(/\b(?:caller|user|from|owner|borrower|supplier|liquidator|account):\s*([GC][A-Z2-7]{55})\b/i);
   if (named) return named[1];
   const gFromTopics = [...topics].reverse().find((x): x is string => typeof x === "string" && /^G[A-Z2-7]{55}$/.test(x));
   if (gFromTopics) return gFromTopics;
   const gFromData = dataStr.match(/\bG[A-Z2-7]{55}\b/);
   if (gFromData) return gFromData[0];
-  // Blend topic layout: [action, asset, user_address]
-  if (typeof topics[2] === "string" && ANY_ADDR.test(topics[2])) return topics[2];
-  return null;
+  // Blend topic layout:
+  // - Stellar Index (`topic_0` separate): topics = [asset, user_address]
+  // - Soroban RPC (`topic_0` inside topics): topics = [action, asset, user_address]
+  const idx = hasSeparateTopic0 ? 1 : 2;
+  const candidate = topics[idx];
+  if (typeof candidate === "string" && ANY_ADDR.test(candidate) && candidate !== assetContract) return candidate;
+  const fallback = [...topics]
+    .reverse()
+    .find((x): x is string => typeof x === "string" && ANY_ADDR.test(x) && x !== assetContract);
+  return fallback ?? null;
 }
 
 /** Decode Stellar Index events for Blend, Precept, or XOXNO into normalized lending activity rows. */
@@ -183,7 +190,7 @@ export function decodeLendingSiEvents(
     const rawAmt = firstPositiveBigIntFromData(ev.data);
     if (type !== "liquidate" && !(rawAmt && rawAmt > 0)) continue;
 
-    const account = extractAccount(topics, dataStr);
+    const account = extractAccount(topics, dataStr, assetContract, Boolean(ev.topic_0));
     const tx = ev.tx_hash ?? ev.transaction_hash ?? null;
     const time = parseEventTime(ev);
 
@@ -339,25 +346,51 @@ export async function lendingActivity(
       .filter((s) => CONTRACT_RE.test(s)),
   );
   const filterKey = [...filterAssets].sort().join(",");
-  const cacheKey = `lend:activity:v1:${protocol}:${contract}:${filterKey}:${limit}`;
+  const cacheKey = `lend:activity:v2:${protocol}:${contract}:${filterKey}:${limit}`;
 
   const out = await withCache(
     cacheKey,
     30_000,
     async () => {
       const metaByContract = await loadAssetMetas(protocol, pool);
+      let events: LendActivityEvent[] = [];
+      let source: "stellar-index" | "rpc" | "none" = "none";
       try {
-        const events = await fetchViaStellarIndex(contract, protocol, metaByContract, filterAssets, limit);
-        if (events.length > 0) return { events, source: "stellar-index" as const };
+        const si = await fetchViaStellarIndex(contract, protocol, metaByContract, filterAssets, limit);
+        if (si.length > 0) {
+          events = si;
+          source = "stellar-index";
+        }
       } catch {
         /* fall through to RPC */
       }
-      try {
-        const events = await fetchViaRpc(contract, protocol, metaByContract, filterAssets, limit);
-        return { events, source: "rpc" as const };
-      } catch {
-        return { events: [] as LendActivityEvent[], source: "none" as const };
+      if (events.length === 0) {
+        try {
+          const rpc = await fetchViaRpc(contract, protocol, metaByContract, filterAssets, limit);
+          events = rpc;
+          source = rpc.length > 0 ? "rpc" : "none";
+        } catch {
+          events = [];
+          source = "none";
+        }
       }
+      const cutoff24h = Date.now() - 86_400_000;
+      let volume24hUsd = 0;
+      let usdSum = 0;
+      let usdCount = 0;
+      for (const e of events) {
+        if (e.usd != null && Number.isFinite(e.usd) && e.usd > 0) {
+          usdSum += e.usd;
+          usdCount++;
+          if (e.time != null && e.time >= cutoff24h) volume24hUsd += e.usd;
+        }
+      }
+      return {
+        events,
+        volume24hUsd,
+        avgUsd: usdCount > 0 ? usdSum / usdCount : null,
+        source,
+      };
     },
     { swr: true },
   );
@@ -367,6 +400,8 @@ export async function lendingActivity(
     body: {
       ok: true,
       events: out.value?.events ?? [],
+      volume24hUsd: out.value?.volume24hUsd ?? 0,
+      avgUsd: out.value?.avgUsd ?? null,
       source: out.value?.source ?? "none",
     },
   };

@@ -564,7 +564,7 @@ export function useLendActivity(
 ) {
   const assetList = assets.filter((a): a is string => Boolean(a && a.startsWith("C"))).sort().join(",");
   const key = protocol && pool ? `lend:act:${protocol}:${pool}:${assetList}:${limit}` : null;
-  const r = useShared<{ ok?: boolean; events?: LendActivityEvent[] } | null>(
+  const r = useShared<{ ok?: boolean; events?: LendActivityEvent[]; volume24hUsd?: number; avgUsd?: number | null } | null>(
     key,
     () =>
       apiJson(
@@ -578,6 +578,8 @@ export function useLendActivity(
   );
   return {
     events: r.value?.events ?? [],
+    volume24hUsd: r.value?.volume24hUsd ?? null,
+    avgUsd: r.value?.avgUsd ?? null,
     loading: r.loading && !r.value,
   };
 }
