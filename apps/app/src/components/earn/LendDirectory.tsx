@@ -73,8 +73,6 @@ export type EnrichedMarket = Market & {
   borrowOptions: BorrowOption[];
   bestBorrowApy: number | null;
   bestBorrowBlndApr: number | null;
-  borrowAvailUsd: number;
-  borrowBorrowedUsd: number;
   maxPairLtvPct: number | null;
 };
 
@@ -670,7 +668,7 @@ function BorrowAgainstCard({
   return (
     <Box
       sx={{
-        width: "min(360px, calc(100vw - 24px))",
+        width: "min(430px, calc(100vw - 24px))",
         borderRadius: "16px",
         backgroundColor: "#141414",
         border: "1px solid rgba(255, 255, 255, 0.12)",
@@ -710,7 +708,7 @@ function BorrowAgainstCard({
       <Box
         sx={{
           display: "grid",
-          gridTemplateColumns: "minmax(0, 1.55fr) minmax(76px, 0.85fr) minmax(60px, 0.6fr)",
+          gridTemplateColumns: "minmax(0, 1.45fr) minmax(74px, 0.78fr) minmax(56px, 0.56fr) minmax(76px, 0.76fr)",
           alignItems: "center",
           gap: "8px",
           px: "16px",
@@ -721,6 +719,7 @@ function BorrowAgainstCard({
         <Typography sx={{ fontSize: "12px", fontWeight: 500, color: "grey.200" }}>Asset</Typography>
         <Typography sx={{ fontSize: "12px", fontWeight: 500, color: "grey.200", textAlign: "right" }}>Borrow APY</Typography>
         <Typography sx={{ fontSize: "12px", fontWeight: 500, color: "grey.200", textAlign: "right" }}>Max LTV</Typography>
+        <Typography sx={{ fontSize: "12px", fontWeight: 500, color: "grey.200", textAlign: "right" }}>Available</Typography>
       </Box>
 
       {/* Borrowable asset rows */}
@@ -736,7 +735,7 @@ function BorrowAgainstCard({
               }}
               sx={{
                 display: "grid",
-                gridTemplateColumns: "minmax(0, 1.55fr) minmax(76px, 0.85fr) minmax(60px, 0.6fr)",
+                gridTemplateColumns: "minmax(0, 1.45fr) minmax(74px, 0.78fr) minmax(56px, 0.56fr) minmax(76px, 0.76fr)",
                 alignItems: "center",
                 gap: "8px",
                 width: "100%",
@@ -783,6 +782,17 @@ function BorrowAgainstCard({
                 }}
               >
                 {fmtLtv(opt.maxLtvPct)}
+              </Typography>
+              <Typography
+                sx={{
+                  fontSize: "13.5px",
+                  fontWeight: 500,
+                  color: "common.black",
+                  textAlign: "right",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {compactUsd(opt.market.availableUsd)}
               </Typography>
             </ButtonBase>
           );
@@ -1021,9 +1031,9 @@ const LendTableRows = memo(function LendTableRows({
                   </Typography>
                 </Box>
                 <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                  <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{compactUsd(m.borrowAvailUsd)}</Typography>
+                  <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{compactUsd(m.suppliedUsd)}</Typography>
                   <Typography sx={{ fontSize: "12px", color: "grey.200", lineHeight: 1.3 }}>
-                    {compactUsd(m.borrowBorrowedUsd)}
+                    {m.borrowedUsd > 0 || m.canBorrow ? compactUsd(m.borrowedUsd) : "—"}
                   </Typography>
                 </Box>
               </>
@@ -1177,12 +1187,8 @@ const LendDirectory = memo(function LendDirectory({
         const maxMult = canMult ? computeMaxMultiply(m, markets) : null;
         const borrowOptions = computeBorrowOptions(m, idx, blndPx, tokenNameOf);
         let bestOpt: BorrowOption | null = null;
-        let borrowAvailUsd = 0;
-        let borrowBorrowedUsd = 0;
         let maxPairLtvPct: number | null = null;
         for (const opt of borrowOptions) {
-          borrowAvailUsd += opt.market.availableUsd;
-          borrowBorrowedUsd += opt.market.borrowedUsd;
           if (opt.effBorrowApy != null && (bestOpt == null || bestOpt.effBorrowApy == null || opt.effBorrowApy < bestOpt.effBorrowApy)) {
             bestOpt = opt;
           }
@@ -1204,8 +1210,6 @@ const LendDirectory = memo(function LendDirectory({
           borrowOptions,
           bestBorrowApy: bestOpt?.effBorrowApy ?? null,
           bestBorrowBlndApr: bestOpt?.borrowBlndApr ?? null,
-          borrowAvailUsd,
-          borrowBorrowedUsd,
           maxPairLtvPct,
         };
       });
@@ -1242,8 +1246,7 @@ const LendDirectory = memo(function LendDirectory({
         }
       }
       if (minTvl != null) {
-        const liq = mode === "borrow" ? m.borrowAvailUsd : m.suppliedUsd;
-        if (liq < minTvl) return false;
+        if (m.suppliedUsd < minTvl) return false;
       }
       if (q) {
         const borrowHay = mode === "borrow" ? m.borrowOptions.map((o) => `${o.market.code} ${o.tokenName}`).join(" ") : "";
@@ -1265,9 +1268,9 @@ const LendDirectory = memo(function LendDirectory({
           if (mode === "borrow") return m.bestBorrowApy ?? Infinity;
           return m.maxMult ?? -Infinity;
         case "tvl":
-          return mode === "borrow" ? m.borrowAvailUsd : m.suppliedUsd;
+          return m.suppliedUsd;
         case "secondary":
-          if (mode === "borrow") return m.borrowBorrowedUsd;
+          if (mode === "borrow") return m.borrowedUsd;
           if (mode === "multiply") return m.effSupplyApy ?? -Infinity;
           return m.utilPct ?? -Infinity;
         case "util":
@@ -1319,7 +1322,7 @@ const LendDirectory = memo(function LendDirectory({
         ]
       : mode === "borrow"
         ? [
-            { id: "tvl", dir: "desc", label: "by highest Available" },
+            { id: "tvl", dir: "desc", label: "by highest Market size" },
             { id: "primary", dir: "asc", label: "by lowest Borrow APY" },
             { id: "ltv", dir: "desc", label: "by highest Max LTV" },
             { id: "secondary", dir: "desc", label: "by most Borrowed" },
@@ -1423,7 +1426,7 @@ const LendDirectory = memo(function LendDirectory({
             onClear={() => setMinApy(null)}
           />
           <FilterPill
-            label={minTvl != null ? `TVL ≥ ${compactUsd(minTvl)}` : mode === "borrow" ? "Available" : "TVL"}
+            label={minTvl != null ? `TVL ≥ ${compactUsd(minTvl)}` : mode === "borrow" ? "Market size" : "TVL"}
             active={minTvl != null}
             open={anchor?.kind === "tvl"}
             onClick={(e) => setAnchor({ kind: "tvl", el: e.currentTarget })}
@@ -1677,9 +1680,9 @@ const LendDirectory = memo(function LendDirectory({
                     onMouseLeave={() => setJustClickedCol(null)}
                   />
                   <PortalsHeadCell
-                    label="Available"
+                    label="Market size"
                     sublabel="Borrowed"
-                    tip="Liquidity currently available to borrow (top) and total borrowed (bottom) across borrowable assets in this market."
+                    tip="Total value supplied in this collateral market (top) and amount borrowed from it (bottom). Hover 'You can borrow' for per-asset available liquidity."
                     align="right"
                     sortable
                     sortDir={sortDirOf("tvl")}
