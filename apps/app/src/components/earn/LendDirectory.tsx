@@ -48,7 +48,7 @@ const TYPE_BODY_XS = {
 
 const UP = "#37AE7F";
 
-type SortKey = "primary" | "tvl" | "secondary" | "util" | "ltv" | "name";
+type SortKey = "primary" | "tvl" | "secondary" | "util" | "ltv" | "collateralApy" | "name";
 type SortState = { id: SortKey; dir: "asc" | "desc" } | null;
 
 export type BorrowOption = {
@@ -57,6 +57,7 @@ export type BorrowOption = {
   effBorrowApy: number | null;
   borrowBlndApr: number | null;
   maxLtvPct: number | null;
+  liqThresholdPct: number | null;
 };
 
 export type EnrichedMarket = Market & {
@@ -74,6 +75,7 @@ export type EnrichedMarket = Market & {
   bestBorrowApy: number | null;
   bestBorrowBlndApr: number | null;
   maxPairLtvPct: number | null;
+  maxLiqThresholdPct: number | null;
 };
 
 const APY_PRESETS = [
@@ -859,23 +861,25 @@ function computeBorrowOptions(
         effBorrowApy,
         borrowBlndApr,
         maxLtvPct,
+        liqThresholdPct: maxLtvPct,
       });
     }
   } else if (m.protocol === "xoxno" && m.xoxno) {
     const collSpokes = m.xoxno.spokes.filter((s) => s.canBeCollateral !== false && s.ltvBps > 0);
     if (!collSpokes.length) return [];
-    const bestByKey = new Map<string, { market: Market; ltv: number }>();
+    const bestByKey = new Map<string, { market: Market; ltv: number; liq: number }>();
     for (const s of collSpokes) {
       const candidates = idx.xoxnoBorrowBySpoke.get(s.spokeId);
       if (!candidates) continue;
       const ltv = s.ltvBps / 100;
+      const liq = s.liquidationThresholdBps != null && s.liquidationThresholdBps > 0 ? s.liquidationThresholdBps / 100 : ltv;
       for (const b of candidates) {
         if (b.key === m.key || (m.contract && b.contract === m.contract)) continue;
         const prev = bestByKey.get(b.key);
-        if (!prev || ltv > prev.ltv) bestByKey.set(b.key, { market: b, ltv });
+        if (!prev || ltv > prev.ltv) bestByKey.set(b.key, { market: b, ltv, liq });
       }
     }
-    for (const { market: b, ltv } of bestByKey.values()) {
+    for (const { market: b, ltv, liq } of bestByKey.values()) {
       const effBorrowApy = b.borrowApy != null ? Math.max(0, b.borrowApy) : null;
       out.push({
         market: b,
@@ -883,6 +887,7 @@ function computeBorrowOptions(
         effBorrowApy,
         borrowBlndApr: null,
         maxLtvPct: ltv,
+        liqThresholdPct: liq,
       });
     }
   }
@@ -915,7 +920,8 @@ function computeMaxMultiply(m: Market, allMarkets: Market[]): number | null {
 }
 
 const TABLE_GRID = "minmax(220px, 2.35fr) minmax(105px, 1.05fr) minmax(110px, 1fr) minmax(110px, 1fr) minmax(96px, 0.9fr) minmax(88px, 0.85fr)";
-const BORROW_TABLE_GRID = "minmax(205px, 2.05fr) minmax(140px, 1.25fr) minmax(136px, 1.15fr) minmax(104px, 0.9fr) minmax(88px, 0.8fr) minmax(118px, 1.05fr)";
+const BORROW_TABLE_GRID =
+  "minmax(185px, 1.85fr) minmax(125px, 1.15fr) minmax(118px, 1fr) minmax(96px, 0.85fr) minmax(108px, 0.95fr) minmax(110px, 0.95fr) minmax(104px, 0.95fr)";
 
 /** Memoized table body so hovering "You can borrow" tokens never re-renders the table rows. */
 const LendTableRows = memo(function LendTableRows({
@@ -1014,6 +1020,30 @@ const LendTableRows = memo(function LendTableRows({
                   />
                 </Box>
                 <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                  <Typography sx={{ ...TYPE_BODY_S, color: (m.maxPairLtvPct ?? m.ltvPct) != null ? "common.black" : "grey.200" }}>
+                    {fmtLtv(m.maxPairLtvPct ?? m.ltvPct)}
+                  </Typography>
+                  <Typography sx={{ fontSize: "12px", color: "grey.200", lineHeight: 1.3 }}>
+                    {fmtLtv(m.maxLiqThresholdPct ?? m.maxPairLtvPct ?? m.ltvPct)}
+                  </Typography>
+                </Box>
+                <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                  <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{compactUsd(m.suppliedUsd)}</Typography>
+                  <Typography sx={{ fontSize: "12px", color: "grey.200", lineHeight: 1.3 }}>
+                    {m.borrowedUsd > 0 || m.canBorrow ? compactUsd(m.borrowedUsd) : "—"}
+                  </Typography>
+                </Box>
+                <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                  <Typography sx={{ ...TYPE_BODY_S, color: m.effSupplyApy != null && m.effSupplyApy > 0 ? UP : "common.black" }}>
+                    {pct(m.effSupplyApy)}
+                  </Typography>
+                  {m.supplyBlndApr != null && (
+                    <Typography sx={{ fontSize: "11px", color: "grey.200", lineHeight: 1.25 }}>
+                      +{pct(m.supplyBlndApr)} BLND
+                    </Typography>
+                  )}
+                </Box>
+                <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
                   <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{pct(m.bestBorrowApy)}</Typography>
                   {m.bestBorrowBlndApr != null ? (
                     <Typography sx={{ fontSize: "11px", color: UP, lineHeight: 1.25 }}>
@@ -1024,17 +1054,6 @@ const LendTableRows = memo(function LendTableRows({
                       from lowest
                     </Typography>
                   ) : null}
-                </Box>
-                <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                  <Typography sx={{ ...TYPE_BODY_S, color: (m.maxPairLtvPct ?? m.ltvPct) != null ? "common.black" : "grey.200" }}>
-                    {fmtLtv(m.maxPairLtvPct ?? m.ltvPct)}
-                  </Typography>
-                </Box>
-                <Box role="cell" sx={{ px: "14px", py: "12px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                  <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{compactUsd(m.suppliedUsd)}</Typography>
-                  <Typography sx={{ fontSize: "12px", color: "grey.200", lineHeight: 1.3 }}>
-                    {m.borrowedUsd > 0 || m.canBorrow ? compactUsd(m.borrowedUsd) : "—"}
-                  </Typography>
                 </Box>
               </>
             )}
@@ -1188,12 +1207,14 @@ const LendDirectory = memo(function LendDirectory({
         const borrowOptions = computeBorrowOptions(m, idx, blndPx, tokenNameOf);
         let bestOpt: BorrowOption | null = null;
         let maxPairLtvPct: number | null = null;
+        let maxLiqThresholdPct: number | null = null;
         for (const opt of borrowOptions) {
           if (opt.effBorrowApy != null && (bestOpt == null || bestOpt.effBorrowApy == null || opt.effBorrowApy < bestOpt.effBorrowApy)) {
             bestOpt = opt;
           }
           if (opt.maxLtvPct != null && (maxPairLtvPct == null || opt.maxLtvPct > maxPairLtvPct)) {
             maxPairLtvPct = opt.maxLtvPct;
+            maxLiqThresholdPct = opt.liqThresholdPct ?? opt.maxLtvPct;
           }
         }
         return {
@@ -1211,6 +1232,7 @@ const LendDirectory = memo(function LendDirectory({
           bestBorrowApy: bestOpt?.effBorrowApy ?? null,
           bestBorrowBlndApr: bestOpt?.borrowBlndApr ?? null,
           maxPairLtvPct,
+          maxLiqThresholdPct,
         };
       });
   }, [markets, blndPx, tokenNameByKey]);
@@ -1277,6 +1299,8 @@ const LendDirectory = memo(function LendDirectory({
           return m.utilPct ?? -Infinity;
         case "ltv":
           return mode === "borrow" ? (m.maxPairLtvPct ?? m.ltvPct ?? -1) : (m.ltvPct != null ? m.ltvPct : -1);
+        case "collateralApy":
+          return m.effSupplyApy ?? -Infinity;
         case "name":
           return 0;
       }
@@ -1323,6 +1347,7 @@ const LendDirectory = memo(function LendDirectory({
       : mode === "borrow"
         ? [
             { id: "tvl", dir: "desc", label: "by highest Market size" },
+            { id: "collateralApy", dir: "desc", label: "by highest Collateral APY" },
             { id: "primary", dir: "asc", label: "by lowest Borrow APY" },
             { id: "ltv", dir: "desc", label: "by highest Max LTV" },
             { id: "secondary", dir: "desc", label: "by most Borrowed" },
@@ -1588,7 +1613,7 @@ const LendDirectory = memo(function LendDirectory({
 
       {/* ==================== LIST VIEW (Portals table matching VaultsDirectory) ==================== */}
       <Box sx={{ width: "100%", overflowX: "auto" }}>
-        <Box role="table" sx={{ minWidth: mode === "borrow" ? "790px" : "700px", width: "100%" }}>
+        <Box role="table" sx={{ minWidth: mode === "borrow" ? "860px" : "700px", width: "100%" }}>
           {/* Header Row — no top/bottom borders (matching VaultsDirectory) */}
           <Box
             role="rowgroup"
@@ -1656,22 +1681,13 @@ const LendDirectory = memo(function LendDirectory({
                 <>
                   <PortalsHeadCell
                     label="You can borrow"
-                    tip="Hover the tokens to inspect every asset borrowable against this collateral, with its Borrow APY and Max LTV."
+                    tip="Hover the tokens to inspect every asset borrowable against this collateral, with its Borrow APY, Max LTV, and available liquidity."
                     sortDir="none"
                   />
                   <PortalsHeadCell
-                    label="Borrow APY"
-                    tip="Lowest effective annual borrow rate across assets borrowable against this collateral."
-                    align="right"
-                    sortable
-                    sortDir={sortDirOf("primary")}
-                    justClicked={justClickedCol === "primary"}
-                    onClick={() => cycleSort("primary")}
-                    onMouseLeave={() => setJustClickedCol(null)}
-                  />
-                  <PortalsHeadCell
                     label="Max LTV"
-                    tip="Highest effective loan-to-value ratio when borrowing against this collateral."
+                    sublabel="Liq. threshold"
+                    tip="Maximum borrow-to-collateral ratio (top) and liquidation threshold (bottom). On XOXNO liquidation sits above Max LTV; on Blend and Precept liquidation triggers at health factor < 1.0."
                     align="right"
                     sortable
                     sortDir={sortDirOf("ltv")}
@@ -1688,6 +1704,26 @@ const LendDirectory = memo(function LendDirectory({
                     sortDir={sortDirOf("tvl")}
                     justClicked={justClickedCol === "tvl"}
                     onClick={() => cycleSort("tvl")}
+                    onMouseLeave={() => setJustClickedCol(null)}
+                  />
+                  <PortalsHeadCell
+                    label="Collateral APY"
+                    tip="Annual yield earned by this collateral while supplied, including BLND supply emissions where active."
+                    align="right"
+                    sortable
+                    sortDir={sortDirOf("collateralApy")}
+                    justClicked={justClickedCol === "collateralApy"}
+                    onClick={() => cycleSort("collateralApy")}
+                    onMouseLeave={() => setJustClickedCol(null)}
+                  />
+                  <PortalsHeadCell
+                    label="Borrow APY"
+                    tip="Lowest effective annual borrow rate across assets borrowable against this collateral."
+                    align="right"
+                    sortable
+                    sortDir={sortDirOf("primary")}
+                    justClicked={justClickedCol === "primary"}
+                    onClick={() => cycleSort("primary")}
                     onMouseLeave={() => setJustClickedCol(null)}
                   />
                 </>

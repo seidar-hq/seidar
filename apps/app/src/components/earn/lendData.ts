@@ -35,6 +35,7 @@ export type XoxnoSpoke = {
   spokeId: number;
   spokeName: string;
   ltvBps: number;
+  liquidationThresholdBps?: number;
   canSupply: boolean;
   canBorrow: boolean;
   canBeCollateral?: boolean;
