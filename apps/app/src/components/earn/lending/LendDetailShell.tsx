@@ -84,17 +84,21 @@ const PortalsCard = styled(Box)(({ theme }) => ({
 
 function ActionIconBtn({ label, onClick, href, children }: { label: string; onClick?: () => void; href?: string; children: React.ReactNode }) {
   const sx = {
-    width: "34px",
-    height: "34px",
-    borderRadius: "10px",
+    width: "30px",
+    height: "30px",
+    borderRadius: "9999px",
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.04)",
-    border: "1px solid rgba(255,255,255,0.09)",
-    color: "rgba(255,255,255,0.72)",
-    transition: "background-color 140ms ease, color 140ms ease, border-color 140ms ease",
-    "&:hover": { backgroundColor: "rgba(255,255,255,0.09)", color: "#FFFFFF", borderColor: "rgba(255,255,255,0.18)" },
+    color: "rgba(255,255,255,0.56)",
+    backgroundColor: "rgba(255,255,255,0.03)",
+    border: "1px solid rgba(255,255,255,0.07)",
+    transition: "color 140ms ease, background-color 140ms ease, border-color 140ms ease",
+    "&:hover": {
+      color: "#FFFFFF",
+      backgroundColor: "rgba(255,255,255,0.08)",
+      borderColor: "rgba(255,255,255,0.14)",
+    },
   } as const;
   return (
     <Tooltip title={label} arrow placement="top">
