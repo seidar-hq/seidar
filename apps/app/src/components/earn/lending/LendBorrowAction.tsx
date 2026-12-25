@@ -251,131 +251,144 @@ export default function LendBorrowAction({
         blocker={blockReason}
         busy={busy}
         onSubmit={() => void handleSubmit()}
-        footer={<CollapsibleDetails open={detailsOpen} onToggle={() => setDetailsOpen((o) => !o)} rows={detailRows} />}
+        footer={
+          <CollapsibleDetails
+            open={detailsOpen}
+            onToggle={() => setDetailsOpen((o) => !o)}
+            summary={`${pct(dRates.effBorrowApy)} Borrow APY`}
+            rows={detailRows}
+          />
+        }
       >
         {tab === "borrow" ? (
           <>
-            {/* Box 1: Deposit Collateral (optional when user already has posted collateral) */}
-            <InputPanel>
+            {/* Box 1: Deposit Collateral (exact VaultActionPanel InputPanel geometry) */}
+            <InputPanel sx={nColl > spendableColl + 1e-9 && isConnected ? { borderColor: "error.main" } : undefined}>
               <SpaceRow>
-                <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.56)" }}>
+                <Typography variant="subtitle1" color="grey.200">
                   Deposit Collateral{sim.collPostedTokens > 0 ? " (optional)" : ""}
                 </Typography>
-                {isConnected && (
-                  <ButtonBase
-                    onClick={() => spendableColl > 0 && setCollAmt(String(Number(spendableColl.toFixed(6))))}
-                    sx={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "5px",
-                      fontSize: "12.5px",
-                      color: "rgba(255,255,255,0.62)",
-                      fontVariantNumeric: "tabular-nums",
-                      "&:hover": { color: "#FFFFFF" },
-                    }}
-                  >
-                    <WalletGlyph />
-                    <Shimmer on={balLoading} width="3.5rem" height="0.95rem">
-                      {`${formatAmount(spendableColl, spendableColl >= 100 ? 2 : 4)} ${collateral.code}`}
+                <ButtonBase
+                  disabled={!isConnected || spendableColl <= 0}
+                  onClick={() => spendableColl > 0 && setCollAmt(String(Number(spendableColl.toFixed(6))))}
+                  sx={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.25rem",
+                    height: "1.375rem",
+                    color: nColl > spendableColl + 1e-9 && isConnected ? "error.main" : "grey.200",
+                    "&:hover": { color: "common.black" },
+                  }}
+                >
+                  <WalletGlyph />
+                  <Box component="span" sx={{ fontSize: "0.875rem", fontWeight: 400, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>
+                    <Shimmer on={isConnected && balLoading} width="3rem" height="0.875rem">
+                      {isConnected ? formatAmount(spendableColl, spendableColl > 0 && spendableColl < 1 ? 4 : 2) : "0"}
                     </Shimmer>
-                  </ButtonBase>
-                )}
+                  </Box>
+                </ButtonBase>
               </SpaceRow>
 
-              <SpaceRow>
-                <InputBase
-                  value={collAmt}
-                  placeholder="0"
-                  onChange={(e) => {
-                    const v = sanitizeAmount(e.target.value);
-                    if (v != null) setCollAmt(v);
-                  }}
-                  inputProps={{ inputMode: "decimal", "aria-label": "Collateral deposit amount" }}
-                  sx={{
-                    flex: 1,
-                    minWidth: 0,
-                    fontSize: "26px",
-                    fontWeight: 600,
-                    lineHeight: 1.2,
-                    color: nColl > spendableColl + 1e-9 && isConnected ? RED : "#FFFFFF",
-                    fontVariantNumeric: "tabular-nums",
-                  }}
-                />
-                <TokenPill disabled={!onPickCollateral} onClick={onPickCollateral}>
+              <SpaceRow sx={{ alignItems: "center" }}>
+                <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "0.2rem" }}>
+                  <InputBase
+                    value={collAmt}
+                    placeholder="0"
+                    onChange={(e) => {
+                      const v = sanitizeAmount(e.target.value);
+                      if (v != null) setCollAmt(v);
+                    }}
+                    inputProps={{ inputMode: "decimal", "aria-label": "Collateral deposit amount" }}
+                    sx={{
+                      flex: 1,
+                      minWidth: 0,
+                      fontSize: "1.75rem",
+                      fontWeight: 500,
+                      lineHeight: 1.15,
+                      color: nColl > spendableColl + 1e-9 && isConnected ? RED : "common.black",
+                      fontVariantNumeric: "tabular-nums",
+                      "& input": { padding: 0 },
+                      "& input::placeholder": { color: "grey.200", opacity: 0.7 },
+                    }}
+                  />
+                  <Typography noWrap sx={{ fontSize: "0.8125rem", fontWeight: 400, color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
+                    {collateral.priceUsd != null ? formatUsd(nColl * collateral.priceUsd) : "$0.00"}
+                    {sim.collPostedTokens > 0 ? ` · Posted ${formatAmount(sim.collPostedTokens, 3)}` : ""}
+                  </Typography>
+                </Box>
+                <TokenPill disabled={!onPickCollateral} onClick={onPickCollateral} sx={{ pr: onPickCollateral ? "0.625rem" : "0.75rem" }}>
                   <TokenLogo
                     code={collateral.code}
                     issuer={collateral.issuer}
                     contract={collateral.contract}
                     src={collateral.xoxno?.logoUrl}
-                    size="26px"
+                    size="2rem"
                   />
-                  <Typography sx={{ fontSize: "14px", fontWeight: 600, color: "#FFFFFF" }}>{collateral.code}</Typography>
-                  {onPickCollateral && <KeyboardArrowDownRoundedIcon sx={{ fontSize: "16px", color: "rgba(255,255,255,0.65)" }} />}
+                  <Typography sx={{ fontSize: "0.96875rem", fontWeight: 600, color: "common.black" }}>{collateral.code}</Typography>
+                  {onPickCollateral && <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.0625rem", color: "grey.200" }} />}
                 </TokenPill>
-              </SpaceRow>
-
-              <SpaceRow>
-                <Typography sx={{ fontSize: "12px", color: "rgba(255,255,255,0.44)", fontVariantNumeric: "tabular-nums" }}>
-                  {collateral.priceUsd != null ? formatUsd(nColl * collateral.priceUsd) : "—"}
-                </Typography>
-                {sim.collPostedTokens > 0 && (
-                  <Typography sx={{ fontSize: "12px", color: GREEN, fontWeight: 500, fontVariantNumeric: "tabular-nums" }}>
-                    Posted: {formatAmount(sim.collPostedTokens, 3)} {collateral.code}
-                  </Typography>
-                )}
               </SpaceRow>
             </InputPanel>
 
-            {/* Box 2: Borrow Debt */}
-            <InputPanel>
+            {/* Box 2: Borrow Debt (exact VaultActionPanel InputPanel geometry) */}
+            <InputPanel sx={nDebt > sim.maxBorrowTokens + 1e-6 && nDebt > 0 ? { borderColor: "error.main" } : undefined}>
               <SpaceRow>
-                <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.56)" }}>Borrow</Typography>
+                <Typography variant="subtitle1" color="grey.200">
+                  You borrow
+                </Typography>
                 <ButtonBase
+                  disabled={sim.maxBorrowTokens <= 0}
                   onClick={() => sim.maxBorrowTokens > 0 && setDebtAmt(String(Number(sim.maxBorrowTokens.toFixed(6))))}
                   sx={{
-                    fontSize: "12.5px",
-                    color: "rgba(255,255,255,0.62)",
+                    fontSize: "0.875rem",
+                    fontWeight: 400,
+                    color: "grey.200",
                     fontVariantNumeric: "tabular-nums",
-                    "&:hover": { color: "#FFFFFF" },
+                    "&:hover": { color: "common.black" },
                   }}
                 >
-                  <Shimmer on={posLoading} width="4rem" height="0.95rem">
-                    {`Max ${formatAmount(sim.maxBorrowTokens, sim.maxBorrowTokens >= 100 ? 2 : 4)} ${debt.code}`}
+                  <Shimmer on={posLoading} width="3.5rem" height="0.875rem">
+                    {`Max ${formatAmount(sim.maxBorrowTokens, sim.maxBorrowTokens > 0 && sim.maxBorrowTokens < 1 ? 4 : 2)}`}
                   </Shimmer>
                 </ButtonBase>
               </SpaceRow>
 
-              <SpaceRow>
-                <InputBase
-                  value={debtAmt}
-                  placeholder="0"
-                  onChange={(e) => {
-                    const v = sanitizeAmount(e.target.value);
-                    if (v != null) setDebtAmt(v);
-                  }}
-                  inputProps={{ inputMode: "decimal", "aria-label": "Borrow amount" }}
-                  sx={{
-                    flex: 1,
-                    minWidth: 0,
-                    fontSize: "26px",
-                    fontWeight: 600,
-                    lineHeight: 1.2,
-                    color: nDebt > sim.maxBorrowTokens + 1e-6 && nDebt > 0 ? RED : "#FFFFFF",
-                    fontVariantNumeric: "tabular-nums",
-                  }}
-                />
-                <TokenPill disabled={!onPickDebt} onClick={onPickDebt}>
-                  <TokenLogo code={debt.code} issuer={debt.issuer} contract={debt.contract} src={debt.xoxno?.logoUrl} size="26px" />
-                  <Typography sx={{ fontSize: "14px", fontWeight: 600, color: "#FFFFFF" }}>{debt.code}</Typography>
-                  {onPickDebt && <KeyboardArrowDownRoundedIcon sx={{ fontSize: "16px", color: "rgba(255,255,255,0.65)" }} />}
+              <SpaceRow sx={{ alignItems: "center" }}>
+                <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "0.2rem" }}>
+                  <InputBase
+                    value={debtAmt}
+                    placeholder="0"
+                    onChange={(e) => {
+                      const v = sanitizeAmount(e.target.value);
+                      if (v != null) setDebtAmt(v);
+                    }}
+                    inputProps={{ inputMode: "decimal", "aria-label": "Borrow amount" }}
+                    sx={{
+                      flex: 1,
+                      minWidth: 0,
+                      fontSize: "1.75rem",
+                      fontWeight: 500,
+                      lineHeight: 1.15,
+                      color: nDebt > sim.maxBorrowTokens + 1e-6 && nDebt > 0 ? RED : "common.black",
+                      fontVariantNumeric: "tabular-nums",
+                      "& input": { padding: 0 },
+                      "& input::placeholder": { color: "grey.200", opacity: 0.7 },
+                    }}
+                  />
+                  <Typography noWrap sx={{ fontSize: "0.8125rem", fontWeight: 400, color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
+                    {debt.priceUsd != null ? formatUsd(nDebt * debt.priceUsd) : "$0.00"}
+                  </Typography>
+                </Box>
+                <TokenPill disabled={!onPickDebt} onClick={onPickDebt} sx={{ pr: onPickDebt ? "0.625rem" : "0.75rem" }}>
+                  <TokenLogo code={debt.code} issuer={debt.issuer} contract={debt.contract} src={debt.xoxno?.logoUrl} size="2rem" />
+                  <Typography sx={{ fontSize: "0.96875rem", fontWeight: 600, color: "common.black" }}>{debt.code}</Typography>
+                  {onPickDebt && <KeyboardArrowDownRoundedIcon sx={{ fontSize: "1.0625rem", color: "grey.200" }} />}
                 </TokenPill>
               </SpaceRow>
 
-              <SpaceRow>
-                <Typography sx={{ fontSize: "12px", color: "rgba(255,255,255,0.44)", fontVariantNumeric: "tabular-nums" }}>
-                  {debt.priceUsd != null ? formatUsd(nDebt * debt.priceUsd) : "—"}
-                </Typography>
-                {sim.maxBorrowTokens > 0 && (
+              {sim.maxBorrowTokens > 0 && (
+                <SpaceRow sx={{ pt: "2px" }}>
+                  <Typography sx={{ fontSize: "11.5px", color: "rgba(255,255,255,0.44)" }}>Quick LTV</Typography>
                   <Box sx={{ display: "inline-flex", gap: "4px" }}>
                     {[
                       { label: "Safe", frac: 0.5 },
@@ -386,7 +399,7 @@ export default function LendBorrowAction({
                         key={p.label}
                         onClick={() => setLtvPreset(p.frac)}
                         sx={{
-                          px: "7px",
+                          px: "8px",
                           py: "2px",
                           borderRadius: "9999px",
                           fontSize: "11px",
@@ -400,8 +413,8 @@ export default function LendBorrowAction({
                       </ButtonBase>
                     ))}
                   </Box>
-                )}
-              </SpaceRow>
+                </SpaceRow>
+              )}
             </InputPanel>
           </>
         ) : (

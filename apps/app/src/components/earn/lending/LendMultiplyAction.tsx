@@ -260,7 +260,14 @@ export default function LendMultiplyAction({
         blocker={blockReason}
         busy={busy}
         onSubmit={() => void handleSubmit()}
-        footer={<CollapsibleDetails open={detailsOpen} onToggle={() => setDetailsOpen((o) => !o)} rows={detailRows} />}
+        footer={
+          <CollapsibleDetails
+            open={detailsOpen}
+            onToggle={() => setDetailsOpen((o) => !o)}
+            summary={`${pt.netApy >= 0 ? "+" : ""}${pct(pt.netApy)} Net APY`}
+            rows={detailRows}
+          />
+        }
       >
         {tab === "multiply" ? (
           <>

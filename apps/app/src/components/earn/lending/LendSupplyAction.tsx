@@ -16,8 +16,8 @@ import { readableError, refreshAfterTx, runBuilt, toBase, type TxStep } from "@/
 import { WatchOnlyError } from "@/lib/wallets";
 import { useWallet } from "@/wallet/WalletContext";
 import ActionCard, { sanitizeAmount, type DetailRow } from "../ActionCard";
-import { actionBlock, borrowHref, pct, type BlendPoolInfo, type Market, type UserLeg } from "../lendData";
-import { CollapsibleDetails, GREEN, InputPanel, ORANGE, RED, SpaceRow, TokenPill, WalletGlyph } from "./LendActionPrimitives";
+import { LEND_PROTOCOLS, actionBlock, borrowHref, pct, type BlendPoolInfo, type Market, type UserLeg } from "../lendData";
+import { CollapsibleDetails, GREEN, InputPanel, ORANGE, SpaceRow, TokenPill, WalletGlyph } from "./LendActionPrimitives";
 import { effectiveRates, SAFE_BORROW_HEALTH } from "./lendRateMath";
 
 export type SupplyActionTab = "supply" | "withdraw";
@@ -229,6 +229,44 @@ export default function LendSupplyAction({
 
   const hf = poolInfo?.healthFactor ?? null;
 
+  const proto = LEND_PROTOCOLS[market.protocol];
+  const over = isConnected && n > spendableMax + 1e-9;
+  const inputUsd = px != null ? n * px : 0;
+  const positionCode = `${market.protocol === "blend" ? "b" : market.protocol === "xoxno" ? "x" : "p"}${market.code}`;
+
+  const renderPositionPill = () => (
+    <TokenPill disabled sx={{ pr: "0.75rem" }}>
+      <Box sx={{ position: "relative", width: "2rem", height: "2rem", flexShrink: 0 }}>
+        <TokenLogo code={market.code} issuer={market.issuer} contract={market.contract} src={market.xoxno?.logoUrl} size="2rem" />
+        <Box
+          component="img"
+          src={proto.logo}
+          alt=""
+          sx={{
+            position: "absolute",
+            right: "-2px",
+            bottom: "-2px",
+            width: "13px",
+            height: "13px",
+            borderRadius: "3px",
+            objectFit: proto.logo.endsWith(".svg") ? "contain" : "cover",
+            backgroundColor: "#0F0F0F",
+          }}
+        />
+      </Box>
+      <Typography sx={{ fontSize: "0.96875rem", fontWeight: 600, color: "common.black", maxWidth: "8.5rem" }} noWrap>
+        {positionCode}
+      </Typography>
+    </TokenPill>
+  );
+
+  const renderAssetPill = () => (
+    <TokenPill disabled sx={{ pr: "0.75rem" }}>
+      <TokenLogo code={market.code} issuer={market.issuer} contract={market.contract} src={market.xoxno?.logoUrl} size="2rem" />
+      <Typography sx={{ fontSize: "0.96875rem", fontWeight: 600, color: "common.black" }}>{market.code}</Typography>
+    </TokenPill>
+  );
+
   return (
     <>
       <ActionCard
@@ -239,14 +277,15 @@ export default function LendSupplyAction({
         ]}
         active={tab}
         onTab={(id) => onTab(id as SupplyActionTab)}
-        cta={!isConnected ? "Connect Wallet" : tab === "supply" ? `Supply ${market.code}` : `Withdraw ${market.code}`}
-        blocker={blockReason}
+        cta={!isConnected ? "Connect Wallet" : tab === "supply" ? "Supply" : "Withdraw"}
+        blocker={isConnected ? blockReason : null}
         busy={busy}
         onSubmit={() => void handleSubmit()}
         footer={
           <CollapsibleDetails
             open={detailsOpen}
             onToggle={() => setDetailsOpen((o) => !o)}
+            summary={`${pct(effSupplyApy)} APY`}
             rows={detailRows}
             extra={
               market.protocol === "blend" && hasPoolDebt && tab === "supply" && market.canCollateral ? (
@@ -259,177 +298,199 @@ export default function LendSupplyAction({
           />
         }
       >
-        {/* Contextual cross-mode notice ONLY when wallet has active debt in the same pool */}
-        {hasPoolDebt && (
-          <Box
-            component={Link}
-            href={borrowHref(market, primaryDebtMarket ?? undefined, { action: "repay" })}
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "8px",
-              px: "12px",
-              py: "8px",
-              borderRadius: "12px",
-              textDecoration: "none",
-              backgroundColor: "rgba(212, 134, 85, 0.10)",
-              border: "1px solid rgba(212, 134, 85, 0.28)",
-              "&:hover": { backgroundColor: "rgba(212, 134, 85, 0.16)" },
-            }}
-          >
-            <Typography sx={{ fontSize: "12px", fontWeight: 500, color: ORANGE }}>
-              Backing active loan{hf != null ? ` · HF ${hf.toFixed(2)}` : ""}
-            </Typography>
-            <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#FFFFFF" }}>Manage Borrow →</Typography>
-          </Box>
-        )}
-
-        {/* XOXNO position selector ONLY when user holds 2+ accounts in this hub */}
-        {xoxnoAccounts.length >= 2 && (
-          <SpaceRow sx={{ px: "4px" }}>
-            <Typography sx={{ fontSize: "12px", color: "grey.200" }}>Position</Typography>
-            <Box sx={{ display: "inline-flex", gap: "4px", flexWrap: "wrap" }}>
-              {xoxnoAccounts.map((a) => {
-                const sel = (selectedAccountId ?? xoxnoAccounts[0].accountId) === a.accountId;
-                return (
-                  <ButtonBase
-                    key={a.accountId}
-                    onClick={() => onSelectAccountId(a.accountId)}
-                    sx={{
-                      px: "8px",
-                      py: "3px",
-                      borderRadius: "9999px",
-                      fontSize: "11.5px",
-                      fontWeight: 600,
-                      backgroundColor: sel ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.04)",
-                      color: sel ? "#FFFFFF" : "grey.200",
-                    }}
-                  >
-                    #{a.accountId} · {formatUsd(a.usd)}
-                  </ButtonBase>
-                );
-              })}
+        <Box sx={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+          {/* Contextual cross-mode notice ONLY when wallet has active debt in the same pool */}
+          {hasPoolDebt && (
+            <Box
+              component={Link}
+              href={borrowHref(market, primaryDebtMarket ?? undefined, { action: "repay" })}
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "8px",
+                px: "12px",
+                py: "8px",
+                borderRadius: "12px",
+                textDecoration: "none",
+                backgroundColor: "rgba(212, 134, 85, 0.10)",
+                border: "1px solid rgba(212, 134, 85, 0.28)",
+                "&:hover": { backgroundColor: "rgba(212, 134, 85, 0.16)" },
+              }}
+            >
+              <Typography sx={{ fontSize: "12px", fontWeight: 500, color: ORANGE }}>
+                Backing active loan{hf != null ? ` · HF ${hf.toFixed(2)}` : ""}
+              </Typography>
+              <Typography sx={{ fontSize: "12px", fontWeight: 600, color: "#FFFFFF" }}>Manage Borrow →</Typography>
             </Box>
-          </SpaceRow>
-        )}
+          )}
 
-        {/* Top Input Panel */}
-        <InputPanel>
-          <SpaceRow>
-            <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.56)" }}>
-              {tab === "supply" ? "You supply" : "You withdraw"}
-            </Typography>
-            {isConnected && (
+          {/* XOXNO position selector ONLY when user holds 2+ accounts in this hub */}
+          {xoxnoAccounts.length >= 2 && (
+            <SpaceRow sx={{ px: "4px" }}>
+              <Typography sx={{ fontSize: "12px", color: "grey.200" }}>Position</Typography>
+              <Box sx={{ display: "inline-flex", gap: "4px", flexWrap: "wrap" }}>
+                {xoxnoAccounts.map((a) => {
+                  const sel = (selectedAccountId ?? xoxnoAccounts[0].accountId) === a.accountId;
+                  return (
+                    <ButtonBase
+                      key={a.accountId}
+                      onClick={() => onSelectAccountId(a.accountId)}
+                      sx={{
+                        px: "8px",
+                        py: "3px",
+                        borderRadius: "9999px",
+                        fontSize: "11.5px",
+                        fontWeight: 600,
+                        backgroundColor: sel ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.04)",
+                        color: sel ? "#FFFFFF" : "grey.200",
+                      }}
+                    >
+                      #{a.accountId} · {formatUsd(a.usd)}
+                    </ButtonBase>
+                  );
+                })}
+              </Box>
+            </SpaceRow>
+          )}
+
+          {/* TOP PANEL: Exact VaultActionPanel layout ("You pay" / clickable wallet glyph balance) */}
+          <InputPanel sx={over ? { borderColor: "error.main" } : undefined}>
+            <SpaceRow>
+              <Typography variant="subtitle1" color="grey.200">
+                {tab === "supply" ? "You supply" : "You withdraw"}
+              </Typography>
               <ButtonBase
+                disabled={!isConnected || spendableMax <= 0}
                 onClick={() => spendableMax > 0 && setAmount(String(Number(spendableMax.toFixed(6))))}
                 sx={{
                   display: "inline-flex",
                   alignItems: "center",
-                  gap: "5px",
-                  fontSize: "12.5px",
-                  fontWeight: 500,
-                  color: "rgba(255,255,255,0.62)",
-                  fontVariantNumeric: "tabular-nums",
-                  "&:hover": { color: "#FFFFFF" },
+                  gap: "0.25rem",
+                  height: "1.375rem",
+                  color: over ? "error.main" : "grey.200",
+                  "&:hover": { color: "common.black" },
                 }}
               >
                 <WalletGlyph />
-                <Shimmer on={tab === "supply" ? balLoading : posLoading} width="3.5rem" height="0.95rem">
-                  {`${formatAmount(spendableMax, spendableMax >= 100 ? 2 : 4)} ${market.code}`}
-                </Shimmer>
+                <Box
+                  component="span"
+                  sx={{
+                    fontSize: "0.875rem",
+                    fontWeight: 400,
+                    lineHeight: 1,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  <Shimmer on={isConnected && (tab === "supply" ? balLoading : posLoading)} width="3rem" height="0.875rem">
+                    {isConnected ? formatAmount(spendableMax, spendableMax > 0 && spendableMax < 1 ? 4 : 2) : "0"}
+                  </Shimmer>
+                </Box>
               </ButtonBase>
-            )}
-          </SpaceRow>
+            </SpaceRow>
 
-          <SpaceRow>
-            <InputBase
-              value={amount}
-              placeholder="0"
-              onChange={(e) => {
-                const v = sanitizeAmount(e.target.value);
-                if (v != null) setAmount(v);
-              }}
-              inputProps={{ inputMode: "decimal", "aria-label": tab === "supply" ? "Supply amount" : "Withdraw amount" }}
-              sx={{
-                flex: 1,
-                minWidth: 0,
-                fontSize: "28px",
-                fontWeight: 600,
-                lineHeight: 1.2,
-                color: n > spendableMax + 1e-9 && isConnected ? RED : "#FFFFFF",
-                fontVariantNumeric: "tabular-nums",
-              }}
-            />
-            <TokenPill disabled>
-              <TokenLogo code={market.code} issuer={market.issuer} contract={market.contract} src={market.xoxno?.logoUrl} size="28px" />
-              <Typography sx={{ fontSize: "14.5px", fontWeight: 600, color: "#FFFFFF" }}>{market.code}</Typography>
-            </TokenPill>
-          </SpaceRow>
-
-          <SpaceRow>
-            <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.44)", fontVariantNumeric: "tabular-nums" }}>
-              {px != null ? formatUsd(n * px) : "—"}
-            </Typography>
-            {isConnected && spendableMax > 0 && (
-              <Box sx={{ display: "inline-flex", gap: "4px" }}>
-                {[0.25, 0.5, 1].map((f) => (
-                  <ButtonBase
-                    key={f}
-                    onClick={() => setAmount(String(Number((spendableMax * f).toFixed(6))))}
-                    sx={{
-                      px: "7px",
-                      py: "2px",
-                      borderRadius: "9999px",
-                      fontSize: "11px",
-                      fontWeight: 600,
-                      color: "rgba(255,255,255,0.68)",
-                      backgroundColor: "rgba(255,255,255,0.06)",
-                      "&:hover": { backgroundColor: "rgba(255,255,255,0.14)", color: "#FFFFFF" },
-                    }}
-                  >
-                    {f === 1 ? "MAX" : `${f * 100}%`}
-                  </ButtonBase>
-                ))}
+            <SpaceRow sx={{ alignItems: "center" }}>
+              <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "0.2rem" }}>
+                <InputBase
+                  placeholder="0"
+                  value={amount}
+                  onChange={(e) => {
+                    const v = sanitizeAmount(e.target.value);
+                    if (v != null) setAmount(v);
+                  }}
+                  inputProps={{ inputMode: "decimal", "aria-label": tab === "supply" ? "Amount to supply" : "Amount to withdraw" }}
+                  sx={{
+                    flex: 1,
+                    minWidth: 0,
+                    fontSize: "1.75rem",
+                    fontWeight: 500,
+                    lineHeight: 1.15,
+                    color: "common.black",
+                    fontVariantNumeric: "tabular-nums",
+                    "& input": { padding: 0 },
+                    "& input::placeholder": { color: "grey.200", opacity: 0.7 },
+                  }}
+                />
+                <Typography
+                  noWrap
+                  sx={{
+                    fontSize: "0.8125rem",
+                    fontWeight: 400,
+                    color: over ? "error.main" : "grey.200",
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  {formatUsd(inputUsd)}
+                </Typography>
               </Box>
-            )}
-          </SpaceRow>
-        </InputPanel>
+              {tab === "supply" ? renderAssetPill() : renderPositionPill()}
+            </SpaceRow>
+          </InputPanel>
 
-        {/* Bottom Output / Yield Preview Panel */}
-        <InputPanel>
-          <SpaceRow>
-            <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.56)" }}>
-              {tab === "supply" ? "Estimated yearly yield" : "You receive"}
-            </Typography>
-            <Typography sx={{ fontSize: "12.5px", fontWeight: 600, color: GREEN, fontVariantNumeric: "tabular-nums" }}>
-              {pct(effSupplyApy)} APY
-            </Typography>
-          </SpaceRow>
-          <SpaceRow>
-            <Typography
-              sx={{
-                fontSize: "22px",
-                fontWeight: 600,
-                color: tab === "supply" ? (yearlyUsd && yearlyUsd > 0 ? GREEN : "rgba(255,255,255,0.45)") : "#FFFFFF",
-                fontVariantNumeric: "tabular-nums",
-              }}
-            >
-              {tab === "supply"
-                ? yearlyUsd != null && yearlyUsd > 0
-                  ? `+${formatUsd(yearlyUsd)} / yr`
-                  : "$0.00 / yr"
-                : n > 0
-                  ? `${formatAmount(n, 4)} ${market.code}`
-                  : `0 ${market.code}`}
-            </Typography>
-          </SpaceRow>
-          {tab === "withdraw" && suppliedTokens > 0 && (
-            <Typography sx={{ fontSize: "12px", color: "rgba(255,255,255,0.46)", fontVariantNumeric: "tabular-nums" }}>
-              Remaining supply: {formatAmount(Math.max(0, suppliedTokens - n), 4)} {market.code}
-            </Typography>
-          )}
-        </InputPanel>
+          {/* BOTTOM PANEL: Exact VaultActionPanel "You receive" layout */}
+          <InputPanel>
+            <SpaceRow>
+              <Typography variant="subtitle1" color="grey.200">
+                You receive
+              </Typography>
+              <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", height: "1.375rem", color: "grey.200" }}>
+                <WalletGlyph />
+                <Box
+                  component="span"
+                  sx={{
+                    fontSize: "0.875rem",
+                    fontWeight: 400,
+                    lineHeight: 1,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  <Shimmer on={isConnected && (tab === "supply" ? posLoading : balLoading)} width="3rem" height="0.875rem">
+                    {isConnected
+                      ? tab === "supply"
+                        ? formatAmount(suppliedTokens, suppliedTokens > 0 && suppliedTokens < 1 ? 4 : 2)
+                        : formatAmount(walletBal, walletBal > 0 && walletBal < 1 ? 4 : 2)
+                      : "0"}
+                  </Shimmer>
+                </Box>
+              </Box>
+            </SpaceRow>
+
+            <SpaceRow sx={{ alignItems: "center" }}>
+              <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "0.2rem" }}>
+                <Typography
+                  noWrap
+                  sx={{
+                    fontSize: "1.75rem",
+                    fontWeight: 500,
+                    lineHeight: 1.15,
+                    color: n > 0 ? "common.black" : "grey.200",
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  {n > 0 ? formatAmount(n, n < 1 ? 5 : 4) : "0"}
+                </Typography>
+                <Typography
+                  noWrap
+                  sx={{
+                    fontSize: "0.8125rem",
+                    fontWeight: 400,
+                    color: tab === "supply" && yearlyUsd != null && yearlyUsd > 0 ? GREEN : "grey.200",
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  {tab === "supply" && yearlyUsd != null && yearlyUsd > 0
+                    ? `${formatUsd(inputUsd)} · +${formatUsd(yearlyUsd)}/yr`
+                    : formatUsd(inputUsd)}
+                </Typography>
+              </Box>
+              {tab === "supply" ? renderPositionPill() : renderAssetPill()}
+            </SpaceRow>
+          </InputPanel>
+        </Box>
       </ActionCard>
 
       <TxDialog

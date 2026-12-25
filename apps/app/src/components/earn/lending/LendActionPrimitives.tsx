@@ -73,11 +73,13 @@ export function WalletGlyph() {
 export function CollapsibleDetails({
   open,
   onToggle,
+  summary,
   rows,
   extra,
 }: {
   open: boolean;
   onToggle: () => void;
+  summary?: string;
   rows: DetailRow[];
   extra?: React.ReactNode;
 }) {
@@ -88,27 +90,31 @@ export function CollapsibleDetails({
         onClick={onToggle}
         sx={{
           width: "100%",
-          display: "flex",
-          alignItems: "center",
           justifyContent: "space-between",
-          py: "6px",
-          px: "4px",
-          borderRadius: "10px",
-          color: "grey.200",
-          "&:hover": { color: "common.black" },
+          py: "0.25rem",
         }}
       >
-        <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "inherit" }}>Details</Typography>
-        <KeyboardArrowDownRoundedIcon
-          sx={{
-            fontSize: "18px",
-            transform: open ? "rotate(180deg)" : "none",
-            transition: "transform 160ms ease",
-          }}
-        />
+        <Typography variant="subtitle3" color="common.black">
+          Details
+        </Typography>
+        <Box sx={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
+          {summary && (
+            <Typography variant="subtitle3" color="grey.200" sx={{ fontVariantNumeric: "tabular-nums" }}>
+              {summary}
+            </Typography>
+          )}
+          <KeyboardArrowDownRoundedIcon
+            sx={{
+              fontSize: "1.125rem",
+              color: "grey.200",
+              transform: open ? "rotate(180deg)" : "none",
+              transition: "transform .2s",
+            }}
+          />
+        </Box>
       </ButtonBase>
       <Collapse in={open}>
-        <Box sx={{ pt: "6px", display: "flex", flexDirection: "column", gap: "8px" }}>
+        <Box sx={{ pt: "0.625rem", display: "flex", flexDirection: "column", gap: "8px" }}>
           <DetailRows rows={rows} />
           {extra}
         </Box>

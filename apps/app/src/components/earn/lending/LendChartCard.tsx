@@ -272,7 +272,7 @@ export default function LendChartCard({
   }, [pinnedTab, isAnalytical, timeframe, primaryPts]);
 
   const hasPinnedAxis = !isAnalytical && pinnedTab != null && pinnedPts.length >= 2;
-  const padLeft = 0;
+  const padLeft = isAnalytical ? 12 : 0;
   const padRight = hasPinnedAxis ? 112 : 58;
   const padTop = 16;
   const padBottom = 44;
@@ -728,9 +728,38 @@ export default function LendChartCard({
                     <path d={rcGeom.borLine} fill="none" stroke={PIN_BLUE} strokeWidth="1.75" strokeDasharray="4 3" opacity="0.88" />
                     <path d={rcGeom.supLine} fill="none" stroke={GREEN} strokeWidth="2.2" />
 
-                    {/* Current utilization live marker */}
-                    <circle cx={rcGeom.curPt.x} cy={rcGeom.curPt.y} r="8" fill={GREEN} opacity="0.22" className="seidar-chart-dot-pulse" />
-                    <circle cx={rcGeom.curPt.x} cy={rcGeom.curPt.y} r="4" fill={GREEN} stroke="#0F0F0F" strokeWidth="1.8" />
+                    {/* Current utilization live marker (exact VaultChartCard dot + pulse sizing) */}
+                    {!hoveredRc && (
+                      <>
+                        <circle
+                          cx={rcGeom.curPt.x}
+                          cy={rcGeom.curPt.y}
+                          r="4"
+                          fill={GREEN}
+                          stroke="#0F0F0F"
+                          strokeWidth="3"
+                          pointerEvents="none"
+                        />
+                        <circle
+                          cx={rcGeom.curPt.x}
+                          cy={rcGeom.curPt.y}
+                          r="3"
+                          fill={GREEN}
+                          className="seidar-chart-dot-pulse"
+                          pointerEvents="none"
+                        />
+                        <text
+                          x={Math.min(padLeft + plotW - 64, Math.max(padLeft + 8, rcGeom.curPt.x + 8))}
+                          y={Math.max(padTop + 14, rcGeom.curPt.y - 8)}
+                          fill={GREEN}
+                          fontSize="10.5"
+                          fontWeight="600"
+                          pointerEvents="none"
+                        >
+                          Now {rc.currentUtilPct.toFixed(1)}%
+                        </text>
+                      </>
+                    )}
 
                     {/* Preview utilization marker when user types an amount */}
                     {rcGeom.prevPt && Math.abs(rcGeom.prevPt.uPct - rcGeom.curPt.uPct) >= 0.3 && (
@@ -797,22 +826,27 @@ export default function LendChartCard({
                         </g>
                       );
                     })}
-                    <circle
-                      cx={lcGeom.curPt.x}
-                      cy={lcGeom.curPt.y}
-                      r="8"
-                      fill={lcGeom.curPt.netApy >= 0 ? GREEN : ORANGE}
-                      opacity="0.22"
-                      className="seidar-chart-dot-pulse"
-                    />
-                    <circle
-                      cx={lcGeom.curPt.x}
-                      cy={lcGeom.curPt.y}
-                      r="4.5"
-                      fill={lcGeom.curPt.netApy >= 0 ? GREEN : ORANGE}
-                      stroke="#0F0F0F"
-                      strokeWidth="1.8"
-                    />
+                    {!hoveredLc && (
+                      <>
+                        <circle
+                          cx={lcGeom.curPt.x}
+                          cy={lcGeom.curPt.y}
+                          r="4"
+                          fill={lcGeom.curPt.netApy >= 0 ? GREEN : ORANGE}
+                          stroke="#0F0F0F"
+                          strokeWidth="3"
+                          pointerEvents="none"
+                        />
+                        <circle
+                          cx={lcGeom.curPt.x}
+                          cy={lcGeom.curPt.y}
+                          r="3"
+                          fill={lcGeom.curPt.netApy >= 0 ? GREEN : ORANGE}
+                          className="seidar-chart-dot-pulse"
+                          pointerEvents="none"
+                        />
+                      </>
+                    )}
                     {[0, 0.25, 0.5, 0.75, 1].map((f, i) => {
                       const L = lcGeom.minL + f * (lcGeom.maxL - lcGeom.minL);
                       return (
@@ -925,11 +959,11 @@ export default function LendChartCard({
                         </g>
                       )}
 
-                    {/* Pulsating live latest dot */}
-                    {lastTime && (
+                    {/* Pulsating live latest dot (exact VaultChartCard geometry) */}
+                    {lastTime && !hoveredTime && (
                       <>
-                        <circle cx={lastTime.x} cy={lastTime.y} r="7.5" fill={latestColor} opacity="0.22" className="seidar-chart-dot-pulse" />
-                        <circle cx={lastTime.x} cy={lastTime.y} r="3.8" fill={latestColor} stroke="#0F0F0F" strokeWidth="1.6" />
+                        <circle cx={lastTime.x} cy={lastTime.y} r="4" fill={latestColor} stroke="#0F0F0F" strokeWidth="3" pointerEvents="none" />
+                        <circle cx={lastTime.x} cy={lastTime.y} r="3" fill={latestColor} className="seidar-chart-dot-pulse" pointerEvents="none" />
                       </>
                     )}
                     {lastPinned && hasPinnedAxis && (

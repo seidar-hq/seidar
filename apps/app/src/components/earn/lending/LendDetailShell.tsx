@@ -15,7 +15,7 @@ import IosShareRoundedIcon from "@mui/icons-material/IosShareRounded";
 import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import { useAlerts } from "@/components/common/Alerts";
-import TokenLogo, { PairLogos } from "@/components/common/TokenLogo";
+import TokenLogo from "@/components/common/TokenLogo";
 import { EarnDetailPageSkeleton } from "@/components/layout/PageSkeletons";
 import { assetHref } from "@/components/market/marketData";
 import TxDialog from "@/components/tx/TxDialog";
@@ -33,7 +33,6 @@ import {
   compactUsd,
   marketDisplayName,
   marketStatus,
-  marketSubtitle,
   multiplyHref,
   pct,
   useBlndPrice,
@@ -746,14 +745,7 @@ export default function LendDetailShell() {
     );
   };
 
-  const heroTitle =
-    mode === "supply"
-      ? marketDisplayName(activeMarket)
-      : mode === "borrow" && collateral && debt
-        ? `Borrow ${debt.code} against ${collateral.code}`
-        : collateral && debt
-          ? `${side === "short" ? "Short" : "Long"} ${side === "short" ? debt.code : collateral.code} / ${side === "short" ? collateral.code : debt.code}`
-          : marketDisplayName(activeMarket);
+  const heroTitle = marketDisplayName(activeMarket);
 
   const crumbModeLabel = mode === "supply" ? "Supply" : mode === "borrow" ? "Borrow" : "Multiply";
   const crumbLeaf =
@@ -765,6 +757,26 @@ export default function LendDetailShell() {
 
   const pairRisk = collateral && debt ? pairRiskFactors(collateral, debt, spokeId) : null;
   const maxLBadge = pairRisk ? maxLeverage(pairRisk.ltv) : 1;
+
+  const heroSubLabel = (() => {
+    const clean = activeMarket.poolName.replace(new RegExp(`^${proto.name}\\s+`, "i"), "").trim();
+    return clean ? `${clean} · ${proto.name}` : proto.name;
+  })();
+
+  const heroPillSx = {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "4px",
+    height: "24px",
+    px: "9px",
+    borderRadius: "9999px",
+    backgroundColor: "transparent",
+    border: "1px solid rgba(255,255,255,0.10)",
+    fontSize: "13px",
+    fontWeight: 500,
+    lineHeight: "18px",
+    color: "rgba(255,255,255,0.6)",
+  } as const;
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", width: "100%", pb: "3rem" }}>
@@ -797,25 +809,24 @@ export default function LendDetailShell() {
               alignItems: "center",
             }}
           >
-            {/* 64px Icon or Overlapping PairLogos + 22px flush protocol badge */}
-            <Box sx={{ gridArea: "icon", position: "relative", flexShrink: 0, alignSelf: { xs: "start", sm: "center" } }}>
-              {mode === "supply" || !collateral || !debt ? (
-                <TokenLogo
-                  code={activeMarket.code}
-                  issuer={activeMarket.issuer}
-                  contract={activeMarket.contract}
-                  src={activeMarket.xoxno?.logoUrl}
-                  size="64px"
-                />
-              ) : (
-                <PairLogos
-                  size="54px"
-                  legs={[
-                    { code: collateral.code, issuer: collateral.issuer, contract: collateral.contract },
-                    { code: debt.code, issuer: debt.issuer, contract: debt.contract },
-                  ]}
-                />
-              )}
+            {/* 64px Token Icon + flush 22px rounded-square protocol badge (exact VaultDetail geometry) */}
+            <Box
+              sx={{
+                gridArea: "icon",
+                position: "relative",
+                width: "64px",
+                height: "64px",
+                flexShrink: 0,
+                alignSelf: { xs: "start", sm: "center" },
+              }}
+            >
+              <TokenLogo
+                code={activeMarket.code}
+                issuer={activeMarket.issuer}
+                contract={activeMarket.contract}
+                src={activeMarket.xoxno?.logoUrl}
+                size="64px"
+              />
               <Box
                 sx={{
                   position: "absolute",
@@ -824,19 +835,36 @@ export default function LendDetailShell() {
                   width: "22px",
                   height: "22px",
                   borderRadius: "16.6667%",
-                  border: "1px solid rgba(255,255,255,0.12)",
-                  backgroundColor: activeMarket.protocol === "blend" ? "#00C86F" : activeMarket.protocol === "precept" ? "#0C1E40" : "#0B0B0D",
+                  border: "1px solid rgba(255,255,255,0.10)",
+                  backgroundColor:
+                    activeMarket.protocol === "blend"
+                      ? "#00C86F"
+                      : activeMarket.protocol === "precept"
+                        ? "#0C1E40"
+                        : "#0B0B0D",
+                  p: proto.logo.endsWith(".svg") ? "2.5px" : 0,
                   overflow: "hidden",
-                  display: "grid",
-                  placeItems: "center",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
                 }}
               >
-                <Box component="img" src={proto.logo} alt={proto.name} sx={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                <Box
+                  component="img"
+                  src={proto.logo}
+                  alt={proto.name}
+                  sx={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: proto.logo.endsWith(".svg") ? "contain" : "cover",
+                    display: "block",
+                  }}
+                />
               </Box>
             </Box>
 
-            {/* Title */}
-            <Box sx={{ gridArea: "title", minWidth: 0, display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            {/* Title (exact 32px / 500 weight / -0.03em matching VaultDetail) */}
+            <Box sx={{ gridArea: "title", minWidth: 0, mt: { xs: "4px", sm: 0 }, display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
               <Typography
                 component="h1"
                 sx={{
@@ -852,13 +880,15 @@ export default function LendDetailShell() {
               {mode === "multiply" && maxLBadge > 1.1 && (
                 <Box
                   sx={{
-                    px: "10px",
-                    py: "3px",
+                    height: "24px",
+                    px: "9px",
                     borderRadius: "9999px",
+                    display: "inline-flex",
+                    alignItems: "center",
                     backgroundColor: "rgba(55,174,127,0.14)",
                     border: "1px solid rgba(55,174,127,0.32)",
-                    fontSize: "12.5px",
-                    fontWeight: 600,
+                    fontSize: "13px",
+                    fontWeight: 500,
                     color: GREEN,
                   }}
                 >
@@ -869,7 +899,7 @@ export default function LendDetailShell() {
             </Box>
 
             {/* Utility icons */}
-            <Box sx={{ gridArea: "actions", justifySelf: "end", alignSelf: { xs: "start", sm: "center" }, display: "inline-flex", gap: "6px" }}>
+            <Box sx={{ gridArea: "actions", justifySelf: "end", alignSelf: { xs: "start", sm: "center" }, display: "inline-flex", alignItems: "center", gap: "6px" }}>
               <ActionIconBtn label={copiedAddr ? "Copied contract" : "Copy contract"} onClick={() => copyText(copyContract, "addr")}>
                 {copiedAddr ? <CheckRoundedIcon sx={{ fontSize: "15px", color: GREEN }} /> : <ContentCopyOutlinedIcon sx={{ fontSize: "14px" }} />}
               </ActionIconBtn>
@@ -884,78 +914,46 @@ export default function LendDetailShell() {
               </ActionIconBtn>
             </Box>
 
-            {/* Subrow: subtitle + mode pill + pair switcher + token links */}
+            {/* Subrow: Pool · Protocol + [Lending] + [Supply|Borrow|Multiply] (left) + Token chip(s) (right) — exact VaultDetail geometry */}
             <Box
               sx={{
                 gridArea: "subrow",
+                minWidth: 0,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
                 flexWrap: "wrap",
-                gap: "8px",
+                gap: "10px",
               }}
             >
-              <Box sx={{ display: "inline-flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                <Typography sx={{ fontSize: "12.5px", fontWeight: 500, color: "rgba(255,255,255,0.52)", textTransform: "uppercase", letterSpacing: "0.03em" }}>
-                  {marketSubtitle(activeMarket)}
+              <Box sx={{ display: "inline-flex", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                <Typography
+                  sx={{
+                    fontSize: "15px",
+                    fontWeight: 500,
+                    lineHeight: "20px",
+                    letterSpacing: "0.011em",
+                    color: "rgba(255,255,255,0.6)",
+                  }}
+                >
+                  {heroSubLabel}
                 </Typography>
 
-                {mode === "supply" && primary?.canCollateral && (
-                  <Box
-                    component={Link}
-                    href={borrowHref(primary, eligibleBorrowDebts(primary, markets)[0] ?? null)}
-                    sx={{
-                      px: "10px",
-                      py: "3px",
-                      borderRadius: "9999px",
-                      border: "1px solid rgba(255,255,255,0.10)",
-                      fontSize: "12px",
-                      fontWeight: 500,
-                      color: "rgba(255,255,255,0.7)",
-                      textDecoration: "none",
-                      "&:hover": { color: "#FFFFFF", borderColor: "rgba(255,255,255,0.22)" },
-                    }}
-                  >
-                    Borrow against {primary.code} →
-                  </Box>
-                )}
-
-                {mode !== "supply" && pairRisk && (
-                  <Box
-                    sx={{
-                      px: "10px",
-                      py: "3px",
-                      borderRadius: "9999px",
-                      border: "1px solid rgba(255,255,255,0.10)",
-                      fontSize: "12px",
-                      fontWeight: 500,
-                      color: "rgba(255,255,255,0.68)",
-                    }}
-                  >
-                    Max LTV {(pairRisk.ltv * 100).toFixed(0)}% · Liq {(pairRisk.liqThreshold * 100).toFixed(0)}%
-                  </Box>
-                )}
+                <Box sx={heroPillSx}>Lending</Box>
+                <Box sx={heroPillSx}>{crumbModeLabel}</Box>
 
                 {mode === "borrow" && (debtPeers.length > 1 || collPeers.length > 1) && (
                   <ButtonBase
                     onClick={(e) => setPickerAnchor({ kind: debtPeers.length > 1 ? "debt" : "collateral", el: e.currentTarget })}
                     sx={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "4px",
-                      px: "10px",
-                      py: "3px",
-                      borderRadius: "9999px",
-                      backgroundColor: "rgba(255,255,255,0.05)",
-                      border: "1px solid rgba(255,255,255,0.12)",
-                      fontSize: "12px",
-                      fontWeight: 600,
-                      color: "#FFFFFF",
-                      "&:hover": { backgroundColor: "rgba(255,255,255,0.10)" },
+                      ...heroPillSx,
+                      backgroundColor: "rgba(255,255,255,0.04)",
+                      color: "rgba(255,255,255,0.78)",
+                      "&:hover": { backgroundColor: "rgba(255,255,255,0.08)", color: "#FFFFFF" },
                     }}
                   >
                     Switch pair
-                    <KeyboardArrowDownRoundedIcon sx={{ fontSize: "15px" }} />
+                    <KeyboardArrowDownRoundedIcon sx={{ fontSize: "14px" }} />
                   </ButtonBase>
                 )}
               </Box>
@@ -979,8 +977,10 @@ export default function LendDetailShell() {
                       border: "1px solid rgba(255,255,255,0.10)",
                       textDecoration: "none",
                       color: "#FFFFFF",
-                      fontSize: "12.5px",
+                      fontSize: "13px",
                       fontWeight: 500,
+                      lineHeight: "18px",
+                      transition: "background-color 140ms ease, border-color 140ms ease",
                       "&:hover": { backgroundColor: "rgba(255,255,255,0.08)", borderColor: "rgba(255,255,255,0.18)" },
                     }}
                   >

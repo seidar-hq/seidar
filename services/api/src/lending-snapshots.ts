@@ -3,6 +3,7 @@
 // and oracle price in `lending_snapshots` (Postgres + D1 parity) for detail-page charts
 // and aggregate lending TVL history. Live data only; never fabricates series.
 
+import { withCache } from "@seidar/cache";
 import { ensureSchema, getPool, isoAgo, type Db } from "./db.js";
 import { isTestnet } from "./net.js";
 import { getPoolData } from "./pools.js";
@@ -206,7 +207,130 @@ export async function snapshotLendMarkets(): Promise<void> {
   }
 }
 
-/** Read historical hourly snapshots for a single lending market (protocol + pool + asset). */
+type LlamaPool = {
+  pool: string;
+  project: string;
+  chain: string;
+  symbol: string;
+  poolMeta?: string | null;
+  underlyingTokens?: string[] | null;
+};
+
+type LlamaChartPt = {
+  timestamp?: string;
+  totalSupplyUsd?: number | null;
+  totalBorrowUsd?: number | null;
+  apyBase?: number | null;
+  apyReward?: number | null;
+  apyBaseBorrow?: number | null;
+  apyRewardBorrow?: number | null;
+};
+
+const normName = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/\b(blend|xoxno|pool|hub)\b/g, "")
+    .replace(/[^a-z0-9.]/g, "");
+
+async function getLlamaStellarLendPools(): Promise<LlamaPool[]> {
+  const out = await withCache(
+    "defillama:stellar-lend-pools:v1",
+    30 * 60_000,
+    async () => {
+      const r = await fetch("https://yields.llama.fi/pools", { signal: AbortSignal.timeout(12_000) });
+      if (!r.ok) return [] as LlamaPool[];
+      const d = (await r.json()) as { data?: LlamaPool[] };
+      return (d.data ?? []).filter(
+        (p) => p.chain === "Stellar" && (p.project === "blend-pools-v2" || p.project === "xoxno-lending"),
+      );
+    },
+    { swr: true },
+  );
+  return out.value ?? [];
+}
+
+async function fetchLlamaHistory(
+  protocol: "blend" | "xoxno" | "precept",
+  pool: string,
+  asset: string,
+  days: number,
+): Promise<LendSnapshotPoint[]> {
+  if (protocol === "precept" || isTestnet()) return [];
+  try {
+    const llamaPools = await getLlamaStellarLendPools();
+    if (!llamaPools.length) return [];
+
+    const wantProject = protocol === "blend" ? "blend-pools-v2" : "xoxno-lending";
+    let targetPoolName = "";
+    if (protocol === "blend") {
+      const pd = await getPoolData("blend").catch(() => null);
+      targetPoolName = pd?.assets.find((a) => a.pool === pool)?.poolName ?? "";
+    } else {
+      const xm = await getXoxnoOnChainMarkets().catch(() => null);
+      const hubNum = Number(pool.replace("xoxno-hub-", ""));
+      targetPoolName = xm?.assets.find((a) => a.hubId === hubNum)?.hubName ?? "";
+    }
+
+    const candidates = llamaPools.filter(
+      (lp) =>
+        lp.project === wantProject &&
+        Array.isArray(lp.underlyingTokens) &&
+        lp.underlyingTokens.includes(asset),
+    );
+    if (!candidates.length) return [];
+
+    const wantNorm = normName(targetPoolName);
+    const matched =
+      (wantNorm
+        ? candidates.find((lp) => normName(lp.poolMeta ?? "") === wantNorm) ??
+          candidates.find((lp) => normName(lp.poolMeta ?? "").includes(wantNorm) || wantNorm.includes(normName(lp.poolMeta ?? "")))
+        : null) ?? (candidates.length === 1 ? candidates[0] : null);
+    if (!matched) return [];
+
+    const chart = await withCache(
+      `defillama:lendchart:v1:${matched.pool}`,
+      30 * 60_000,
+      async () => {
+        const r = await fetch(`https://yields.llama.fi/chartLendBorrow/${encodeURIComponent(matched.pool)}`, {
+          signal: AbortSignal.timeout(12_000),
+        });
+        if (!r.ok) return [] as LlamaChartPt[];
+        const d = (await r.json()) as { data?: LlamaChartPt[] };
+        return Array.isArray(d.data) ? d.data : [];
+      },
+      { swr: true },
+    );
+
+    const cutoff = Date.now() - days * 86_400_000;
+    const out: LendSnapshotPoint[] = [];
+    for (const pt of chart.value ?? []) {
+      const t = pt.timestamp ? Date.parse(pt.timestamp) : NaN;
+      if (!Number.isFinite(t) || t < cutoff) continue;
+      const suppliedUsd = numOrZero(pt.totalSupplyUsd);
+      const borrowedUsd = numOrZero(pt.totalBorrowUsd);
+      const availableUsd = Math.max(0, suppliedUsd - borrowedUsd);
+      const utilPct = suppliedUsd > 0 ? Math.min(100, (borrowedUsd / suppliedUsd) * 100) : 0;
+      out.push({
+        t,
+        supplyApy: numOrNull(pt.apyBase),
+        borrowApy: numOrNull(pt.apyBaseBorrow),
+        blndSupplyApr: numOrNull(pt.apyReward),
+        blndBorrowApr: numOrNull(pt.apyRewardBorrow),
+        suppliedUsd,
+        borrowedUsd,
+        availableUsd,
+        utilPct,
+        priceUsd: null,
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** Read historical hourly snapshots for a single lending market (protocol + pool + asset),
+ *  automatically prepending verified live DeFiLlama history when our DB covers less than the window. */
 export async function getLendSnapshots(
   protocol: string,
   pool: string,
@@ -243,7 +367,7 @@ export async function getLendSnapshots(
       [proto, poolId, assetId, isoAgo(days * 86400_000)],
     );
     rows.reverse();
-    const points: LendSnapshotPoint[] = rows
+    const dbPoints: LendSnapshotPoint[] = rows
       .map((r) => ({
         t: new Date(r.created_at).getTime(),
         supplyApy: numOrNull(r.supply_apy),
@@ -258,12 +382,28 @@ export async function getLendSnapshots(
       }))
       .filter((p) => Number.isFinite(p.t));
 
+    // When running live (not unit-test dbOverride), prepend verified DeFiLlama history older than our first DB snapshot.
+    let points = dbPoints;
+    let source: "snapshots" | "defillama+snapshots" = "snapshots";
+    const needBackfill =
+      !dbOverride &&
+      (dbPoints.length < 12 || dbPoints[0].t > Date.now() - Math.max(2, days - 1) * 86_400_000);
+    if (needBackfill) {
+      const llamaPts = await fetchLlamaHistory(proto, poolId, assetId, days);
+      if (llamaPts.length > 0) {
+        const firstDbT = dbPoints.length > 0 ? dbPoints[0].t : Infinity;
+        const older = llamaPts.filter((p) => p.t < firstDbT - 15 * 60_000);
+        points = [...older, ...dbPoints].sort((a, b) => a.t - b.t);
+        source = "defillama+snapshots";
+      }
+    }
+
     return {
       status: 200,
       body: {
         ok: true,
         points,
-        source: "snapshots" as const,
+        source,
       },
     };
   } catch {
