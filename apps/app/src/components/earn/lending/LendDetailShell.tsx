@@ -203,7 +203,7 @@ export default function LendDetailShell() {
   const [borrowPreview, setBorrowPreview] = useState({ deltaCollTokens: 0, deltaDebtTokens: 0 });
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
-  const [actFilter, setActFilter] = useState<"all" | "supply" | "borrow" | "liquidate">("all");
+  const [actFilter, setActFilter] = useState<"all" | "supply" | "withdraw" | "borrow" | "repay" | "liquidate">("all");
   const [actScope, setActScope] = useState<ActivityScope>("all");
   const [pickerAnchor, setPickerAnchor] = useState<{ kind: "collateral" | "debt"; el: HTMLElement } | null>(null);
   const [claimTx, setClaimTx] = useState<{ open: boolean; steps: TxStep[]; error: string | null }>({
@@ -693,8 +693,10 @@ export default function LendDetailShell() {
     return activity.events
       .filter((ev) => {
         if (actScope === "mine" && (!me || ev.account !== me)) return false;
-        if (actFilter === "supply") return ev.type === "supply" || ev.type === "withdraw";
-        if (actFilter === "borrow") return ev.type === "borrow" || ev.type === "repay" || ev.type === "multiply";
+        if (actFilter === "supply") return ev.type === "supply";
+        if (actFilter === "withdraw") return ev.type === "withdraw";
+        if (actFilter === "borrow") return ev.type === "borrow" || ev.type === "multiply";
+        if (actFilter === "repay") return ev.type === "repay";
         if (actFilter === "liquidate") return ev.type === "liquidate";
         return true;
       })
@@ -1170,7 +1172,9 @@ export default function LendDetailShell() {
                 [
                   { key: "all", label: "All" },
                   { key: "supply", label: "Supplies" },
+                  { key: "withdraw", label: "Withdraws" },
                   { key: "borrow", label: "Borrows" },
+                  { key: "repay", label: "Repays" },
                   { key: "liquidate", label: "Liquidations" },
                 ] as const
               }

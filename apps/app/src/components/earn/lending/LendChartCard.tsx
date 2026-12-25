@@ -693,14 +693,26 @@ export default function LendChartCard({
                 {/* ---- RENDERER 1: RATE CURVE ---- */}
                 {rcGeom && rc && (
                   <>
-                    {rcGeom.ticks.map((v, i) => {
-                      const y = rcGeom.yOfApy(v);
+                    {(() => {
+                      const curY = Math.max(padTop + 10, Math.min(padTop + plotH - 2, rcGeom.curPt.y + 4));
+                      const fmtRc = (v: number) => (v >= 100 ? `${v.toFixed(0)}%` : `${v.toFixed(1)}%`);
                       return (
-                        <text key={i} x={padLeft + plotW + 8} y={y + 4} fill="rgba(255,255,255,0.44)" fontSize="11" fontWeight="500">
-                          {v >= 100 ? `${v.toFixed(0)}%` : `${v.toFixed(1)}%`}
-                        </text>
+                        <>
+                          {rcGeom.ticks.map((v, i) => {
+                            const y = rcGeom.yOfApy(v);
+                            if (Math.abs(y + 4 - curY) < 14) return null;
+                            return (
+                              <text key={i} x={W} y={y + 4} textAnchor="end" fill="rgba(255,255,255,0.38)" fontSize="11" fontFamily="inherit">
+                                {fmtRc(v)}
+                              </text>
+                            );
+                          })}
+                          <text x={W} y={curY} textAnchor="end" fill={GREEN} fontSize="11" fontWeight="600" fontFamily="inherit">
+                            {fmtRc(rcGeom.curPt.supplyApy)}
+                          </text>
+                        </>
                       );
-                    })}
+                    })()}
                     {/* Kink vertical reference */}
                     <line
                       x1={rcGeom.kinkX}
@@ -789,14 +801,27 @@ export default function LendChartCard({
                 {/* ---- RENDERER 2: LEVERAGE CURVE ---- */}
                 {lcGeom && lc && (
                   <>
-                    {lcGeom.ticks.map((v, i) => {
-                      const y = padTop + (i / 4) * plotH;
+                    {(() => {
+                      const curY = Math.max(padTop + 10, Math.min(padTop + plotH - 2, lcGeom.curPt.y + 4));
+                      const curCol = lcGeom.curPt.netApy >= 0 ? GREEN : ORANGE;
+                      const fmtLc = (v: number) => (v >= 0 ? `+${v.toFixed(1)}%` : `${v.toFixed(1)}%`);
                       return (
-                        <text key={i} x={padLeft + plotW + 8} y={y + 4} fill="rgba(255,255,255,0.44)" fontSize="11" fontWeight="500">
-                          {v >= 0 ? `+${v.toFixed(1)}%` : `${v.toFixed(1)}%`}
-                        </text>
+                        <>
+                          {lcGeom.ticks.map((v, i) => {
+                            const y = padTop + (i / 4) * plotH;
+                            if (Math.abs(y + 4 - curY) < 14) return null;
+                            return (
+                              <text key={i} x={W} y={y + 4} textAnchor="end" fill="rgba(255,255,255,0.38)" fontSize="11" fontFamily="inherit">
+                                {fmtLc(v)}
+                              </text>
+                            );
+                          })}
+                          <text x={W} y={curY} textAnchor="end" fill={curCol} fontSize="11" fontWeight="600" fontFamily="inherit">
+                            {fmtLc(lcGeom.curPt.netApy)}
+                          </text>
+                        </>
                       );
-                    })}
+                    })()}
                     <line
                       x1={padLeft}
                       y1={lcGeom.zeroY}
@@ -858,21 +883,49 @@ export default function LendChartCard({
                 {/* ---- RENDERER 3: TIME-SERIES (+ PINNED OVERLAY + LIQUIDATION LINE) ---- */}
                 {!isAnalytical && primaryCoords.length >= 2 && (
                   <>
+                    {/* Primary right Y-axis ticks (skip any tick too close to the highlighted latest value) */}
                     {timeScale.ticks.map((v, i) => {
                       const y = yOfTime(v);
+                      const lastY = lastTime
+                        ? Math.max(padTop + 10, Math.min(padTop + plotH - 2, lastTime.y + 4))
+                        : null;
+                      if (lastY != null && Math.abs(y + 4 - lastY) < 14) return null;
                       return (
-                        <text key={i} x={padLeft + plotW + 8} y={y + 4} fill="rgba(255,255,255,0.44)" fontSize="11" fontWeight="500">
+                        <text
+                          key={i}
+                          x={hasPinnedAxis ? padLeft + plotW + 8 : W}
+                          y={y + 4}
+                          textAnchor={hasPinnedAxis ? "start" : "end"}
+                          fill="rgba(255,255,255,0.38)"
+                          fontSize="11"
+                          fontFamily="inherit"
+                        >
                           {activeTab.formatAxis(v)}
                         </text>
                       );
                     })}
+
+                    {/* Highlighted current value on right Y-axis (matches VaultChartCard) */}
+                    {lastTime && (
+                      <text
+                        x={hasPinnedAxis ? padLeft + plotW + 8 : W}
+                        y={Math.max(padTop + 10, Math.min(padTop + plotH - 2, lastTime.y + 4))}
+                        textAnchor={hasPinnedAxis ? "start" : "end"}
+                        fill={latestColor}
+                        fontSize="11"
+                        fontWeight="600"
+                        fontFamily="inherit"
+                      >
+                        {activeTab.formatAxis(lastTime.v)}
+                      </text>
+                    )}
 
                     {hasPinnedAxis &&
                       pinnedTab &&
                       pinnedScale.ticks.map((v, i) => {
                         const y = yOfPinned(v);
                         return (
-                          <text key={i} x={padLeft + plotW + 64} y={y + 4} fill={PIN_BLUE} fontSize="10.5" fontWeight="600" opacity="0.88">
+                          <text key={i} x={W} y={y + 4} textAnchor="end" fill={PIN_BLUE} fontSize="11" fontWeight="500" fontFamily="inherit">
                             {pinnedTab.formatAxis(v)}
                           </text>
                         );
