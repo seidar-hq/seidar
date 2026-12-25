@@ -584,6 +584,119 @@ export function ActivityScopeToggle({
   );
 }
 
+/** Generic filter dropdown pill matching ActivityScopeToggle (28px rounded-full pill + Popover menu). */
+export function ActivityFilterPill<T extends string>({
+  value,
+  options,
+  onChange,
+  defaultValue,
+}: {
+  value: T;
+  options: readonly { key: T; label: string }[];
+  onChange: (next: T) => void;
+  defaultValue?: T;
+}) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const current = options.find((o) => o.key === value) ?? options[0];
+  const active = defaultValue != null ? value !== defaultValue : value !== options[0]?.key;
+
+  return (
+    <>
+      <ButtonBase
+        onClick={(e) => setAnchor(e.currentTarget)}
+        aria-haspopup="menu"
+        aria-expanded={Boolean(anchor)}
+        sx={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "5px",
+          height: "28px",
+          px: "10px",
+          borderRadius: "9999px",
+          border: "1px solid",
+          borderColor: active || anchor ? "rgba(255, 255, 255, 0.28)" : "rgba(255, 255, 255, 0.12)",
+          backgroundColor: active || anchor ? "rgba(255, 255, 255, 0.07)" : "transparent",
+          color: active || anchor ? "#FFFFFF" : "rgba(255, 255, 255, 0.6)",
+          fontSize: "13px",
+          fontWeight: 500,
+          lineHeight: "18px",
+          whiteSpace: "nowrap",
+          transition: "background-color 120ms ease, border-color 120ms ease, color 120ms ease",
+          "&:hover": {
+            color: "#FFFFFF",
+            borderColor: "rgba(255, 255, 255, 0.24)",
+            backgroundColor: "rgba(255, 255, 255, 0.05)",
+          },
+        }}
+      >
+        {current?.label ?? value}
+        <ChevronDownSm rotated={Boolean(anchor)} />
+      </ButtonBase>
+
+      <Popover
+        open={Boolean(anchor)}
+        anchorEl={anchor}
+        onClose={() => setAnchor(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+        transformOrigin={{ vertical: "top", horizontal: "right" }}
+        slotProps={{
+          paper: {
+            sx: {
+              mt: "6px",
+              borderRadius: "14px",
+              backgroundColor: "#141414",
+              backgroundImage: "none",
+              border: "1px solid rgba(255, 255, 255, 0.12)",
+              boxShadow: "0 12px 32px rgba(0, 0, 0, 0.55)",
+              p: "10px",
+              minWidth: "170px",
+            },
+          },
+        }}
+      >
+        <Box role="menu" sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+          {options.map((o) => {
+            const selected = value === o.key;
+            return (
+              <ButtonBase
+                key={o.key}
+                role="menuitemradio"
+                aria-checked={selected}
+                onClick={() => {
+                  onChange(o.key);
+                  setAnchor(null);
+                }}
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "10px",
+                  width: "100%",
+                  px: "10px",
+                  py: "7px",
+                  borderRadius: "8px",
+                  color: selected ? "#FFFFFF" : "rgba(255,255,255,0.6)",
+                  backgroundColor: selected ? "rgba(255, 255, 255, 0.06)" : "transparent",
+                  fontSize: "13px",
+                  fontWeight: 500,
+                  lineHeight: "18px",
+                  "&:hover": {
+                    backgroundColor: "rgba(255, 255, 255, 0.06)",
+                    color: "#FFFFFF",
+                  },
+                }}
+              >
+                {o.label}
+                {selected && <CheckRoundedIcon sx={{ fontSize: "15px", color: "#37AE7F" }} />}
+              </ButtonBase>
+            );
+          })}
+        </Box>
+      </Popover>
+    </>
+  );
+}
+
 // Portals bodyS typography (15px / 20px / 500) & bodyXs (13px / 18px / 500)
 const BODY_S = {
   fontSize: "15px",

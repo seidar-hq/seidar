@@ -25,7 +25,7 @@ import { readableError, refreshAfterTx, runBuilt, type TxStep } from "@/lib/tx";
 import { useShared } from "@/lib/useShared";
 import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
-import EarnActivityTable, { ActivityScopeToggle, type ActivityScope, type EarnActivityRow } from "../EarnActivityTable";
+import EarnActivityTable, { ActivityFilterPill, ActivityScopeToggle, type ActivityScope, type EarnActivityRow } from "../EarnActivityTable";
 import { Breadcrumbs, StatusPill } from "../EarnUI";
 import {
   LEND_PROTOCOLS,
@@ -1159,40 +1159,24 @@ export default function LendDetailShell() {
               <ActivityGlyph />
               Activity
             </Box>
-
-            <Box sx={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
-              {(
-                [
-                  { id: "all", label: "All" },
-                  { id: "supply", label: "Supplies" },
-                  { id: "borrow", label: "Borrows" },
-                  { id: "liquidate", label: "Liquidations" },
-                ] as const
-              ).map((f) => {
-                const active = actFilter === f.id;
-                return (
-                  <ButtonBase
-                    key={f.id}
-                    onClick={() => setActFilter(f.id)}
-                    sx={{
-                      height: "30px",
-                      px: "11px",
-                      borderRadius: "9999px",
-                      fontSize: "12.5px",
-                      fontWeight: active ? 600 : 500,
-                      color: active ? "#FFFFFF" : "rgba(255,255,255,0.56)",
-                      backgroundColor: active ? "rgba(255,255,255,0.08)" : "transparent",
-                      "&:hover": { color: "#FFFFFF", backgroundColor: "rgba(255,255,255,0.05)" },
-                    }}
-                  >
-                    {f.label}
-                  </ButtonBase>
-                );
-              })}
-            </Box>
           </Box>
 
-          <ActivityScopeToggle scope={actScope} onChange={setActScope} disabled={!me} />
+          <Box sx={{ display: "inline-flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <ActivityFilterPill
+              value={actFilter}
+              defaultValue="all"
+              onChange={setActFilter}
+              options={
+                [
+                  { key: "all", label: "All" },
+                  { key: "supply", label: "Supplies" },
+                  { key: "borrow", label: "Borrows" },
+                  { key: "liquidate", label: "Liquidations" },
+                ] as const
+              }
+            />
+            <ActivityScopeToggle scope={actScope} onChange={setActScope} disabled={!me} />
+          </Box>
         </Box>
 
         <Box sx={{ width: "100%", overflowX: "auto" }}>
