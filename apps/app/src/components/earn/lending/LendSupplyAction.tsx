@@ -5,7 +5,6 @@ import Link from "next/link";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import InputBase from "@mui/material/InputBase";
-import Switch from "@mui/material/Switch";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
@@ -515,35 +514,56 @@ export default function LendSupplyAction({
 
           {/* Blend Supply Mode: Collateral (default) vs. Earn-only */}
           {tab === "supply" && canToggleCollateral && (
-            <SpaceRow sx={{ px: "2px", pt: "4px" }}>
-              <Box sx={{ display: "flex", flexDirection: "column", gap: "1px", minWidth: 0 }}>
-                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
-                  <Typography sx={{ fontSize: "13.5px", fontWeight: 500, color: "common.black", lineHeight: 1.25 }}>
-                    Use as collateral
-                  </Typography>
-                  <Tooltip
-                    title="When on, your supply earns yield and can back borrowing in this pool. Turn off to earn the same APY while keeping these funds isolated from debt and liquidation."
-                    arrow
-                    placement="top"
-                  >
-                    <InfoOutlinedIcon sx={{ fontSize: "14px", color: "rgba(255,255,255,0.42)", cursor: "help" }} />
-                  </Tooltip>
-                </Box>
-                <Typography sx={{ fontSize: "12px", color: "grey.200", lineHeight: 1.3 }}>
-                  {useAsCollateral ? "Earns yield & backs borrowing" : "Earn only — isolated from debt"}
+            <SpaceRow sx={{ px: "2px", py: "4px" }}>
+              <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px", minWidth: 0 }}>
+                <Typography sx={{ fontSize: "13.5px", fontWeight: 500, color: "common.black", lineHeight: 1.25 }}>
+                  Use as collateral
                 </Typography>
+                <Tooltip
+                  title="When on, your supply earns yield and can back borrowing in this pool. Turn off to earn the same APY while keeping these funds isolated from debt and liquidation."
+                  arrow
+                  placement="top"
+                >
+                  <InfoOutlinedIcon sx={{ fontSize: "14px", color: "rgba(255,255,255,0.42)", cursor: "help" }} />
+                </Tooltip>
               </Box>
-              <Switch
-                size="small"
-                checked={useAsCollateral}
-                onChange={(e) => setUseAsCollateral(e.target.checked)}
-                inputProps={{ "aria-label": "Use supplied asset as collateral" }}
+              <ButtonBase
+                type="button"
+                role="switch"
+                aria-checked={useAsCollateral}
+                aria-label="Use supplied asset as collateral"
+                onClick={() => setUseAsCollateral((v) => !v)}
                 sx={{
-                  mr: "-6px",
-                  "& .MuiSwitch-switchBase.Mui-checked": { color: GREEN },
-                  "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track": { backgroundColor: GREEN, opacity: 0.5 },
+                  position: "relative",
+                  width: "42px",
+                  height: "24px",
+                  borderRadius: "9999px",
+                  p: "2px",
+                  flexShrink: 0,
+                  justifyContent: "flex-start",
+                  backgroundColor: useAsCollateral ? GREEN : "rgba(255, 255, 255, 0.10)",
+                  border: `1px solid ${useAsCollateral ? "rgba(55, 174, 127, 0.75)" : "rgba(255, 255, 255, 0.14)"}`,
+                  boxShadow: useAsCollateral ? "inset 0 1px 2px rgba(0,0,0,0.18)" : "inset 0 1px 2px rgba(0,0,0,0.35)",
+                  transition: "background-color 180ms ease, border-color 180ms ease",
+                  "&:hover": {
+                    backgroundColor: useAsCollateral ? "#3EC08D" : "rgba(255, 255, 255, 0.16)",
+                  },
                 }}
-              />
+              >
+                <Box
+                  component="span"
+                  sx={{
+                    display: "block",
+                    width: "18px",
+                    height: "18px",
+                    borderRadius: "9999px",
+                    backgroundColor: "#FFFFFF",
+                    boxShadow: "0 1px 3px rgba(0, 0, 0, 0.38)",
+                    transform: useAsCollateral ? "translateX(18px)" : "translateX(0px)",
+                    transition: "transform 200ms cubic-bezier(0.22, 1, 0.36, 1)",
+                  }}
+                />
+              </ButtonBase>
             </SpaceRow>
           )}
         </Box>
