@@ -6,7 +6,9 @@ import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import InputBase from "@mui/material/InputBase";
 import Switch from "@mui/material/Switch";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import Shimmer from "@/components/common/Shimmer";
 import TokenLogo from "@/components/common/TokenLogo";
 import { pushNote } from "@/components/layout/NotificationButton";
@@ -55,7 +57,7 @@ export default function LendSupplyAction({
   const me = activeWallet?.address ?? null;
 
   const [amount, setAmount] = useState("");
-  const [isolateFromDebt, setIsolateFromDebt] = useState(false);
+  const [useAsCollateral, setUseAsCollateral] = useState(true);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [tx, setTx] = useState<{ open: boolean; title: string; steps: TxStep[]; error: string | null }>({
@@ -69,6 +71,10 @@ export default function LendSupplyAction({
     setAmount("");
     setDetailsOpen(false);
   }, [tab, market.key]);
+
+  useEffect(() => {
+    setUseAsCollateral(true);
+  }, [market.key]);
 
   const { effSupplyApy, supBlnd } = effectiveRates(market, blndPx);
   const px = market.priceUsd ?? null;
@@ -171,22 +177,41 @@ export default function LendSupplyAction({
     if (!baseAmt) return;
     setBusy(true);
     const isPreceptLend = market.protocol === "precept" && !market.canCollateral;
-    const isPlainBlend = market.protocol === "blend" && (isolateFromDebt || !market.canCollateral);
-    const actionKind =
-      tab === "supply"
-        ? isPreceptLend || isPlainBlend
-          ? "lend"
-          : "supply"
-        : isPreceptLend || (myLeg && myLeg.lent >= n && myLeg.supplied === 0)
-          ? "unlend"
-          : "withdraw";
+    const isPlainBlend = market.protocol === "blend" && (!useAsCollateral || !market.canCollateral);
+    const actions: { action: string; asset: string; amount: string }[] = [];
+    if (tab === "supply") {
+      actions.push({
+        action: isPreceptLend || isPlainBlend ? "lend" : "supply",
+        asset: market.contract,
+        amount: baseAmt,
+      });
+    } else if (market.protocol === "blend" && myLeg && myLeg.lent > 0) {
+      if (myLeg.supplied <= 0) {
+        actions.push({ action: "unlend", asset: market.contract, amount: baseAmt });
+      } else if (atMaxWithdraw) {
+        actions.push({ action: "unlend", asset: market.contract, amount: "max" });
+        actions.push({ action: "withdraw", asset: market.contract, amount: "max" });
+      } else if (n <= myLeg.lent + 1e-9) {
+        actions.push({ action: "unlend", asset: market.contract, amount: baseAmt });
+      } else {
+        actions.push({ action: "unlend", asset: market.contract, amount: "max" });
+        const remBase = toBase(Math.max(0, n - myLeg.lent), market.decimals);
+        if (remBase) actions.push({ action: "withdraw", asset: market.contract, amount: remBase });
+      }
+    } else {
+      actions.push({
+        action: isPreceptLend ? "unlend" : "withdraw",
+        asset: market.contract,
+        amount: baseAmt,
+      });
+    }
     const label = `${tab === "supply" ? "Supply" : "Withdraw"} ${formatAmount(n, 4)} ${market.code}`;
     setTx({ open: true, title: label, steps: [{ key: "s0", label, status: "building" }], error: null });
     try {
       const body: Record<string, unknown> = {
         protocol: market.protocol,
         from: me,
-        actions: [{ action: actionKind, asset: market.contract, amount: baseAmt }],
+        actions,
       };
       if (market.protocol === "blend" || market.protocol === "precept") {
         body.pool = market.pool;
@@ -209,9 +234,14 @@ export default function LendSupplyAction({
     }
   };
 
+  const canToggleCollateral = market.protocol === "blend" && market.canCollateral;
+
   const detailRows: DetailRow[] = [
     { label: "Supply APY", value: pct(effSupplyApy), color: GREEN },
     ...(supBlnd != null ? [{ label: "BLND rewards", value: `+${pct(supBlnd)}`, color: GREEN }] : []),
+    ...(canToggleCollateral && tab === "supply"
+      ? [{ label: "Supply mode", value: useAsCollateral ? "Collateral" : "Earn only" }]
+      : []),
     {
       label: "Utilization",
       value:
@@ -287,14 +317,6 @@ export default function LendSupplyAction({
             onToggle={() => setDetailsOpen((o) => !o)}
             summary={`${pct(effSupplyApy)} APY`}
             rows={detailRows}
-            extra={
-              market.protocol === "blend" && hasPoolDebt && tab === "supply" && market.canCollateral ? (
-                <SpaceRow sx={{ pt: "4px" }}>
-                  <Typography sx={{ fontSize: "12.5px", color: "grey.200" }}>Keep isolated from debt (Earn only)</Typography>
-                  <Switch size="small" checked={isolateFromDebt} onChange={(e) => setIsolateFromDebt(e.target.checked)} />
-                </SpaceRow>
-              ) : null
-            }
           />
         }
       >
@@ -490,6 +512,40 @@ export default function LendSupplyAction({
               {tab === "supply" ? renderPositionPill() : renderAssetPill()}
             </SpaceRow>
           </InputPanel>
+
+          {/* Blend Supply Mode: Collateral (default) vs. Earn-only */}
+          {tab === "supply" && canToggleCollateral && (
+            <SpaceRow sx={{ px: "2px", pt: "4px" }}>
+              <Box sx={{ display: "flex", flexDirection: "column", gap: "1px", minWidth: 0 }}>
+                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                  <Typography sx={{ fontSize: "13.5px", fontWeight: 500, color: "common.black", lineHeight: 1.25 }}>
+                    Use as collateral
+                  </Typography>
+                  <Tooltip
+                    title="When on, your supply earns yield and can back borrowing in this pool. Turn off to earn the same APY while keeping these funds isolated from debt and liquidation."
+                    arrow
+                    placement="top"
+                  >
+                    <InfoOutlinedIcon sx={{ fontSize: "14px", color: "rgba(255,255,255,0.42)", cursor: "help" }} />
+                  </Tooltip>
+                </Box>
+                <Typography sx={{ fontSize: "12px", color: "grey.200", lineHeight: 1.3 }}>
+                  {useAsCollateral ? "Earns yield & backs borrowing" : "Earn only — isolated from debt"}
+                </Typography>
+              </Box>
+              <Switch
+                size="small"
+                checked={useAsCollateral}
+                onChange={(e) => setUseAsCollateral(e.target.checked)}
+                inputProps={{ "aria-label": "Use supplied asset as collateral" }}
+                sx={{
+                  mr: "-6px",
+                  "& .MuiSwitch-switchBase.Mui-checked": { color: GREEN },
+                  "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track": { backgroundColor: GREEN, opacity: 0.5 },
+                }}
+              />
+            </SpaceRow>
+          )}
         </Box>
       </ActionCard>
 
