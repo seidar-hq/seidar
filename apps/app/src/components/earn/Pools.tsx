@@ -983,7 +983,7 @@ export default function Pools() {
           positionsCount={lp.length}
           positionsContent={
             portfolioAddresses.length === 0 ? (
-              <Box sx={{ py: "4rem", px: "1.5rem", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: "12px" }}>
+              <Box sx={{ minHeight: "24rem", py: "3rem", px: "1.5rem", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px" }}>
                 <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
                   Connect your wallet to view your liquidity pool positions.
                 </Typography>
@@ -1004,7 +1004,7 @@ export default function Pools() {
                 </ButtonBase>
               </Box>
             ) : !posFirstLoad && lp.length === 0 ? (
-              <Box sx={{ py: "4rem", px: "1.5rem", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: "12px" }}>
+              <Box sx={{ minHeight: "24rem", py: "3rem", px: "1.5rem", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px" }}>
                 <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
                   No active liquidity pool positions yet.
                 </Typography>
@@ -1024,7 +1024,7 @@ export default function Pools() {
                 </ButtonBase>
               </Box>
             ) : (
-              <Box sx={{ px: "8px", pb: "12px" }}>
+              <Box sx={{ px: "8px", pb: "12px", minHeight: "24rem" }}>
                 <DataTable
                   variant="plain"
                   columns={posColumns}
@@ -1033,7 +1033,7 @@ export default function Pools() {
                   getRowId={(r) => `${r.wallet}:${r.protocol}:${r.pool}:${r.code}`}
                   onRowClick={(r) => open({ protocol: r.protocol as Pool["protocol"], address: r.pool }, "withdraw")}
                   defaultSort={{ id: "value", dir: "desc" }}
-                  emptyMinHeight="12rem"
+                  emptyMinHeight="20rem"
                 />
               </Box>
             )

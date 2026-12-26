@@ -1158,6 +1158,7 @@ const LendDirectory = memo(function LendDirectory({
       if (next === mode) return;
       cancelHoverClose();
       setBorrowHover(null);
+      if (next === "borrow") setMinTvl(null);
       setSort(next === "multiply" ? { id: "primary", dir: "desc" } : { id: "tvl", dir: "desc" });
       onModeChange(next);
     },
@@ -1517,13 +1518,15 @@ const LendDirectory = memo(function LendDirectory({
             onClick={(e) => setAnchor({ kind: "apy", el: e.currentTarget })}
             onClear={() => setMinApy(null)}
           />
-          <FilterPill
-            label={minTvl != null ? `TVL ≥ ${compactUsd(minTvl)}` : mode === "borrow" ? "Market size" : "TVL"}
-            active={minTvl != null}
-            open={anchor?.kind === "tvl"}
-            onClick={(e) => setAnchor({ kind: "tvl", el: e.currentTarget })}
-            onClear={() => setMinTvl(null)}
-          />
+          {mode !== "borrow" && (
+            <FilterPill
+              label={minTvl != null ? `TVL ≥ ${compactUsd(minTvl)}` : "TVL"}
+              active={minTvl != null}
+              open={anchor?.kind === "tvl"}
+              onClick={(e) => setAnchor({ kind: "tvl", el: e.currentTarget })}
+              onClear={() => setMinTvl(null)}
+            />
+          )}
           {hasFilters && (
             <ButtonBase
               onClick={clearFilters}

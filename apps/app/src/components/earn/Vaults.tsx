@@ -1068,7 +1068,7 @@ export default function Vaults() {
           positionsCount={mine.length}
           positionsContent={
             portfolioAddresses.length === 0 ? (
-              <Box sx={{ py: "4rem", px: "1.5rem", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: "12px" }}>
+              <Box sx={{ minHeight: "24rem", py: "3rem", px: "1.5rem", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px" }}>
                 <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
                   Connect your wallet to view your vault positions.
                 </Typography>
@@ -1089,7 +1089,7 @@ export default function Vaults() {
                 </ButtonBase>
               </Box>
             ) : !posFirstLoad && mine.length === 0 ? (
-              <Box sx={{ py: "4rem", px: "1.5rem", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: "12px" }}>
+              <Box sx={{ minHeight: "24rem", py: "3rem", px: "1.5rem", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px" }}>
                 <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
                   No active vault deposits yet.
                 </Typography>
@@ -1109,7 +1109,7 @@ export default function Vaults() {
                 </ButtonBase>
               </Box>
             ) : (
-              <Box sx={{ px: "8px", pb: "12px" }}>
+              <Box sx={{ px: "8px", pb: "12px", minHeight: "24rem" }}>
                 <DataTable
                   variant="plain"
                   columns={posColumns}
@@ -1118,7 +1118,7 @@ export default function Vaults() {
                   getRowId={(v) => `${v.wallet}:${v.vault}`}
                   onRowClick={(v) => open(v.vault, "withdraw")}
                   defaultSort={{ id: "amount", dir: "desc" }}
-                  emptyMinHeight="12rem"
+                  emptyMinHeight="20rem"
                 />
               </Box>
             )
