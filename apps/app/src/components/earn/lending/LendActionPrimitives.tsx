@@ -146,17 +146,14 @@ export function LtvHealthBar({
 
   return (
     <Box
-      sx={(theme) => ({
+      sx={{
         display: "flex",
         flexDirection: "column",
-        gap: "12px",
+        gap: "10px",
         width: "100%",
-        px: "14px",
-        py: "12px",
-        borderRadius: "16px",
-        backgroundColor: theme.palette.mode === "dark" ? theme.palette.surfaceBg.softInset : theme.palette.grey[400],
-        border: `1px solid ${theme.palette.mode === "dark" ? theme.palette.surfaceBg.softInsetStrong : theme.palette.border.main600}`,
-      })}
+        px: "2px",
+        py: "2px",
+      }}
     >
       <SpaceRow>
         <Box sx={{ display: "inline-flex", alignItems: "center", gap: "7px", minWidth: 0 }}>

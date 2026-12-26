@@ -28,7 +28,7 @@ export type LendChartTabSpec = {
   value: ReactNode;
   delta: ReactNode;
   formatVal: (v: number) => string;
-  formatAxis: (v: number) => string;
+  formatAxis: (v: number, step?: number) => string;
   points?: ChartPoint[];
   zeroBaseline?: boolean;
   /** Split-rail metrics shown on the left of Tab 0 ("My Supply" / "My Loan" / "My Position"). */
@@ -289,10 +289,13 @@ export default function LendChartCard({
     }
     const span = hi - lo;
     const flatEps = Math.max(Math.abs(hi) * 1e-6, 1e-6);
-    if (isPositionTab && span <= flatEps && Math.abs(hi) <= flatEps) {
-      return { lo: -1, hi: 1, ticks: [1, 0.5, 0, -0.5, -1] };
+    if (span <= flatEps && Math.abs(hi) <= flatEps) {
+      if (isPositionTab || activeTab?.zeroBaseline) {
+        return { lo: -1, hi: 1, ticks: [1, 0.5, 0, -0.5, -1] };
+      }
+      return { lo: 0, hi: 1, ticks: [1, 0.75, 0.5, 0.25, 0] };
     }
-    const pad = span > flatEps ? span * 0.16 : Math.max(Math.abs(hi) * 0.08, 0.01);
+    const pad = span > flatEps ? span * 0.16 : Math.abs(hi) * 0.15;
     lo -= pad;
     hi += pad;
     if (!activeTab?.zeroBaseline) lo = Math.max(0, lo);
@@ -307,7 +310,13 @@ export default function LendChartCard({
     let hi = Math.max(...vals);
     const span = hi - lo;
     const flatEps = Math.max(Math.abs(hi) * 1e-6, 1e-6);
-    const pad = span > flatEps ? span * 0.14 : Math.max(Math.abs(hi) * 0.08, 0.01);
+    if (span <= flatEps && Math.abs(hi) <= flatEps) {
+      if (pinnedTab?.zeroBaseline) {
+        return { lo: -1, hi: 1, ticks: [1, 0.5, 0, -0.5, -1] };
+      }
+      return { lo: 0, hi: 1, ticks: [1, 0.75, 0.5, 0.25, 0] };
+    }
+    const pad = span > flatEps ? span * 0.14 : Math.abs(hi) * 0.15;
     lo -= pad;
     hi += pad;
     if (!pinnedTab?.zeroBaseline) lo = Math.max(0, lo);
@@ -882,53 +891,72 @@ export default function LendChartCard({
                 {/* ---- RENDERER 3: TIME-SERIES (+ PINNED OVERLAY + LIQUIDATION LINE) ---- */}
                 {!isAnalytical && primaryCoords.length >= 2 && (
                   <>
-                    {/* Primary right Y-axis ticks (skip any tick too close to the highlighted latest value) */}
-                    {timeScale.ticks.map((v, i) => {
-                      const y = yOfTime(v);
+                    {/* Primary right Y-axis ticks (skip any tick too close to or duplicating the highlighted latest value) */}
+                    {(() => {
+                      const step = (timeScale.hi - timeScale.lo) / 4;
                       const lastY = lastTime
                         ? Math.max(padTop + 10, Math.min(padTop + plotH - 2, lastTime.y + 4))
                         : null;
-                      if (lastY != null && Math.abs(y + 4 - lastY) < 14) return null;
+                      const lastLabel = lastTime ? activeTab.formatAxis(lastTime.v, step) : null;
+                      const seen = new Set<string>(lastLabel ? [lastLabel] : []);
                       return (
-                        <text
-                          key={i}
-                          x={hasPinnedAxis ? padLeft + plotW + 8 : W}
-                          y={y + 4}
-                          textAnchor={hasPinnedAxis ? "start" : "end"}
-                          fill="rgba(255,255,255,0.38)"
-                          fontSize="11"
-                          fontFamily="inherit"
-                        >
-                          {activeTab.formatAxis(v)}
-                        </text>
-                      );
-                    })}
+                        <>
+                          {timeScale.ticks.map((v, i) => {
+                            const y = yOfTime(v);
+                            if (lastY != null && Math.abs(y + 4 - lastY) < 14) return null;
+                            const label = activeTab.formatAxis(v, step);
+                            if (!label || seen.has(label)) return null;
+                            seen.add(label);
+                            return (
+                              <text
+                                key={i}
+                                x={hasPinnedAxis ? padLeft + plotW + 8 : W}
+                                y={y + 4}
+                                textAnchor={hasPinnedAxis ? "start" : "end"}
+                                fill="rgba(255,255,255,0.38)"
+                                fontSize="11"
+                                fontFamily="inherit"
+                              >
+                                {label}
+                              </text>
+                            );
+                          })}
 
-                    {/* Highlighted current value on right Y-axis (matches VaultChartCard) */}
-                    {lastTime && (
-                      <text
-                        x={hasPinnedAxis ? padLeft + plotW + 8 : W}
-                        y={Math.max(padTop + 10, Math.min(padTop + plotH - 2, lastTime.y + 4))}
-                        textAnchor={hasPinnedAxis ? "start" : "end"}
-                        fill={latestColor}
-                        fontSize="11"
-                        fontWeight="600"
-                        fontFamily="inherit"
-                      >
-                        {activeTab.formatAxis(lastTime.v)}
-                      </text>
-                    )}
+                          {/* Highlighted current value on right Y-axis (matches VaultChartCard) */}
+                          {lastTime && lastLabel && (
+                            <text
+                              x={hasPinnedAxis ? padLeft + plotW + 8 : W}
+                              y={lastY!}
+                              textAnchor={hasPinnedAxis ? "start" : "end"}
+                              fill={latestColor}
+                              fontSize="11"
+                              fontWeight="600"
+                              fontFamily="inherit"
+                            >
+                              {lastLabel}
+                            </text>
+                          )}
+                        </>
+                      );
+                    })()}
 
                     {hasPinnedAxis &&
                       pinnedTab &&
-                      pinnedScale.ticks.map((v, i) => {
-                        const y = yOfPinned(v);
-                        return (
-                          <text key={i} x={W} y={y + 4} textAnchor="end" fill={PIN_BLUE} fontSize="11" fontWeight="500" fontFamily="inherit">
-                            {pinnedTab.formatAxis(v)}
-                          </text>
-                        );
-                      })}
+                      (() => {
+                        const pStep = (pinnedScale.hi - pinnedScale.lo) / 4;
+                        const pSeen = new Set<string>();
+                        return pinnedScale.ticks.map((v, i) => {
+                          const label = pinnedTab.formatAxis(v, pStep);
+                          if (!label || pSeen.has(label)) return null;
+                          pSeen.add(label);
+                          const y = yOfPinned(v);
+                          return (
+                            <text key={i} x={W} y={y + 4} textAnchor="end" fill={PIN_BLUE} fontSize="11" fontWeight="500" fontFamily="inherit">
+                              {label}
+                            </text>
+                          );
+                        });
+                      })()}
 
                     {/* Subtle dashed baseline (matches VaultChartCard) */}
                     {!isFlatSeries && (

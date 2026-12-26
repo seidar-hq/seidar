@@ -129,7 +129,7 @@ export default function LendBorrowAction({
       const b = actionBlock(debt, "borrow");
       if (b) return b;
       if (!isConnected) return null;
-      if (!(nColl > 0) && !(nDebt > 0)) return "Enter collateral or borrow amount";
+      if (!(nColl > 0) && !(nDebt > 0)) return "Enter an amount";
       if (nColl > spendableColl + 1e-9) return `Insufficient ${collateral.code} balance`;
       if (nDebt > 0 && nDebt > sim.maxBorrowTokens + 1e-6) {
         return sim.collPostedTokens + nColl <= 0

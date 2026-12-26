@@ -112,6 +112,29 @@ function ArrowDownToLineIcon() {
   );
 }
 
+function LandmarkIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <line x1="3" x2="21" y1="22" y2="22" />
+      <line x1="6" x2="6" y1="18" y2="11" />
+      <line x1="10" x2="10" y1="18" y2="11" />
+      <line x1="14" x2="14" y1="18" y2="11" />
+      <line x1="18" x2="18" y1="18" y2="11" />
+      <polygon points="12 2 20 7 4 7" />
+    </svg>
+  );
+}
+
+function WalletRepayIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <rect width="18" height="13" x="3" y="7" rx="2" />
+      <path d="M5 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2" />
+      <path d="M16 13.5h.01" />
+    </svg>
+  );
+}
+
 function SwapDownCaret() {
   return (
     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -907,9 +930,9 @@ export default function EarnActivityTable({
               const avgMult = usd != null && enriched.avgUsd != null && enriched.avgUsd > 0 ? usd / enriched.avgUsd : null;
 
               const valueSign: "+" | "-" | "" =
-                action === "deposit" || action === "supply" || action === "repay" || swapSide === "buy"
+                action === "deposit" || action === "supply" || action === "borrow" || action === "multiply" || swapSide === "buy"
                   ? "+"
-                  : action === "withdraw" || action === "borrow" || action === "liquidate" || swapSide === "sell"
+                  : action === "withdraw" || action === "repay" || action === "liquidate" || swapSide === "sell"
                     ? "-"
                     : "";
               const valueColor =
@@ -996,7 +1019,7 @@ export default function EarnActivityTable({
 
                   {/* 2. Type — Portals `tag__root` glow & stacked pills */}
                   <Box component="td" sx={TD_SX}>
-                    {action === "deposit" || action === "supply" || action === "repay" ? (
+                    {action === "deposit" || action === "supply" ? (
                       <Box
                         sx={{
                           display: "inline-flex",
@@ -1012,9 +1035,9 @@ export default function EarnActivityTable({
                         }}
                       >
                         <ArrowDownToLineIcon />
-                        <span>{action === "supply" ? "Supply" : action === "repay" ? "Repay" : "Deposit"}</span>
+                        <span>{action === "supply" && mode !== "lending" ? "Supply" : "Deposit"}</span>
                       </Box>
-                    ) : action === "withdraw" || action === "liquidate" ? (
+                    ) : action === "withdraw" ? (
                       <Box
                         sx={{
                           display: "inline-flex",
@@ -1030,25 +1053,60 @@ export default function EarnActivityTable({
                         }}
                       >
                         <ArrowUpFromLineIcon />
-                        <span>{action === "liquidate" ? "Liquidation" : "Withdraw"}</span>
+                        <span>Withdraw</span>
                       </Box>
-                    ) : action === "borrow" || action === "multiply" ? (
+                    ) : action === "borrow" || action === "repay" || action === "multiply" || action === "liquidate" ? (
                       <Box
                         sx={{
                           display: "inline-flex",
                           alignItems: "center",
                           gap: "6px",
-                          px: "10px",
-                          py: "3px",
+                          pl: "10px",
+                          pr: "3px",
+                          py: "2px",
                           borderRadius: "9999px",
-                          backgroundColor: "rgba(117, 165, 255, 0.14)",
-                          color: INFORMATIVE,
-                          ...BODY_S,
+                          backgroundColor: "rgba(212, 134, 85, 0.10)",
                           whiteSpace: "nowrap",
                         }}
                       >
-                        <ArrowUpFromLineIcon />
-                        <span>{action === "multiply" ? "Multiply" : "Borrow"}</span>
+                        <Typography component="span" sx={{ ...BODY_S, color: IMPORTANT }}>
+                          Loan
+                        </Typography>
+                        <Box
+                          component="span"
+                          sx={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "5px",
+                            px: "8px",
+                            py: "2px",
+                            borderRadius: "9999px",
+                            ...BODY_S,
+                            fontSize: "14px",
+                            backgroundColor:
+                              action === "borrow" || action === "multiply" ? POSITIVE_BG : NEGATIVE_BG,
+                            color: action === "borrow" || action === "multiply" ? POSITIVE : NEGATIVE,
+                          }}
+                        >
+                          {action === "borrow" ? (
+                            <LandmarkIcon />
+                          ) : action === "repay" ? (
+                            <WalletRepayIcon />
+                          ) : action === "multiply" ? (
+                            <ZapIcon />
+                          ) : (
+                            <ArrowUpFromLineIcon />
+                          )}
+                          <span>
+                            {action === "borrow"
+                              ? "Borrow"
+                              : action === "repay"
+                                ? "Repay"
+                                : action === "multiply"
+                                  ? "Multiply"
+                                  : "Liquidate"}
+                          </span>
+                        </Box>
                       </Box>
                     ) : action === "swap" ? (
                       <Box

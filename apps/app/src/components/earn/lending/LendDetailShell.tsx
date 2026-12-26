@@ -9,11 +9,14 @@ import Popover from "@mui/material/Popover";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { styled } from "@mui/material/styles";
+import AccountBalanceOutlinedIcon from "@mui/icons-material/AccountBalanceOutlined";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
+import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
+import HandshakeOutlinedIcon from "@mui/icons-material/HandshakeOutlined";
 import IosShareRoundedIcon from "@mui/icons-material/IosShareRounded";
-import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
+import TrendingUpRoundedIcon from "@mui/icons-material/TrendingUpRounded";
 import { useAlerts } from "@/components/common/Alerts";
 import TokenLogo from "@/components/common/TokenLogo";
 import { EarnDetailPageSkeleton } from "@/components/layout/PageSkeletons";
@@ -136,6 +139,16 @@ function fmtRatioAxis(v: number): string {
   if (v >= 100) return v.toFixed(1);
   if (v >= 1) return v.toFixed(3);
   return v.toFixed(4);
+}
+
+function fmtPctAxis(v: number, step?: number, signed = false): string {
+  if (!Number.isFinite(v)) return "";
+  const abs = Math.abs(v);
+  const sign = signed && v > 1e-6 ? "+" : v < -1e-6 ? "-" : "";
+  if (abs >= 100 && (step == null || step >= 1)) return `${sign}${abs.toFixed(0)}%`;
+  if (step != null && step < 0.01) return `${sign}${abs.toFixed(3)}%`;
+  if (abs < 10 || (step != null && step < 0.1)) return `${sign}${abs.toFixed(2)}%`;
+  return `${sign}${abs.toFixed(1)}%`;
 }
 
 function snapDelta(pts: ChartPoint[], windowMs: number, mode: "pp" | "pct"): number | null {
@@ -399,7 +412,7 @@ export default function LendDetailShell() {
           value: pct(effSupplyApy),
           delta: <LendDeltaRow value={snapDelta(apyPts, 86_400_000, "pp")} suffix="pp" note={supBlnd != null ? `+${pct(supBlnd)} BLND` : "On-chain"} />,
           formatVal: (v) => `${v.toFixed(2)}%`,
-          formatAxis: (v) => `${v.toFixed(1)}%`,
+          formatAxis: (v, step) => fmtPctAxis(v, step),
           points: apyPts,
         },
         {
@@ -504,7 +517,7 @@ export default function LendDetailShell() {
           value: pct(dRates.effBorrowApy),
           delta: <LendDeltaRow value={snapDelta(borPts, 86_400_000, "pp")} suffix="pp" note={dRates.borBlnd != null ? `−${pct(dRates.borBlnd)} BLND` : debt.code} />,
           formatVal: (v) => `${v.toFixed(2)}%`,
-          formatAxis: (v) => `${v.toFixed(1)}%`,
+          formatAxis: (v, step) => fmtPctAxis(v, step),
           points: borPts,
         },
         {
@@ -514,7 +527,7 @@ export default function LendDetailShell() {
           value: pct(cRates.effSupplyApy),
           delta: <LendDeltaRow value={snapDelta(collApyPts, 86_400_000, "pp")} suffix="pp" note={collateral.code} />,
           formatVal: (v) => `${v.toFixed(2)}%`,
-          formatAxis: (v) => `${v.toFixed(1)}%`,
+          formatAxis: (v, step) => fmtPctAxis(v, step),
           points: collApyPts,
         },
         {
@@ -646,7 +659,7 @@ export default function LendDetailShell() {
           value: `${pt.netApy >= 0 ? "+" : ""}${pt.netApy.toFixed(2)}%`,
           delta: <LendDeltaRow value={snapDelta(netApyPts, 86_400_000, "pp")} suffix="pp" note={`at ${L.toFixed(1)}x`} />,
           formatVal: (v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`,
-          formatAxis: (v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`,
+          formatAxis: (v, step) => fmtPctAxis(v, step, true),
           zeroBaseline: true,
           points: netApyPts,
         },
@@ -657,7 +670,7 @@ export default function LendDetailShell() {
           value: `${spreadVal >= 0 ? "+" : ""}${spreadVal.toFixed(2)}%`,
           delta: <LendDeltaRow value={snapDelta(spreadPts, 86_400_000, "pp")} suffix="pp" note="Carry" />,
           formatVal: (v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`,
-          formatAxis: (v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`,
+          formatAxis: (v, step) => fmtPctAxis(v, step, true),
           zeroBaseline: true,
           points: spreadPts,
         },
@@ -785,9 +798,9 @@ export default function LendDetailShell() {
   const heroPillSx = {
     display: "inline-flex",
     alignItems: "center",
-    gap: "4px",
+    gap: "5px",
     height: "24px",
-    px: "9px",
+    px: "8px",
     borderRadius: "9999px",
     backgroundColor: "transparent",
     border: "1px solid rgba(255,255,255,0.10)",
@@ -796,6 +809,15 @@ export default function LendDetailShell() {
     lineHeight: "18px",
     color: "rgba(255,255,255,0.6)",
   } as const;
+
+  const modePillIcon =
+    mode === "supply" ? (
+      <DownloadRoundedIcon sx={{ fontSize: "13px", color: "rgba(255,255,255,0.6)" }} />
+    ) : mode === "borrow" ? (
+      <AccountBalanceOutlinedIcon sx={{ fontSize: "13px", color: "rgba(255,255,255,0.6)" }} />
+    ) : (
+      <TrendingUpRoundedIcon sx={{ fontSize: "13px", color: "rgba(255,255,255,0.6)" }} />
+    );
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", width: "100%", pb: "3rem" }}>
@@ -958,23 +980,14 @@ export default function LendDetailShell() {
                   {heroSubLabel}
                 </Typography>
 
-                <Box sx={heroPillSx}>Lending</Box>
-                <Box sx={heroPillSx}>{crumbModeLabel}</Box>
-
-                {mode === "borrow" && (debtPeers.length > 1 || collPeers.length > 1) && (
-                  <ButtonBase
-                    onClick={(e) => setPickerAnchor({ kind: debtPeers.length > 1 ? "debt" : "collateral", el: e.currentTarget })}
-                    sx={{
-                      ...heroPillSx,
-                      backgroundColor: "rgba(255,255,255,0.04)",
-                      color: "rgba(255,255,255,0.78)",
-                      "&:hover": { backgroundColor: "rgba(255,255,255,0.08)", color: "#FFFFFF" },
-                    }}
-                  >
-                    Switch pair
-                    <KeyboardArrowDownRoundedIcon sx={{ fontSize: "14px" }} />
-                  </ButtonBase>
-                )}
+                <Box sx={heroPillSx}>
+                  <HandshakeOutlinedIcon sx={{ fontSize: "13px", color: "rgba(255,255,255,0.6)" }} />
+                  Lending
+                </Box>
+                <Box sx={heroPillSx}>
+                  {modePillIcon}
+                  {crumbModeLabel}
+                </Box>
               </Box>
 
               {/* Clickable token chips */}
