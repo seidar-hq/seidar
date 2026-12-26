@@ -605,7 +605,7 @@ type PoolPos = {
 
 export default function LendBorrow() {
   const router = useRouter();
-  const { activeWallet, portfolioAddresses, portfolioWallets } = useWallet();
+  const { activeWallet, portfolioAddresses, portfolioWallets, openConnectModal } = useWallet();
   const { markets, loading } = useLendMarkets();
   const { assets } = useMarketAssets();
   const positions = useLendPositions(portfolioAddresses);
@@ -614,6 +614,7 @@ export default function LendBorrow() {
   const posFirstLoad = positions.loading && positions.legs.length === 0 && portfolioAddresses.length > 0;
 
   const [lendMode, setLendMode] = useState<LendIndexMode>("supply");
+  const [showPositions, setShowPositions] = useState(false);
   const [claim, setClaim] = useState<{ steps: TxStep[]; error: string | null; open: boolean }>({ steps: [], error: null, open: false });
 
   const pools = useMemo(() => groupPools(markets).filter((p) => p.suppliedUsd >= 1 || (p.status ?? 0) < 6), [markets]);
@@ -759,6 +760,26 @@ export default function LendBorrow() {
     [router],
   );
 
+  const openPos = useCallback(
+    (r: PoolPos) => {
+      const poolMkts = r.pool?.markets ?? [];
+      const supLeg = [...r.legs].filter((l) => l.suppliedUsd > 0 || l.supplied > 0 || l.lent > 0).sort((a, b) => b.suppliedUsd - a.suppliedUsd)[0];
+      const debtLeg = [...r.legs].filter((l) => l.borrowedUsd > 0 || l.borrowed > 0).sort((a, b) => b.borrowedUsd - a.borrowedUsd)[0];
+      const supMkt = supLeg ? poolMkts.find((m) => m.contract === supLeg.contract) : undefined;
+      const debtMkt = debtLeg ? poolMkts.find((m) => m.contract === debtLeg.contract) : undefined;
+      if (debtMkt && supMkt) {
+        router.push(borrowHref(supMkt, debtMkt, { action: "repay", account: r.accountId }));
+        return;
+      }
+      if (supMkt) {
+        router.push(supplyHref(supMkt, { account: r.accountId }));
+        return;
+      }
+      router.push(poolHref({ protocol: r.protocol, pool: r.poolId }, { account: r.accountId }));
+    },
+    [router],
+  );
+
   const posCols: Column<PoolPos>[] = [
     {
       id: "pool",
@@ -846,12 +867,7 @@ export default function LendBorrow() {
       id: "action",
       header: "",
       align: "right",
-      cell: (r) => (
-        <RowAction
-          label="Manage"
-          onClick={() => router.push(poolHref({ protocol: r.protocol, pool: r.poolId }, { account: r.accountId }))}
-        />
-      ),
+      cell: (r) => <RowAction label="Manage" onClick={() => openPos(r)} />,
     },
   ];
 
@@ -1129,7 +1145,7 @@ export default function LendBorrow() {
           </Box>
         )}
 
-        {/* All Tracked Markets — Portals flat market rows with Supply / Borrow / Multiply tabs */}
+        {/* All Tracked Markets — Portals flat market rows with Supply / Borrow / Multiply / Positions tabs */}
         <LendDirectory
           markets={markets}
           blndPx={blndPx}
@@ -1137,6 +1153,66 @@ export default function LendBorrow() {
           mode={lendMode}
           onModeChange={setLendMode}
           onOpenMarket={openMarket}
+          showPositions={showPositions}
+          onShowPositionsChange={setShowPositions}
+          positionsCount={mine.length}
+          positionsContent={
+            portfolioAddresses.length === 0 ? (
+              <Box sx={{ py: "4rem", px: "1.5rem", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: "12px" }}>
+                <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
+                  Connect your wallet to view your lending &amp; borrowing positions.
+                </Typography>
+                <ButtonBase
+                  onClick={openConnectModal}
+                  sx={{
+                    height: "34px",
+                    px: "16px",
+                    borderRadius: "9999px",
+                    backgroundColor: "#346CFF",
+                    color: "#FFFFFF",
+                    fontSize: "13px",
+                    fontWeight: 600,
+                    "&:hover": { opacity: 0.9 },
+                  }}
+                >
+                  Connect Wallet
+                </ButtonBase>
+              </Box>
+            ) : !posFirstLoad && mine.length === 0 ? (
+              <Box sx={{ py: "4rem", px: "1.5rem", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: "12px" }}>
+                <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
+                  No active lending or borrowing positions yet.
+                </Typography>
+                <ButtonBase
+                  onClick={() => setShowPositions(false)}
+                  sx={{
+                    height: "32px",
+                    px: "14px",
+                    borderRadius: "9999px",
+                    border: "1px solid rgba(255, 255, 255, 0.14)",
+                    color: "common.black",
+                    ...TYPE_BODY_XS,
+                    "&:hover": { backgroundColor: "rgba(255, 255, 255, 0.06)" },
+                  }}
+                >
+                  Browse markets
+                </ButtonBase>
+              </Box>
+            ) : (
+              <Box sx={{ px: "8px", pb: "12px" }}>
+                <DataTable
+                  variant="plain"
+                  columns={posCols}
+                  rows={mine}
+                  isLoading={posFirstLoad}
+                  getRowId={(r) => r.key}
+                  onRowClick={openPos}
+                  defaultSort={{ id: "supplied", dir: "desc" }}
+                  emptyMinHeight="12rem"
+                />
+              </Box>
+            )
+          }
         />
       </Box>
 

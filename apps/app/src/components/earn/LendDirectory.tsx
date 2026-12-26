@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Fade from "@mui/material/Fade";
@@ -1094,6 +1094,10 @@ const LendDirectory = memo(function LendDirectory({
   mode,
   onModeChange,
   onOpenMarket,
+  showPositions = false,
+  onShowPositionsChange,
+  positionsCount = 0,
+  positionsContent,
 }: {
   markets: Market[];
   blndPx: number | null;
@@ -1101,6 +1105,10 @@ const LendDirectory = memo(function LendDirectory({
   mode: LendIndexMode;
   onModeChange: (next: LendIndexMode) => void;
   onOpenMarket: (m: Market, mode: LendIndexMode, pair?: { collateral?: Market; debt?: Market }) => void;
+  showPositions?: boolean;
+  onShowPositionsChange?: (open: boolean) => void;
+  positionsCount?: number;
+  positionsContent?: ReactNode;
 }) {
   const { tokens: catalogueTokens } = useTokenCatalogue();
   const [sort, setSort] = useState<SortState>(() =>
@@ -1146,13 +1154,14 @@ const LendDirectory = memo(function LendDirectory({
 
   const handleModeChange = useCallback(
     (next: LendIndexMode) => {
+      if (showPositions) onShowPositionsChange?.(false);
       if (next === mode) return;
       cancelHoverClose();
       setBorrowHover(null);
       setSort(next === "multiply" ? { id: "primary", dir: "desc" } : { id: "tvl", dir: "desc" });
       onModeChange(next);
     },
-    [mode, cancelHoverClose, onModeChange],
+    [mode, showPositions, cancelHoverClose, onModeChange, onShowPositionsChange],
   );
 
   useEffect(() => () => cancelHoverClose(), [cancelHoverClose]);
@@ -1398,7 +1407,7 @@ const LendDirectory = memo(function LendDirectory({
             }}
           >
             {MODE_TABS.map((t) => {
-              const active = mode === t.id;
+              const active = !showPositions && mode === t.id;
               return (
                 <ButtonBase
                   key={t.id}
@@ -1424,14 +1433,70 @@ const LendDirectory = memo(function LendDirectory({
                 </ButtonBase>
               );
             })}
+            {onShowPositionsChange && (
+              <ButtonBase
+                role="tab"
+                aria-selected={showPositions}
+                onClick={() => {
+                  cancelHoverClose();
+                  setBorrowHover(null);
+                  onShowPositionsChange(true);
+                }}
+                sx={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  height: "28px",
+                  px: "13px",
+                  borderRadius: "9999px",
+                  fontSize: "13px",
+                  fontWeight: showPositions ? 600 : 500,
+                  color: showPositions ? "#FFFFFF" : "grey.200",
+                  backgroundColor: showPositions ? "#346CFF" : "transparent",
+                  transition: "background-color 140ms ease, color 140ms ease",
+                  "&:hover": {
+                    color: "#FFFFFF",
+                    backgroundColor: showPositions ? "#346CFF" : "rgba(255, 255, 255, 0.06)",
+                  },
+                }}
+              >
+                <span>Positions</span>
+                {positionsCount > 0 && (
+                  <Box
+                    component="span"
+                    sx={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      minWidth: "18px",
+                      height: "18px",
+                      px: "5px",
+                      borderRadius: "9999px",
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      fontVariantNumeric: "tabular-nums",
+                      backgroundColor: showPositions ? "rgba(255, 255, 255, 0.22)" : "rgba(255, 255, 255, 0.10)",
+                      color: "#FFFFFF",
+                    }}
+                  >
+                    {positionsCount}
+                  </Box>
+                )}
+              </ButtonBase>
+            )}
           </Box>
 
           <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
-            {loading ? "Loading…" : `${sorted.length} ${sorted.length === 1 ? "market" : "markets"}`}
+            {showPositions
+              ? `${positionsCount} ${positionsCount === 1 ? "position" : "positions"}`
+              : loading
+                ? "Loading…"
+                : `${sorted.length} ${sorted.length === 1 ? "market" : "markets"}`}
           </Typography>
         </Box>
 
         {/* Right: Sort + Protocol / APY / TVL filters + Search on the same line */}
+        {!showPositions && (
         <Box sx={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap", minWidth: 0 }}>
           <FilterPill
             label={`Sort ${activeSortLabel}`}
@@ -1511,6 +1576,7 @@ const LendDirectory = memo(function LendDirectory({
             )}
           </Box>
         </Box>
+        )}
       </Box>
 
       {/* Popovers */}
@@ -1613,7 +1679,10 @@ const LendDirectory = memo(function LendDirectory({
         ))}
       </Popover>
 
-      {/* ==================== LIST VIEW (Portals table matching VaultsDirectory) ==================== */}
+      {/* ==================== POSITIONS OR MARKET LIST VIEW ==================== */}
+      {showPositions ? (
+        <Box sx={{ width: "100%" }}>{positionsContent}</Box>
+      ) : (
       <Box sx={{ width: "100%", overflowX: "auto" }}>
         <Box role="table" sx={{ minWidth: mode === "borrow" ? "860px" : "700px", width: "100%" }}>
           {/* Header Row — no top/bottom borders (matching VaultsDirectory) */}
@@ -1808,10 +1877,11 @@ const LendDirectory = memo(function LendDirectory({
             )}
           </Box>
         </Box>
+      )}
 
       {/* Smoothly animated hover card beside the "You can borrow" tokens */}
       <Popper
-        open={mode === "borrow" && !!borrowHover}
+        open={!showPositions && mode === "borrow" && !!borrowHover}
         anchorEl={borrowHover?.el ?? lastHoverRef.current?.el ?? null}
         placement="right-start"
         transition

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import InputBase from "@mui/material/InputBase";
@@ -617,12 +617,20 @@ export default function VaultsDirectory({
   loading,
   issuerOf,
   onOpenVault,
+  showPositions = false,
+  onShowPositionsChange,
+  positionsCount = 0,
+  positionsContent,
 }: {
   rows: VaultListRow[];
   assets: MarketAsset[];
   loading: boolean;
   issuerOf: (contract: string) => string | null;
   onOpenVault: (address: string) => void;
+  showPositions?: boolean;
+  onShowPositionsChange?: (open: boolean) => void;
+  positionsCount?: number;
+  positionsContent?: ReactNode;
 }) {
   const [view, setView] = useState<"list" | "grid">("list");
   const [sort, setSort] = useState<SortState>({ id: "tvl", dir: "desc" });
@@ -778,7 +786,7 @@ export default function VaultsDirectory({
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", width: "100%", minWidth: 0 }}>
-      {/* Top Toolbar: Left count (+ sort label) | Protocol / APY / TVL filters + Search | Right Grid/List Switcher */}
+      {/* Top Toolbar: Left All Vaults / Positions tabs + count (+ sort label) | Protocol / APY / TVL filters + Search | Right Grid/List Switcher */}
       <Box
         sx={{
           display: "flex",
@@ -788,35 +796,127 @@ export default function VaultsDirectory({
           gap: "10px",
           px: "16px",
           py: "12px",
-          borderBottom: view === "grid" ? "1px solid rgba(255, 255, 255, 0.08)" : "none",
+          borderBottom: !showPositions && view === "grid" ? "1px solid rgba(255, 255, 255, 0.08)" : "none",
         }}
       >
-        {/* Left: Vault count + Grid sort dropdown */}
-        <Box sx={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
-          <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
-            {loading && !rows.length ? "— Vaults" : `${sorted.length} ${sorted.length === 1 ? "Vault" : "Vaults"}`}
-          </Typography>
-          <ButtonBase
-            onClick={(e) => setGridSortAnchor(e.currentTarget)}
-            sx={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "4px",
-              px: "6px",
-              py: "2px",
-              borderRadius: "8px",
-              color: "grey.200",
-              ...TYPE_BODY_XS,
-              transition: "color 120ms ease, background-color 120ms ease",
-              "&:hover": { color: "common.black", backgroundColor: "rgba(255, 255, 255, 0.05)" },
-            }}
-          >
-            {activeGridSortLabel}
-            <ChevronDownSm rotated={Boolean(gridSortAnchor)} />
-          </ButtonBase>
+        {/* Left: Segmented All Vaults / Positions tabs + Vault count + Grid sort dropdown */}
+        <Box sx={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", minWidth: 0 }}>
+          {onShowPositionsChange && (
+            <Box
+              role="tablist"
+              aria-label="Vaults view"
+              sx={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
+                p: "3px",
+                borderRadius: "9999px",
+                backgroundColor: "#141414",
+                border: "1px solid rgba(255, 255, 255, 0.10)",
+              }}
+            >
+              <ButtonBase
+                role="tab"
+                aria-selected={!showPositions}
+                onClick={() => onShowPositionsChange(false)}
+                sx={{
+                  height: "28px",
+                  px: "13px",
+                  borderRadius: "9999px",
+                  fontSize: "13px",
+                  fontWeight: !showPositions ? 600 : 500,
+                  color: !showPositions ? "#FFFFFF" : "grey.200",
+                  backgroundColor: !showPositions ? "#346CFF" : "transparent",
+                  transition: "background-color 140ms ease, color 140ms ease",
+                  "&:hover": {
+                    color: "#FFFFFF",
+                    backgroundColor: !showPositions ? "#346CFF" : "rgba(255, 255, 255, 0.06)",
+                  },
+                }}
+              >
+                All Vaults
+              </ButtonBase>
+              <ButtonBase
+                role="tab"
+                aria-selected={showPositions}
+                onClick={() => onShowPositionsChange(true)}
+                sx={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  height: "28px",
+                  px: "13px",
+                  borderRadius: "9999px",
+                  fontSize: "13px",
+                  fontWeight: showPositions ? 600 : 500,
+                  color: showPositions ? "#FFFFFF" : "grey.200",
+                  backgroundColor: showPositions ? "#346CFF" : "transparent",
+                  transition: "background-color 140ms ease, color 140ms ease",
+                  "&:hover": {
+                    color: "#FFFFFF",
+                    backgroundColor: showPositions ? "#346CFF" : "rgba(255, 255, 255, 0.06)",
+                  },
+                }}
+              >
+                <span>Positions</span>
+                {positionsCount > 0 && (
+                  <Box
+                    component="span"
+                    sx={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      minWidth: "18px",
+                      height: "18px",
+                      px: "5px",
+                      borderRadius: "9999px",
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      fontVariantNumeric: "tabular-nums",
+                      backgroundColor: showPositions ? "rgba(255, 255, 255, 0.22)" : "rgba(255, 255, 255, 0.10)",
+                      color: "#FFFFFF",
+                    }}
+                  >
+                    {positionsCount}
+                  </Box>
+                )}
+              </ButtonBase>
+            </Box>
+          )}
+
+          {showPositions ? (
+            <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+              {`${positionsCount} ${positionsCount === 1 ? "position" : "positions"}`}
+            </Typography>
+          ) : (
+            <Box sx={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+              <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                {loading && !rows.length ? "— Vaults" : `${sorted.length} ${sorted.length === 1 ? "Vault" : "Vaults"}`}
+              </Typography>
+              <ButtonBase
+                onClick={(e) => setGridSortAnchor(e.currentTarget)}
+                sx={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  px: "6px",
+                  py: "2px",
+                  borderRadius: "8px",
+                  color: "grey.200",
+                  ...TYPE_BODY_XS,
+                  transition: "color 120ms ease, background-color 120ms ease",
+                  "&:hover": { color: "common.black", backgroundColor: "rgba(255, 255, 255, 0.05)" },
+                }}
+              >
+                {activeGridSortLabel}
+                <ChevronDownSm rotated={Boolean(gridSortAnchor)} />
+              </ButtonBase>
+            </Box>
+          )}
         </Box>
 
         {/* Right cluster: Protocol / APY / TVL filters + Search + View Switcher */}
+        {!showPositions && (
         <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px", minWidth: 0 }}>
           <FilterPill
             label={protoLabel}
@@ -896,10 +996,13 @@ export default function VaultsDirectory({
             <ViewSwitcher view={view} onChange={changeView} />
           </Box>
         </Box>
+        )}
       </Box>
 
-      {/* BODY: LIST VIEW (Portals 6-column table) OR GRID VIEW (4-column hairline grid + trending cards) */}
-      {loading && !rows.length ? (
+      {/* BODY: POSITIONS OR LIST VIEW (Portals 6-column table) OR GRID VIEW (4-column hairline grid + trending cards) */}
+      {showPositions ? (
+        <Box sx={{ width: "100%" }}>{positionsContent}</Box>
+      ) : loading && !rows.length ? (
         view === "grid" ? (
           <Box
             sx={{

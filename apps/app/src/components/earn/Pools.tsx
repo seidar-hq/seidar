@@ -681,13 +681,15 @@ function WeightedPoolApyTile({
 export default function Pools() {
   const router = useRouter();
   const { assets } = useMarketAssets();
-  const { portfolioWallets, portfolioAddresses } = useWallet();
+  const { portfolioWallets, portfolioAddresses, openConnectModal } = useWallet();
   const portfolio = usePortfolio();
   const { pools, loading, pending } = usePools();
+  const [showPositions, setShowPositions] = useState(false);
 
   const multi = portfolioWallets.length > 1 && portfolioAddresses.length > 1;
   const lp = portfolio.supplied.filter((r) => r.kind === "lp");
   const posBusy = portfolio.lpRefreshing;
+  const posFirstLoad = portfolio.lpLoading && lp.length === 0 && portfolioAddresses.length > 0;
   const poolOf = (r: SupplyRow) => pools.find((p) => p.protocol === r.protocol && p.address === r.pool);
   const open = (p: Pick<Pool, "protocol" | "address">, tab = "supply") => router.push(poolHref(p, tab));
 
@@ -972,7 +974,71 @@ export default function Pools() {
       >
         <StickyCardCap />
 
-        <PoolsDirectory rows={list} loading={loading} onOpenPool={(p) => open(p)} />
+        <PoolsDirectory
+          rows={list}
+          loading={loading}
+          onOpenPool={(p) => open(p)}
+          showPositions={showPositions}
+          onShowPositionsChange={setShowPositions}
+          positionsCount={lp.length}
+          positionsContent={
+            portfolioAddresses.length === 0 ? (
+              <Box sx={{ py: "4rem", px: "1.5rem", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: "12px" }}>
+                <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
+                  Connect your wallet to view your liquidity pool positions.
+                </Typography>
+                <ButtonBase
+                  onClick={openConnectModal}
+                  sx={{
+                    height: "34px",
+                    px: "16px",
+                    borderRadius: "9999px",
+                    backgroundColor: "#346CFF",
+                    color: "#FFFFFF",
+                    fontSize: "13px",
+                    fontWeight: 600,
+                    "&:hover": { opacity: 0.9 },
+                  }}
+                >
+                  Connect Wallet
+                </ButtonBase>
+              </Box>
+            ) : !posFirstLoad && lp.length === 0 ? (
+              <Box sx={{ py: "4rem", px: "1.5rem", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: "12px" }}>
+                <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
+                  No active liquidity pool positions yet.
+                </Typography>
+                <ButtonBase
+                  onClick={() => setShowPositions(false)}
+                  sx={{
+                    height: "32px",
+                    px: "14px",
+                    borderRadius: "9999px",
+                    border: "1px solid rgba(255, 255, 255, 0.14)",
+                    color: "common.black",
+                    ...TYPE_BODY_XS,
+                    "&:hover": { backgroundColor: "rgba(255, 255, 255, 0.06)" },
+                  }}
+                >
+                  Browse pools
+                </ButtonBase>
+              </Box>
+            ) : (
+              <Box sx={{ px: "8px", pb: "12px" }}>
+                <DataTable
+                  variant="plain"
+                  columns={posColumns}
+                  rows={lp}
+                  isLoading={posFirstLoad}
+                  getRowId={(r) => `${r.wallet}:${r.protocol}:${r.pool}:${r.code}`}
+                  onRowClick={(r) => open({ protocol: r.protocol as Pool["protocol"], address: r.pool }, "withdraw")}
+                  defaultSort={{ id: "value", dir: "desc" }}
+                  emptyMinHeight="12rem"
+                />
+              </Box>
+            )
+          }
+        />
       </Box>
     </Box>
   );

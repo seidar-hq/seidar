@@ -1035,7 +1035,7 @@ export default function EarnActivityTable({
                         }}
                       >
                         <ArrowDownToLineIcon />
-                        <span>{action === "supply" && mode !== "lending" ? "Supply" : "Deposit"}</span>
+                        <span>{mode === "lending" || action === "supply" ? "Supply" : "Deposit"}</span>
                       </Box>
                     ) : action === "withdraw" ? (
                       <Box

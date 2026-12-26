@@ -769,10 +769,12 @@ export default function Vaults() {
   const router = useRouter();
   const { rows, tvlHistory, tvlChange1dPct, loading } = useVaultList();
   const { assets } = useMarketAssets();
-  const { portfolioWallets, portfolioAddresses } = useWallet();
+  const { portfolioWallets, portfolioAddresses, openConnectModal } = useWallet();
   const portfolio = usePortfolio();
   const { byContract } = useTokenCatalogue();
+  const [showPositions, setShowPositions] = useState(false);
   const posBusy = portfolio.vaultsRefreshing;
+  const posFirstLoad = portfolio.vaultsLoading && portfolio.vaults.length === 0 && portfolioAddresses.length > 0;
   const multi = portfolioWallets.length > 1 && portfolioAddresses.length > 1;
   const issuer = (contract: string) => byContract.get(contract)?.issuer ?? null;
   const open = (address: string, mode: "deposit" | "withdraw" = "deposit") => router.push(vaultHref(address, mode));
@@ -1054,13 +1056,73 @@ export default function Vaults() {
       >
         <StickyCardCap />
 
-        {/* All Tracked Vaults (Portals List Table + 3-Col Hairline Card Grid) */}
+        {/* All Tracked Vaults (Portals List Table + 3-Col Hairline Card Grid + Positions tab) */}
         <VaultsDirectory
           rows={list}
           assets={assets}
           loading={loading}
           issuerOf={issuer}
           onOpenVault={(address) => open(address)}
+          showPositions={showPositions}
+          onShowPositionsChange={setShowPositions}
+          positionsCount={mine.length}
+          positionsContent={
+            portfolioAddresses.length === 0 ? (
+              <Box sx={{ py: "4rem", px: "1.5rem", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: "12px" }}>
+                <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
+                  Connect your wallet to view your vault positions.
+                </Typography>
+                <ButtonBase
+                  onClick={openConnectModal}
+                  sx={{
+                    height: "34px",
+                    px: "16px",
+                    borderRadius: "9999px",
+                    backgroundColor: "#346CFF",
+                    color: "#FFFFFF",
+                    fontSize: "13px",
+                    fontWeight: 600,
+                    "&:hover": { opacity: 0.9 },
+                  }}
+                >
+                  Connect Wallet
+                </ButtonBase>
+              </Box>
+            ) : !posFirstLoad && mine.length === 0 ? (
+              <Box sx={{ py: "4rem", px: "1.5rem", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: "12px" }}>
+                <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
+                  No active vault deposits yet.
+                </Typography>
+                <ButtonBase
+                  onClick={() => setShowPositions(false)}
+                  sx={{
+                    height: "32px",
+                    px: "14px",
+                    borderRadius: "9999px",
+                    border: "1px solid rgba(255, 255, 255, 0.14)",
+                    color: "common.black",
+                    ...TYPE_BODY_XS,
+                    "&:hover": { backgroundColor: "rgba(255, 255, 255, 0.06)" },
+                  }}
+                >
+                  Browse vaults
+                </ButtonBase>
+              </Box>
+            ) : (
+              <Box sx={{ px: "8px", pb: "12px" }}>
+                <DataTable
+                  variant="plain"
+                  columns={posColumns}
+                  rows={mine}
+                  isLoading={posFirstLoad}
+                  getRowId={(v) => `${v.wallet}:${v.vault}`}
+                  onRowClick={(v) => open(v.vault, "withdraw")}
+                  defaultSort={{ id: "amount", dir: "desc" }}
+                  emptyMinHeight="12rem"
+                />
+              </Box>
+            )
+          }
         />
       </Box>
     </Box>
