@@ -118,9 +118,9 @@ const PIE_COLORS = ["#5C84FF", "#37AE7F", "#E8925C", "#9B7BFF"];
 const inlinePillSx = {
   display: "inline-flex",
   alignItems: "center",
-  gap: "6px",
-  height: "28px",
-  px: "10px",
+  gap: "5px",
+  height: { xs: "24px", sm: "26px" },
+  px: { xs: "8px", sm: "10px" },
   borderRadius: "9999px",
   backgroundColor: "rgba(255, 255, 255, 0.03)",
   border: "1px solid rgba(255, 255, 255, 0.12)",
@@ -198,19 +198,21 @@ function VaultsSummaryLine({
         display: "flex",
         flexWrap: "wrap",
         alignItems: "center",
-        columnGap: "6px",
-        rowGap: "6px",
+        columnGap: "5px",
+        rowGap: "5px",
         ...TYPE_BODY_S,
+        fontSize: { xs: "13.5px", sm: "14.5px" },
+        lineHeight: { xs: "20px", sm: "21px" },
         color: "grey.200",
       }}
     >
       <Box component="span" sx={inlinePillSx}>
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ opacity: 0.72 }}>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ opacity: 0.72 }}>
           <path d="M9 5h8.5a1 1 0 0 1 0 7h-11a1 1 0 0 0 0 7H15" />
           <circle cx="18" cy="19" r="2.5" />
           <circle cx="6" cy="5" r="2.5" />
         </svg>
-        <Box component="span" sx={{ fontSize: "13.5px", fontWeight: 500, color: "rgba(255,255,255,0.78)" }}>
+        <Box component="span" sx={{ fontSize: { xs: "12.5px", sm: "13px" }, fontWeight: 500, color: "rgba(255,255,255,0.78)" }}>
           Vaults
         </Box>
       </Box>
@@ -227,7 +229,7 @@ function VaultsSummaryLine({
 
       <Box component="span" sx={{ ...inlinePillSx, backgroundColor: "#141414" }}>
         <ProtocolSharePie shares={shares} />
-        <Box component="span" sx={{ fontSize: "13.5px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+        <Box component="span" sx={{ fontSize: { xs: "12.5px", sm: "13px" }, fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
           {activeCount} {activeCount === 1 ? "protocol" : "protocols"}
         </Box>
       </Box>
@@ -240,10 +242,10 @@ function VaultsSummaryLine({
             component="img"
             src={leader.logo}
             alt=""
-            sx={{ width: "15px", height: "15px", borderRadius: "50%", objectFit: "cover", flexShrink: 0 }}
+            sx={{ width: "14px", height: "14px", borderRadius: "50%", objectFit: "cover", flexShrink: 0 }}
           />
         )}
-        <Box component="span" sx={{ fontSize: "13.5px", fontWeight: 600, color: "common.black" }}>
+        <Box component="span" sx={{ fontSize: { xs: "12.5px", sm: "13px" }, fontWeight: 600, color: "common.black" }}>
           {leader.name}
         </Box>
       </Box>
@@ -264,6 +266,99 @@ function fmtPointTime(t: number, withTime = false): string {
   return `${day}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
 }
 
+function computeVaultTvlSeries(
+  rows: VaultListRow[],
+  totalTvl: number,
+  tvlHistory: VaultTvlPoint[],
+  tvlChange1dPct: number | null,
+  assets: MarketAsset[],
+) {
+  const assetByCode = new Map<string, MarketAsset>();
+  for (const a of assets) {
+    const k = a.code.toUpperCase();
+    if (!assetByCode.has(k)) assetByCode.set(k, a);
+  }
+
+  // 1. Prefer true on-chain aggregate vault_snapshots from /api/vaults when >= 2 points exist.
+  if (tvlHistory.length >= 2) {
+    const sorted = [...tvlHistory].sort((a, b) => a.t - b.t);
+    const pts = sorted.map((p, i) => ({
+      t: p.t,
+      label: i === sorted.length - 1 ? "Now" : fmtPointTime(p.t, true),
+      value: p.v,
+    }));
+    if (tvlChange1dPct != null && Number.isFinite(tvlChange1dPct)) {
+      return { points: pts, changePct: tvlChange1dPct, changeLabel: "today" };
+    }
+    const periodPct = pts[0].value > 0 ? ((pts[pts.length - 1].value - pts[0].value) / pts[0].value) * 100 : null;
+    return { points: pts, changePct: periodPct, changeLabel: "7d" };
+  }
+
+  // 2. Fallback: live 7-day mark-to-market TVL trajectory from each vault's live asset sparkline + 24h change.
+  const active = rows.filter((r) => r.tvlUsd > 0);
+  if (!active.length || totalTvl <= 0) {
+    return {
+      points: [] as { t: number; label: string; value: number }[],
+      changePct: null as number | null,
+      changeLabel: "today",
+    };
+  }
+
+  let maxSparkLen = 0;
+  for (const r of active) {
+    const baseCode = r.assetCode.split("/")[0]?.toUpperCase() ?? "";
+    const m = assetByCode.get(baseCode);
+    if (m && m.spark.length > maxSparkLen) maxSparkLen = Math.min(8, m.spark.length);
+  }
+
+  let weightedDeltaNum = 0;
+  let coveredTvl = 0;
+  for (const r of active) {
+    const baseCode = r.assetCode.split("/")[0]?.toUpperCase() ?? "";
+    const m = assetByCode.get(baseCode);
+    const ch = m?.change24h ?? (baseCode === "USDC" || baseCode === "PYUSD" || baseCode === "EURC" ? 0 : null);
+    if (ch != null && Number.isFinite(ch)) {
+      weightedDeltaNum += r.tvlUsd * ch;
+      coveredTvl += r.tvlUsd;
+    }
+  }
+  const fallbackPct = tvlChange1dPct ?? (coveredTvl > 0 ? weightedDeltaNum / coveredTvl : 0);
+
+  if (maxSparkLen >= 2) {
+    const now = Date.now();
+    const out: { t: number; label: string; value: number }[] = [];
+    for (let i = 0; i < maxSparkLen; i++) {
+      let sum = 0;
+      for (const r of active) {
+        const baseCode = r.assetCode.split("/")[0]?.toUpperCase() ?? "";
+        const m = assetByCode.get(baseCode);
+        if (m && m.spark.length >= 2) {
+          const sp = m.spark.slice(-maxSparkLen);
+          const idx = Math.min(sp.length - 1, Math.round((i / (maxSparkLen - 1)) * (sp.length - 1)));
+          const last = sp[sp.length - 1];
+          const ratio = last > 0 ? sp[idx] / last : 1;
+          sum += r.tvlUsd * ratio;
+        } else {
+          sum += r.tvlUsd;
+        }
+      }
+      const dayTs = now - (maxSparkLen - 1 - i) * 86400_000;
+      out.push({ t: dayTs, label: i === maxSparkLen - 1 ? "Today" : fmtPointTime(dayTs), value: sum });
+    }
+    return { points: out, changePct: fallbackPct, changeLabel: "today" };
+  }
+
+  const now = Date.now();
+  return {
+    points: [
+      { t: now - 86400_000, label: "Earlier", value: totalTvl },
+      { t: now, label: "Today", value: totalTvl },
+    ],
+    changePct: fallbackPct,
+    changeLabel: "today",
+  };
+}
+
 /** Portals-style Tracked TVL tile: headline TVL + live 24h percentage badge + tall smooth area chart. */
 function TrackedTvlTile({
   rows,
@@ -272,6 +367,7 @@ function TrackedTvlTile({
   tvlChange1dPct,
   assets,
   loading,
+  compact = false,
 }: {
   rows: VaultListRow[];
   totalTvl: number;
@@ -279,101 +375,14 @@ function TrackedTvlTile({
   tvlChange1dPct: number | null;
   assets: MarketAsset[];
   loading: boolean;
+  compact?: boolean;
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  // Build lookup of live underlying asset prices/sparklines for mark-to-market fallback when DB snapshots are sparse.
-  const assetByCode = useMemo(() => {
-    const map = new Map<string, MarketAsset>();
-    for (const a of assets) {
-      const k = a.code.toUpperCase();
-      if (!map.has(k)) map.set(k, a);
-    }
-    return map;
-  }, [assets]);
-
-  const { points, changePct, changeLabel } = useMemo(() => {
-    // 1. Prefer true on-chain aggregate vault_snapshots from /api/vaults when >= 2 points exist.
-    if (tvlHistory.length >= 2) {
-      const sorted = [...tvlHistory].sort((a, b) => a.t - b.t);
-      const pts = sorted.map((p, i) => ({
-        t: p.t,
-        label: i === sorted.length - 1 ? "Now" : fmtPointTime(p.t, true),
-        value: p.v,
-      }));
-      if (tvlChange1dPct != null && Number.isFinite(tvlChange1dPct)) {
-        return { points: pts, changePct: tvlChange1dPct, changeLabel: "today" };
-      }
-      const periodPct = pts[0].value > 0 ? ((pts[pts.length - 1].value - pts[0].value) / pts[0].value) * 100 : null;
-      return { points: pts, changePct: periodPct, changeLabel: "7d" };
-    }
-
-    // 2. Fallback: live 7-day mark-to-market TVL trajectory from each vault's live asset sparkline + 24h change.
-    const active = rows.filter((r) => r.tvlUsd > 0);
-    if (!active.length || totalTvl <= 0) {
-      return {
-        points: [] as { t: number; label: string; value: number }[],
-        changePct: null as number | null,
-        changeLabel: "today",
-      };
-    }
-
-    let maxSparkLen = 0;
-    for (const r of active) {
-      const baseCode = r.assetCode.split("/")[0]?.toUpperCase() ?? "";
-      const m = assetByCode.get(baseCode);
-      if (m && m.spark.length > maxSparkLen) maxSparkLen = Math.min(8, m.spark.length);
-    }
-
-    // Live TVL-weighted 24h change from underlying asset prices.
-    let weightedDeltaNum = 0;
-    let coveredTvl = 0;
-    for (const r of active) {
-      const baseCode = r.assetCode.split("/")[0]?.toUpperCase() ?? "";
-      const m = assetByCode.get(baseCode);
-      const ch = m?.change24h ?? (baseCode === "USDC" || baseCode === "PYUSD" || baseCode === "EURC" ? 0 : null);
-      if (ch != null && Number.isFinite(ch)) {
-        weightedDeltaNum += r.tvlUsd * ch;
-        coveredTvl += r.tvlUsd;
-      }
-    }
-    const fallbackPct = tvlChange1dPct ?? (coveredTvl > 0 ? weightedDeltaNum / coveredTvl : 0);
-
-    if (maxSparkLen >= 2) {
-      const now = Date.now();
-      const out: { t: number; label: string; value: number }[] = [];
-      for (let i = 0; i < maxSparkLen; i++) {
-        let sum = 0;
-        for (const r of active) {
-          const baseCode = r.assetCode.split("/")[0]?.toUpperCase() ?? "";
-          const m = assetByCode.get(baseCode);
-          if (m && m.spark.length >= 2) {
-            const sp = m.spark.slice(-maxSparkLen);
-            const idx = Math.min(sp.length - 1, Math.round((i / (maxSparkLen - 1)) * (sp.length - 1)));
-            const last = sp[sp.length - 1];
-            const ratio = last > 0 ? sp[idx] / last : 1;
-            sum += r.tvlUsd * ratio;
-          } else {
-            sum += r.tvlUsd;
-          }
-        }
-        const dayTs = now - (maxSparkLen - 1 - i) * 86400_000;
-        out.push({ t: dayTs, label: i === maxSparkLen - 1 ? "Today" : fmtPointTime(dayTs), value: sum });
-      }
-      return { points: out, changePct: fallbackPct, changeLabel: "today" };
-    }
-
-    // 3. Final fallback while market assets load: flat current live TVL.
-    const now = Date.now();
-    return {
-      points: [
-        { t: now - 86400_000, label: "Earlier", value: totalTvl },
-        { t: now, label: "Today", value: totalTvl },
-      ],
-      changePct: fallbackPct,
-      changeLabel: "today",
-    };
-  }, [tvlHistory, tvlChange1dPct, rows, totalTvl, assetByCode]);
+  const { points, changePct, changeLabel } = useMemo(
+    () => computeVaultTvlSeries(rows, totalTvl, tvlHistory, tvlChange1dPct, assets),
+    [rows, totalTvl, tvlHistory, tvlChange1dPct, assets],
+  );
 
   const W = 520;
   const H = 136;
@@ -439,22 +448,24 @@ function TrackedTvlTile({
         flexDirection: "column",
         justifyContent: "space-between",
         minWidth: 0,
-        minHeight: "15rem",
-        borderRadius: "30px",
+        minHeight: compact ? "11.5rem" : "15rem",
+        borderRadius: compact ? "18px" : "30px",
         overflow: "hidden",
-        backgroundColor: t.palette.mode === "dark" ? "#141414" : t.palette.surfaceBg.softInset,
-        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
+        backgroundColor: t.palette.mode === "dark" ? (compact ? "#111111" : "#141414") : t.palette.surfaceBg.softInset,
+        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.09)" : t.palette.border.main1000}`,
       })}
     >
-      <Box sx={{ p: "16px 18px 4px", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "0.75rem" }}>
-        <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "5px" }}>
+      <Box sx={{ p: compact ? "14px 16px 2px" : "16px 18px 4px", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "0.75rem" }}>
+        <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "4px" }}>
           <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
-            <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>Tracked TVL</Typography>
-            <Tooltip title="Total value deposited across Stellar vaults tracked on Seidar. Dotted line marks the starting TVL." arrow placement="top">
-              <InfoOutlinedIcon sx={{ fontSize: "13px", color: "rgba(255,255,255,0.4)", cursor: "help" }} />
-            </Tooltip>
+            <Typography sx={{ ...TYPE_BODY_S, fontSize: compact ? "13.5px" : "15px", color: "grey.200" }}>Tracked TVL</Typography>
+            {!compact && (
+              <Tooltip title="Total value deposited across Stellar vaults tracked on Seidar. Dotted line marks the starting TVL." arrow placement="top">
+                <InfoOutlinedIcon sx={{ fontSize: "13px", color: "rgba(255,255,255,0.4)", cursor: "help" }} />
+              </Tooltip>
+            )}
           </Box>
-          <Typography sx={{ ...TYPE_TITLE_XS, fontSize: "26px", fontWeight: 600, color: "common.black" }}>
+          <Typography sx={{ ...TYPE_TITLE_XS, fontSize: compact ? "22px" : "26px", fontWeight: 600, color: "common.black" }}>
             <Shimmer on={loading} width="6.5rem" height="1.65rem">
               {activePt ? compactUsd(activePt.value) : compactUsd(totalTvl)}
             </Shimmer>
@@ -509,7 +520,7 @@ function TrackedTvlTile({
       </Box>
 
       <Box
-        sx={{ width: "100%", height: "9rem", position: "relative", mt: "auto" }}
+        sx={{ width: "100%", height: compact ? "6.25rem" : "9rem", position: "relative", mt: "auto" }}
         onMouseLeave={() => setHoverIdx(null)}
       >
         {coords.length > 1 && (
@@ -611,10 +622,12 @@ function WeightedApyTile({
   rows,
   weightedApy,
   loading,
+  compact = false,
 }: {
   rows: VaultListRow[];
   weightedApy: number | null;
   loading: boolean;
+  compact?: boolean;
 }) {
   const [activeBar, setActiveBar] = useState<number | null>(null);
 
@@ -634,20 +647,20 @@ function WeightedApyTile({
         flexDirection: "column",
         justifyContent: "space-between",
         minWidth: 0,
-        minHeight: "15rem",
-        p: "16px 18px 14px",
-        borderRadius: "30px",
+        minHeight: compact ? "11.5rem" : "15rem",
+        p: compact ? "14px 16px 12px" : "16px 18px 14px",
+        borderRadius: compact ? "18px" : "30px",
         overflow: "hidden",
-        backgroundColor: t.palette.mode === "dark" ? "#141414" : t.palette.surfaceBg.softInset,
-        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
+        backgroundColor: t.palette.mode === "dark" ? (compact ? "#111111" : "#141414") : t.palette.surfaceBg.softInset,
+        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.09)" : t.palette.border.main1000}`,
       })}
     >
-      <Box sx={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+      <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
         <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
-          <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
+          <Typography sx={{ ...TYPE_BODY_S, fontSize: compact ? "13.5px" : "15px", color: "grey.200" }}>
             {hovered ? `${hovered.count} ${hovered.count === 1 ? "vault" : "vaults"}` : "Weighted APY"}
           </Typography>
-          {!hovered && (
+          {!hovered && !compact && (
             <Tooltip
               title="TVL-weighted average APY across tracked vaults ($1K+ TVL). Dashed line marks where the weighted average sits across the APY range."
               arrow
@@ -657,7 +670,7 @@ function WeightedApyTile({
             </Tooltip>
           )}
         </Box>
-        <Typography sx={{ ...TYPE_TITLE_XS, fontSize: "26px", fontWeight: 600, color: "common.black", whiteSpace: "nowrap" }}>
+        <Typography sx={{ ...TYPE_TITLE_XS, fontSize: compact ? "22px" : "26px", fontWeight: 600, color: "common.black", whiteSpace: "nowrap" }}>
           <Shimmer on={loading} width="5rem" height="1.65rem">
             {hovered
               ? hovered.label
@@ -715,7 +728,7 @@ function WeightedApyTile({
               gridAutoColumns: "minmax(0, 1fr)",
               columnGap: "5px",
               alignItems: "end",
-              height: "6.5rem",
+              height: compact ? "4.75rem" : "6.5rem",
             }}
           >
             {buckets.map((b, i) => {
@@ -854,15 +867,18 @@ export default function Vaults() {
     return map;
   }, [portfolio.vaults]);
 
-  const mobileSpark = useMemo(() => {
-    const valid = tvlHistory.filter((p) => Number.isFinite(p.v) && p.v > 0).map((p) => p.v);
-    if (valid.length >= 2) return valid.slice(-16);
-    return [totalTvl, totalTvl];
-  }, [tvlHistory, totalTvl]);
+  const mobileTvl = useMemo(() => {
+    const res = computeVaultTvlSeries(rows, totalTvl, tvlHistory, tvlChange1dPct, assets);
+    const vals = res.points.map((p) => p.value).filter((v) => Number.isFinite(v) && v > 0);
+    const spark = vals.length >= 2 ? vals.slice(-16) : [totalTvl, totalTvl];
+    const positive = res.changePct != null ? res.changePct >= -0.004 : spark[spark.length - 1] >= spark[0];
+    return { spark, positive };
+  }, [rows, totalTvl, tvlHistory, tvlChange1dPct, assets]);
 
-  const mobileApyBars = useMemo(() => {
+  const mobileApyHist = useMemo(() => {
     const vals = rows.map((r) => r.apyPct).filter((v): v is number => v != null && Number.isFinite(v) && v >= 0 && v <= 250);
-    return buildApyHistogram(vals, weightedApy, 8).buckets.map((b) => b.heightPct);
+    const hist = buildApyHistogram(vals, weightedApy, 8);
+    return { heights: hist.buckets.map((b) => b.heightPct), markerPct: hist.markerPct };
   }, [rows, weightedApy]);
 
   return (
@@ -904,8 +920,8 @@ export default function Vaults() {
             <Box
               sx={{
                 gridArea: "icon",
-                width: { xs: "56px", sm: "64px" },
-                height: { xs: "56px", sm: "64px" },
+                width: "64px",
+                height: "64px",
                 borderRadius: "50%",
                 flexShrink: 0,
                 display: "grid",
@@ -917,7 +933,7 @@ export default function Vaults() {
                 color: "#37AE7F",
               }}
             >
-              <SavingsOutlinedIcon sx={{ fontSize: { xs: "26px", sm: "30px" } }} />
+              <SavingsOutlinedIcon sx={{ fontSize: "30px" }} />
             </Box>
 
             <Typography
@@ -943,11 +959,12 @@ export default function Vaults() {
           {/* Mobile compact clickable TVL / Weighted APY mini-cards + blurred bottom sheet */}
           <EarnMobileMetricStrip
             tvlText={compactUsd(totalTvl)}
-            tvlSpark={mobileSpark}
-            tvlPositive={(tvlChange1dPct ?? 0) >= 0}
+            tvlSpark={mobileTvl.spark}
+            tvlPositive={mobileTvl.positive}
             tvlDescription="Total value locked across all Stellar vaults Seidar tracks on-chain, updated continuously from live contract share balances."
             apyText={weightedApy != null ? `${weightedApy.toFixed(2)}%` : "—"}
-            apyBarHeights={mobileApyBars}
+            apyBarHeights={mobileApyHist.heights}
+            apyMarkerPct={mobileApyHist.markerPct}
             apyDescription="TVL-weighted average APY across active Stellar vaults, showing how vault yields distribute from lowest to highest."
             loading={loading}
             tvlChartNode={
@@ -958,9 +975,10 @@ export default function Vaults() {
                 tvlChange1dPct={tvlChange1dPct}
                 assets={assets}
                 loading={loading}
+                compact
               />
             }
-            apyChartNode={<WeightedApyTile rows={rows} weightedApy={weightedApy} loading={loading} />}
+            apyChartNode={<WeightedApyTile rows={rows} weightedApy={weightedApy} loading={loading} compact />}
           />
 
           {/* Desktop Tracked TVL + Weighted APY tiles */}
@@ -985,11 +1003,11 @@ export default function Vaults() {
           </Box>
         </Box>
 
-        {/* Right Side Card: Top Vaults */}
+        {/* Right Side Card: Top Vaults (desktop only) */}
         <Box
           className="seidar-card"
           sx={(t) => ({
-            display: "flex",
+            display: { xs: "none", lg: "flex" },
             flexDirection: "column",
             gap: "10px",
             p: "16px",

@@ -30,6 +30,7 @@ import { useWallet } from "@/wallet/WalletContext";
 import EarnActivityTable, { ActivityScopeToggle, type ActivityScope, type EarnActivityRow } from "./EarnActivityTable";
 import VaultHoldersTable, { type VaultHoldersData } from "./VaultHoldersTable";
 import { BentoSection, BentoSectionPills, Breadcrumbs, type BentoSectionSpec } from "./EarnUI";
+import { EarnDetailMobileBar } from "./EarnMobileChrome";
 import { useVaultList, vaultProtocol, type VaultDetailInfo } from "./vaultData";
 import VaultActionPanel, { type VaultActionMode } from "./VaultActionPanel";
 import {
@@ -166,6 +167,7 @@ export default function VaultDetail() {
   const { byContract } = useTokenCatalogue();
   const vault = rows.find((r) => r.address === address);
   const [tab, setTab] = useState<VaultActionMode>(params.get("mode") === "withdraw" ? "withdraw" : "deposit");
+  const [mobileActionOpen, setMobileActionOpen] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [bottomTab, setBottomTab] = useState<"activity" | "holders">("activity");
@@ -425,7 +427,7 @@ export default function VaultDetail() {
     seriesByMetric.apy.length >= 2 || seriesByMetric.tvl.length >= 2 || seriesByMetric.price.length >= 2;
 
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", width: "100%", pb: "3rem" }}>
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", width: "100%", pb: { xs: "6rem", md: "3rem" } }}>
       <Breadcrumbs
         trail={[
           { label: "Vaults", href: "/earn/vaults" },
@@ -839,10 +841,10 @@ export default function VaultDetail() {
           </PortalsCard>
         </Box>
 
-        {/* RIGHT STICKY DEPOSIT / WITHDRAW ZAP COLUMN — natural height so its bottom aligns flush above Activity */}
+        {/* RIGHT STICKY DEPOSIT / WITHDRAW ZAP COLUMN — hidden on mobile (opened from floating bottom bar) */}
         <Box
           sx={{
-            display: "flex",
+            display: { xs: "none", md: "flex" },
             flexDirection: "column",
             gap: "8px",
             "@media (min-width: calc(75rem + 0.0625rem))": {
@@ -1030,6 +1032,41 @@ export default function VaultDetail() {
           )}
         </Box>
       </PortalsCard>
+
+      {/* Mobile floating bottom Search + Deposit / Withdraw bar */}
+      <EarnDetailMobileBar
+        primaryLabel="Deposit"
+        secondaryLabel="Withdraw"
+        onPrimary={() => {
+          setTab("deposit");
+          setMobileActionOpen(true);
+        }}
+        onSecondary={() => {
+          setTab("withdraw");
+          setMobileActionOpen(true);
+        }}
+        sheetOpen={mobileActionOpen}
+        onCloseSheet={() => setMobileActionOpen(false)}
+      >
+        {mobileActionOpen && (
+          <VaultActionPanel
+            vault={vault}
+            detail={detail}
+            issuer={issuer}
+            tab={tab}
+            onTab={(mode) => {
+              setTab(mode);
+              router.replace(`/earn/vaults/view?address=${address}&mode=${mode}`, { scroll: false });
+            }}
+            deposited={deposited}
+            mineShares={mine?.shares ?? null}
+            walletBal={walletBal}
+            vaultPrice={price}
+            posLoading={posLoading}
+            balLoading={balLoading}
+          />
+        )}
+      </EarnDetailMobileBar>
     </Box>
   );
 }

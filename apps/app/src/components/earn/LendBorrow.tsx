@@ -150,17 +150,19 @@ const LendSummaryLine = memo(function LendSummaryLine({ markets, totalTvl, loadi
         display: "flex",
         flexWrap: "wrap",
         alignItems: "center",
-        columnGap: "6px",
-        rowGap: "6px",
+        columnGap: "5px",
+        rowGap: "5px",
         ...TYPE_BODY_S,
+        fontSize: { xs: "13.5px", sm: "14.5px" },
+        lineHeight: { xs: "20px", sm: "21px" },
         color: "grey.200",
       }}
     >
-      <Box component="span" sx={inlinePillSx}>
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ opacity: 0.72 }}>
+      <Box component="span" sx={{ ...inlinePillSx, height: { xs: "24px", sm: "26px" }, px: { xs: "8px", sm: "10px" } }}>
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ opacity: 0.72 }}>
           <path d="M2.5 6.4L8 3L13.5 6.4M4.2 6.4V11.8M8 6.4V11.8M11.8 6.4V11.8M2.5 12.5H13.5" />
         </svg>
-        <Box component="span" sx={{ fontSize: "13.5px", fontWeight: 500, color: "rgba(255,255,255,0.78)" }}>
+        <Box component="span" sx={{ fontSize: { xs: "12.5px", sm: "13px" }, fontWeight: 500, color: "rgba(255,255,255,0.78)" }}>
           Lend &amp; Borrow
         </Box>
       </Box>
@@ -175,18 +177,18 @@ const LendSummaryLine = memo(function LendSummaryLine({ markets, totalTvl, loadi
 
       <Box component="span">across</Box>
 
-      <Box component="span" sx={{ ...inlinePillSx, backgroundColor: "#141414" }}>
+      <Box component="span" sx={{ ...inlinePillSx, height: { xs: "24px", sm: "26px" }, px: { xs: "8px", sm: "10px" }, backgroundColor: "#141414" }}>
         <ProtocolSharePie shares={shares} />
-        <Box component="span" sx={{ fontSize: "13.5px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+        <Box component="span" sx={{ fontSize: { xs: "12.5px", sm: "13px" }, fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
           {activeCount} {activeCount === 1 ? "protocol" : "protocols"}
         </Box>
       </Box>
 
       <Box component="span">, led by</Box>
 
-      <Box component="span" sx={{ ...inlinePillSx, backgroundColor: "#141414" }}>
-        <Box component="img" src={leader.logo} alt="" sx={{ width: "15px", height: "15px", borderRadius: "50%", objectFit: "cover", flexShrink: 0 }} />
-        <Box component="span" sx={{ fontSize: "13.5px", fontWeight: 600, color: "common.black" }}>
+      <Box component="span" sx={{ ...inlinePillSx, height: { xs: "24px", sm: "26px" }, px: { xs: "8px", sm: "10px" }, backgroundColor: "#141414" }}>
+        <Box component="img" src={leader.logo} alt="" sx={{ width: "14px", height: "14px", borderRadius: "50%", objectFit: "cover", flexShrink: 0 }} />
+        <Box component="span" sx={{ fontSize: { xs: "12.5px", sm: "13px" }, fontWeight: 600, color: "common.black" }}>
           {leader.name}
         </Box>
       </Box>
@@ -198,84 +200,87 @@ const LendSummaryLine = memo(function LendSummaryLine({ markets, totalTvl, loadi
   );
 });
 
+function computeLendTvlSeries(markets: Market[], totalTvl: number, assets: MarketAsset[]) {
+  const assetByCode = new Map<string, MarketAsset>();
+  for (const a of assets) {
+    const k = a.code.toUpperCase();
+    if (!assetByCode.has(k)) assetByCode.set(k, a);
+  }
+  const active = markets.filter((m) => m.suppliedUsd > 0);
+  if (!active.length || totalTvl <= 0) {
+    return { points: [] as { t: number; label: string; value: number }[], changePct: null as number | null };
+  }
+  let maxSparkLen = 0;
+  for (const m of active) {
+    const a = assetByCode.get(m.code.toUpperCase());
+    if (a && a.spark.length > maxSparkLen) maxSparkLen = Math.min(8, a.spark.length);
+  }
+  let weightedDelta = 0;
+  let covered = 0;
+  for (const m of active) {
+    const c = m.code.toUpperCase();
+    const a = assetByCode.get(c);
+    const ch = a?.change24h ?? (c === "USDC" || c === "PYUSD" || c === "EURC" ? 0 : null);
+    if (ch != null && Number.isFinite(ch)) {
+      weightedDelta += m.suppliedUsd * ch;
+      covered += m.suppliedUsd;
+    }
+  }
+  const pct24h = covered > 0 ? weightedDelta / covered : 0;
+
+  if (maxSparkLen >= 2) {
+    const now = Date.now();
+    const out: { t: number; label: string; value: number }[] = [];
+    for (let i = 0; i < maxSparkLen; i++) {
+      let sum = 0;
+      for (const m of active) {
+        const a = assetByCode.get(m.code.toUpperCase());
+        if (a && a.spark.length >= 2) {
+          const sp = a.spark.slice(-maxSparkLen);
+          const idx = Math.min(sp.length - 1, Math.round((i / (maxSparkLen - 1)) * (sp.length - 1)));
+          const last = sp[sp.length - 1];
+          const ratio = last > 0 ? sp[idx] / last : 1;
+          sum += m.suppliedUsd * ratio;
+        } else {
+          sum += m.suppliedUsd;
+        }
+      }
+      const dayTs = now - (maxSparkLen - 1 - i) * 86_400_000;
+      out.push({ t: dayTs, label: i === maxSparkLen - 1 ? "Today" : fmtDay(dayTs), value: sum });
+    }
+    return { points: out, changePct: pct24h };
+  }
+
+  const now = Date.now();
+  return {
+    points: [
+      { t: now - 86_400_000, label: "Earlier", value: totalTvl },
+      { t: now, label: "Today", value: totalTvl },
+    ],
+    changePct: pct24h,
+  };
+}
+
 /** Portals-style Tracked TVL baseline chart tile (matching Vaults & Pools). */
 const TrackedLendTvlTile = memo(function TrackedLendTvlTile({
   markets,
   totalTvl,
   assets,
   loading,
+  compact = false,
 }: {
   markets: Market[];
   totalTvl: number;
   assets: MarketAsset[];
   loading: boolean;
+  compact?: boolean;
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const assetByCode = useMemo(() => {
-    const map = new Map<string, MarketAsset>();
-    for (const a of assets) {
-      const k = a.code.toUpperCase();
-      if (!map.has(k)) map.set(k, a);
-    }
-    return map;
-  }, [assets]);
-
-  const { points, changePct } = useMemo(() => {
-    const active = markets.filter((m) => m.suppliedUsd > 0);
-    if (!active.length || totalTvl <= 0) {
-      return { points: [] as { t: number; label: string; value: number }[], changePct: null as number | null };
-    }
-    let maxSparkLen = 0;
-    for (const m of active) {
-      const a = assetByCode.get(m.code.toUpperCase());
-      if (a && a.spark.length > maxSparkLen) maxSparkLen = Math.min(8, a.spark.length);
-    }
-    let weightedDelta = 0;
-    let covered = 0;
-    for (const m of active) {
-      const c = m.code.toUpperCase();
-      const a = assetByCode.get(c);
-      const ch = a?.change24h ?? (c === "USDC" || c === "PYUSD" || c === "EURC" ? 0 : null);
-      if (ch != null && Number.isFinite(ch)) {
-        weightedDelta += m.suppliedUsd * ch;
-        covered += m.suppliedUsd;
-      }
-    }
-    const pct24h = covered > 0 ? weightedDelta / covered : 0;
-
-    if (maxSparkLen >= 2) {
-      const now = Date.now();
-      const out: { t: number; label: string; value: number }[] = [];
-      for (let i = 0; i < maxSparkLen; i++) {
-        let sum = 0;
-        for (const m of active) {
-          const a = assetByCode.get(m.code.toUpperCase());
-          if (a && a.spark.length >= 2) {
-            const sp = a.spark.slice(-maxSparkLen);
-            const idx = Math.min(sp.length - 1, Math.round((i / (maxSparkLen - 1)) * (sp.length - 1)));
-            const last = sp[sp.length - 1];
-            const ratio = last > 0 ? sp[idx] / last : 1;
-            sum += m.suppliedUsd * ratio;
-          } else {
-            sum += m.suppliedUsd;
-          }
-        }
-        const dayTs = now - (maxSparkLen - 1 - i) * 86_400_000;
-        out.push({ t: dayTs, label: i === maxSparkLen - 1 ? "Today" : fmtDay(dayTs), value: sum });
-      }
-      return { points: out, changePct: pct24h };
-    }
-
-    const now = Date.now();
-    return {
-      points: [
-        { t: now - 86_400_000, label: "Earlier", value: totalTvl },
-        { t: now, label: "Today", value: totalTvl },
-      ],
-      changePct: pct24h,
-    };
-  }, [markets, totalTvl, assetByCode]);
+  const { points, changePct } = useMemo(
+    () => computeLendTvlSeries(markets, totalTvl, assets),
+    [markets, totalTvl, assets],
+  );
 
   const W = 520;
   const H = 136;
@@ -322,22 +327,24 @@ const TrackedLendTvlTile = memo(function TrackedLendTvlTile({
         flexDirection: "column",
         justifyContent: "space-between",
         minWidth: 0,
-        minHeight: "15rem",
-        borderRadius: "30px",
+        minHeight: compact ? "11.5rem" : "15rem",
+        borderRadius: compact ? "18px" : "30px",
         overflow: "hidden",
-        backgroundColor: t.palette.mode === "dark" ? "#141414" : t.palette.surfaceBg.softInset,
-        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
+        backgroundColor: t.palette.mode === "dark" ? (compact ? "#111111" : "#141414") : t.palette.surfaceBg.softInset,
+        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.09)" : t.palette.border.main1000}`,
       })}
     >
-      <Box sx={{ p: "16px 18px 4px", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "0.75rem" }}>
-        <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "5px" }}>
+      <Box sx={{ p: compact ? "14px 16px 2px" : "16px 18px 4px", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "0.75rem" }}>
+        <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "4px" }}>
           <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
-            <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>Tracked Supply TVL</Typography>
-            <Tooltip title="Total supplied liquidity across Blend, XOXNO, and Precept markets on Stellar." arrow placement="top">
-              <InfoOutlinedIcon sx={{ fontSize: "13px", color: "rgba(255,255,255,0.4)", cursor: "help" }} />
-            </Tooltip>
+            <Typography sx={{ ...TYPE_BODY_S, fontSize: compact ? "13.5px" : "15px", color: "grey.200" }}>Tracked Supply TVL</Typography>
+            {!compact && (
+              <Tooltip title="Total supplied liquidity across Blend, XOXNO, and Precept markets on Stellar." arrow placement="top">
+                <InfoOutlinedIcon sx={{ fontSize: "13px", color: "rgba(255,255,255,0.4)", cursor: "help" }} />
+              </Tooltip>
+            )}
           </Box>
-          <Typography sx={{ ...TYPE_TITLE_XS, fontSize: "26px", fontWeight: 600, color: "common.black" }}>
+          <Typography sx={{ ...TYPE_TITLE_XS, fontSize: compact ? "22px" : "26px", fontWeight: 600, color: "common.black" }}>
             <Shimmer on={loading} width="6.5rem" height="1.65rem">
               {activePt ? compactUsd(activePt.value) : compactUsd(totalTvl)}
             </Shimmer>
@@ -374,7 +381,7 @@ const TrackedLendTvlTile = memo(function TrackedLendTvlTile({
         )}
       </Box>
 
-      <Box sx={{ width: "100%", height: "9rem", position: "relative", mt: "auto" }} onMouseLeave={() => setHoverIdx(null)}>
+      <Box sx={{ width: "100%", height: compact ? "6.25rem" : "9rem", position: "relative", mt: "auto" }} onMouseLeave={() => setHoverIdx(null)}>
         {coords.length > 1 && (
           <svg
             viewBox={`0 0 ${W} ${H}`}
@@ -446,11 +453,13 @@ const WeightedLendApyTile = memo(function WeightedLendApyTile({
   blndPx,
   mode,
   loading,
+  compact = false,
 }: {
   markets: Market[];
   blndPx: number | null;
   mode: LendIndexMode;
   loading: boolean;
+  compact?: boolean;
 }) {
   const [activeBar, setActiveBar] = useState<number | null>(null);
   const isBorrow = mode === "borrow";
@@ -490,20 +499,20 @@ const WeightedLendApyTile = memo(function WeightedLendApyTile({
         flexDirection: "column",
         justifyContent: "space-between",
         minWidth: 0,
-        minHeight: "15rem",
-        p: "16px 18px 14px",
-        borderRadius: "30px",
+        minHeight: compact ? "11.5rem" : "15rem",
+        p: compact ? "14px 16px 12px" : "16px 18px 14px",
+        borderRadius: compact ? "18px" : "30px",
         overflow: "hidden",
-        backgroundColor: t.palette.mode === "dark" ? "#141414" : t.palette.surfaceBg.softInset,
-        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
+        backgroundColor: t.palette.mode === "dark" ? (compact ? "#111111" : "#141414") : t.palette.surfaceBg.softInset,
+        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.09)" : t.palette.border.main1000}`,
       })}
     >
-      <Box sx={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+      <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
         <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
-          <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
+          <Typography sx={{ ...TYPE_BODY_S, fontSize: compact ? "13.5px" : "15px", color: "grey.200" }}>
             {hovered ? `${hovered.count} ${hovered.count === 1 ? "market" : "markets"}` : isBorrow ? "Weighted Borrow" : "Weighted Supply"}
           </Typography>
-          {!hovered && (
+          {!hovered && !compact && (
             <Tooltip
               title={
                 isBorrow
@@ -517,7 +526,7 @@ const WeightedLendApyTile = memo(function WeightedLendApyTile({
             </Tooltip>
           )}
         </Box>
-        <Typography sx={{ ...TYPE_TITLE_XS, fontSize: "26px", fontWeight: 600, color: "common.black", whiteSpace: "nowrap" }}>
+        <Typography sx={{ ...TYPE_TITLE_XS, fontSize: compact ? "22px" : "26px", fontWeight: 600, color: "common.black", whiteSpace: "nowrap" }}>
           <Shimmer on={loading} width="5rem" height="1.65rem">
             {hovered ? hovered.label : weightedApy != null ? `${weightedApy.toFixed(2)}%` : "—"}
           </Shimmer>
@@ -549,7 +558,7 @@ const WeightedLendApyTile = memo(function WeightedLendApyTile({
 
           <Box
             onMouseLeave={() => setActiveBar(null)}
-            sx={{ display: "grid", gridAutoFlow: "column", gridAutoColumns: "minmax(0, 1fr)", columnGap: "5px", alignItems: "end", height: "6.5rem" }}
+            sx={{ display: "grid", gridAutoFlow: "column", gridAutoColumns: "minmax(0, 1fr)", columnGap: "5px", alignItems: "end", height: compact ? "4.75rem" : "6.5rem" }}
           >
             {buckets.map((b, i) => {
               const isHovering = hovered !== null;
@@ -1046,15 +1055,18 @@ export default function LendBorrow() {
       }
     }
     const weightedApy = wDenom > 0 ? wSum / wDenom : null;
-    const barHeights = buildApyHistogram(vals, weightedApy, 8).buckets.map((b) => b.heightPct);
-    const xlm = assets.find((a) => a.code.toUpperCase() === "XLM");
-    const spark = xlm && xlm.spark.length >= 2 ? xlm.spark.slice(-8) : [totalSupplied, totalSupplied];
+    const hist = buildApyHistogram(vals, weightedApy, 8);
+    const barHeights = hist.buckets.map((b) => b.heightPct);
+    const tvlRes = computeLendTvlSeries(markets, totalSupplied, assets);
+    const tvlVals = tvlRes.points.map((p) => p.value).filter((v) => Number.isFinite(v) && v > 0);
+    const spark = tvlVals.length >= 2 ? tvlVals.slice(-16) : [totalSupplied, totalSupplied];
     return {
       isBorrow,
       weightedApy,
       barHeights,
+      markerPct: hist.markerPct,
       spark,
-      positive: spark[spark.length - 1] >= spark[0],
+      positive: tvlRes.changePct != null ? tvlRes.changePct >= -0.004 : spark[spark.length - 1] >= spark[0],
     };
   }, [markets, blndPx, lendMode, assets, totalSupplied]);
 
@@ -1097,8 +1109,8 @@ export default function LendBorrow() {
             <Box
               sx={{
                 gridArea: "icon",
-                width: { xs: "56px", sm: "64px" },
-                height: { xs: "56px", sm: "64px" },
+                width: "64px",
+                height: "64px",
                 borderRadius: "50%",
                 flexShrink: 0,
                 display: "grid",
@@ -1110,7 +1122,7 @@ export default function LendBorrow() {
                 color: "#B49BFF",
               }}
             >
-              <HandshakeOutlinedIcon sx={{ fontSize: { xs: "26px", sm: "30px" } }} />
+              <HandshakeOutlinedIcon sx={{ fontSize: "30px" }} />
             </Box>
 
             <Typography
@@ -1142,6 +1154,7 @@ export default function LendBorrow() {
             apyLabel={mobileLendMetrics.isBorrow ? "Weighted Borrow" : "Weighted Supply"}
             apyText={mobileLendMetrics.weightedApy != null ? `${mobileLendMetrics.weightedApy.toFixed(2)}%` : "—"}
             apyBarHeights={mobileLendMetrics.barHeights}
+            apyMarkerPct={mobileLendMetrics.markerPct}
             apyBarColor={mobileLendMetrics.isBorrow ? "#5C84FF" : "#37AE7F"}
             apyDescription={
               mobileLendMetrics.isBorrow
@@ -1149,8 +1162,8 @@ export default function LendBorrow() {
                 : "TVL-weighted average supply APY across active lending markets (including BLND rewards)."
             }
             loading={loading}
-            tvlChartNode={<TrackedLendTvlTile markets={markets} totalTvl={totalSupplied} assets={assets} loading={loading} />}
-            apyChartNode={<WeightedLendApyTile markets={markets} blndPx={blndPx} mode={lendMode} loading={loading} />}
+            tvlChartNode={<TrackedLendTvlTile markets={markets} totalTvl={totalSupplied} assets={assets} loading={loading} compact />}
+            apyChartNode={<WeightedLendApyTile markets={markets} blndPx={blndPx} mode={lendMode} loading={loading} compact />}
           />
 
           {/* Desktop Tracked TVL + Weighted APY tiles */}
@@ -1168,11 +1181,11 @@ export default function LendBorrow() {
           </Box>
         </Box>
 
-        {/* Right Side Card: Top Markets (adapts to Supply / Borrow / Multiply) */}
+        {/* Right Side Card: Top Markets (desktop only) */}
         <Box
           className="seidar-card"
           sx={(t) => ({
-            display: "flex",
+            display: { xs: "none", lg: "flex" },
             flexDirection: "column",
             gap: "10px",
             p: "16px",

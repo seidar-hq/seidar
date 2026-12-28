@@ -384,8 +384,13 @@ export default function Header() {
         setSearchOpen((prev) => !prev);
       }
     };
+    const onOpenSearch = () => setSearchOpen(true);
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("seidar:open-search", onOpenSearch);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("seidar:open-search", onOpenSearch);
+    };
   }, []);
 
   const earnTimer: HoverTimer = useRef(null);
@@ -593,6 +598,7 @@ export default function Header() {
             aria-label="Search"
             onClick={() => setSearchOpen(true)}
             sx={{
+              display: pathname.startsWith("/earn") ? { xs: "none", sm: "inline-flex" } : "inline-flex",
               width: { xs: "2.75rem", sm: "14.5rem", xl: "15.5rem" },
               px: { xs: 0, sm: "0.875rem" },
               justifyContent: { xs: "center", sm: "flex-start" },

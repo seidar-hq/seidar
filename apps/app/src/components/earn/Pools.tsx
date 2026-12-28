@@ -162,17 +162,19 @@ function PoolsSummaryLine({
         display: "flex",
         flexWrap: "wrap",
         alignItems: "center",
-        columnGap: "6px",
-        rowGap: "6px",
+        columnGap: "5px",
+        rowGap: "5px",
         ...TYPE_BODY_S,
+        fontSize: { xs: "13.5px", sm: "14.5px" },
+        lineHeight: { xs: "20px", sm: "21px" },
         color: "grey.200",
       }}
     >
-      <Box component="span" sx={inlinePillSx}>
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ opacity: 0.72 }}>
+      <Box component="span" sx={{ ...inlinePillSx, height: { xs: "24px", sm: "26px" }, px: { xs: "8px", sm: "10px" } }}>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ opacity: 0.72 }}>
           <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
         </svg>
-        <Box component="span" sx={{ fontSize: "13.5px", fontWeight: 500, color: "rgba(255,255,255,0.78)" }}>
+        <Box component="span" sx={{ fontSize: { xs: "12.5px", sm: "13px" }, fontWeight: 500, color: "rgba(255,255,255,0.78)" }}>
           Pools
         </Box>
       </Box>
@@ -187,25 +189,25 @@ function PoolsSummaryLine({
 
       <Box component="span">across</Box>
 
-      <Box component="span" sx={inlinePillSx}>
+      <Box component="span" sx={{ ...inlinePillSx, height: { xs: "24px", sm: "26px" }, px: { xs: "8px", sm: "10px" } }}>
         <ProtocolSharePie shares={shares} />
-        <Box component="span" sx={{ fontSize: "13.5px", fontWeight: 500, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
+        <Box component="span" sx={{ fontSize: { xs: "12.5px", sm: "13px" }, fontWeight: 500, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
           {activeCount} protocols
         </Box>
       </Box>
 
       <Box component="span">, led by</Box>
 
-      <Box component="span" sx={inlinePillSx}>
+      <Box component="span" sx={{ ...inlinePillSx, height: { xs: "24px", sm: "26px" }, px: { xs: "8px", sm: "10px" } }}>
         {leader.logo && (
           <Box
             component="img"
             src={leader.logo}
             alt=""
-            sx={{ width: "15px", height: "15px", borderRadius: "4px", objectFit: "contain" }}
+            sx={{ width: "14px", height: "14px", borderRadius: "4px", objectFit: "contain" }}
           />
         )}
-        <Box component="span" sx={{ fontSize: "13.5px", fontWeight: 500, color: "common.black" }}>
+        <Box component="span" sx={{ fontSize: { xs: "12.5px", sm: "13px" }, fontWeight: 500, color: "common.black" }}>
           {leader.name}
         </Box>
       </Box>
@@ -214,105 +216,107 @@ function PoolsSummaryLine({
   );
 }
 
+function computePoolTvlSeries(rows: Pool[], totalTvl: number, assets: MarketAsset[]) {
+  const assetByCode = new Map<string, MarketAsset>();
+  for (const a of assets) {
+    const k = a.code.toUpperCase();
+    if (!assetByCode.has(k)) assetByCode.set(k, a);
+  }
+  const active = rows.filter((r) => (r.tvlUsd ?? 0) > 0);
+  if (!active.length || totalTvl <= 0) {
+    return {
+      points: [] as { t: number; label: string; value: number }[],
+      changePct: null as number | null,
+      changeLabel: "today",
+    };
+  }
+
+  let maxSparkLen = 0;
+  for (const r of active) {
+    for (const leg of r.legs) {
+      const m = assetByCode.get(leg.code.toUpperCase());
+      if (m && m.spark.length > maxSparkLen) maxSparkLen = Math.min(8, m.spark.length);
+    }
+  }
+
+  let weightedDeltaNum = 0;
+  let coveredTvl = 0;
+  for (const r of active) {
+    const tvl = r.tvlUsd ?? 0;
+    const legs = r.legs.length ? r.legs : [{ code: r.pair.split("/")[0] ?? "" }];
+    const legTvl = tvl / legs.length;
+    for (const leg of legs) {
+      const code = leg.code.toUpperCase();
+      const m = assetByCode.get(code);
+      const ch = m?.change24h ?? (STABLE_CODES.has(code) ? 0 : null);
+      if (ch != null && Number.isFinite(ch)) {
+        weightedDeltaNum += legTvl * ch;
+        coveredTvl += legTvl;
+      }
+    }
+  }
+  const dayPct = coveredTvl > 0 ? weightedDeltaNum / coveredTvl : 0;
+
+  if (maxSparkLen >= 2) {
+    const now = Date.now();
+    const out: { t: number; label: string; value: number }[] = [];
+    for (let i = 0; i < maxSparkLen; i++) {
+      let sum = 0;
+      for (const r of active) {
+        const tvl = r.tvlUsd ?? 0;
+        const legs = r.legs.length ? r.legs : [{ code: r.pair.split("/")[0] ?? "" }];
+        const legTvl = tvl / legs.length;
+        for (const leg of legs) {
+          const code = leg.code.toUpperCase();
+          const m = assetByCode.get(code);
+          if (m && m.spark.length >= 2) {
+            const sp = m.spark.slice(-maxSparkLen);
+            const idx = Math.min(sp.length - 1, Math.round((i / (maxSparkLen - 1)) * (sp.length - 1)));
+            const last = sp[sp.length - 1];
+            const ratio = last > 0 ? sp[idx] / last : 1;
+            sum += legTvl * ratio;
+          } else {
+            sum += legTvl;
+          }
+        }
+      }
+      const dayTs = now - (maxSparkLen - 1 - i) * 86400_000;
+      out.push({ t: dayTs, label: i === maxSparkLen - 1 ? "Today" : fmtPointTime(dayTs), value: sum });
+    }
+    return { points: out, changePct: dayPct, changeLabel: "today" };
+  }
+
+  const now = Date.now();
+  return {
+    points: [
+      { t: now - 86400_000, label: "Earlier", value: totalTvl },
+      { t: now, label: "Today", value: totalTvl },
+    ],
+    changePct: dayPct,
+    changeLabel: "today",
+  };
+}
+
 /** Portals-style Tracked TVL tile for liquidity pools: 7-day baseline green/red TVL trajectory matching Vaults. */
 function TrackedPoolTvlTile({
   rows,
   totalTvl,
   assets,
   loading,
+  compact = false,
 }: {
   rows: Pool[];
   totalTvl: number;
   assets: MarketAsset[];
   loading: boolean;
+  compact?: boolean;
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const assetByCode = useMemo(() => {
-    const map = new Map<string, MarketAsset>();
-    for (const a of assets) {
-      const k = a.code.toUpperCase();
-      if (!map.has(k)) map.set(k, a);
-    }
-    return map;
-  }, [assets]);
-
-  const { points, changePct, changeLabel } = useMemo(() => {
-    const active = rows.filter((r) => (r.tvlUsd ?? 0) > 0);
-    if (!active.length || totalTvl <= 0) {
-      return {
-        points: [] as { t: number; label: string; value: number }[],
-        changePct: null as number | null,
-        changeLabel: "today",
-      };
-    }
-
-    let maxSparkLen = 0;
-    for (const r of active) {
-      for (const leg of r.legs) {
-        const m = assetByCode.get(leg.code.toUpperCase());
-        if (m && m.spark.length > maxSparkLen) maxSparkLen = Math.min(8, m.spark.length);
-      }
-    }
-
-    // Live TVL-weighted 24h change across each pool's underlying token legs.
-    let weightedDeltaNum = 0;
-    let coveredTvl = 0;
-    for (const r of active) {
-      const tvl = r.tvlUsd ?? 0;
-      const legs = r.legs.length ? r.legs : [{ code: r.pair.split("/")[0] ?? "" }];
-      const legTvl = tvl / legs.length;
-      for (const leg of legs) {
-        const code = leg.code.toUpperCase();
-        const m = assetByCode.get(code);
-        const ch = m?.change24h ?? (STABLE_CODES.has(code) ? 0 : null);
-        if (ch != null && Number.isFinite(ch)) {
-          weightedDeltaNum += legTvl * ch;
-          coveredTvl += legTvl;
-        }
-      }
-    }
-    const dayPct = coveredTvl > 0 ? weightedDeltaNum / coveredTvl : 0;
-
-    if (maxSparkLen >= 2) {
-      const now = Date.now();
-      const out: { t: number; label: string; value: number }[] = [];
-      for (let i = 0; i < maxSparkLen; i++) {
-        let sum = 0;
-        for (const r of active) {
-          const tvl = r.tvlUsd ?? 0;
-          const legs = r.legs.length ? r.legs : [{ code: r.pair.split("/")[0] ?? "" }];
-          const legTvl = tvl / legs.length;
-          for (const leg of legs) {
-            const code = leg.code.toUpperCase();
-            const m = assetByCode.get(code);
-            if (m && m.spark.length >= 2) {
-              const sp = m.spark.slice(-maxSparkLen);
-              const idx = Math.min(sp.length - 1, Math.round((i / (maxSparkLen - 1)) * (sp.length - 1)));
-              const last = sp[sp.length - 1];
-              const ratio = last > 0 ? sp[idx] / last : 1;
-              sum += legTvl * ratio;
-            } else {
-              sum += legTvl;
-            }
-          }
-        }
-        const dayTs = now - (maxSparkLen - 1 - i) * 86400_000;
-        out.push({ t: dayTs, label: i === maxSparkLen - 1 ? "Today" : fmtPointTime(dayTs), value: sum });
-      }
-      return { points: out, changePct: dayPct, changeLabel: "today" };
-    }
-
-    const now = Date.now();
-    return {
-      points: [
-        { t: now - 86400_000, label: "Earlier", value: totalTvl },
-        { t: now, label: "Today", value: totalTvl },
-      ],
-      changePct: dayPct,
-      changeLabel: "today",
-    };
-  }, [rows, totalTvl, assetByCode]);
+  const { points, changePct, changeLabel } = useMemo(
+    () => computePoolTvlSeries(rows, totalTvl, assets),
+    [rows, totalTvl, assets],
+  );
 
   const W = 520;
   const H = 136;
@@ -375,22 +379,24 @@ function TrackedPoolTvlTile({
         flexDirection: "column",
         justifyContent: "space-between",
         minWidth: 0,
-        minHeight: "15rem",
-        borderRadius: "30px",
+        minHeight: compact ? "11.5rem" : "15rem",
+        borderRadius: compact ? "18px" : "30px",
         overflow: "hidden",
-        backgroundColor: t.palette.mode === "dark" ? "#141414" : t.palette.surfaceBg.softInset,
-        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
+        backgroundColor: t.palette.mode === "dark" ? (compact ? "#111111" : "#141414") : t.palette.surfaceBg.softInset,
+        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.09)" : t.palette.border.main1000}`,
       })}
     >
-      <Box sx={{ p: "16px 18px 4px", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "0.75rem" }}>
-        <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "5px" }}>
+      <Box sx={{ p: compact ? "14px 16px 2px" : "16px 18px 4px", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "0.75rem" }}>
+        <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "4px" }}>
           <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
-            <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>Tracked TVL</Typography>
-            <Tooltip title="Total liquidity across Stellar DEX pools tracked on Seidar. Dotted line marks the starting TVL." arrow placement="top">
-              <InfoOutlinedIcon sx={{ fontSize: "13px", color: "rgba(255,255,255,0.4)", cursor: "help" }} />
-            </Tooltip>
+            <Typography sx={{ ...TYPE_BODY_S, fontSize: compact ? "13.5px" : "15px", color: "grey.200" }}>Tracked TVL</Typography>
+            {!compact && (
+              <Tooltip title="Total liquidity across Stellar DEX pools tracked on Seidar. Dotted line marks the starting TVL." arrow placement="top">
+                <InfoOutlinedIcon sx={{ fontSize: "13px", color: "rgba(255,255,255,0.4)", cursor: "help" }} />
+              </Tooltip>
+            )}
           </Box>
-          <Typography sx={{ ...TYPE_TITLE_XS, fontSize: "26px", fontWeight: 600, color: "common.black" }}>
+          <Typography sx={{ ...TYPE_TITLE_XS, fontSize: compact ? "22px" : "26px", fontWeight: 600, color: "common.black" }}>
             <Shimmer on={loading} width="6.5rem" height="1.65rem">
               {activePt ? compactUsd(activePt.value) : compactUsd(totalTvl)}
             </Shimmer>
@@ -437,7 +443,7 @@ function TrackedPoolTvlTile({
       </Box>
 
       <Box
-        sx={{ width: "100%", height: "9rem", position: "relative", mt: "auto" }}
+        sx={{ width: "100%", height: compact ? "6.25rem" : "9rem", position: "relative", mt: "auto" }}
         onMouseLeave={() => setHoverIdx(null)}
       >
         {coords.length > 1 && (
@@ -536,10 +542,12 @@ function WeightedPoolApyTile({
   rows,
   weightedApy,
   loading,
+  compact = false,
 }: {
   rows: Pool[];
   weightedApy: number | null;
   loading: boolean;
+  compact?: boolean;
 }) {
   const [activeBar, setActiveBar] = useState<number | null>(null);
 
@@ -559,20 +567,20 @@ function WeightedPoolApyTile({
         flexDirection: "column",
         justifyContent: "space-between",
         minWidth: 0,
-        minHeight: "15rem",
-        p: "16px 18px 14px",
-        borderRadius: "30px",
+        minHeight: compact ? "11.5rem" : "15rem",
+        p: compact ? "14px 16px 12px" : "16px 18px 14px",
+        borderRadius: compact ? "18px" : "30px",
         overflow: "hidden",
-        backgroundColor: t.palette.mode === "dark" ? "#141414" : t.palette.surfaceBg.softInset,
-        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
+        backgroundColor: t.palette.mode === "dark" ? (compact ? "#111111" : "#141414") : t.palette.surfaceBg.softInset,
+        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.09)" : t.palette.border.main1000}`,
       })}
     >
-      <Box sx={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+      <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
         <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
-          <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
+          <Typography sx={{ ...TYPE_BODY_S, fontSize: compact ? "13.5px" : "15px", color: "grey.200" }}>
             {hovered ? `${hovered.count} ${hovered.count === 1 ? "pool" : "pools"}` : "Weighted APY"}
           </Typography>
-          {!hovered && (
+          {!hovered && !compact && (
             <Tooltip
               title="TVL-weighted average APY across tracked liquidity pools ($1K+ TVL). Dashed line marks where the weighted average sits across the APY range."
               arrow
@@ -582,7 +590,7 @@ function WeightedPoolApyTile({
             </Tooltip>
           )}
         </Box>
-        <Typography sx={{ ...TYPE_TITLE_XS, fontSize: "26px", fontWeight: 600, color: "common.black", whiteSpace: "nowrap" }}>
+        <Typography sx={{ ...TYPE_TITLE_XS, fontSize: compact ? "22px" : "26px", fontWeight: 600, color: "common.black", whiteSpace: "nowrap" }}>
           <Shimmer on={loading} width="5rem" height="1.65rem">
             {hovered
               ? hovered.label
@@ -633,7 +641,7 @@ function WeightedPoolApyTile({
               gridAutoColumns: "minmax(0, 1fr)",
               columnGap: "5px",
               alignItems: "end",
-              height: "6.5rem",
+              height: compact ? "4.75rem" : "6.5rem",
             }}
           >
             {buckets.map((b, i) => {
@@ -782,20 +790,17 @@ export default function Pools() {
     return tvlWithApy > 0 ? weightedSum / tvlWithApy : null;
   }, [pools]);
   const mobileTvlSpark = useMemo(() => {
-    const assetByCode = new Map(assets.map((a) => [a.code.toUpperCase(), a]));
-    const active = pools.filter((r) => (r.tvlUsd ?? 0) > 0);
-    if (!active.length || totalTvl <= 0) return { values: [1, 1], positive: true };
-    const xlm = assetByCode.get("XLM");
-    if (xlm && xlm.spark.length >= 2) {
-      const sp = xlm.spark.slice(-8);
-      return { values: sp, positive: sp[sp.length - 1] >= sp[0] };
-    }
-    return { values: [totalTvl, totalTvl], positive: true };
+    const res = computePoolTvlSeries(pools, totalTvl, assets);
+    const vals = res.points.map((p) => p.value).filter((v) => Number.isFinite(v) && v > 0);
+    const values = vals.length >= 2 ? vals.slice(-16) : [totalTvl, totalTvl];
+    const positive = res.changePct != null ? res.changePct >= -0.004 : values[values.length - 1] >= values[0];
+    return { values, positive };
   }, [pools, assets, totalTvl]);
 
-  const mobileApyBars = useMemo(() => {
+  const mobileApyHist = useMemo(() => {
     const vals = pools.map((p) => p.apyPct).filter((v): v is number => v != null && Number.isFinite(v) && v >= 0 && v <= 300);
-    return buildApyHistogram(vals, weightedApy, 8).buckets.map((b) => b.heightPct);
+    const hist = buildApyHistogram(vals, weightedApy, 8);
+    return { heights: hist.buckets.map((b) => b.heightPct), markerPct: hist.markerPct };
   }, [pools, weightedApy]);
 
   return (
@@ -837,8 +842,8 @@ export default function Pools() {
             <Box
               sx={{
                 gridArea: "icon",
-                width: { xs: "56px", sm: "64px" },
-                height: { xs: "56px", sm: "64px" },
+                width: "64px",
+                height: "64px",
                 borderRadius: "50%",
                 flexShrink: 0,
                 display: "grid",
@@ -850,7 +855,7 @@ export default function Pools() {
                 color: "#7CA4FF",
               }}
             >
-              <WaterOutlinedIcon sx={{ fontSize: { xs: "26px", sm: "30px" } }} />
+              <WaterOutlinedIcon sx={{ fontSize: "30px" }} />
             </Box>
 
             <Typography
@@ -880,11 +885,12 @@ export default function Pools() {
             tvlPositive={mobileTvlSpark.positive}
             tvlDescription="Total liquidity locked across all Stellar DEX pools Seidar tracks on-chain across Aquarius, Soroswap, Phoenix, Sushi, Comet, and Curve."
             apyText={weightedApy != null ? `${weightedApy.toFixed(2)}%` : "—"}
-            apyBarHeights={mobileApyBars}
+            apyBarHeights={mobileApyHist.heights}
+            apyMarkerPct={mobileApyHist.markerPct}
             apyDescription="TVL-weighted average APY from swap fees and protocol incentives across active Stellar liquidity pools."
             loading={loading}
-            tvlChartNode={<TrackedPoolTvlTile rows={pools} totalTvl={totalTvl} assets={assets} loading={loading} />}
-            apyChartNode={<WeightedPoolApyTile rows={pools} weightedApy={weightedApy} loading={loading} />}
+            tvlChartNode={<TrackedPoolTvlTile rows={pools} totalTvl={totalTvl} assets={assets} loading={loading} compact />}
+            apyChartNode={<WeightedPoolApyTile rows={pools} weightedApy={weightedApy} loading={loading} compact />}
           />
 
           {/* Desktop Tracked TVL + Weighted APY tiles */}
@@ -902,11 +908,11 @@ export default function Pools() {
           </Box>
         </Box>
 
-        {/* Right Side Card: Top Pools — flat rows directly on the main card */}
+        {/* Right Side Card: Top Pools — desktop only */}
         <Box
           className="seidar-card"
           sx={(t) => ({
-            display: "flex",
+            display: { xs: "none", lg: "flex" },
             flexDirection: "column",
             gap: "10px",
             p: "16px",

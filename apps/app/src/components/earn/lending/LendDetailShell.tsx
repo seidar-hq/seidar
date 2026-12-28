@@ -30,6 +30,7 @@ import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
 import EarnActivityTable, { ActivityFilterPill, ActivityScopeToggle, type ActivityScope, type EarnActivityRow } from "../EarnActivityTable";
 import { Breadcrumbs, StatusPill } from "../EarnUI";
+import { EarnDetailMobileBar } from "../EarnMobileChrome";
 import {
   LEND_PROTOCOLS,
   borrowHref,
@@ -212,6 +213,7 @@ export default function LendDetailShell() {
   const [supplyTab, setSupplyTab] = useState<SupplyActionTab>(resolved.initialAction === "withdraw" ? "withdraw" : "supply");
   const [borrowTab, setBorrowTab] = useState<BorrowActionTab>(resolved.initialAction === "repay" ? "repay" : "borrow");
   const [multiplyTab, setMultiplyTab] = useState<MultiplyActionTab>(resolved.initialAction === "close" ? "close" : "multiply");
+  const [mobileActionOpen, setMobileActionOpen] = useState(false);
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(resolved.accountId);
   const [leverage, setLeverage] = useState<number>(2);
   const [supplyPreviewDeltaUsd, setSupplyPreviewDeltaUsd] = useState(0);
@@ -848,7 +850,7 @@ export default function LendDetailShell() {
     );
 
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", width: "100%", pb: "3rem" }}>
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", width: "100%", pb: { xs: "6rem", md: "3rem" } }}>
       {/* Full-width Breadcrumbs above the 2-column layout (matches VaultDetail & PoolPage) */}
       <Breadcrumbs
         trail={[
@@ -1082,10 +1084,10 @@ export default function LendDetailShell() {
           </PortalsCard>
         </Box>
 
-        {/* RIGHT STICKY 2-TAB ACTION COLUMN */}
+        {/* RIGHT STICKY 2-TAB ACTION COLUMN — hidden on mobile (opened from floating bottom bar) */}
         <Box
           sx={{
-            display: "flex",
+            display: { xs: "none", md: "flex" },
             flexDirection: "column",
             gap: "8px",
             "@media (min-width: calc(75rem + 0.0625rem))": {
@@ -1336,6 +1338,99 @@ export default function LendDetailShell() {
         error={claimTx.error}
         onClose={() => setClaimTx((prev) => ({ ...prev, open: false }))}
       />
+
+      {/* Mobile floating bottom Search + Action buttons */}
+      <EarnDetailMobileBar
+        primaryLabel={mode === "supply" ? "Supply" : mode === "borrow" ? "Borrow" : "Multiply"}
+        secondaryLabel={mode === "supply" ? "Withdraw" : mode === "borrow" ? "Repay" : "Close"}
+        onPrimary={() => {
+          if (mode === "supply") setSupplyTab("supply");
+          else if (mode === "borrow") setBorrowTab("borrow");
+          else setMultiplyTab("multiply");
+          setMobileActionOpen(true);
+        }}
+        onSecondary={() => {
+          if (mode === "supply") setSupplyTab("withdraw");
+          else if (mode === "borrow") setBorrowTab("repay");
+          else setMultiplyTab("close");
+          setMobileActionOpen(true);
+        }}
+        sheetOpen={mobileActionOpen}
+        onCloseSheet={() => setMobileActionOpen(false)}
+      >
+        {mobileActionOpen && mode === "supply" && primary && (
+          <LendSupplyAction
+            market={primary}
+            poolMarkets={poolMarkets}
+            tab={supplyTab}
+            onTab={setSupplyTab}
+            blndPx={blndPx}
+            walletBal={walletBalOf(primary)}
+            balLoading={balLoading}
+            posLoading={positions.loading}
+            legs={myPoolLegs}
+            poolInfo={myPoolInfo}
+            selectedAccountId={selectedAccountId}
+            onSelectAccountId={setSelectedAccountId}
+            onPreviewDeltaUsd={setSupplyPreviewDeltaUsd}
+          />
+        )}
+        {mobileActionOpen && mode === "borrow" && collateral && debt && (
+          <LendBorrowAction
+            collateral={collateral}
+            debt={debt}
+            poolMarkets={activeProto === "xoxno" ? markets.filter((m) => m.protocol === "xoxno") : poolMarkets}
+            tab={borrowTab}
+            onTab={setBorrowTab}
+            blndPx={blndPx}
+            collWalletBal={walletBalOf(collateral)}
+            debtWalletBal={walletBalOf(debt)}
+            balLoading={balLoading}
+            posLoading={positions.loading}
+            legs={myPoolLegs}
+            poolInfo={myPoolInfo}
+            spokeId={spokeId}
+            accountId={selectedAccountId}
+            onPickCollateral={
+              collPeers.length > 1
+                ? () => setPickerAnchor({ kind: "collateral", el: document.activeElement as HTMLElement })
+                : undefined
+            }
+            onPickDebt={
+              debtPeers.length > 1
+                ? () => setPickerAnchor({ kind: "debt", el: document.activeElement as HTMLElement })
+                : undefined
+            }
+            onPreviewDelta={setBorrowPreview}
+          />
+        )}
+        {mobileActionOpen && mode === "multiply" && collateral && debt && (
+          <LendMultiplyAction
+            collateral={collateral}
+            debt={debt}
+            side={side}
+            onSideChange={(nextSide) => {
+              router.replace(multiplyHref(debt, collateral, { side: nextSide, spoke: spokeId ?? undefined }), { scroll: false });
+            }}
+            canShort={canShortPair}
+            tab={multiplyTab}
+            onTab={setMultiplyTab}
+            leverage={leverage}
+            onLeverageChange={setLeverage}
+            blndPx={blndPx}
+            collWalletBal={walletBalOf(collateral)}
+            balLoading={balLoading}
+            legs={myPoolLegs}
+            spokeId={spokeId}
+            accountId={selectedAccountId}
+            onPickPair={
+              debtPeers.length > 1
+                ? () => setPickerAnchor({ kind: "debt", el: document.activeElement as HTMLElement })
+                : undefined
+            }
+          />
+        )}
+      </EarnDetailMobileBar>
     </Box>
   );
 }

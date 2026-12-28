@@ -23,6 +23,7 @@ import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
 import EarnActivityTable, { ActivityScopeToggle, BaseQuoteToggle, type ActivityScope, type EarnActivityRow } from "./EarnActivityTable";
 import { Breadcrumbs } from "./EarnUI";
+import { EarnDetailMobileBar } from "./EarnMobileChrome";
 import PoolActionPanel, { type ClPosition, type PoolActionMode } from "./PoolActionPanel";
 import PoolCompositionPill, { type CompositionLeg } from "./PoolCompositionPill";
 import {
@@ -148,6 +149,7 @@ export default function PoolPage() {
   const meta = venueMeta(protocol);
 
   const [tab, setTab] = useState<PoolActionMode>(params.get("tab") === "withdraw" ? "withdraw" : "supply");
+  const [mobileActionOpen, setMobileActionOpen] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [invertPair, setInvertPair] = useState(false);
@@ -429,7 +431,7 @@ export default function PoolPage() {
       : activityRows;
 
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", width: "100%", pb: "3rem" }}>
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", width: "100%", pb: { xs: "6rem", md: "3rem" } }}>
       <Breadcrumbs
         trail={[
           { label: "Pools", href: "/earn/pools" },
@@ -710,10 +712,10 @@ export default function PoolPage() {
           </PortalsCard>
         </Box>
 
-        {/* RIGHT STICKY DEPOSIT / WITHDRAW SIDEBAR — natural height so its bottom aligns flush above Activity */}
+        {/* RIGHT STICKY DEPOSIT / WITHDRAW SIDEBAR — hidden on mobile (opened from floating bottom bar) */}
         <Box
           sx={{
-            display: "flex",
+            display: { xs: "none", md: "flex" },
             flexDirection: "column",
             gap: "8px",
             "@media (min-width: calc(75rem + 0.0625rem))": {
@@ -823,6 +825,45 @@ export default function PoolPage() {
           />
         </Box>
       </PortalsCard>
+
+      {/* Mobile floating bottom Search + Deposit / Withdraw bar */}
+      <EarnDetailMobileBar
+        primaryLabel="Deposit"
+        secondaryLabel="Withdraw"
+        onPrimary={() => {
+          setTab("supply");
+          setMobileActionOpen(true);
+        }}
+        onSecondary={() => {
+          setTab("withdraw");
+          setMobileActionOpen(true);
+        }}
+        sheetOpen={mobileActionOpen}
+        onCloseSheet={() => setMobileActionOpen(false)}
+      >
+        {mobileActionOpen && (
+          <PoolActionPanel
+            pool={pool}
+            cl={cl}
+            clInfo={clInfo}
+            clPositions={clPositions}
+            clPosLoaded={clPos != null}
+            myLp={myLp}
+            lpLoading={portfolio.lpLoading}
+            lpBusy={lpBusy}
+            spot={spot}
+            reservePx={reservePx}
+            bal={bal}
+            balLoading={balLoading}
+            usd={usd}
+            tab={tab}
+            onTab={(mode) => {
+              setTab(mode);
+              router.replace(`/earn/pools/view?protocol=${protocol}&pool=${address}&tab=${mode}`, { scroll: false });
+            }}
+          />
+        )}
+      </EarnDetailMobileBar>
     </Box>
   );
 }

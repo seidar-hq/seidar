@@ -10,6 +10,7 @@ import SouthEastRoundedIcon from "@mui/icons-material/SouthEastRounded";
 import Shimmer from "@/components/common/Shimmer";
 import { formatAmount, formatUsd } from "@/lib/format";
 import ChartLoadingWave from "./ChartLoadingWave";
+import { ScrollFadeStrip } from "./EarnMobileChrome";
 import { compactUsd, pct } from "./lendData";
 import { splitBaselineSegments } from "./chartSegments";
 import { apyText, type VaultDetailInfo, type VaultListRow } from "./vaultData";
@@ -620,10 +621,10 @@ export default function VaultChartCard({
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column" }}>
-      {/* Metric tabs row with vertical hairline dividers & hover/active pin buttons */}
-      <Box
+      {/* Metric tabs row with vertical hairline dividers, edge fade on scroll & hover/active pin buttons */}
+      <ScrollFadeStrip
         role="tablist"
-        aria-label="Vault metrics"
+        ariaLabel="Vault metrics"
         sx={{
           display: "grid",
           gridAutoFlow: "column",
@@ -767,7 +768,7 @@ export default function VaultChartCard({
             </Box>
           );
         })}
-      </Box>
+      </ScrollFadeStrip>
 
       {/* Chart canvas — on "My Deposit", split side-by-side: snug vertical stats rail LEFT + P&L chart RIGHT */}
       <Box
@@ -1208,33 +1209,38 @@ export default function VaultChartCard({
         </Box>
       </Box>
 
-      {/* Bottom Chart Controls Bar: date range pill + 1D / 7D / 1M / 3M / ALL pills */}
+      {/* Bottom Chart Controls Bar: date range pill + 1D / 7D / 1M / 3M / ALL pills (single row on mobile) */}
       <Box
         sx={{
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: "10px",
-          px: "16px",
+          flexWrap: "nowrap",
+          gap: { xs: "6px", sm: "10px" },
+          px: { xs: "12px", sm: "16px" },
           pt: "8px",
           pb: "16px",
+          minWidth: 0,
         }}
       >
         <Box
           sx={{
             display: "inline-flex",
             alignItems: "center",
-            gap: "8px",
-            height: "32px",
-            px: "12px",
+            gap: { xs: "5px", sm: "8px" },
+            height: { xs: "28px", sm: "32px" },
+            px: { xs: "9px", sm: "12px" },
             borderRadius: "9999px",
             backgroundColor: "rgba(255,255,255,0.03)",
             border: "1px solid rgba(255,255,255,0.07)",
-            fontSize: "12.5px",
+            fontSize: { xs: "11px", sm: "12.5px" },
             fontWeight: 500,
             color: "rgba(255,255,255,0.78)",
             fontVariantNumeric: "tabular-nums",
+            whiteSpace: "nowrap",
+            minWidth: 0,
+            overflow: "hidden",
+            textOverflow: "ellipsis",
           }}
         >
           {dateRangeLabel}
@@ -1262,11 +1268,12 @@ export default function VaultChartCard({
           sx={{
             display: "inline-flex",
             alignItems: "center",
-            gap: "2px",
-            p: "3px",
+            gap: { xs: "1px", sm: "2px" },
+            p: { xs: "2px", sm: "3px" },
             borderRadius: "9999px",
             backgroundColor: "rgba(255,255,255,0.03)",
             border: "1px solid rgba(255,255,255,0.07)",
+            flexShrink: 0,
           }}
         >
           {TIMEFRAMES.map((tf) => {
@@ -1279,10 +1286,10 @@ export default function VaultChartCard({
                   setHoverIdx(null);
                 }}
                 sx={{
-                  height: "26px",
-                  px: "11px",
+                  height: { xs: "24px", sm: "26px" },
+                  px: { xs: "7px", sm: "11px" },
                   borderRadius: "9999px",
-                  fontSize: "12px",
+                  fontSize: { xs: "11px", sm: "12px" },
                   fontWeight: on ? 600 : 500,
                   color: on ? "#FFFFFF" : "rgba(255,255,255,0.52)",
                   backgroundColor: on ? "sidebar.primary" : "transparent",

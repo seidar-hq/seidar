@@ -8,6 +8,7 @@ import Typography from "@mui/material/Typography";
 import NorthEastRoundedIcon from "@mui/icons-material/NorthEastRounded";
 import SouthEastRoundedIcon from "@mui/icons-material/SouthEastRounded";
 import ChartLoadingWave from "../ChartLoadingWave";
+import { ScrollFadeStrip } from "../EarnMobileChrome";
 import { splitBaselineSegments } from "../chartSegments";
 import type { LeveragePoint, RateCurvePoint } from "./lendRateMath";
 
@@ -451,9 +452,9 @@ export default function LendChartCard({
   return (
     <Box sx={{ display: "flex", flexDirection: "column" }}>
       {/* Top 5-metric tabs bar (Portals grammar) */}
-      <Box
+      <ScrollFadeStrip
         role="tablist"
-        aria-label="Lending market metrics"
+        ariaLabel="Lending market metrics"
         sx={{
           display: "grid",
           gridAutoFlow: "column",
@@ -584,7 +585,7 @@ export default function LendChartCard({
             </Box>
           );
         })}
-      </Box>
+      </ScrollFadeStrip>
 
       {/* Main Plot Area (+ Split Left Rail on Tab 0) — or Custom Structured Panel */}
       {activeTab?.customContent ? (
@@ -1225,32 +1226,43 @@ export default function LendChartCard({
         </Box>
       </Box>
 
-      {/* Bottom Controls Bar */}
+      {/* Bottom Controls Bar (single row on mobile) */}
       <Box
         sx={{
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: "8px",
-          px: "16px",
+          flexWrap: "nowrap",
+          gap: { xs: "6px", sm: "8px" },
+          px: { xs: "12px", sm: "16px" },
           pt: "8px",
           pb: "14px",
+          minWidth: 0,
         }}
       >
         <Box
           sx={{
             display: "inline-flex",
             alignItems: "center",
-            gap: "8px",
-            height: "30px",
-            px: "11px",
+            gap: { xs: "5px", sm: "8px" },
+            height: { xs: "28px", sm: "30px" },
+            px: { xs: "9px", sm: "11px" },
             borderRadius: "9999px",
             backgroundColor: "rgba(255, 255, 255, 0.04)",
             border: "1px solid rgba(255, 255, 255, 0.08)",
+            minWidth: 0,
+            overflow: "hidden",
           }}
         >
-          <Typography sx={{ fontSize: "12px", fontWeight: 500, color: "rgba(255,255,255,0.65)", whiteSpace: "nowrap" }}>
+          <Typography
+            noWrap
+            sx={{
+              fontSize: { xs: "11px", sm: "12px" },
+              fontWeight: 500,
+              color: "rgba(255,255,255,0.65)",
+              whiteSpace: "nowrap",
+            }}
+          >
             {rc
               ? rc.modelLabel
               : lc
@@ -1260,29 +1272,29 @@ export default function LendChartCard({
                   : "Live on-chain"}
           </Typography>
           {pinnedTab && !isAnalytical && (
-            <Typography sx={{ fontSize: "11.5px", fontWeight: 600, color: PIN_BLUE, whiteSpace: "nowrap" }}>
+            <Typography sx={{ fontSize: { xs: "10.5px", sm: "11.5px" }, fontWeight: 600, color: PIN_BLUE, whiteSpace: "nowrap" }}>
               · {pinnedTab.label}
             </Typography>
           )}
         </Box>
 
         {isAnalytical ? (
-          <Box sx={{ display: "inline-flex", alignItems: "center", gap: "12px", height: "30px" }}>
+          <Box sx={{ display: "inline-flex", alignItems: "center", gap: { xs: "8px", sm: "12px" }, height: { xs: "28px", sm: "30px" }, flexShrink: 0 }}>
             {rc && (
               <>
-                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
-                  <Box sx={{ width: "8px", height: "8px", borderRadius: "50%", backgroundColor: GREEN }} />
-                  <Typography sx={{ fontSize: "12px", color: "rgba(255,255,255,0.68)" }}>Supply APY</Typography>
+                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                  <Box sx={{ width: "7px", height: "7px", borderRadius: "50%", backgroundColor: GREEN }} />
+                  <Typography sx={{ fontSize: { xs: "11px", sm: "12px" }, color: "rgba(255,255,255,0.68)", whiteSpace: "nowrap" }}>Supply</Typography>
                 </Box>
-                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
-                  <Box sx={{ width: "10px", height: "2px", backgroundColor: PIN_BLUE }} />
-                  <Typography sx={{ fontSize: "12px", color: "rgba(255,255,255,0.68)" }}>Borrow APY</Typography>
+                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                  <Box sx={{ width: "9px", height: "2px", backgroundColor: PIN_BLUE }} />
+                  <Typography sx={{ fontSize: { xs: "11px", sm: "12px" }, color: "rgba(255,255,255,0.68)", whiteSpace: "nowrap" }}>Borrow</Typography>
                 </Box>
               </>
             )}
             {lc && (
-              <Typography sx={{ fontSize: "12px", color: "rgba(255,255,255,0.52)" }}>
-                Click curve to set leverage
+              <Typography sx={{ fontSize: { xs: "11px", sm: "12px" }, color: "rgba(255,255,255,0.52)", whiteSpace: "nowrap" }}>
+                Tap curve to set leverage
               </Typography>
             )}
           </Box>
@@ -1293,11 +1305,12 @@ export default function LendChartCard({
             sx={{
               display: "inline-flex",
               alignItems: "center",
-              gap: "2px",
+              gap: { xs: "1px", sm: "2px" },
               p: "2px",
               borderRadius: "9999px",
               backgroundColor: "rgba(255, 255, 255, 0.04)",
               border: "1px solid rgba(255, 255, 255, 0.08)",
+              flexShrink: 0,
             }}
           >
             {TIMEFRAMES.map((tf) => {
@@ -1310,10 +1323,10 @@ export default function LendChartCard({
                     setHoverIdx(null);
                   }}
                   sx={{
-                    height: "26px",
-                    px: "10px",
+                    height: { xs: "24px", sm: "26px" },
+                    px: { xs: "7px", sm: "10px" },
                     borderRadius: "9999px",
-                    fontSize: "12px",
+                    fontSize: { xs: "11px", sm: "12px" },
                     fontWeight: sel ? 600 : 500,
                     color: sel ? "#FFFFFF" : "rgba(255,255,255,0.52)",
                     backgroundColor: sel ? "#222222" : "transparent",
