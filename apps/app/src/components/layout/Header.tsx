@@ -20,7 +20,6 @@ import FeedbackOutlinedIcon from "@mui/icons-material/FeedbackOutlined";
 import WaterOutlinedIcon from "@mui/icons-material/WaterOutlined";
 import HandshakeOutlinedIcon from "@mui/icons-material/HandshakeOutlined";
 import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
-import MenuRoundedIcon from "@mui/icons-material/MenuRounded";
 import SavingsOutlinedIcon from "@mui/icons-material/SavingsOutlined";
 import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
 import { AUTOMATIONS_ENABLED, DISCOVER_ENABLED, EXPLORE_ENABLED, PREDICT_ENABLED } from "@/lib/features";
@@ -53,7 +52,7 @@ const Root = styled(AppBar)(({ theme }) => ({
   justifyContent: "space-between",
   gap: "1.5rem",
   [theme.breakpoints.down("md")]: { gap: "0.75rem" },
-  [theme.breakpoints.down("sm")]: { padding: "0 1rem", height: "3.75rem" },
+  [theme.breakpoints.down("sm")]: { padding: "0.625rem 1rem 0.25rem", height: "4.625rem" },
 }));
 
 const NavGroup = styled(Box)(({ theme }) => ({
@@ -223,11 +222,36 @@ const SearchTrigger = styled(ButtonBase)(({ theme }) => {
   };
 });
 
-const MobileMenuButton = styled(IconButton)(({ theme }) => ({
-  display: "none",
-  color: theme.palette.sidebar.heading,
-  [theme.breakpoints.down("lg")]: { display: "inline-flex" },
-}));
+const MobileMenuButton = styled(IconButton)(({ theme }) => {
+  const dark = theme.palette.mode === "dark";
+  const bg = dark ? theme.palette.surfaceBg.section : theme.palette.grey[800];
+  const hover = dark ? theme.palette.surfaceBg.softInset : theme.palette.grey[300];
+  const line = dark ? theme.palette.overlay.white08 : theme.palette.border.main600;
+  return {
+    display: "none",
+    width: "2.5rem",
+    height: "2.5rem",
+    minWidth: "2.5rem",
+    flexShrink: 0,
+    borderRadius: "50%",
+    backgroundColor: bg,
+    border: `0.0625rem solid ${line}`,
+    color: theme.palette.sidebar.heading,
+    "&:hover": { backgroundColor: hover },
+    [theme.breakpoints.down("lg")]: { display: "inline-flex" },
+  };
+});
+
+/** Staggered 3-line left-aligned menu icon (top & middle full, bottom half). */
+function StaggeredMenuIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+      <line x1="3" y1="5.5" x2="17" y2="5.5" />
+      <line x1="3" y1="10" x2="17" y2="10" />
+      <line x1="3" y1="14.5" x2="10" y2="14.5" />
+    </svg>
+  );
+}
 
 const DesktopOnly = styled(Box)(({ theme }) => ({
   display: "flex",
@@ -561,7 +585,7 @@ export default function Header() {
         </DesktopOnly>
 
         <MobileMenuButton onClick={() => setDrawerOpen(true)} aria-label="Open menu">
-          <MenuRoundedIcon />
+          <StaggeredMenuIcon />
         </MobileMenuButton>
 
         <RightCluster>
@@ -668,13 +692,60 @@ export default function Header() {
         </Toolbar>
         <MobileDrawerList>
           {NAV.map((item) => {
+            if (item.value === "/trade" || item.value === "/earn") {
+              const subs = item.value === "/trade" ? TRADE_ITEMS : EARN_ITEMS;
+              return (
+                <Box key={item.value} sx={{ display: "flex", flexDirection: "column", gap: "0.25rem", mt: "0.75rem" }}>
+                  <Typography
+                    sx={{
+                      px: "1.125rem",
+                      pb: "0.25rem",
+                      fontSize: "0.75rem",
+                      fontWeight: 600,
+                      letterSpacing: "0.08em",
+                      textTransform: "uppercase",
+                      color: theme.palette.grey[200],
+                    }}
+                  >
+                    {item.title}
+                  </Typography>
+                  {subs.map((sub) => {
+                    const SubIcon = sub.Icon;
+                    const active = pathname === sub.path || pathname.startsWith(`${sub.path}/`) || pathname.startsWith(`${sub.path}?`);
+                    return (
+                      <MobileNavItem key={sub.path} active={active} onClick={() => navigate(sub.path)} sx={{ py: "0.75rem" }}>
+                        <SubIcon
+                          sx={{
+                            fontSize: "1.375rem",
+                            color: active ? theme.palette.sidebar.white : theme.palette.sidebar.subText,
+                            flexShrink: 0,
+                          }}
+                        />
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography
+                            sx={{
+                              fontSize: "1.0625rem",
+                              fontWeight: 500,
+                              lineHeight: 1.25,
+                              color: active ? theme.palette.sidebar.white : theme.palette.sidebar.subText,
+                            }}
+                          >
+                            {sub.title}
+                          </Typography>
+                        </Box>
+                      </MobileNavItem>
+                    );
+                  })}
+                </Box>
+              );
+            }
             const active = isActive(item.value);
             return (
               <MobileNavItem key={item.value} active={active} onClick={() => navigate(item.value)}>
-                {navIcon(item, active, "1.75rem")}
+                {navIcon(item, active, "1.5rem")}
                 <Typography
                   sx={{
-                    fontSize: "1.25rem",
+                    fontSize: "1.125rem",
                     fontWeight: 500,
                     color: active ? theme.palette.sidebar.white : theme.palette.sidebar.subText,
                   }}

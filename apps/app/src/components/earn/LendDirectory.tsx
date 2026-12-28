@@ -16,6 +16,7 @@ import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import TokenLogo from "@/components/common/TokenLogo";
 import { useTokenCatalogue } from "@/portfolio/usePortfolio";
 import { PositionBadge, StatusPill } from "./EarnUI";
+import { EarnMobileBottomBar } from "./EarnMobileChrome";
 import { canLeverage, leverageSpokes, maxLeverage } from "./leverage";
 import {
   LEND_PROTOCOLS,
@@ -1425,6 +1426,10 @@ const LendDirectory = memo(function LendDirectory({
               borderRadius: "9999px",
               backgroundColor: "#141414",
               border: "1px solid rgba(255, 255, 255, 0.10)",
+              maxWidth: "100%",
+              overflowX: "auto",
+              scrollbarWidth: "none",
+              "&::-webkit-scrollbar": { display: "none" },
             }}
           >
             {MODE_TABS.map((t) => {
@@ -1437,10 +1442,12 @@ const LendDirectory = memo(function LendDirectory({
                   onClick={() => handleModeChange(t.id)}
                   sx={{
                     height: "28px",
-                    px: "13px",
+                    px: { xs: "10px", sm: "13px" },
                     borderRadius: "9999px",
                     fontSize: "13px",
                     fontWeight: active ? 600 : 500,
+                    whiteSpace: "nowrap",
+                    flexShrink: 0,
                     color: active ? "#FFFFFF" : "grey.200",
                     backgroundColor: active ? "#346CFF" : "transparent",
                     transition: "background-color 140ms ease, color 140ms ease",
@@ -1468,10 +1475,12 @@ const LendDirectory = memo(function LendDirectory({
                   alignItems: "center",
                   gap: "6px",
                   height: "28px",
-                  px: "13px",
+                  px: { xs: "10px", sm: "13px" },
                   borderRadius: "9999px",
                   fontSize: "13px",
                   fontWeight: showPositions ? 600 : 500,
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
                   color: showPositions ? "#FFFFFF" : "grey.200",
                   backgroundColor: showPositions ? "#346CFF" : "transparent",
                   transition: "background-color 140ms ease, color 140ms ease",
@@ -1563,10 +1572,10 @@ const LendDirectory = memo(function LendDirectory({
             </ButtonBase>
           )}
 
-          {/* Compact Search Pill */}
+          {/* Compact Search Pill (desktop/tablet — mobile uses floating bottom bar) */}
           <Box
             sx={{
-              display: "inline-flex",
+              display: { xs: "none", sm: "inline-flex" },
               alignItems: "center",
               gap: "6px",
               height: "28px",
@@ -1574,7 +1583,7 @@ const LendDirectory = memo(function LendDirectory({
               borderRadius: "9999px",
               backgroundColor: "rgba(255, 255, 255, 0.03)",
               border: "1px solid rgba(255, 255, 255, 0.10)",
-              width: { xs: "100%", sm: "11.5rem" },
+              width: "11.5rem",
               transition: "border-color 140ms ease, background-color 140ms ease",
               "&:focus-within": { borderColor: "rgba(255, 255, 255, 0.28)", backgroundColor: "rgba(255, 255, 255, 0.05)" },
             }}
@@ -1706,8 +1715,276 @@ const LendDirectory = memo(function LendDirectory({
       {showPositions ? (
         <Box sx={{ width: "100%" }}>{positionsContent}</Box>
       ) : (
-      <Box sx={{ width: "100%", overflowX: "auto" }}>
-        <Box role="table" sx={{ minWidth: mode === "borrow" ? "860px" : "700px", width: "100%" }}>
+        <>
+          {/* Mobile stacked lending cards — zero horizontal scroll */}
+          <Box sx={{ display: { xs: "flex", md: "none" }, flexDirection: "column", width: "100%" }}>
+            {loading && !sorted.length ? (
+              <Box sx={{ p: "12px 14px", display: "flex", flexDirection: "column", gap: "10px" }}>
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <Skeleton
+                    key={i}
+                    variant="rounded"
+                    height={112}
+                    sx={{ borderRadius: "14px", bgcolor: "rgba(255, 255, 255, 0.06)" }}
+                  />
+                ))}
+              </Box>
+            ) : !sorted.length ? (
+              <Box sx={{ py: "4rem", px: "1.5rem", textAlign: "center" }}>
+                <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
+                  {hasFilters
+                    ? "No lending markets match those filters."
+                    : mode === "multiply"
+                      ? "No markets currently support Multiply."
+                      : "No lending markets loaded right now."}
+                </Typography>
+              </Box>
+            ) : (
+              sorted.map((m, idx) => {
+                const pos = positionByMarket?.get(`${m.protocol}:${m.pool}:${m.contract}`);
+                const hasPos = Boolean(pos && (pos.suppliedUsd > 0 || pos.borrowedUsd > 0));
+                const posParts: string[] = [];
+                if (pos && pos.suppliedUsd >= 0.01) posParts.push(`Supplied ${compactUsd(pos.suppliedUsd)}`);
+                if (pos && pos.borrowedUsd >= 0.01) posParts.push(`Borrowed ${compactUsd(pos.borrowedUsd)}`);
+                const status = marketStatus(m.status);
+                const openRow = () => {
+                  if (mode === "borrow") {
+                    onOpenMarket(m, "borrow", { collateral: m, debt: m.borrowOptions[0]?.market });
+                  } else if (mode === "multiply") {
+                    onOpenMarket(m, "multiply", { collateral: m });
+                  } else {
+                    onOpenMarket(m, mode);
+                  }
+                };
+                const last = idx === sorted.length - 1;
+                const showTokenName = m.tokenName && m.tokenName.toLowerCase() !== m.code.toLowerCase();
+                return (
+                  <Box
+                    key={m.key}
+                    role="button"
+                    tabIndex={0}
+                    onClick={openRow}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        openRow();
+                      }
+                    }}
+                    sx={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "12px",
+                      px: "14px",
+                      py: "16px",
+                      cursor: "pointer",
+                      outline: "none",
+                      borderBottom: last ? "none" : "1px solid rgba(255, 255, 255, 0.07)",
+                      transition: "background-color 120ms ease",
+                      "&:hover, &:focus-visible": { backgroundColor: "rgba(255, 255, 255, 0.03)" },
+                    }}
+                  >
+                    {/* Header: protocol badge + market name + subtitle pill */}
+                    <Box sx={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
+                      <ProtocolBadgeIcon protocol={m.protocol} size={40} />
+                      <Box sx={{ minWidth: 0, flex: 1 }}>
+                        <Box sx={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+                          <Typography
+                            sx={{ fontSize: "15.5px", lineHeight: "20px", fontWeight: 600, color: "common.black", minWidth: 0 }}
+                            noWrap
+                          >
+                            {m.displayName}
+                          </Typography>
+                          {hasPos && (
+                            <PositionBadge tip={posParts.length > 0 ? posParts.join(" · ") : "Active position"} />
+                          )}
+                          {status && <StatusPill info={status} small />}
+                        </Box>
+                        <Box
+                          sx={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "5px",
+                            mt: "4px",
+                            px: "8px",
+                            py: "2px",
+                            borderRadius: "9999px",
+                            border: "1px solid rgba(255, 255, 255, 0.12)",
+                            backgroundColor: "rgba(255, 255, 255, 0.03)",
+                            maxWidth: "100%",
+                          }}
+                        >
+                          <Typography sx={{ fontSize: "11.5px", lineHeight: "15px", fontWeight: 500, color: "grey.200" }} noWrap>
+                            {LEND_PROTOCOLS[m.protocol].name}
+                            {m.subtitle ? ` · ${m.subtitle}` : ""}
+                          </Typography>
+                        </Box>
+                      </Box>
+                    </Box>
+
+                    {/* Asset row + Borrowable assets cluster on Borrow tab */}
+                    <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", minWidth: 0 }}>
+                      <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+                        <TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} src={m.xoxno?.logoUrl} size="18px" />
+                        <Typography sx={{ fontSize: "13px", lineHeight: "18px", fontWeight: 600, color: "common.black" }} noWrap>
+                          {m.code}
+                        </Typography>
+                        {showTokenName && (
+                          <Typography sx={{ fontSize: "12px", lineHeight: "18px", color: "grey.200" }} noWrap>
+                            {m.tokenName}
+                          </Typography>
+                        )}
+                      </Box>
+                      {mode === "borrow" && (
+                        <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+                          <Typography sx={{ fontSize: "11.5px", color: "grey.200" }}>Borrow</Typography>
+                          <YouCanBorrowCell
+                            m={m}
+                            onEnter={openBorrowHover}
+                            onLeave={scheduleHoverClose}
+                            onToggle={toggleBorrowHover}
+                          />
+                        </Box>
+                      )}
+                    </Box>
+
+                    {/* 4-column metric strip */}
+                    {mode === "supply" && (
+                      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "8px" }}>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "4px" }}>
+                            APY
+                          </Typography>
+                          <Typography
+                            sx={{
+                              fontSize: "14px",
+                              lineHeight: "18px",
+                              fontWeight: 600,
+                              color: m.effSupplyApy != null && m.effSupplyApy > 0 ? UP : "common.black",
+                              fontVariantNumeric: "tabular-nums",
+                            }}
+                            noWrap
+                          >
+                            {pct(m.effSupplyApy)}
+                          </Typography>
+                        </Box>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "4px" }}>
+                            Supplied
+                          </Typography>
+                          <Typography sx={{ fontSize: "14px", lineHeight: "18px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }} noWrap>
+                            {compactUsd(m.suppliedUsd)}
+                          </Typography>
+                        </Box>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "4px" }}>
+                            Util
+                          </Typography>
+                          <Typography sx={{ fontSize: "14px", lineHeight: "18px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }} noWrap>
+                            {pct(m.utilPct, 1)}
+                          </Typography>
+                        </Box>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "4px" }}>
+                            Max LTV
+                          </Typography>
+                          <Typography sx={{ fontSize: "14px", lineHeight: "18px", fontWeight: 600, color: m.ltvPct != null ? "common.black" : "grey.200", fontVariantNumeric: "tabular-nums" }} noWrap>
+                            {m.ltvPct != null ? `${m.ltvPct.toFixed(0)}%` : "—"}
+                          </Typography>
+                        </Box>
+                      </Box>
+                    )}
+
+                    {mode === "borrow" && (
+                      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "8px" }}>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "4px" }}>
+                            Max LTV
+                          </Typography>
+                          <Typography sx={{ fontSize: "14px", lineHeight: "18px", fontWeight: 600, color: (m.maxPairLtvPct ?? m.ltvPct) != null ? "common.black" : "grey.200", fontVariantNumeric: "tabular-nums" }} noWrap>
+                            {fmtLtv(m.maxPairLtvPct ?? m.ltvPct)}
+                          </Typography>
+                        </Box>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "4px" }}>
+                            Supplied
+                          </Typography>
+                          <Typography sx={{ fontSize: "14px", lineHeight: "18px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }} noWrap>
+                            {compactUsd(m.suppliedUsd)}
+                          </Typography>
+                        </Box>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "4px" }} noWrap>
+                            Coll. APY
+                          </Typography>
+                          <Typography
+                            sx={{
+                              fontSize: "14px",
+                              lineHeight: "18px",
+                              fontWeight: 600,
+                              color: m.effSupplyApy != null && m.effSupplyApy > 0 ? UP : "common.black",
+                              fontVariantNumeric: "tabular-nums",
+                            }}
+                            noWrap
+                          >
+                            {pct(m.effSupplyApy)}
+                          </Typography>
+                        </Box>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "4px" }} noWrap>
+                            Borrow APY
+                          </Typography>
+                          <Typography sx={{ fontSize: "14px", lineHeight: "18px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }} noWrap>
+                            {pct(m.bestBorrowApy)}
+                          </Typography>
+                        </Box>
+                      </Box>
+                    )}
+
+                    {mode === "multiply" && (
+                      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "8px" }}>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "4px" }} noWrap>
+                            Max Mult
+                          </Typography>
+                          <Typography sx={{ fontSize: "14px", lineHeight: "18px", fontWeight: 600, color: UP, fontVariantNumeric: "tabular-nums" }} noWrap>
+                            {m.maxMult != null ? `${m.maxMult.toFixed(1)}x` : "—"}
+                          </Typography>
+                        </Box>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "4px" }} noWrap>
+                            Supply APY
+                          </Typography>
+                          <Typography sx={{ fontSize: "14px", lineHeight: "18px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }} noWrap>
+                            {pct(m.effSupplyApy)}
+                          </Typography>
+                        </Box>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "4px" }}>
+                            Supplied
+                          </Typography>
+                          <Typography sx={{ fontSize: "14px", lineHeight: "18px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }} noWrap>
+                            {compactUsd(m.suppliedUsd)}
+                          </Typography>
+                        </Box>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "4px" }}>
+                            Max LTV
+                          </Typography>
+                          <Typography sx={{ fontSize: "14px", lineHeight: "18px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }} noWrap>
+                            {m.ltvPct != null ? `${m.ltvPct.toFixed(0)}%` : "—"}
+                          </Typography>
+                        </Box>
+                      </Box>
+                    )}
+                  </Box>
+                );
+              })
+            )}
+          </Box>
+
+          {/* Desktop Table */}
+          <Box sx={{ display: { xs: "none", md: "block" }, width: "100%", overflowX: "auto" }}>
+            <Box role="table" sx={{ minWidth: mode === "borrow" ? "860px" : "700px", width: "100%" }}>
           {/* Header Row — no top/bottom borders (matching VaultsDirectory) */}
           <Box
             role="rowgroup"
@@ -1901,6 +2178,7 @@ const LendDirectory = memo(function LendDirectory({
             )}
           </Box>
         </Box>
+        </>
       )}
 
       {/* Smoothly animated hover card beside the "You can borrow" tokens */}
@@ -1944,6 +2222,10 @@ const LendDirectory = memo(function LendDirectory({
           );
         }}
       </Popper>
+
+      {!showPositions && (
+        <EarnMobileBottomBar value={search} onChange={setSearch} placeholder="Search markets" />
+      )}
     </Box>
   );
 });

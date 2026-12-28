@@ -18,6 +18,7 @@ import { formatAmount, formatUsd } from "@/lib/format";
 import { runBuilt, type TxStep } from "@/lib/tx";
 import { useWallet, walletLabel } from "@/wallet/WalletContext";
 import { AssetStack, RowAction, StatusPill } from "./EarnUI";
+import { EarnMobileMetricStrip } from "./EarnMobileChrome";
 import LendDirectory, { type LendIndexMode } from "./LendDirectory";
 import { buildApyHistogram } from "./apyHistogram";
 import { canLeverage, leverageSpokes, maxLeverage } from "./leverage";
@@ -1022,8 +1023,43 @@ export default function LendBorrow() {
     },
   ];
 
+  const mobileLendMetrics = useMemo(() => {
+    const isBorrow = lendMode === "borrow";
+    let wSum = 0;
+    let wDenom = 0;
+    const vals: number[] = [];
+    for (const m of markets) {
+      if (isBorrow) {
+        if (!m.canBorrow || m.borrowApy == null || m.borrowedUsd < 100) continue;
+        const r = Math.max(0, m.borrowApy - (blndApr(m, "borrow", blndPx) ?? 0));
+        if (!Number.isFinite(r) || r > 250) continue;
+        wSum += m.borrowedUsd * r;
+        wDenom += m.borrowedUsd;
+        vals.push(r);
+      } else {
+        if (m.supplyApy == null || m.suppliedUsd < 1_000) continue;
+        const r = m.supplyApy + (blndApr(m, "supply", blndPx) ?? 0);
+        if (!Number.isFinite(r) || r < 0 || r > 250) continue;
+        wSum += m.suppliedUsd * r;
+        wDenom += m.suppliedUsd;
+        vals.push(r);
+      }
+    }
+    const weightedApy = wDenom > 0 ? wSum / wDenom : null;
+    const barHeights = buildApyHistogram(vals, weightedApy, 8).buckets.map((b) => b.heightPct);
+    const xlm = assets.find((a) => a.code.toUpperCase() === "XLM");
+    const spark = xlm && xlm.spark.length >= 2 ? xlm.spark.slice(-8) : [totalSupplied, totalSupplied];
+    return {
+      isBorrow,
+      weightedApy,
+      barHeights,
+      spark,
+      positive: spark[spark.length - 1] >= spark[0],
+    };
+  }, [markets, blndPx, lendMode, assets, totalSupplied]);
+
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: "12px", width: "100%", pb: "2rem" }}>
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "12px", width: "100%", pb: { xs: "5.5rem", sm: "2rem" } }}>
       {/* Top Row (matching Vaults & Pools index structure): Left Summary Card + Right Top Markets Card */}
       <Box
         sx={{
@@ -1042,15 +1078,15 @@ export default function LendBorrow() {
             minWidth: 0,
           }}
         >
-          {/* Index Hero Header (matches Detail page 64px icon + 32px title + full-size summary line) */}
+          {/* Index Hero Header (stacks icon above title on mobile, side-by-side on desktop) */}
           <Box
             sx={{
               px: "4px",
               pt: "2px",
               display: "grid",
-              gridTemplateColumns: { xs: "auto minmax(0, 1fr)", sm: "auto minmax(0, 1fr)" },
+              gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "auto minmax(0, 1fr)" },
               gridTemplateAreas: {
-                xs: `"icon title" "subrow subrow"`,
+                xs: `"icon" "title" "subrow"`,
                 sm: `"icon title" "icon subrow"`,
               },
               columnGap: { xs: "12px", sm: "16px" },
@@ -1061,8 +1097,8 @@ export default function LendBorrow() {
             <Box
               sx={{
                 gridArea: "icon",
-                width: "64px",
-                height: "64px",
+                width: { xs: "56px", sm: "64px" },
+                height: { xs: "56px", sm: "64px" },
                 borderRadius: "50%",
                 flexShrink: 0,
                 display: "grid",
@@ -1074,7 +1110,7 @@ export default function LendBorrow() {
                 color: "#B49BFF",
               }}
             >
-              <HandshakeOutlinedIcon sx={{ fontSize: "30px" }} />
+              <HandshakeOutlinedIcon sx={{ fontSize: { xs: "26px", sm: "30px" } }} />
             </Box>
 
             <Typography
@@ -1082,10 +1118,10 @@ export default function LendBorrow() {
               sx={{
                 gridArea: "title",
                 minWidth: 0,
-                fontSize: { xs: "24px", sm: "32px" },
+                fontSize: { xs: "28px", sm: "32px" },
                 fontWeight: 500,
                 letterSpacing: "-0.03em",
-                lineHeight: { xs: "28px", sm: "36px" },
+                lineHeight: { xs: "32px", sm: "36px" },
                 color: "common.black",
               }}
             >
@@ -1097,11 +1133,32 @@ export default function LendBorrow() {
             </Box>
           </Box>
 
+          {/* Mobile compact clickable TVL / Weighted APY mini-cards + blurred bottom sheet */}
+          <EarnMobileMetricStrip
+            tvlText={compactUsd(totalSupplied)}
+            tvlSpark={mobileLendMetrics.spark}
+            tvlPositive={mobileLendMetrics.positive}
+            tvlDescription="Total assets supplied across all Stellar lending pools tracked by Seidar on Blend, XOXNO, and Templar Precept."
+            apyLabel={mobileLendMetrics.isBorrow ? "Weighted Borrow" : "Weighted Supply"}
+            apyText={mobileLendMetrics.weightedApy != null ? `${mobileLendMetrics.weightedApy.toFixed(2)}%` : "—"}
+            apyBarHeights={mobileLendMetrics.barHeights}
+            apyBarColor={mobileLendMetrics.isBorrow ? "#5C84FF" : "#37AE7F"}
+            apyDescription={
+              mobileLendMetrics.isBorrow
+                ? "Debt-weighted average borrow APY across active lending markets (net of BLND offsets)."
+                : "TVL-weighted average supply APY across active lending markets (including BLND rewards)."
+            }
+            loading={loading}
+            tvlChartNode={<TrackedLendTvlTile markets={markets} totalTvl={totalSupplied} assets={assets} loading={loading} />}
+            apyChartNode={<WeightedLendApyTile markets={markets} blndPx={blndPx} mode={lendMode} loading={loading} />}
+          />
+
+          {/* Desktop Tracked TVL + Weighted APY tiles */}
           <Box
             sx={{
               flex: 1,
-              display: "grid",
-              gridTemplateColumns: { xs: "1fr", sm: "minmax(0, 2.35fr) minmax(14rem, 1fr)" },
+              display: { xs: "none", sm: "grid" },
+              gridTemplateColumns: "minmax(0, 2.35fr) minmax(14rem, 1fr)",
               gap: "8px",
               alignItems: "stretch",
             }}

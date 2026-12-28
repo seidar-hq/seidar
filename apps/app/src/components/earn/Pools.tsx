@@ -17,6 +17,7 @@ import { formatAmount, formatUsd } from "@/lib/format";
 import { usePortfolio, type SupplyRow } from "@/portfolio/usePortfolio";
 import { useWallet, walletLabel } from "@/wallet/WalletContext";
 import { RowAction } from "./EarnUI";
+import { EarnMobileMetricStrip } from "./EarnMobileChrome";
 import { buildApyHistogram } from "./apyHistogram";
 import { compactUsd, pct } from "./lendData";
 import {
@@ -780,8 +781,25 @@ export default function Pools() {
     }
     return tvlWithApy > 0 ? weightedSum / tvlWithApy : null;
   }, [pools]);
+  const mobileTvlSpark = useMemo(() => {
+    const assetByCode = new Map(assets.map((a) => [a.code.toUpperCase(), a]));
+    const active = pools.filter((r) => (r.tvlUsd ?? 0) > 0);
+    if (!active.length || totalTvl <= 0) return { values: [1, 1], positive: true };
+    const xlm = assetByCode.get("XLM");
+    if (xlm && xlm.spark.length >= 2) {
+      const sp = xlm.spark.slice(-8);
+      return { values: sp, positive: sp[sp.length - 1] >= sp[0] };
+    }
+    return { values: [totalTvl, totalTvl], positive: true };
+  }, [pools, assets, totalTvl]);
+
+  const mobileApyBars = useMemo(() => {
+    const vals = pools.map((p) => p.apyPct).filter((v): v is number => v != null && Number.isFinite(v) && v >= 0 && v <= 300);
+    return buildApyHistogram(vals, weightedApy, 8).buckets.map((b) => b.heightPct);
+  }, [pools, weightedApy]);
+
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: "12px", width: "100%", pb: "2rem" }}>
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "12px", width: "100%", pb: { xs: "5.5rem", sm: "2rem" } }}>
       {/* Top Row (matches Vaults index layout): Left Summary Card + Right Top Pools Card */}
       <Box
         sx={{
@@ -800,15 +818,15 @@ export default function Pools() {
             minWidth: 0,
           }}
         >
-          {/* Index Hero Header (matches Detail page 64px icon + 32px title + full-size summary line) */}
+          {/* Index Hero Header (stacks icon above title on mobile, side-by-side on desktop) */}
           <Box
             sx={{
               px: "4px",
               pt: "2px",
               display: "grid",
-              gridTemplateColumns: { xs: "auto minmax(0, 1fr)", sm: "auto minmax(0, 1fr)" },
+              gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "auto minmax(0, 1fr)" },
               gridTemplateAreas: {
-                xs: `"icon title" "subrow subrow"`,
+                xs: `"icon" "title" "subrow"`,
                 sm: `"icon title" "icon subrow"`,
               },
               columnGap: { xs: "12px", sm: "16px" },
@@ -819,8 +837,8 @@ export default function Pools() {
             <Box
               sx={{
                 gridArea: "icon",
-                width: "64px",
-                height: "64px",
+                width: { xs: "56px", sm: "64px" },
+                height: { xs: "56px", sm: "64px" },
                 borderRadius: "50%",
                 flexShrink: 0,
                 display: "grid",
@@ -832,7 +850,7 @@ export default function Pools() {
                 color: "#7CA4FF",
               }}
             >
-              <WaterOutlinedIcon sx={{ fontSize: "30px" }} />
+              <WaterOutlinedIcon sx={{ fontSize: { xs: "26px", sm: "30px" } }} />
             </Box>
 
             <Typography
@@ -840,10 +858,10 @@ export default function Pools() {
               sx={{
                 gridArea: "title",
                 minWidth: 0,
-                fontSize: { xs: "24px", sm: "32px" },
+                fontSize: { xs: "28px", sm: "32px" },
                 fontWeight: 500,
                 letterSpacing: "-0.03em",
-                lineHeight: { xs: "28px", sm: "36px" },
+                lineHeight: { xs: "32px", sm: "36px" },
                 color: "common.black",
               }}
             >
@@ -855,11 +873,26 @@ export default function Pools() {
             </Box>
           </Box>
 
+          {/* Mobile compact clickable TVL / Weighted APY mini-cards + blurred bottom sheet */}
+          <EarnMobileMetricStrip
+            tvlText={compactUsd(totalTvl)}
+            tvlSpark={mobileTvlSpark.values}
+            tvlPositive={mobileTvlSpark.positive}
+            tvlDescription="Total liquidity locked across all Stellar DEX pools Seidar tracks on-chain across Aquarius, Soroswap, Phoenix, Sushi, Comet, and Curve."
+            apyText={weightedApy != null ? `${weightedApy.toFixed(2)}%` : "—"}
+            apyBarHeights={mobileApyBars}
+            apyDescription="TVL-weighted average APY from swap fees and protocol incentives across active Stellar liquidity pools."
+            loading={loading}
+            tvlChartNode={<TrackedPoolTvlTile rows={pools} totalTvl={totalTvl} assets={assets} loading={loading} />}
+            apyChartNode={<WeightedPoolApyTile rows={pools} weightedApy={weightedApy} loading={loading} />}
+          />
+
+          {/* Desktop Tracked TVL + Weighted APY tiles */}
           <Box
             sx={{
               flex: 1,
-              display: "grid",
-              gridTemplateColumns: { xs: "1fr", sm: "minmax(0, 2.35fr) minmax(14rem, 1fr)" },
+              display: { xs: "none", sm: "grid" },
+              gridTemplateColumns: "minmax(0, 2.35fr) minmax(14rem, 1fr)",
               gap: "8px",
               alignItems: "stretch",
             }}

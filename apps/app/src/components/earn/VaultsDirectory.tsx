@@ -14,6 +14,7 @@ import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import TokenLogo from "@/components/common/TokenLogo";
 import type { MarketAsset } from "@/components/market/marketData";
 import { PositionBadge } from "./EarnUI";
+import { EarnMobileBottomBar } from "./EarnMobileChrome";
 import { compactUsd } from "./lendData";
 import {
   VAULT_PROTOCOLS,
@@ -946,10 +947,10 @@ export default function VaultsDirectory({
             onClick={(e) => setTvlAnchor(e.currentTarget)}
           />
 
-          {/* Compact Search Pill */}
+          {/* Compact Search Pill (desktop/tablet — mobile uses floating bottom bar) */}
           <Box
             sx={{
-              display: "inline-flex",
+              display: { xs: "none", sm: "inline-flex" },
               alignItems: "center",
               gap: "6px",
               height: "28px",
@@ -957,7 +958,7 @@ export default function VaultsDirectory({
               borderRadius: "9999px",
               backgroundColor: "#141414",
               border: "1px solid rgba(255, 255, 255, 0.10)",
-              width: { xs: "100%", sm: "11.5rem" },
+              width: "11.5rem",
               transition: "border-color 140ms ease",
               "&:focus-within": { borderColor: "rgba(255, 255, 255, 0.28)" },
             }}
@@ -1001,7 +1002,7 @@ export default function VaultsDirectory({
             </ButtonBase>
           )}
 
-          <Box sx={{ ml: "4px" }}>
+          <Box sx={{ ml: "4px", display: { xs: "none", md: "block" } }}>
             <ViewSwitcher view={view} onChange={changeView} />
           </Box>
         </Box>
@@ -1062,32 +1063,175 @@ export default function VaultsDirectory({
             </ButtonBase>
           )}
         </Box>
-      ) : view === "grid" ? (
-        <Box
-          sx={{
-            display: "grid",
-            gridTemplateColumns: {
-              xs: "1fr",
-              sm: "repeat(2, minmax(0, 1fr))",
-              md: "repeat(3, minmax(0, 1fr))",
-              lg: "repeat(4, minmax(0, 1fr))",
-            },
-            width: "100%",
-          }}
-        >
-          {sorted.map((r) => (
-            <VaultGridCard
-              key={r.address}
-              row={r}
-              issuer={issuerOf(r.asset)}
-              positionUsd={positionByVault?.get(r.address)}
-              onOpen={() => onOpenVault(r.address)}
-            />
-          ))}
-        </Box>
       ) : (
-        <Box sx={{ width: "100%", overflowX: "auto" }}>
-          <Box role="table" sx={{ minWidth: "820px", width: "100%" }}>
+        <>
+          {/* Mobile stacked vault cards — zero horizontal scroll */}
+          <Box sx={{ display: { xs: "flex", md: "none" }, flexDirection: "column", width: "100%" }}>
+            {sorted.map((r, idx) => {
+              const meta = vaultProtocol(r.protocol);
+              const last = idx === sorted.length - 1;
+              return (
+                <Box
+                  key={r.address}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onOpenVault(r.address)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onOpenVault(r.address);
+                    }
+                  }}
+                  sx={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "12px",
+                    px: "14px",
+                    py: "16px",
+                    cursor: "pointer",
+                    outline: "none",
+                    borderBottom: last ? "none" : "1px solid rgba(255, 255, 255, 0.07)",
+                    transition: "background-color 120ms ease",
+                    "&:hover, &:focus-visible": { backgroundColor: "rgba(255, 255, 255, 0.03)" },
+                  }}
+                >
+                  {/* Header: icon + vault name + protocol/curator badge */}
+                  <Box sx={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
+                    <Box sx={{ position: "relative", flexShrink: 0 }}>
+                      <TokenLogo code={r.assetCode} issuer={issuerOf(r.asset)} contract={r.asset} size="40px" />
+                      {meta.logo && (
+                        <Box
+                          component="img"
+                          src={meta.logo}
+                          alt=""
+                          sx={{
+                            position: "absolute",
+                            right: "-3px",
+                            bottom: "-3px",
+                            width: "18px",
+                            height: "18px",
+                            borderRadius: "5px",
+                            backgroundColor: "#0F0F0F",
+                            border: "1.5px solid #0F0F0F",
+                            objectFit: "contain",
+                          }}
+                        />
+                      )}
+                    </Box>
+                    <Box sx={{ minWidth: 0, flex: 1 }}>
+                      <Box sx={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+                        <Typography
+                          sx={{ fontSize: "15.5px", lineHeight: "20px", fontWeight: 600, color: "common.black", minWidth: 0 }}
+                          noWrap
+                        >
+                          {r.name}
+                        </Typography>
+                        {positionByVault?.has(r.address) && (
+                          <PositionBadge
+                            tip={
+                              (positionByVault.get(r.address) ?? 0) >= 0.01
+                                ? `Your deposit: ${compactUsd(positionByVault.get(r.address))}`
+                                : "Active deposit"
+                            }
+                          />
+                        )}
+                      </Box>
+                      <Box
+                        sx={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          mt: "4px",
+                          px: "8px",
+                          py: "2px",
+                          borderRadius: "9999px",
+                          border: "1px solid rgba(255, 255, 255, 0.12)",
+                          backgroundColor: "rgba(255, 255, 255, 0.03)",
+                          maxWidth: "100%",
+                        }}
+                      >
+                        <Typography sx={{ fontSize: "11.5px", lineHeight: "15px", fontWeight: 500, color: "grey.200" }} noWrap>
+                          {meta.name}
+                          {r.curator && r.curator !== meta.name ? ` · ${r.curator}` : ""}
+                          {r.paused ? " · Paused" : ""}
+                        </Typography>
+                      </Box>
+                    </Box>
+                  </Box>
+
+                  {/* Underlying asset line */}
+                  <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                    <TokenLogo code={r.assetCode} issuer={issuerOf(r.asset)} contract={r.asset} size="18px" />
+                    <Typography sx={{ fontSize: "13px", lineHeight: "18px", fontWeight: 600, color: "common.black" }}>
+                      {r.assetCode}
+                    </Typography>
+                  </Box>
+
+                  {/* 4-column metric strip */}
+                  <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "8px" }}>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "4px" }}>
+                        APY
+                      </Typography>
+                      <Typography sx={{ fontSize: "14px", lineHeight: "18px", fontWeight: 600, color: UP, fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {apyText(r)}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "4px" }}>
+                        TVL
+                      </Typography>
+                      <Typography sx={{ fontSize: "14px", lineHeight: "18px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {compactUsd(r.tvlUsd)}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "4px" }} noWrap>
+                        TVL Δ (1D)
+                      </Typography>
+                      <Typography sx={{ fontSize: "14px", lineHeight: "18px", fontWeight: 600, color: deltaTone(r.effTvlChange1dPct), fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {fmtSignedPct(r.effTvlChange1dPct)}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "4px" }} noWrap>
+                        1D Flow
+                      </Typography>
+                      <Typography sx={{ fontSize: "14px", lineHeight: "18px", fontWeight: 600, color: deltaTone(r.effFlow1dUsd), fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {fmtSignedUsd(r.effFlow1dUsd)}
+                      </Typography>
+                    </Box>
+                  </Box>
+                </Box>
+              );
+            })}
+          </Box>
+
+          {/* Desktop Grid or Table */}
+          {view === "grid" ? (
+            <Box
+              sx={{
+                display: { xs: "none", md: "grid" },
+                gridTemplateColumns: {
+                  md: "repeat(3, minmax(0, 1fr))",
+                  lg: "repeat(4, minmax(0, 1fr))",
+                },
+                width: "100%",
+              }}
+            >
+              {sorted.map((r) => (
+                <VaultGridCard
+                  key={r.address}
+                  row={r}
+                  issuer={issuerOf(r.asset)}
+                  positionUsd={positionByVault?.get(r.address)}
+                  onOpen={() => onOpenVault(r.address)}
+                />
+              ))}
+            </Box>
+          ) : (
+            <Box sx={{ display: { xs: "none", md: "block" }, width: "100%", overflowX: "auto" }}>
+              <Box role="table" sx={{ minWidth: "820px", width: "100%" }}>
             {/* Portals Table Header Row — no bottom line under column headings (matching vaults.html) */}
             <Box
               role="rowgroup"
@@ -1274,7 +1418,9 @@ export default function VaultsDirectory({
               })}
             </Box>
           </Box>
-        </Box>
+            </Box>
+          )}
+        </>
       )}
 
       {/* POPOVER: Protocol filter */}
@@ -1464,6 +1610,10 @@ export default function VaultsDirectory({
           })}
         </Box>
       </Popover>
+
+      {!showPositions && (
+        <EarnMobileBottomBar value={query} onChange={setQuery} placeholder="Search vaults" />
+      )}
     </Box>
   );
 }

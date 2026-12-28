@@ -268,10 +268,10 @@ body {
 
 @media (max-width: 600px) {
   .seidar-sticky-sentinel {
-    view-timeline-inset: 3.75rem auto;
+    view-timeline-inset: 4.625rem auto;
   }
   .seidar-sticky-cap {
-    top: 3.75rem;
+    top: 4.625rem;
   }
 }
 html::-webkit-scrollbar,

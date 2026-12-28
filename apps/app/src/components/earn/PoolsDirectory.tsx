@@ -13,6 +13,7 @@ import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import { PairLogos } from "@/components/common/TokenLogo";
 import { PositionBadge } from "./EarnUI";
+import { EarnMobileBottomBar } from "./EarnMobileChrome";
 import { compactUsd, pct } from "./lendData";
 import {
   POOL_VENUES,
@@ -750,10 +751,10 @@ export default function PoolsDirectory({
             onClick={(e) => setTvlAnchor(e.currentTarget)}
           />
 
-          {/* Compact Search Pill */}
+          {/* Compact Search Pill (desktop/tablet — mobile uses floating bottom bar) */}
           <Box
             sx={{
-              display: "inline-flex",
+              display: { xs: "none", sm: "inline-flex" },
               alignItems: "center",
               gap: "6px",
               height: "28px",
@@ -761,7 +762,7 @@ export default function PoolsDirectory({
               borderRadius: "9999px",
               backgroundColor: "#141414",
               border: "1px solid rgba(255, 255, 255, 0.10)",
-              width: { xs: "100%", sm: "11.5rem" },
+              width: "11.5rem",
               transition: "border-color 140ms ease",
               "&:focus-within": { borderColor: "rgba(255, 255, 255, 0.28)" },
             }}
@@ -810,7 +811,7 @@ export default function PoolsDirectory({
             </ButtonBase>
           )}
 
-          <Box sx={{ ml: "4px" }}>
+          <Box sx={{ ml: "4px", display: { xs: "none", md: "block" } }}>
             <Box
               role="group"
               aria-label="Pool directory view mode"
@@ -1100,9 +1101,163 @@ export default function PoolsDirectory({
       {/* POSITIONS OR DIRECTORY BODY */}
       {showPositions ? (
         <Box sx={{ width: "100%" }}>{positionsContent}</Box>
-      ) : view === "list" ? (
-        <Box sx={{ width: "100%", overflowX: "auto" }}>
-          <Box role="table" sx={{ minWidth: "780px", width: "100%" }}>
+      ) : (
+        <>
+          {/* Mobile stacked pool cards — zero horizontal scroll */}
+          <Box sx={{ display: { xs: "flex", md: "none" }, flexDirection: "column", width: "100%" }}>
+            {loading && rows.length === 0 ? (
+              <Box sx={{ p: "12px 14px", display: "flex", flexDirection: "column", gap: "10px" }}>
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <Skeleton
+                    key={i}
+                    variant="rounded"
+                    height={108}
+                    sx={{ borderRadius: "14px", bgcolor: "rgba(255, 255, 255, 0.06)" }}
+                  />
+                ))}
+              </Box>
+            ) : visible.length === 0 ? (
+              <Box sx={{ py: "4rem", px: "1.5rem", textAlign: "center" }}>
+                <Typography sx={{ ...TYPE_BODY_S, color: "grey.200" }}>
+                  No pools match your current filters.
+                </Typography>
+              </Box>
+            ) : (
+              visible.map((p, idx) => {
+                const meta = venueMeta(p.protocol);
+                const vol24 = p.volume24hUsd ?? (p.volume7dUsd != null ? p.volume7dUsd / 7 : null);
+                const last = idx === visible.length - 1;
+                return (
+                  <Box
+                    key={p.key}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => onOpenPool(p)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onOpenPool(p);
+                      }
+                    }}
+                    sx={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "12px",
+                      px: "14px",
+                      py: "16px",
+                      cursor: "pointer",
+                      outline: "none",
+                      borderBottom: last ? "none" : "1px solid rgba(255, 255, 255, 0.07)",
+                      transition: "background-color 120ms ease",
+                      "&:hover, &:focus-visible": { backgroundColor: "rgba(255, 255, 255, 0.03)" },
+                    }}
+                  >
+                    {/* Header: pair logos + pair name + protocol & pool type badge */}
+                    <Box sx={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
+                      <PairLogos legs={p.legs} size="40px" />
+                      <Box sx={{ minWidth: 0, flex: 1 }}>
+                        <Box sx={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+                          <Typography
+                            sx={{ fontSize: "15.5px", lineHeight: "20px", fontWeight: 600, color: "common.black", minWidth: 0 }}
+                            noWrap
+                          >
+                            {p.pair}
+                          </Typography>
+                          {positionByPool?.has(`${p.protocol}:${p.address}`) && (
+                            <PositionBadge
+                              tip={
+                                (positionByPool.get(`${p.protocol}:${p.address}`) ?? 0) >= 0.01
+                                  ? `Your liquidity: ${compactUsd(positionByPool.get(`${p.protocol}:${p.address}`))}`
+                                  : "Active LP position"
+                              }
+                            />
+                          )}
+                        </Box>
+                        <Box sx={{ display: "flex", alignItems: "center", gap: "6px", mt: "4px", flexWrap: "wrap" }}>
+                          <Box
+                            sx={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "5px",
+                              px: "8px",
+                              py: "2px",
+                              borderRadius: "9999px",
+                              border: "1px solid rgba(255, 255, 255, 0.12)",
+                              backgroundColor: "rgba(255, 255, 255, 0.03)",
+                              maxWidth: "100%",
+                            }}
+                          >
+                            {meta.logo && (
+                              <Box
+                                component="img"
+                                src={meta.logo}
+                                alt=""
+                                sx={{ width: "13px", height: "13px", borderRadius: "50%", objectFit: "cover", flexShrink: 0 }}
+                              />
+                            )}
+                            <Typography sx={{ fontSize: "11.5px", lineHeight: "15px", fontWeight: 500, color: "grey.200" }} noWrap>
+                              {meta.name} · {poolTypeLabel(p.poolType)}
+                              {isConcentrated(p) ? " CL" : ""}
+                            </Typography>
+                          </Box>
+                        </Box>
+                      </Box>
+                    </Box>
+
+                    {/* 4-column metric strip */}
+                    <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "8px" }}>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "4px" }}>
+                          APY
+                        </Typography>
+                        <Typography
+                          sx={{
+                            fontSize: "14px",
+                            lineHeight: "18px",
+                            fontWeight: 600,
+                            color: p.apyPct != null ? UP : "grey.200",
+                            fontVariantNumeric: "tabular-nums",
+                          }}
+                          noWrap
+                        >
+                          {pct(p.apyPct)}
+                        </Typography>
+                      </Box>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "4px" }}>
+                          TVL
+                        </Typography>
+                        <Typography sx={{ fontSize: "14px", lineHeight: "18px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }} noWrap>
+                          {compactUsd(p.tvlUsd)}
+                        </Typography>
+                      </Box>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "4px" }} noWrap>
+                          24h Vol
+                        </Typography>
+                        <Typography sx={{ fontSize: "14px", lineHeight: "18px", fontWeight: 600, color: vol24 != null ? "common.black" : "grey.200", fontVariantNumeric: "tabular-nums" }} noWrap>
+                          {vol24 != null ? compactUsd(vol24) : "—"}
+                        </Typography>
+                      </Box>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "4px" }}>
+                          Fee
+                        </Typography>
+                        <Typography sx={{ fontSize: "14px", lineHeight: "18px", fontWeight: 600, color: "grey.200", fontVariantNumeric: "tabular-nums" }} noWrap>
+                          {feeText(p.feeBps)}
+                        </Typography>
+                      </Box>
+                    </Box>
+                  </Box>
+                );
+              })
+            )}
+          </Box>
+
+          {/* Desktop List or Grid */}
+          {view === "list" ? (
+            <Box sx={{ display: { xs: "none", md: "block" }, width: "100%", overflowX: "auto" }}>
+              <Box role="table" sx={{ minWidth: "780px", width: "100%" }}>
             {/* Portals Table Header Row — no bottom line under column headings (matching VaultsDirectory) */}
             <Box
               role="rowgroup"
@@ -1331,6 +1486,7 @@ export default function PoolsDirectory({
         /* VIEW 2: Portals 4-Column Seamless Hairline Card Grid (matching VaultsDirectory) */
         <Box
           sx={{
+            display: { xs: "none", md: "block" },
             width: "100%",
             borderTop: "1px solid rgba(255, 255, 255, 0.08)",
             overflow: "hidden",
@@ -1399,6 +1555,8 @@ export default function PoolsDirectory({
             </Box>
           )}
         </Box>
+          )}
+        </>
       )}
 
       {/* Compact pagination footer when needed */}
@@ -1453,6 +1611,10 @@ export default function PoolsDirectory({
             </ButtonBase>
           </Box>
         </Box>
+      )}
+
+      {!showPositions && (
+        <EarnMobileBottomBar value={query} onChange={setQuery} placeholder="Search pools" />
       )}
     </Box>
   );
