@@ -56,23 +56,15 @@ const Root = styled(AppBar)(({ theme }) => ({
   [theme.breakpoints.down("sm")]: { padding: "0 1rem", height: "5rem" },
 }));
 
-const NavPill = styled(Box)(({ theme }) => {
-  const line = theme.palette.mode === "light" ? theme.palette.border.main600 : theme.palette.overlay.white08;
-  return {
-    display: "flex",
-    alignItems: "center",
-    gap: "0.5rem",
-    padding: "0.5rem",
-    marginLeft: "1rem",
-    borderRadius: "3.125rem",
-    backgroundColor: theme.palette.surfaceBg.section,
-    borderTop: `0.0625rem solid ${line}`,
-    borderBottom: `0.0625rem solid ${line}`,
-    minWidth: 0,
-    flex: "0 1 auto",
-    [theme.breakpoints.down("xl")]: { marginLeft: "0.5rem" },
-  };
-});
+const NavGroup = styled(Box)(({ theme }) => ({
+  display: "flex",
+  alignItems: "center",
+  gap: "0.5rem",
+  marginLeft: "1.25rem",
+  minWidth: 0,
+  flex: "0 1 auto",
+  [theme.breakpoints.down("xl")]: { marginLeft: "0.75rem" },
+}));
 
 // Brand lockup pairing the glossy Seidar tab icon with the Seidar wordmark.
 function SeidarBrandLogo({
@@ -490,7 +482,7 @@ export default function Header() {
             clickable={pathname !== "/"}
             onClick={() => pathname !== "/" && router.push("/")}
           />
-          <NavPill>
+          <NavGroup>
             <NavList>
               {NAV.map((item) => {
                 const active = isActive(item.value);
@@ -565,7 +557,7 @@ export default function Header() {
                 );
               })}
             </NavList>
-          </NavPill>
+          </NavGroup>
         </DesktopOnly>
 
         <MobileMenuButton onClick={() => setDrawerOpen(true)} aria-label="Open menu">
