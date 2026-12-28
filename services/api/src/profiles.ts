@@ -10,6 +10,7 @@
 import { checkSession } from "./auth.js";
 import { ensureSchema, getPool } from "./db.js";
 import { initFollowCursor } from "./follow-alerts.js";
+import { cleanProfileUsername } from "./wallet-name.js";
 
 const isWallet = (v: string) => /^G[A-Z2-7]{55}$/.test(v);
 
@@ -56,7 +57,10 @@ export async function getProfiles(addresses: string[]) {
     const profiles: Record<string, { username: string | null; avatar: string | null }> = {};
     for (const addr of list) {
       const existing = byAddr.get(addr);
-      profiles[addr] = { username: existing?.username ?? null, avatar: existing?.avatar ?? null };
+      profiles[addr] = {
+        username: cleanProfileUsername(addr, existing?.username),
+        avatar: existing?.avatar ?? null,
+      };
     }
     return { status: 200, body: { ok: true, profiles } };
   } catch {
@@ -92,7 +96,7 @@ export async function searchProfiles(raw: string) {
         "SELECT address, username, avatar FROM profiles WHERE address LIKE $1 || '%' ORDER BY (address = $2) DESC, updated_at DESC LIMIT 10",
         [addressQ, addressQ],
       );
-      rows.forEach(add);
+      rows.forEach((r) => add({ ...r, username: cleanProfileUsername(r.address, r.username) }));
       // A full wallet is findable by address even before it has a profile.
       if (isWallet(addressQ) && !seen.has(addressQ) && results.length < 10) {
         seen.add(addressQ);
@@ -107,7 +111,10 @@ export async function searchProfiles(raw: string) {
         "SELECT address, username, avatar FROM profiles WHERE username_key LIKE '%' || $1 || '%' ESCAPE '\\' ORDER BY (username_key = $2) DESC, (username_key LIKE $1 || '%' ESCAPE '\\') DESC, updated_at DESC LIMIT 10",
         [pattern, nameKey],
       );
-      rows.forEach(add);
+      rows.forEach((r) => {
+        const clean = cleanProfileUsername(r.address, r.username);
+        if (clean) add({ ...r, username: clean });
+      });
     };
     // A wallet-looking term leads with wallets; a name leads with names.
     if (canAddress && !canName) await byAddress();
@@ -155,8 +162,9 @@ export async function saveProfile(address: string, authHeader: string | undefine
     const pool = getPool();
     const cur = (await pool.query<Row>("SELECT address, username, avatar FROM profiles WHERE address = $1", [address])).rows[0] ?? null;
     const nextAvatar = avatar === undefined ? (cur?.avatar ?? null) : avatar || null;
-    // Absent -> keep existing; "" -> clear username back to null so the wallet shows its address.
-    const nextName = username === undefined ? (cur?.username ?? null) : username || null;
+    // Absent -> keep existing (ignoring legacy generated handles); "" -> clear username back to null.
+    const existingName = cur ? cleanProfileUsername(address, cur.username) : null;
+    const nextName = username === undefined ? existingName : username || null;
     if (nextName) {
       const taken = await pool.query<{ address: string }>("SELECT address FROM profiles WHERE username_key = $1 AND address <> $2 LIMIT 1", [usernameKey(nextName), address]);
       if (taken.rows.length) return { status: 409, body: { ok: false, error: "That username is taken" } };
@@ -233,7 +241,7 @@ export async function getFollowing(address: string) {
     );
     const people = rows.map((r) => ({
       ...r,
-      username: r.username ?? null,
+      username: cleanProfileUsername(r.address, r.username),
     }));
     return { status: 200, body: { ok: true, people } };
   } catch {

@@ -64,3 +64,22 @@ export function deterministicWalletName(address: string, nonce = 0): string {
   const h3 = fnv1a(key, 0x27d4eb2d);
   return `${ADJ_1[h1 % ADJ_1.length]}${ADJ_2[h2 % ADJ_2.length]}${NOUNS[h3 % NOUNS.length]}`;
 }
+
+/** True when `name` matches one of the legacy auto-generated handles previously assigned to `address`. */
+export function isGeneratedWalletName(address: string, name: string | null | undefined): boolean {
+  const clean = name?.trim().toLowerCase();
+  if (!clean || !address) return false;
+  for (let nonce = 0; nonce < 32; nonce++) {
+    const base = deterministicWalletName(address, nonce);
+    const candidate = nonce < 24 ? base : `${base.slice(0, 15)}${address.slice(-4)}${nonce - 24}`;
+    if (candidate.toLowerCase() === clean) return true;
+  }
+  return false;
+}
+
+/** Returns `name` only when it is a user-chosen Seidar username (strips legacy auto-generated handles). */
+export function cleanProfileUsername(address: string, name: string | null | undefined): string | null {
+  const trimmed = name?.trim();
+  if (!trimmed) return null;
+  return isGeneratedWalletName(address, trimmed) ? null : trimmed;
+}

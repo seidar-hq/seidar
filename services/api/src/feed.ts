@@ -19,6 +19,7 @@ import { getPoolData, type PoolAsset, type PoolRow } from "./pools.js";
 import { withRpc } from "./rpc.js";
 import { stellarIndex } from "./stellar-index.js";
 import { getVaults } from "./vaults-list.js";
+import { cleanProfileUsername } from "./wallet-name.js";
 import { zenexConfig, zenexMarket, zenexTrades } from "./zenex.js";
 
 const G_ADDR = /^G[A-Z2-7]{55}$/;
@@ -1126,7 +1127,8 @@ async function loadProfileLabels(addresses: string[]): Promise<Map<string, strin
       unique,
     );
     for (const r of rows) {
-      if (r.username) out.set(r.address, r.username);
+      const clean = cleanProfileUsername(r.address, r.username);
+      if (clean) out.set(r.address, clean);
     }
   } catch {
     /* DB optional locally or in isolated tests */

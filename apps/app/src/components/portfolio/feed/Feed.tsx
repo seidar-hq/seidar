@@ -27,6 +27,7 @@ import { fmtPx } from "@/components/trade/perps/usePerps";
 import { shortAddress } from "@/lib/format";
 import { useFollowLabel } from "@/lib/followLabels";
 import { useFollowing } from "@/lib/follows";
+import { cleanProfileUsername } from "@/lib/walletName";
 import { useTokenWatchlist } from "@/lib/tokenWatchlist";
 import { useWallet } from "@/wallet/WalletContext";
 import { FEED_KINDS, useFeed, type FeedItem, type FeedKind, type Scope } from "./useFeed";
@@ -122,7 +123,8 @@ function WalletTrigger({
 }) {
   const canHover = G_ADDR.test(address);
   const customLabel = useFollowLabel(canHover ? address : null);
-  const text = customLabel || label || shortAddress(address, 4, 4);
+  const cleanLabel = canHover ? cleanProfileUsername(address, label) : label ?? null;
+  const text = customLabel || cleanLabel || shortAddress(address, 4, 4);
   return (
     <Box
       component="span"

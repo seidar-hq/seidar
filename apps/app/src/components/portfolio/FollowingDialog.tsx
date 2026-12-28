@@ -22,6 +22,7 @@ import { DialogCloseButton, MODAL } from "@/components/common/GlassDialog";
 import { setFollowLabel, useFollowLabels } from "@/lib/followLabels";
 import { shortAddress } from "@/lib/format";
 import type { FollowPerson } from "@/lib/follows";
+import { cleanProfileUsername } from "@/lib/walletName";
 import ProfileAvatar from "@/components/common/ProfileAvatar";
 
 const FollowingPaper = styled(Dialog)(({ theme }) => ({
@@ -66,11 +67,12 @@ function PersonRow({
   const [draft, setDraft] = useState("");
 
   const shortAddr = shortAddress(person.address, 4, 4);
-  const name = customLabel || person.username || shortAddr;
-  const hasNamedTitle = Boolean(customLabel || person.username);
+  const profileName = cleanProfileUsername(person.address, person.username);
+  const name = customLabel || profileName || shortAddr;
+  const hasNamedTitle = Boolean(customLabel || profileName);
 
   const startEdit = () => {
-    setDraft(customLabel ?? person.username ?? "");
+    setDraft(customLabel ?? profileName ?? "");
     setEditing(true);
   };
 
@@ -105,7 +107,7 @@ function PersonRow({
             <InputBase
               autoFocus
               value={draft}
-              placeholder={person.username ?? shortAddr}
+              placeholder={profileName ?? shortAddr}
               onChange={(e) => setDraft(e.target.value.slice(0, 32))}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {

@@ -32,6 +32,7 @@ import { AUTOMATIONS_ENABLED, DISCOVER_ENABLED, PREDICT_ENABLED } from "@/lib/fe
 import { useFollowLabels } from "@/lib/followLabels";
 import { shortAddress } from "@/lib/format";
 import { publicJson } from "@/lib/session";
+import { cleanProfileUsername } from "@/lib/walletName";
 import { isStellarAddress } from "@/lib/wallets";
 import { useTokenCatalogue } from "@/portfolio/usePortfolio";
 import { HIGHLIGHT_SEARCH_TOPICS, SEARCH_TOPICS, useTypewriterState } from "./useTypewriter";
@@ -536,10 +537,11 @@ function SearchDialogBody({
 
     if (showTraders) {
       for (const p of people) {
+        const cleanUser = cleanProfileUsername(p.address, p.username);
         rows.push({
           id: `trader:${p.address}`,
           route: `/profile?address=${encodeURIComponent(p.address)}`,
-          name: followLabels[p.address] || p.username || shortAddress(p.address, 4, 4),
+          name: followLabels[p.address] || cleanUser || shortAddress(p.address, 4, 4),
           ticker: shortAddress(p.address, 4, 4),
           icon: <ProfileAvatar address={p.address} src={p.avatar} size="28px" />,
           tags: [{ label: "Traders", kind: "trader" }],

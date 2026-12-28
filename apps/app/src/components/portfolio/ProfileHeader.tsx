@@ -198,7 +198,7 @@ export default function ProfileHeader({
   const follow = useFollow(canFollow ? address : null);
 
   const joined = info?.created ? new Date(info.created).toLocaleDateString([], { month: "short", year: "numeric" }) : null;
-  const name = followLabel || profile.name || info?.label || (address ? shortAddress(address, 4, 4) : "Wallet");
+  const name = followLabel || profile.name || (address ? shortAddress(address, 4, 4) : "Wallet");
 
   return (
     <Box sx={{ position: "relative", display: "flex", flexDirection: "column", gap: "1.25rem" }}>

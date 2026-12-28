@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { authJson, publicJson } from "@/lib/session";
+import { cleanProfileUsername } from "@/lib/walletName";
 import type { WalletKind } from "@/lib/wallets";
 
 const KEY = "seidar:profiles";
@@ -77,7 +78,7 @@ async function refresh(address: string) {
   const r = await publicJson<{ ok?: boolean; profiles?: Record<string, { username: string | null; avatar: string | null }> }>(`/api/profiles?addresses=${address}`);
   if (!r?.ok || !r.profiles) return fetchedAt.delete(address);
   const p = r.profiles[address];
-  put(address, { name: p?.username ?? undefined, avatar: p?.avatar ?? undefined });
+  put(address, { name: cleanProfileUsername(address, p?.username) ?? undefined, avatar: p?.avatar ?? undefined });
 }
 
 /** Is `name` free for `address`? (its own current name counts as free) */
@@ -91,7 +92,8 @@ export async function checkUsername(name: string, address: string): Promise<{ av
 export function useProfile(address: string | null) {
   const store = useSyncExternalStore(subscribe, read, () => EMPTY);
   const stored = (address && store[address]) || {};
-  const profile: Profile = address ? { name: stored.name, avatar: stored.avatar } : {};
+  const cleanName = address ? cleanProfileUsername(address, stored.name) ?? undefined : undefined;
+  const profile: Profile = address ? { name: cleanName, avatar: stored.avatar } : {};
   useEffect(() => {
     if (address) void refresh(address);
   }, [address]);
