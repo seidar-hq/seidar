@@ -33,7 +33,7 @@ const WalletPill = styled(ButtonBase)(({ theme }) => {
     display: "inline-flex",
     alignItems: "center",
     gap: "0.375rem",
-    height: "2.75rem",
+    height: "2.5rem",
     padding: "0 0.5rem 0 0.375rem",
     maxWidth: "100%",
     borderRadius: "999rem",

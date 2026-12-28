@@ -276,7 +276,7 @@ export default function TokenPanel({ current }: { current: string }) {
         sx={(t) => ({
           position: "fixed",
           zIndex: 1200,
-          top: "6.5rem",
+          top: "5.25rem",
           bottom: "1rem",
           left: "1rem",
           width: PANEL_WIDTH,

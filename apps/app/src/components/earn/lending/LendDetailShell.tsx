@@ -38,6 +38,7 @@ import {
   marketStatus,
   multiplyHref,
   pct,
+  supplyHref,
   useBlndPrice,
   useLendActivity,
   useLendMarkets,
@@ -51,6 +52,7 @@ import { LendBorrowBento, LendMultiplyBento, LendSupplyBento } from "./LendBento
 import LendBorrowAction, { type BorrowActionTab } from "./LendBorrowAction";
 import LendChartCard, { LendDeltaRow, type ChartPoint, type LendChartTabSpec } from "./LendChartCard";
 import LendMultiplyAction, { type MultiplyActionTab } from "./LendMultiplyAction";
+import LendMyLoanPanel from "./LendMyLoanPanel";
 import LendSupplyAction, { type SupplyActionTab } from "./LendSupplyAction";
 import {
   buildLeverageCurveSeries,
@@ -166,7 +168,7 @@ export default function LendDetailShell() {
   const router = useRouter();
   const sp = useSearchParams();
   const alerts = useAlerts();
-  const { activeWallet, isConnected } = useWallet();
+  const { activeWallet, isConnected, openConnectModal } = useWallet();
   const me = activeWallet?.address ?? null;
 
   const { markets, loading: marketsLoading, status: protoStatus } = useLendMarkets();
@@ -477,38 +479,47 @@ export default function LendDetailShell() {
       const availPts: ChartPoint[] = debtSnap.points.map((p) => ({ t: p.t, v: p.availableUsd }));
       const curRatio = collateral.priceUsd && debt.priceUsd && debt.priceUsd > 0 ? collateral.priceUsd / debt.priceUsd : null;
 
+      const totalPoolDebtUsd = myPoolLegs.reduce((s, l) => s + l.borrowedUsd, 0);
+      const poolHf = myPoolInfo?.healthFactor ?? borrowSim?.healthBefore ?? null;
+      const scopedPoolMarkets = activeProto === "xoxno" ? markets.filter((m) => m.protocol === "xoxno") : poolMarkets;
+
       const tabs: LendChartTabSpec[] = [
         {
           key: "my_loan",
           label: "My Loan",
           kind: "position",
-          value: isConnected ? formatUsd(borrowSim?.debtOwedUsd ?? 0) : "$0.00",
+          value: isConnected ? formatUsd(totalPoolDebtUsd) : "$0.00",
           delta: (
-            <Typography sx={{ fontSize: "12.5px", color: borrowSim?.healthBefore && borrowSim.healthBefore < 1.5 ? ORANGE : "rgba(255,255,255,0.46)" }}>
-              {isConnected ? (borrowSim?.healthBefore ? `HF ${borrowSim.healthBefore.toFixed(2)}` : "No active debt") : "Not connected"}
+            <Typography sx={{ fontSize: "12.5px", color: poolHf != null && poolHf < 1.5 ? ORANGE : "rgba(255,255,255,0.46)" }}>
+              {isConnected ? (totalPoolDebtUsd > 0.01 && poolHf != null ? `HF ${poolHf.toFixed(2)}` : "No active debt") : "Not connected"}
             </Typography>
           ),
           formatVal: (v) => formatUsd(v),
           formatAxis: (v) => compactUsd(v),
-          zeroBaseline: true,
-          railStats: [
-            {
-              label: "Health Factor",
-              value: borrowSim?.healthAfter != null ? borrowSim.healthAfter.toFixed(2) : "∞",
-              tone: borrowSim?.healthAfter == null ? "default" : borrowSim.healthAfter < 1.25 ? "red" : borrowSim.healthAfter < 1.6 ? "amber" : "green",
-            },
-            {
-              label: "Collateral Posted",
-              value: `${formatAmount(borrowSim?.collPostedTokens ?? 0, 3)} ${collateral.code}`,
-              sub: formatUsd(borrowSim?.collPostedUsd ?? 0),
-            },
-            {
-              label: "Liq. Price",
-              value: borrowSim?.liqPriceAfter ? fmtRatioVal(borrowSim.liqPriceAfter) : "—",
-              sub: borrowSim?.liqMoveAfterPct != null ? `${borrowSim.liqMoveAfterPct.toFixed(1)}% move` : undefined,
-              tone: borrowSim?.liqPriceAfter ? "amber" : "default",
-            },
-          ],
+          customContent: (
+            <LendMyLoanPanel
+              isConnected={isConnected}
+              onConnect={() => void openConnectModal()}
+              collateral={collateral}
+              debt={debt}
+              poolMarkets={scopedPoolMarkets}
+              legs={myPoolLegs}
+              poolInfo={myPoolInfo}
+              blndPx={blndPx}
+              sim={borrowSim}
+              onSelectCollateral={(m) => {
+                if (m.key === collateral.key) return;
+                const nextDebt = m.contract === debt.contract ? (debtPeers.find((p) => p.contract !== m.contract) ?? debt) : debt;
+                router.replace(borrowHref(m, nextDebt, { action: borrowTab, account: selectedAccountId ?? undefined }), { scroll: false });
+              }}
+              onSelectDebt={(m) => {
+                if (m.key === debt.key) return;
+                const nextColl = m.contract === collateral.contract ? (collPeers.find((p) => p.contract !== m.contract) ?? collateral) : collateral;
+                router.replace(borrowHref(nextColl, m, { action: borrowTab, account: selectedAccountId ?? undefined }), { scroll: false });
+              }}
+              onOpenSupply={(m) => router.push(supplyHref(m, { account: selectedAccountId ?? undefined }))}
+            />
+          ),
         },
         {
           key: "borrow_apy",
@@ -558,7 +569,14 @@ export default function LendDetailShell() {
       ];
       return {
         tabs,
-        defaultTabKey: borPts.length >= 2 ? "borrow_apy" : pairPricePoints.length >= 2 ? "price" : "borrow_apy",
+        defaultTabKey:
+          resolved.initialAction === "repay"
+            ? "my_loan"
+            : borPts.length >= 2
+              ? "borrow_apy"
+              : pairPricePoints.length >= 2
+                ? "price"
+                : "borrow_apy",
       };
     }
 
@@ -699,6 +717,16 @@ export default function LendDetailShell() {
     spokeId,
     leverage,
     side,
+    activeProto,
+    markets,
+    poolMarkets,
+    borrowTab,
+    selectedAccountId,
+    debtPeers,
+    collPeers,
+    router,
+    openConnectModal,
+    resolved.initialAction,
   ]);
 
   // Activity rows mapped into EarnActivityRow (with full issuer metadata for crisp token logos)
@@ -1062,8 +1090,8 @@ export default function LendDetailShell() {
             gap: "8px",
             "@media (min-width: calc(75rem + 0.0625rem))": {
               position: "sticky",
-              top: "6.5rem",
-              maxHeight: "calc(100dvh - 7.5rem)",
+              top: "5.25rem",
+              maxHeight: "calc(100dvh - 6.25rem)",
               overflowY: "auto",
               scrollbarWidth: "none",
               "&::-webkit-scrollbar": { display: "none" },
@@ -1162,7 +1190,7 @@ export default function LendDetailShell() {
         <Box
           sx={{
             position: "sticky",
-            top: "5.5rem",
+            top: "4.25rem",
             zIndex: 3,
             display: "flex",
             alignItems: "center",

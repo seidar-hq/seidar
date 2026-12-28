@@ -507,7 +507,7 @@ export default function ExploreSidebar() {
       sx={{
         "@media (min-width: 54.3125rem)": {
           position: "sticky",
-          top: "6.5rem",
+          top: "5.25rem",
         },
         display: "flex",
         flexDirection: "column",

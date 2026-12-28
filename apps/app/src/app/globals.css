@@ -186,7 +186,7 @@ body {
   pointer-events: none;
   view-timeline-name: --seidar-card-top;
   view-timeline-axis: block;
-  view-timeline-inset: 5.5rem auto;
+  view-timeline-inset: 4.25rem auto;
 }
 
 .seidar-sticky-cap-track {
@@ -200,7 +200,7 @@ body {
 
 .seidar-sticky-cap {
   position: sticky;
-  top: 5.5rem;
+  top: 4.25rem;
   height: 38px;
   pointer-events: none;
   opacity: 0;
@@ -268,10 +268,10 @@ body {
 
 @media (max-width: 600px) {
   .seidar-sticky-sentinel {
-    view-timeline-inset: 5rem auto;
+    view-timeline-inset: 3.75rem auto;
   }
   .seidar-sticky-cap {
-    top: 5rem;
+    top: 3.75rem;
   }
 }
 html::-webkit-scrollbar,

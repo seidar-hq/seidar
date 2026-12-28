@@ -15,8 +15,8 @@ import AgentPanel from "@/components/agent/AgentPanel";
 import { AGENT_DOCK_MIN, AGENT_PANEL_WIDTH, useAgent } from "@/components/agent/AgentContext";
 
 const AppRoot = styled(Box)(({ theme }) => ({
-  padding: "6.5rem 1rem 1rem 1rem",
-  [theme.breakpoints.down("sm")]: { padding: "5.5rem 0.75rem 0.75rem 0.75rem" },
+  padding: "5.25rem 1rem 1rem 1rem",
+  [theme.breakpoints.down("sm")]: { padding: "4.5rem 0.75rem 0.75rem 0.75rem" },
   backgroundColor: theme.palette.surfaceBg.main,
 }));
 
@@ -60,11 +60,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           sx={{
             position: "fixed",
             zIndex: 1000,
-            top: "6.5rem",
+            top: "5.25rem",
             right: "1rem",
             bottom: "1rem",
             width: AGENT_PANEL_WIDTH,
-            [`@media (max-width: ${AGENT_DOCK_MIN})`]: { top: "5.5rem", left: "0.75rem", right: "0.75rem", bottom: "0.75rem", width: "auto" },
+            [`@media (max-width: ${AGENT_DOCK_MIN})`]: { top: "4.5rem", left: "0.75rem", right: "0.75rem", bottom: "0.75rem", width: "auto" },
           }}
         >
           <AgentPanel />

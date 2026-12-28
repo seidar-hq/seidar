@@ -590,11 +590,14 @@ const WeightedLendApyTile = memo(function WeightedLendApyTile({
 
 type PoolPos = {
   key: string;
+  kind: "supply" | "borrow" | "collateral";
   wallet: string;
   pool: LendPool | null;
   protocol: LendProtocol;
   poolId: string;
   accountId?: string;
+  supplyContract?: string;
+  supplyCode?: string;
   legs: UserLeg[];
   supUsd: number;
   debtUsd: number;
@@ -637,17 +640,79 @@ export default function LendBorrow() {
     return map;
   }, [positions.legs]);
 
-  // User positions grouped by wallet x pool
+  // User positions:
+  // - Blend / Precept: split Earn-only supplies (l.lent, isolated from debt) into per-asset Supply rows,
+  //   and group shared collateral + debt in the same pool into 1 Borrow/Collateral account row.
+  // - XOXNO: 1 row per isolated accountId.
   const mine = useMemo<PoolPos[]>(() => {
-    const by = new Map<string, PoolPos>();
+    const out: PoolPos[] = [];
+    const byPoolAccount = new Map<string, PoolPos>();
+
     for (const l of positions.legs) {
-      if (l.suppliedUsd <= 0.01 && l.borrowedUsd <= 0.01 && l.supplied <= 0 && l.borrowed <= 0) continue;
-      const key = `${l.wallet}|${l.protocol}|${l.pool}|${l.xoxno?.accountId ?? ""}`;
-      let r = by.get(key);
+      if (l.suppliedUsd <= 0.01 && l.borrowedUsd <= 0.01 && l.supplied <= 0 && l.borrowed <= 0 && l.lent <= 0) continue;
+      const p = pools.find((x) => x.protocol === l.protocol && x.pool === l.pool) ?? null;
+
+      if (l.protocol === "blend" || l.protocol === "precept") {
+        const totalTok = l.supplied + l.lent;
+        const lentFrac = totalTok > 0 ? l.lent / totalTok : 0;
+        const lentUsd = l.suppliedUsd * lentFrac;
+        const collUsd = l.suppliedUsd - lentUsd;
+
+        if (l.lent > 0 && lentUsd > 0.01) {
+          const m = p?.markets.find((x) => x.contract === l.contract);
+          const supApy = m?.supplyApy != null ? m.supplyApy + (blndApr(m, "supply", blndPx) ?? 0) : null;
+          out.push({
+            key: `earn|${l.wallet}|${l.protocol}|${l.pool}|${l.contract}`,
+            kind: "supply",
+            wallet: l.wallet,
+            pool: p,
+            protocol: l.protocol,
+            poolId: l.pool,
+            supplyContract: l.contract,
+            supplyCode: l.code,
+            legs: [{ ...l, supplied: 0, borrowed: 0, borrowedUsd: 0, suppliedUsd: lentUsd }],
+            supUsd: lentUsd,
+            debtUsd: 0,
+            health: null,
+            netApy: supApy,
+            blnd: 0,
+          });
+        }
+
+        if (l.supplied > 0 || collUsd > 0.01 || l.borrowed > 0 || l.borrowedUsd > 0.01) {
+          const key = `acct|${l.wallet}|${l.protocol}|${l.pool}`;
+          let r = byPoolAccount.get(key);
+          if (!r) {
+            r = {
+              key,
+              kind: "collateral",
+              wallet: l.wallet,
+              pool: p,
+              protocol: l.protocol,
+              poolId: l.pool,
+              legs: [],
+              supUsd: 0,
+              debtUsd: 0,
+              health: positions.pools[l.wallet]?.[l.pool]?.healthFactor ?? null,
+              netApy: null,
+              blnd: l.protocol === "blend" ? (positions.pools[l.wallet]?.[l.pool]?.claimableBlnd ?? 0) : 0,
+            };
+            byPoolAccount.set(key, r);
+          }
+          r.legs.push({ ...l, lent: 0, suppliedUsd: collUsd });
+          r.supUsd += collUsd;
+          r.debtUsd += l.borrowedUsd;
+        }
+        continue;
+      }
+
+      // XOXNO: 1 isolated row per accountId
+      const key = `xoxno|${l.wallet}|${l.pool}|${l.xoxno?.accountId ?? ""}`;
+      let r = byPoolAccount.get(key);
       if (!r) {
-        const p = pools.find((x) => x.protocol === l.protocol && x.pool === l.pool) ?? null;
         r = {
           key,
+          kind: "supply",
           wallet: l.wallet,
           pool: p,
           protocol: l.protocol,
@@ -656,27 +721,33 @@ export default function LendBorrow() {
           legs: [],
           supUsd: 0,
           debtUsd: 0,
-          health:
-            l.protocol === "blend" || l.protocol === "precept"
-              ? (positions.pools[l.wallet]?.[l.pool]?.healthFactor ?? null)
-              : (positions.xoxnoHealth[l.wallet] ?? null),
+          health: positions.xoxnoHealth[l.wallet] ?? null,
           netApy: null,
-          blnd: l.protocol === "blend" ? (positions.pools[l.wallet]?.[l.pool]?.claimableBlnd ?? 0) : 0,
+          blnd: 0,
         };
-        by.set(key, r);
+        byPoolAccount.set(key, r);
       }
       r.legs.push(l);
       r.supUsd += l.suppliedUsd;
       r.debtUsd += l.borrowedUsd;
     }
-    for (const r of by.values()) {
+
+    for (const r of byPoolAccount.values()) {
+      r.kind = r.debtUsd > 0.01 ? "borrow" : r.protocol === "xoxno" ? "supply" : "collateral";
       const mk = (c: string) => r.pool?.markets.find((m) => m.contract === c);
-      const earn = r.legs.reduce((a, l) => a + l.suppliedUsd * (mk(l.contract)?.supplyApy ?? 0) - l.borrowedUsd * (mk(l.contract)?.borrowApy ?? 0), 0);
+      const earn = r.legs.reduce((a, l) => {
+        const m = mk(l.contract);
+        const sRate = m?.supplyApy != null ? m.supplyApy + (blndApr(m, "supply", blndPx) ?? 0) : 0;
+        const bRate = m?.borrowApy != null ? Math.max(0, m.borrowApy - (blndApr(m, "borrow", blndPx) ?? 0)) : 0;
+        return a + l.suppliedUsd * sRate - l.borrowedUsd * bRate;
+      }, 0);
       const net = r.supUsd - r.debtUsd;
       r.netApy = net > 0.01 ? earn / net : null;
+      out.push(r);
     }
-    return [...by.values()].sort((a, b) => b.supUsd - a.supUsd);
-  }, [positions.legs, positions.pools, positions.xoxnoHealth, pools]);
+
+    return out.sort((a, b) => b.supUsd - a.supUsd);
+  }, [positions.legs, positions.pools, positions.xoxnoHealth, pools, blndPx]);
 
   const rewards = useMemo(() => {
     const out: { wallet: string; pool: string; name: string; blnd: number }[] = [];
@@ -776,6 +847,13 @@ export default function LendBorrow() {
   const openPos = useCallback(
     (r: PoolPos) => {
       const poolMkts = r.pool?.markets ?? [];
+      if (r.kind === "supply" && r.supplyContract) {
+        const supMkt = poolMkts.find((m) => m.contract === r.supplyContract);
+        if (supMkt) {
+          router.push(supplyHref(supMkt, { account: r.accountId }));
+          return;
+        }
+      }
       const supLeg = [...r.legs].filter((l) => l.suppliedUsd > 0 || l.supplied > 0 || l.lent > 0).sort((a, b) => b.suppliedUsd - a.suppliedUsd)[0];
       const debtLeg = [...r.legs].filter((l) => l.borrowedUsd > 0 || l.borrowed > 0).sort((a, b) => b.borrowedUsd - a.borrowedUsd)[0];
       const supMkt = supLeg ? poolMkts.find((m) => m.contract === supLeg.contract) : undefined;
@@ -796,20 +874,75 @@ export default function LendBorrow() {
   const posCols: Column<PoolPos>[] = [
     {
       id: "pool",
-      header: "Pool",
-      cell: (r) =>
-        r.pool ? (
+      header: "Position",
+      cell: (r) => {
+        const poolMkts = r.pool?.markets ?? [];
+        const activeLegMarkets = r.legs
+          .map((l) => poolMkts.find((m) => m.contract === l.contract))
+          .filter((m): m is Market => Boolean(m));
+        const collCodes = [...new Set(r.legs.filter((l) => l.suppliedUsd > 0.01 || l.supplied > 0).map((l) => l.code))];
+        const debtCodes = [...new Set(r.legs.filter((l) => l.borrowedUsd > 0.01 || l.borrowed > 0).map((l) => l.code))];
+        const pairSummary =
+          r.kind === "supply" && r.supplyCode
+            ? r.supplyCode
+            : debtCodes.length > 0 && collCodes.length > 0
+              ? `${collCodes.join(", ")} → ${debtCodes.join(", ")}`
+              : collCodes.length > 0
+                ? collCodes.join(", ")
+                : null;
+        const kindBadge =
+          r.kind === "borrow"
+            ? { label: "Borrow", color: "#8BAEFF", bg: "rgba(92, 132, 255, 0.16)", border: "rgba(92, 132, 255, 0.34)" }
+            : r.kind === "collateral"
+              ? { label: "Collateral", color: DELTA_UP, bg: "rgba(55, 174, 127, 0.14)", border: "rgba(55, 174, 127, 0.34)" }
+              : { label: "Supply", color: DELTA_UP, bg: "rgba(55, 174, 127, 0.14)", border: "rgba(55, 174, 127, 0.34)" };
+
+        return r.pool ? (
           <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem", minWidth: 0 }}>
-            <AssetStack markets={r.pool.markets} max={3} size="1.85rem" />
+            {r.kind === "supply" && r.supplyContract ? (
+              <TokenLogo
+                code={r.supplyCode ?? "?"}
+                issuer={activeLegMarkets[0]?.issuer}
+                contract={r.supplyContract}
+                src={activeLegMarkets[0]?.xoxno?.logoUrl}
+                size="2rem"
+              />
+            ) : (
+              <AssetStack markets={activeLegMarkets.length ? activeLegMarkets : r.pool.markets} max={3} size="1.85rem" />
+            )}
             <Box sx={{ minWidth: 0 }}>
-              <Box sx={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-                <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }} noWrap>
-                  {r.pool.name}
+              <Box sx={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+                <Typography sx={{ ...TYPE_BODY_S, color: "common.black", minWidth: 0 }} noWrap>
+                  {r.kind === "supply" && r.supplyCode ? `${r.supplyCode} · ${r.pool.name}` : r.pool.name}
                 </Typography>
+                <Box
+                  component="span"
+                  sx={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    height: "19px",
+                    px: "7px",
+                    borderRadius: "9999px",
+                    fontSize: "10.5px",
+                    fontWeight: 600,
+                    color: kindBadge.color,
+                    backgroundColor: kindBadge.bg,
+                    border: `1px solid ${kindBadge.border}`,
+                    whiteSpace: "nowrap",
+                    flexShrink: 0,
+                  }}
+                >
+                  {kindBadge.label}
+                </Box>
                 <StatusPill info={marketStatus(r.pool.status)} small />
               </Box>
               <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }} noWrap>
-                {[LEND_PROTOCOLS[r.protocol].name, r.accountId ? `Position #${r.accountId}` : null, multi ? walletName(r.wallet) : null]
+                {[
+                  LEND_PROTOCOLS[r.protocol].name,
+                  r.kind !== "supply" ? pairSummary : null,
+                  r.accountId ? `Position #${r.accountId}` : null,
+                  multi ? walletName(r.wallet) : null,
+                ]
                   .filter(Boolean)
                   .join(" · ")}
               </Typography>
@@ -817,7 +950,8 @@ export default function LendBorrow() {
           </Box>
         ) : (
           <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }}>{r.poolId.slice(0, 8)}…</Typography>
-        ),
+        );
+      },
     },
     {
       id: "supplied",
@@ -871,7 +1005,13 @@ export default function LendBorrow() {
             fontVariantNumeric: "tabular-nums",
           }}
         >
-          {r.debtUsd > 0.01 ? (r.health != null ? `${(r.health * 100).toFixed(0)}%` : "N/A") : "No debt"}
+          {r.kind === "supply"
+            ? "Isolated"
+            : r.debtUsd > 0.01
+              ? r.health != null
+                ? `HF ${r.health.toFixed(2)}`
+                : "N/A"
+              : "No debt"}
         </Box>
       ),
       sortValue: (r) => r.health,

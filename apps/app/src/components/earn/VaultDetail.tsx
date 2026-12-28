@@ -847,8 +847,8 @@ export default function VaultDetail() {
             gap: "8px",
             "@media (min-width: calc(75rem + 0.0625rem))": {
               position: "sticky",
-              top: "6.5rem",
-              maxHeight: "calc(100dvh - 7.5rem)",
+              top: "5.25rem",
+              maxHeight: "calc(100dvh - 6.25rem)",
               overflowY: "auto",
               scrollbarWidth: "none",
               "&::-webkit-scrollbar": { display: "none" },
@@ -888,7 +888,7 @@ export default function VaultDetail() {
         <Box
           sx={{
             position: "sticky",
-            top: "5.5rem",
+            top: "4.25rem",
             zIndex: 3,
             display: "flex",
             alignItems: "center",

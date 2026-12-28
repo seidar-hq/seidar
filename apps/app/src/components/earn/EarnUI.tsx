@@ -321,8 +321,8 @@ export const pinnedColumnAt = (query: string) => ({
     position: "sticky",
     top: 0,
     height: "100dvh",
-    marginTop: "-6.9rem",
-    paddingTop: "6.9rem",
+    marginTop: "-5.65rem",
+    paddingTop: "5.65rem",
     paddingBottom: "1rem",
     overflowY: "auto",
     // Browser default ("auto") on purpose: SmoothScroll hands nested scrolling natively to this

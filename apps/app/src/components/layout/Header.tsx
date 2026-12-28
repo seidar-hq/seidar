@@ -40,7 +40,7 @@ const Root = styled(AppBar)(({ theme }) => ({
   top: 0,
   zIndex: theme.zIndex.appBar,
   width: "100%",
-  height: "5.5rem",
+  height: "4.25rem",
   padding: "0 2.375rem",
   backgroundColor: theme.palette.mode === "dark" ? theme.palette.surfaceBg.main : theme.palette.overlay.white15,
   backdropFilter: "blur(15px)",
@@ -53,7 +53,7 @@ const Root = styled(AppBar)(({ theme }) => ({
   justifyContent: "space-between",
   gap: "1.5rem",
   [theme.breakpoints.down("md")]: { gap: "0.75rem" },
-  [theme.breakpoints.down("sm")]: { padding: "0 1rem", height: "5rem" },
+  [theme.breakpoints.down("sm")]: { padding: "0 1rem", height: "3.75rem" },
 }));
 
 const NavGroup = styled(Box)(({ theme }) => ({
@@ -189,11 +189,11 @@ const CircleIconButton = styled(IconButton, { shouldForwardProp: (p) => p !== "b
     const hover = dark ? theme.palette.surfaceBg.softInset : theme.palette.grey[300];
     const line = dark ? theme.palette.overlay.white08 : theme.palette.border.main600;
     return {
-      width: "2.75rem",
-      height: "2.75rem",
-      minWidth: "2.75rem",
+      width: "2.5rem",
+      height: "2.5rem",
+      minWidth: "2.5rem",
       flexShrink: 0,
-      padding: "0.625rem",
+      padding: "0.55rem",
       borderRadius: "50%",
       backgroundColor: bordered ? "transparent" : bg,
       borderTop: `0.0625rem solid ${line}`,
@@ -211,7 +211,7 @@ const SearchTrigger = styled(ButtonBase)(({ theme }) => {
   return {
     display: "inline-flex",
     alignItems: "center",
-    height: "2.75rem",
+    height: "2.5rem",
     flexShrink: 0,
     borderRadius: "999rem",
     backgroundColor: bg,

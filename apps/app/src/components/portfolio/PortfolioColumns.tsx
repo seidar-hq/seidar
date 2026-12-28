@@ -24,8 +24,8 @@ const SPLIT = "(min-width: 54.3125rem)";
 const PINNED = {
   [`@media ${SPLIT}`]: {
     ...pinnedColumnAt(SPLIT)[`@media ${SPLIT}`],
-    marginTop: "-6.5rem",
-    paddingTop: "6.5rem",
+    marginTop: "-5.25rem",
+    paddingTop: "5.25rem",
     paddingBottom: "1rem",
   },
 };

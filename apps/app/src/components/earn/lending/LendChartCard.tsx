@@ -33,6 +33,8 @@ export type LendChartTabSpec = {
   zeroBaseline?: boolean;
   /** Split-rail metrics shown on the left of Tab 0 ("My Supply" / "My Loan" / "My Position"). */
   railStats?: LendRailStat[];
+  /** Optional custom structured view rendered in place of the SVG chart (e.g. Borrow "My Loan" breakdown). */
+  customContent?: ReactNode;
   /** Optional horizontal liquidation price overlay on C/D Price charts. */
   liqLine?: {
     current: number | null;
@@ -584,7 +586,13 @@ export default function LendChartCard({
         })}
       </Box>
 
-      {/* Main Plot Area (+ Split Left Rail on Tab 0) */}
+      {/* Main Plot Area (+ Split Left Rail on Tab 0) — or Custom Structured Panel */}
+      {activeTab?.customContent ? (
+        <Box sx={{ px: "16px", pt: "10px", pb: "16px", width: "100%", minWidth: 0 }}>
+          {activeTab.customContent}
+        </Box>
+      ) : (
+      <>
       <Box
         sx={{
           display: "grid",
@@ -1320,6 +1328,8 @@ export default function LendChartCard({
           </Box>
         )}
       </Box>
+      </>
+      )}
     </Box>
   );
 }
