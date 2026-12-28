@@ -591,25 +591,6 @@ export default function VaultDetail() {
                   <PercentRoundedIcon sx={{ fontSize: "12px", color: "rgba(255,255,255,0.6)" }} />
                   Yield
                 </Box>
-                {vault.curator && (
-                  <Box
-                    sx={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      height: "24px",
-                      px: "9px",
-                      borderRadius: "9999px",
-                      backgroundColor: "transparent",
-                      border: "1px solid rgba(255,255,255,0.10)",
-                      fontSize: "13px",
-                      fontWeight: 500,
-                      lineHeight: "18px",
-                      color: "rgba(255,255,255,0.6)",
-                    }}
-                  >
-                    Curated by {vault.curator}
-                  </Box>
-                )}
                 {vault.paused && (
                   <Box
                     sx={{

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Tooltip from "@mui/material/Tooltip";
@@ -8,7 +8,7 @@ import Typography from "@mui/material/Typography";
 import NorthEastRoundedIcon from "@mui/icons-material/NorthEastRounded";
 import SouthEastRoundedIcon from "@mui/icons-material/SouthEastRounded";
 import ChartLoadingWave from "../ChartLoadingWave";
-import { ScrollFadeStrip } from "../EarnMobileChrome";
+import { ScrollFadeStrip, useChartContainerWidth } from "../EarnMobileChrome";
 import { splitBaselineSegments } from "../chartSegments";
 import type { LeveragePoint, RateCurvePoint } from "./lendRateMath";
 
@@ -235,10 +235,13 @@ export default function LendChartCard({
   const pinnedTab = pinnedKey ? tabs.find((t) => t.key === pinnedKey) ?? null : null;
   const activeIdx = tabs.findIndex((t) => t.key === activeTab?.key);
 
+  const chartBoxRef = useRef<HTMLDivElement | null>(null);
+  const measuredW = useChartContainerWidth(chartBoxRef);
   const isAnalytical = activeTab?.kind === "rate_curve" || activeTab?.kind === "leverage_curve";
   const isPositionTab = activeTab?.kind === "position";
-  const W = isPositionTab ? 684 : 820;
-  const H = isPositionTab ? 284 : 316;
+  const W = measuredW > 0 ? Math.max(280, Math.round(measuredW)) : (isPositionTab ? 684 : 820);
+  const isNarrow = W < 520;
+  const H = isNarrow ? 252 : (isPositionTab ? 284 : 316);
 
   // ---- Time-series series ----
   const primaryPts = useMemo(() => {
@@ -270,11 +273,11 @@ export default function LendChartCard({
   }, [pinnedTab, isAnalytical, timeframe, primaryPts]);
 
   const hasPinnedAxis = !isAnalytical && pinnedTab != null && pinnedPts.length >= 2;
-  const padLeft = isAnalytical ? 12 : 0;
-  const padRight = hasPinnedAxis ? 112 : 58;
+  const padLeft = isAnalytical ? 10 : 0;
+  const padRight = hasPinnedAxis ? (isNarrow ? 96 : 112) : (isNarrow ? 50 : 58);
   const padTop = 16;
-  const padBottom = 44;
-  const plotW = W - padLeft - padRight;
+  const padBottom = 42;
+  const plotW = Math.max(120, W - padLeft - padRight);
   const plotH = H - padTop - padBottom;
 
   // ---- Scales & Coordinates for Time-Series ----
@@ -428,7 +431,7 @@ export default function LendChartCard({
 
   const dateTicks = useMemo(() => {
     if (primaryCoords.length < 2) return [];
-    const count = Math.min(6, primaryCoords.length);
+    const count = Math.min(isNarrow ? 3 : 6, primaryCoords.length);
     const out: { x: number; label: string }[] = [];
     for (let i = 0; i < count; i++) {
       const idx = Math.round(((i + 0.5) / count) * (primaryCoords.length - 1));
@@ -436,17 +439,26 @@ export default function LendChartCard({
       if (c) out.push({ x: c.x, label: fmtDateShort(c.t) });
     }
     return out;
-  }, [primaryCoords]);
+  }, [primaryCoords, isNarrow]);
 
   const showEmptyTimeSeries = !loading && !isAnalytical && !isPositionTab && primaryPts.length < 2;
 
-  const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+  const updateHoverFromClientX = (svgEl: SVGSVGElement, clientX: number) => {
     if (hoverLen < 2) return;
-    const rect = e.currentTarget.getBoundingClientRect();
+    const rect = svgEl.getBoundingClientRect();
     if (rect.width <= 0) return;
-    const sx = ((e.clientX - rect.left) / rect.width) * W;
+    const sx = ((clientX - rect.left) / rect.width) * W;
     const frac = Math.max(0, Math.min(1, (sx - padLeft) / plotW));
     setHoverIdx(Math.round(frac * (hoverLen - 1)));
+  };
+
+  const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    updateHoverFromClientX(e.currentTarget, e.clientX);
+  };
+
+  const handleTouch = (e: React.TouchEvent<SVGSVGElement>) => {
+    const touch = e.touches[0];
+    if (touch) updateHoverFromClientX(e.currentTarget, touch.clientX);
   };
 
   return (
@@ -652,9 +664,9 @@ export default function LendChartCard({
         )}
 
         {/* SVG Plot Canvas */}
-        <Box sx={{ position: "relative", width: "100%", minHeight: `${isPositionTab ? 236 : 260}px` }}>
+        <Box ref={chartBoxRef} sx={{ position: "relative", width: "100%", minWidth: 0, minHeight: `${isNarrow ? H : isPositionTab ? 236 : 260}px` }}>
           {loading && !isAnalytical ? (
-            <ChartLoadingWave height={isPositionTab ? 236 : 260} />
+            <ChartLoadingWave width={W} height={isNarrow ? H : isPositionTab ? 236 : 260} />
           ) : showEmptyTimeSeries ? (
             <Box
               sx={{
@@ -683,9 +695,13 @@ export default function LendChartCard({
               <svg
                 viewBox={`0 0 ${W} ${H}`}
                 width="100%"
-                style={{ display: "block", overflow: "visible", cursor: hoverLen >= 2 ? "crosshair" : "default" }}
+                height={H}
+                style={{ width: "100%", height: `${H}px`, display: "block", overflow: "visible", touchAction: "pan-y", cursor: hoverLen >= 2 ? "crosshair" : "default" }}
                 onMouseMove={handleMouseMove}
                 onMouseLeave={() => setHoverIdx(null)}
+                onTouchStart={handleTouch}
+                onTouchMove={handleTouch}
+                onTouchEnd={() => setHoverIdx(null)}
                 onClick={() => {
                   if (hoveredLc && lc?.onSelectLeverage) {
                     lc.onSelectLeverage(Math.max(1.1, Math.min(lc.maxL, Math.round(hoveredLc.L * 10) / 10)));

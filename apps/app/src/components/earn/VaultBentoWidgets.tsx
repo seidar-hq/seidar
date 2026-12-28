@@ -859,7 +859,7 @@ export function RevenueModelBentoTile({
                 )}
                 {meta.name}
               </Box>
-              {vault.curator ? ` curated by ${vault.curator}` : ""}. Seidar tracks it from{" "}
+              . Seidar tracks it from{" "}
               <Tooltip
                 title={
                   flatShares

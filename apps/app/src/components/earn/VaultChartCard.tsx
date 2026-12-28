@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Tooltip from "@mui/material/Tooltip";
@@ -10,7 +10,7 @@ import SouthEastRoundedIcon from "@mui/icons-material/SouthEastRounded";
 import Shimmer from "@/components/common/Shimmer";
 import { formatAmount, formatUsd } from "@/lib/format";
 import ChartLoadingWave from "./ChartLoadingWave";
-import { ScrollFadeStrip } from "./EarnMobileChrome";
+import { ScrollFadeStrip, useChartContainerWidth } from "./EarnMobileChrome";
 import { compactUsd, pct } from "./lendData";
 import { splitBaselineSegments } from "./chartSegments";
 import { apyText, type VaultDetailInfo, type VaultListRow } from "./vaultData";
@@ -380,19 +380,23 @@ export default function VaultChartCard({
     return { pct: null as number | null, usd: null as number | null };
   }, [seriesByMetric.position, timeframe, deposited, depositedUsd, sharePriceDeltaPct]);
 
-  // Chart SVG coordinate system — flush to left card edge, tight right axis, space for hover tick ruler.
+  // Chart SVG coordinate system — live container-width measured via ResizeObserver so charts
+  // render at 1:1 pixel ratio on phones instead of shrinking to tiny aspect-ratio slivers.
+  const chartBoxRef = useRef<HTMLDivElement | null>(null);
+  const measuredW = useChartContainerWidth(chartBoxRef);
   const isDepositTab = active === "position";
   const isChartLoading = isDepositTab
     ? posLoading || (deposited > 0 && historyLoading)
     : historyLoading;
-  const W = isDepositTab ? 684 : 820;
-  const H = isDepositTab ? 284 : 316;
+  const W = measuredW > 0 ? Math.max(280, Math.round(measuredW)) : (isDepositTab ? 684 : 820);
+  const isNarrow = W < 520;
+  const H = isNarrow ? 252 : (isDepositTab ? 284 : 316);
   const hasPinnedAxis = pinned != null && pinnedPts.length >= 2;
   const padLeft = 0;
-  const padRight = hasPinnedAxis ? 112 : 54;
+  const padRight = hasPinnedAxis ? (isNarrow ? 96 : 112) : (isNarrow ? 48 : 54);
   const padTop = 14;
-  const padBottom = 44;
-  const plotW = W - padLeft - padRight;
+  const padBottom = 42;
+  const plotW = Math.max(120, W - padLeft - padRight);
   const plotH = H - padTop - padBottom;
 
   const primaryScale = useMemo(() => {
@@ -480,7 +484,7 @@ export default function VaultChartCard({
 
   const dateTicks = useMemo(() => {
     if (primaryCoords.length < 2) return [];
-    const count = Math.min(6, primaryCoords.length);
+    const count = Math.min(isNarrow ? 3 : 6, primaryCoords.length);
     const out: { x: number; label: string }[] = [];
     for (let i = 0; i < count; i++) {
       const idx = Math.round(((i + 0.5) / count) * (primaryCoords.length - 1));
@@ -488,7 +492,7 @@ export default function VaultChartCard({
       if (c) out.push({ x: c.x, label: fmtDateShort(c.t) });
     }
     return out;
-  }, [primaryCoords]);
+  }, [primaryCoords, isNarrow]);
 
   const dateRangeLabel = isChartLoading
     ? "Loading…"
@@ -872,6 +876,7 @@ export default function VaultChartCard({
         })()}
 
         <Box
+          ref={chartBoxRef}
           sx={{
             position: "relative",
             width: "100%",
@@ -879,7 +884,7 @@ export default function VaultChartCard({
             maxWidth: "100%",
             overflow: "hidden",
             pl: isDepositTab ? { md: "14px" } : 0,
-            minHeight: "17.5rem",
+            minHeight: isNarrow ? `${H}px` : "17.5rem",
             display: "flex",
             flexDirection: "column",
             justifyContent: "center",
@@ -896,14 +901,35 @@ export default function VaultChartCard({
           <Box sx={{ width: "100%", maxWidth: "100%", overflow: "hidden", position: "relative" }}>
             <svg
               viewBox={`0 0 ${W} ${H}`}
-              preserveAspectRatio="xMidYMid meet"
-              style={{ width: "100%", maxWidth: "100%", height: "auto", display: "block", overflow: "hidden" }}
+              width="100%"
+              height={H}
+              style={{ width: "100%", maxWidth: "100%", height: `${H}px`, display: "block", overflow: "hidden", touchAction: "pan-y" }}
               onMouseMove={(e) => {
                 const rect = e.currentTarget.getBoundingClientRect();
+                if (rect.width <= 0) return;
                 const svgX = ((e.clientX - rect.left) / rect.width) * W;
                 const ratio = Math.max(0, Math.min(1, (svgX - padLeft) / plotW));
                 setHoverIdx(Math.round(ratio * (primaryCoords.length - 1)));
               }}
+              onTouchStart={(e) => {
+                const touch = e.touches[0];
+                if (!touch) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                if (rect.width <= 0) return;
+                const svgX = ((touch.clientX - rect.left) / rect.width) * W;
+                const ratio = Math.max(0, Math.min(1, (svgX - padLeft) / plotW));
+                setHoverIdx(Math.round(ratio * (primaryCoords.length - 1)));
+              }}
+              onTouchMove={(e) => {
+                const touch = e.touches[0];
+                if (!touch) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                if (rect.width <= 0) return;
+                const svgX = ((touch.clientX - rect.left) / rect.width) * W;
+                const ratio = Math.max(0, Math.min(1, (svgX - padLeft) / plotW));
+                setHoverIdx(Math.round(ratio * (primaryCoords.length - 1)));
+              }}
+              onTouchEnd={() => setHoverIdx(null)}
             >
               <defs>
                 <linearGradient id={`${uid}-grad-pos`} x1="0" y1="0" x2="0" y2="1">

@@ -1516,98 +1516,117 @@ const LendDirectory = memo(function LendDirectory({
             )}
           </Box>
 
-          <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
-            {showPositions
-              ? `${positionsCount} ${positionsCount === 1 ? "position" : "positions"}`
-              : loading
-                ? "Loading…"
-                : `${sorted.length} ${sorted.length === 1 ? "market" : "markets"}`}
-          </Typography>
+          {showPositions && (
+            <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+              {`${positionsCount} ${positionsCount === 1 ? "position" : "positions"}`}
+            </Typography>
+          )}
         </Box>
 
-        {/* Right: Sort + Protocol / APY / TVL filters + Search on the same line */}
+        {/* Single horizontally scrollable row: Market count + Sort + Protocol / APY / TVL filters (+ desktop Search) */}
         {!showPositions && (
-        <Box sx={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap", minWidth: 0 }}>
-          <FilterPill
-            label={`Sort ${activeSortLabel}`}
-            open={anchor?.kind === "sort"}
-            onClick={(e) => setAnchor({ kind: "sort", el: e.currentTarget })}
-          />
-          <FilterPill
-            label={protocolFilter ? LEND_PROTOCOLS[protocolFilter].name : "Protocol"}
-            active={protocolFilter != null}
-            open={anchor?.kind === "protocol"}
-            onClick={(e) => setAnchor({ kind: "protocol", el: e.currentTarget })}
-            onClear={() => setProtocolFilter(null)}
-          />
-          <FilterPill
-            label={minApy != null ? `APY ≥ ${minApy}%` : "APY"}
-            active={minApy != null}
-            open={anchor?.kind === "apy"}
-            onClick={(e) => setAnchor({ kind: "apy", el: e.currentTarget })}
-            onClear={() => setMinApy(null)}
-          />
-          {mode !== "borrow" && (
-            <FilterPill
-              label={minTvl != null ? `TVL ≥ ${compactUsd(minTvl)}` : "TVL"}
-              active={minTvl != null}
-              open={anchor?.kind === "tvl"}
-              onClick={(e) => setAnchor({ kind: "tvl", el: e.currentTarget })}
-              onClear={() => setMinTvl(null)}
-            />
-          )}
-          {hasFilters && (
-            <ButtonBase
-              onClick={clearFilters}
-              sx={{
-                height: "28px",
-                px: "8px",
-                borderRadius: "9999px",
-                ...TYPE_BODY_XS,
-                color: "grey.200",
-                "&:hover": { color: "common.black", backgroundColor: "rgba(255, 255, 255, 0.05)" },
-              }}
-            >
-              Clear
-            </ButtonBase>
-          )}
-
-          {/* Compact Search Pill (desktop/tablet — mobile uses floating bottom bar) */}
           <Box
             sx={{
-              display: { xs: "none", sm: "inline-flex" },
+              display: "flex",
+              flexWrap: "nowrap",
               alignItems: "center",
               gap: "6px",
-              height: "28px",
-              px: "10px",
-              borderRadius: "9999px",
-              backgroundColor: "rgba(255, 255, 255, 0.03)",
-              border: "1px solid rgba(255, 255, 255, 0.10)",
-              width: "11.5rem",
-              transition: "border-color 140ms ease, background-color 140ms ease",
-              "&:focus-within": { borderColor: "rgba(255, 255, 255, 0.28)", backgroundColor: "rgba(255, 255, 255, 0.05)" },
+              flex: { xs: "1 1 100%", md: "1 1 auto" },
+              minWidth: 0,
+              maxWidth: "100%",
+              overflowX: "auto",
+              scrollbarWidth: "none",
+              "&::-webkit-scrollbar": { display: "none" },
+              "& > *": { flexShrink: 0 },
             }}
           >
-            <SearchRoundedIcon sx={{ fontSize: "14px", color: "grey.200", flexShrink: 0 }} />
-            <InputBase
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search markets"
-              fullWidth
-              inputProps={{ "aria-label": "Filter lending markets" }}
-              sx={{
-                ...TYPE_BODY_XS,
-                color: "common.black",
-                "& input": { p: 0, "&::placeholder": { color: "rgba(255, 255, 255, 0.45)", opacity: 1 } },
-              }}
-            />
-            {search && (
-              <ButtonBase onClick={() => setSearch("")} aria-label="Clear search" sx={{ color: "grey.200", "&:hover": { color: "common.black" } }}>
-                <CloseRoundedIcon sx={{ fontSize: "13px" }} />
-              </ButtonBase>
-            )}
+            <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", mr: "2px" }}>
+              {loading ? "Loading…" : `${sorted.length} ${sorted.length === 1 ? "market" : "markets"}`}
+            </Typography>
+
+            <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", ml: { md: "auto" } }}>
+              <FilterPill
+                label={`Sort ${activeSortLabel}`}
+                open={anchor?.kind === "sort"}
+                onClick={(e) => setAnchor({ kind: "sort", el: e.currentTarget })}
+              />
+              <FilterPill
+                label={protocolFilter ? LEND_PROTOCOLS[protocolFilter].name : "Protocol"}
+                active={protocolFilter != null}
+                open={anchor?.kind === "protocol"}
+                onClick={(e) => setAnchor({ kind: "protocol", el: e.currentTarget })}
+                onClear={() => setProtocolFilter(null)}
+              />
+              <FilterPill
+                label={minApy != null ? `APY ≥ ${minApy}%` : "APY"}
+                active={minApy != null}
+                open={anchor?.kind === "apy"}
+                onClick={(e) => setAnchor({ kind: "apy", el: e.currentTarget })}
+                onClear={() => setMinApy(null)}
+              />
+              {mode !== "borrow" && (
+                <FilterPill
+                  label={minTvl != null ? `TVL ≥ ${compactUsd(minTvl)}` : "TVL"}
+                  active={minTvl != null}
+                  open={anchor?.kind === "tvl"}
+                  onClick={(e) => setAnchor({ kind: "tvl", el: e.currentTarget })}
+                  onClear={() => setMinTvl(null)}
+                />
+              )}
+              {hasFilters && (
+                <ButtonBase
+                  onClick={clearFilters}
+                  sx={{
+                    height: "28px",
+                    px: "8px",
+                    borderRadius: "9999px",
+                    whiteSpace: "nowrap",
+                    ...TYPE_BODY_XS,
+                    color: "grey.200",
+                    "&:hover": { color: "common.black", backgroundColor: "rgba(255, 255, 255, 0.05)" },
+                  }}
+                >
+                  Clear
+                </ButtonBase>
+              )}
+
+              {/* Compact Search Pill (desktop/tablet — mobile uses floating bottom bar) */}
+              <Box
+                sx={{
+                  display: { xs: "none", sm: "inline-flex" },
+                  alignItems: "center",
+                  gap: "6px",
+                  height: "28px",
+                  px: "10px",
+                  borderRadius: "9999px",
+                  backgroundColor: "rgba(255, 255, 255, 0.03)",
+                  border: "1px solid rgba(255, 255, 255, 0.10)",
+                  width: "11.5rem",
+                  transition: "border-color 140ms ease, background-color 140ms ease",
+                  "&:focus-within": { borderColor: "rgba(255, 255, 255, 0.28)", backgroundColor: "rgba(255, 255, 255, 0.05)" },
+                }}
+              >
+                <SearchRoundedIcon sx={{ fontSize: "14px", color: "grey.200", flexShrink: 0 }} />
+                <InputBase
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search markets"
+                  fullWidth
+                  inputProps={{ "aria-label": "Filter lending markets" }}
+                  sx={{
+                    ...TYPE_BODY_XS,
+                    color: "common.black",
+                    "& input": { p: 0, "&::placeholder": { color: "rgba(255, 255, 255, 0.45)", opacity: 1 } },
+                  }}
+                />
+                {search && (
+                  <ButtonBase onClick={() => setSearch("")} aria-label="Clear search" sx={{ color: "grey.200", "&:hover": { color: "common.black" } }}>
+                    <CloseRoundedIcon sx={{ fontSize: "13px" }} />
+                  </ButtonBase>
+                )}
+              </Box>
+            </Box>
           </Box>
-        </Box>
         )}
       </Box>
 

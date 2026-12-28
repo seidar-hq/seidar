@@ -698,120 +698,137 @@ export default function PoolsDirectory({
             </Box>
           )}
 
-          {showPositions ? (
+          {showPositions && (
             <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
               {`${positionsCount} ${positionsCount === 1 ? "position" : "positions"}`}
             </Typography>
-          ) : (
-            <Box sx={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
-              <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
-                {loading && !rows.length ? "— Pools" : `${sorted.length} ${sorted.length === 1 ? "Pool" : "Pools"}`}
-              </Typography>
-              <ButtonBase
-                onClick={(e) => setGridSortAnchor(e.currentTarget)}
-                sx={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "4px",
-                  px: "6px",
-                  py: "2px",
-                  borderRadius: "8px",
-                  color: "grey.200",
-                  ...TYPE_BODY_XS,
-                  transition: "color 120ms ease, background-color 120ms ease",
-                  "&:hover": { color: "common.black", backgroundColor: "rgba(255, 255, 255, 0.05)" },
-                }}
-              >
-                {activeGridSortLabel}
-                <ChevronDownSm rotated={Boolean(gridSortAnchor)} />
-              </ButtonBase>
-            </Box>
           )}
         </Box>
 
-        {/* Right cluster: Protocol / APY / TVL filters + Search + Clear + View Switcher */}
+        {/* Single horizontally scrollable row: Count + Sort + Protocol / APY / TVL filters (+ desktop Search & View Switcher) */}
         {!showPositions && (
-        <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px", minWidth: 0 }}>
-          <FilterPill
-            label={protoLabel}
-            active={protocols.length > 0}
-            open={Boolean(protoAnchor)}
-            onClick={(e) => setProtoAnchor(e.currentTarget)}
-          />
-          <FilterPill
-            label={apyLabel}
-            active={minApy != null}
-            open={Boolean(apyAnchor)}
-            onClick={(e) => setApyAnchor(e.currentTarget)}
-          />
-          <FilterPill
-            label={tvlLabel}
-            active={minTvl != null}
-            open={Boolean(tvlAnchor)}
-            onClick={(e) => setTvlAnchor(e.currentTarget)}
-          />
-
-          {/* Compact Search Pill (desktop/tablet — mobile uses floating bottom bar) */}
           <Box
             sx={{
-              display: { xs: "none", sm: "inline-flex" },
+              display: "flex",
+              flexWrap: "nowrap",
               alignItems: "center",
               gap: "6px",
-              height: "28px",
-              px: "10px",
-              borderRadius: "9999px",
-              backgroundColor: "#141414",
-              border: "1px solid rgba(255, 255, 255, 0.10)",
-              width: "11.5rem",
-              transition: "border-color 140ms ease",
-              "&:focus-within": { borderColor: "rgba(255, 255, 255, 0.28)" },
+              flex: { xs: "1 1 100%", md: "1 1 auto" },
+              minWidth: 0,
+              maxWidth: "100%",
+              overflowX: "auto",
+              scrollbarWidth: "none",
+              "&::-webkit-scrollbar": { display: "none" },
+              "& > *": { flexShrink: 0 },
             }}
           >
-            <SearchRoundedIcon sx={{ fontSize: "14px", color: "grey.200", flexShrink: 0 }} />
-            <InputBase
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search pools"
-              inputProps={{ "aria-label": "Search pools" }}
-              sx={{
-                flex: 1,
-                minWidth: 0,
-                color: "common.black",
-                "& input": {
-                  p: 0,
-                  ...TYPE_BODY_XS,
-                  "&::placeholder": { color: "rgba(255, 255, 255, 0.45)", opacity: 1 },
-                },
-              }}
-            />
-            {query && (
-              <ButtonBase
-                aria-label="Clear search"
-                onClick={() => setQuery("")}
-                sx={{ color: "grey.200", "&:hover": { color: "common.black" } }}
-              >
-                <CloseRoundedIcon sx={{ fontSize: "13px" }} />
-              </ButtonBase>
-            )}
-          </Box>
-
-          {hasFilters && (
+            <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", mr: "2px" }}>
+              {loading && !rows.length ? "— Pools" : `${sorted.length} ${sorted.length === 1 ? "Pool" : "Pools"}`}
+            </Typography>
             <ButtonBase
-              onClick={resetAll}
+              onClick={(e) => setGridSortAnchor(e.currentTarget)}
               sx={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
                 height: "28px",
-                px: "8px",
+                px: "9px",
                 borderRadius: "9999px",
+                backgroundColor: "#141414",
+                border: "1px solid rgba(255, 255, 255, 0.10)",
                 color: "grey.200",
+                whiteSpace: "nowrap",
                 ...TYPE_BODY_XS,
+                transition: "color 120ms ease, background-color 120ms ease, border-color 120ms ease",
                 "&:hover": { color: "common.black", backgroundColor: "rgba(255, 255, 255, 0.05)" },
               }}
             >
-              Clear
+              {activeGridSortLabel}
+              <ChevronDownSm rotated={Boolean(gridSortAnchor)} />
             </ButtonBase>
-          )}
 
-          <Box sx={{ ml: "4px", display: { xs: "none", md: "block" } }}>
+            <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", ml: { md: "auto" } }}>
+              <FilterPill
+                label={protoLabel}
+                active={protocols.length > 0}
+                open={Boolean(protoAnchor)}
+                onClick={(e) => setProtoAnchor(e.currentTarget)}
+              />
+              <FilterPill
+                label={apyLabel}
+                active={minApy != null}
+                open={Boolean(apyAnchor)}
+                onClick={(e) => setApyAnchor(e.currentTarget)}
+              />
+              <FilterPill
+                label={tvlLabel}
+                active={minTvl != null}
+                open={Boolean(tvlAnchor)}
+                onClick={(e) => setTvlAnchor(e.currentTarget)}
+              />
+
+              {/* Compact Search Pill (desktop/tablet — mobile uses floating bottom bar) */}
+              <Box
+                sx={{
+                  display: { xs: "none", sm: "inline-flex" },
+                  alignItems: "center",
+                  gap: "6px",
+                  height: "28px",
+                  px: "10px",
+                  borderRadius: "9999px",
+                  backgroundColor: "#141414",
+                  border: "1px solid rgba(255, 255, 255, 0.10)",
+                  width: "11.5rem",
+                  transition: "border-color 140ms ease",
+                  "&:focus-within": { borderColor: "rgba(255, 255, 255, 0.28)" },
+                }}
+              >
+                <SearchRoundedIcon sx={{ fontSize: "14px", color: "grey.200", flexShrink: 0 }} />
+                <InputBase
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search pools"
+                  inputProps={{ "aria-label": "Search pools" }}
+                  sx={{
+                    flex: 1,
+                    minWidth: 0,
+                    color: "common.black",
+                    "& input": {
+                      p: 0,
+                      ...TYPE_BODY_XS,
+                      "&::placeholder": { color: "rgba(255, 255, 255, 0.45)", opacity: 1 },
+                    },
+                  }}
+                />
+                {query && (
+                  <ButtonBase
+                    aria-label="Clear search"
+                    onClick={() => setQuery("")}
+                    sx={{ color: "grey.200", "&:hover": { color: "common.black" } }}
+                  >
+                    <CloseRoundedIcon sx={{ fontSize: "13px" }} />
+                  </ButtonBase>
+                )}
+              </Box>
+
+              {hasFilters && (
+                <ButtonBase
+                  onClick={resetAll}
+                  sx={{
+                    height: "28px",
+                    px: "8px",
+                    borderRadius: "9999px",
+                    color: "grey.200",
+                    whiteSpace: "nowrap",
+                    ...TYPE_BODY_XS,
+                    "&:hover": { color: "common.black", backgroundColor: "rgba(255, 255, 255, 0.05)" },
+                  }}
+                >
+                  Clear
+                </ButtonBase>
+              )}
+
+              <Box sx={{ ml: "4px", display: { xs: "none", md: "block" } }}>
             <Box
               role="group"
               aria-label="Pool directory view mode"
@@ -895,7 +912,8 @@ export default function PoolsDirectory({
               </Tooltip>
             </Box>
           </Box>
-        </Box>
+            </Box>
+          </Box>
         )}
       </Box>
 

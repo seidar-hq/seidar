@@ -21,6 +21,31 @@ import { useWallet } from "@/wallet/WalletContext";
 const UP = "#37AE7F";
 const DOWN = "#E85B5B";
 
+/**
+ * Tracks a container element's live CSS pixel width via ResizeObserver so SVG charts
+ * render at a true 1:1 coordinate ratio on phones instead of shrinking to tiny aspect-ratio slivers.
+ */
+export function useChartContainerWidth(ref: React.RefObject<HTMLDivElement | null>): number {
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const next = Math.round(el.getBoundingClientRect().width);
+      if (next > 0) setWidth((prev) => (Math.abs(prev - next) >= 2 ? next : prev));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return width;
+}
+
 const SlideUpTransition = forwardRef(function SlideUpTransition(
   props: TransitionProps & { children: ReactElement<unknown, string | React.JSXElementConstructor<unknown>> },
   ref: React.Ref<unknown>,

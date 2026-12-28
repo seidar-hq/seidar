@@ -796,7 +796,7 @@ export default function VaultsDirectory({
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", width: "100%", minWidth: 0 }}>
-      {/* Top Toolbar: Left All Vaults / Positions tabs + count (+ sort label) | Protocol / APY / TVL filters + Search | Right Grid/List Switcher */}
+      {/* Top Toolbar: Left All Vaults / Positions tabs | Scrollable Count + Sort + Protocol / APY / TVL filters | Desktop Search & View Switcher */}
       <Box
         sx={{
           display: "flex",
@@ -809,8 +809,8 @@ export default function VaultsDirectory({
           borderBottom: !showPositions && view === "grid" ? "1px solid rgba(255, 255, 255, 0.08)" : "none",
         }}
       >
-        {/* Left: Segmented All Vaults / Positions tabs + Vault count + Grid sort dropdown */}
-        <Box sx={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", minWidth: 0 }}>
+        {/* Left: Segmented All Vaults / Positions tabs */}
+        <Box sx={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
           {onShowPositionsChange && (
             <Box
               role="tablist"
@@ -894,118 +894,136 @@ export default function VaultsDirectory({
             </Box>
           )}
 
-          {showPositions ? (
+          {showPositions && (
             <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
               {`${positionsCount} ${positionsCount === 1 ? "position" : "positions"}`}
             </Typography>
-          ) : (
-            <Box sx={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
-              <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
-                {loading && !rows.length ? "— Vaults" : `${sorted.length} ${sorted.length === 1 ? "Vault" : "Vaults"}`}
-              </Typography>
-              <ButtonBase
-                onClick={(e) => setGridSortAnchor(e.currentTarget)}
-                sx={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "4px",
-                  px: "6px",
-                  py: "2px",
-                  borderRadius: "8px",
-                  color: "grey.200",
-                  ...TYPE_BODY_XS,
-                  transition: "color 120ms ease, background-color 120ms ease",
-                  "&:hover": { color: "common.black", backgroundColor: "rgba(255, 255, 255, 0.05)" },
-                }}
-              >
-                {activeGridSortLabel}
-                <ChevronDownSm rotated={Boolean(gridSortAnchor)} />
-              </ButtonBase>
-            </Box>
           )}
         </Box>
 
-        {/* Right cluster: Protocol / APY / TVL filters + Search + View Switcher */}
+        {/* Single horizontally scrollable row: Count + Sort + Protocol / APY / TVL filters (+ desktop Search & View Switcher) */}
         {!showPositions && (
-        <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px", minWidth: 0 }}>
-          <FilterPill
-            label={protoLabel}
-            active={protocols.length > 0}
-            open={Boolean(protoAnchor)}
-            onClick={(e) => setProtoAnchor(e.currentTarget)}
-          />
-          <FilterPill
-            label={apyLabel}
-            active={minApy != null}
-            open={Boolean(apyAnchor)}
-            onClick={(e) => setApyAnchor(e.currentTarget)}
-          />
-          <FilterPill
-            label={tvlLabel}
-            active={minTvl != null}
-            open={Boolean(tvlAnchor)}
-            onClick={(e) => setTvlAnchor(e.currentTarget)}
-          />
-
-          {/* Compact Search Pill (desktop/tablet — mobile uses floating bottom bar) */}
           <Box
             sx={{
-              display: { xs: "none", sm: "inline-flex" },
+              display: "flex",
+              flexWrap: "nowrap",
               alignItems: "center",
               gap: "6px",
-              height: "28px",
-              px: "10px",
-              borderRadius: "9999px",
-              backgroundColor: "#141414",
-              border: "1px solid rgba(255, 255, 255, 0.10)",
-              width: "11.5rem",
-              transition: "border-color 140ms ease",
-              "&:focus-within": { borderColor: "rgba(255, 255, 255, 0.28)" },
+              flex: { xs: "1 1 100%", md: "1 1 auto" },
+              minWidth: 0,
+              maxWidth: "100%",
+              overflowX: "auto",
+              scrollbarWidth: "none",
+              "&::-webkit-scrollbar": { display: "none" },
+              "& > *": { flexShrink: 0 },
             }}
           >
-            <SearchRoundedIcon sx={{ fontSize: "14px", color: "grey.200", flexShrink: 0 }} />
-            <InputBase
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search vaults"
-              sx={{
-                flex: 1,
-                minWidth: 0,
-                color: "common.black",
-                "& input": {
-                  p: 0,
-                  ...TYPE_BODY_XS,
-                  "&::placeholder": { color: "rgba(255, 255, 255, 0.45)", opacity: 1 },
-                },
-              }}
-            />
-            {query && (
-              <ButtonBase onClick={() => setQuery("")} aria-label="Clear search" sx={{ color: "grey.200", "&:hover": { color: "common.black" } }}>
-                <CloseRoundedIcon sx={{ fontSize: "13px" }} />
-              </ButtonBase>
-            )}
-          </Box>
-
-          {hasFilters && (
+            <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", mr: "2px" }}>
+              {loading && !rows.length ? "— Vaults" : `${sorted.length} ${sorted.length === 1 ? "Vault" : "Vaults"}`}
+            </Typography>
             <ButtonBase
-              onClick={clearFilters}
+              onClick={(e) => setGridSortAnchor(e.currentTarget)}
               sx={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
                 height: "28px",
-                px: "8px",
+                px: "9px",
                 borderRadius: "9999px",
+                backgroundColor: "#141414",
+                border: "1px solid rgba(255, 255, 255, 0.10)",
                 color: "grey.200",
+                whiteSpace: "nowrap",
                 ...TYPE_BODY_XS,
+                transition: "color 120ms ease, background-color 120ms ease, border-color 120ms ease",
                 "&:hover": { color: "common.black", backgroundColor: "rgba(255, 255, 255, 0.05)" },
               }}
             >
-              Clear
+              {activeGridSortLabel}
+              <ChevronDownSm rotated={Boolean(gridSortAnchor)} />
             </ButtonBase>
-          )}
 
-          <Box sx={{ ml: "4px", display: { xs: "none", md: "block" } }}>
-            <ViewSwitcher view={view} onChange={changeView} />
+            <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", ml: { md: "auto" } }}>
+              <FilterPill
+                label={protoLabel}
+                active={protocols.length > 0}
+                open={Boolean(protoAnchor)}
+                onClick={(e) => setProtoAnchor(e.currentTarget)}
+              />
+              <FilterPill
+                label={apyLabel}
+                active={minApy != null}
+                open={Boolean(apyAnchor)}
+                onClick={(e) => setApyAnchor(e.currentTarget)}
+              />
+              <FilterPill
+                label={tvlLabel}
+                active={minTvl != null}
+                open={Boolean(tvlAnchor)}
+                onClick={(e) => setTvlAnchor(e.currentTarget)}
+              />
+
+              {/* Compact Search Pill (desktop/tablet — mobile uses floating bottom bar) */}
+              <Box
+                sx={{
+                  display: { xs: "none", sm: "inline-flex" },
+                  alignItems: "center",
+                  gap: "6px",
+                  height: "28px",
+                  px: "10px",
+                  borderRadius: "9999px",
+                  backgroundColor: "#141414",
+                  border: "1px solid rgba(255, 255, 255, 0.10)",
+                  width: "11.5rem",
+                  transition: "border-color 140ms ease",
+                  "&:focus-within": { borderColor: "rgba(255, 255, 255, 0.28)" },
+                }}
+              >
+                <SearchRoundedIcon sx={{ fontSize: "14px", color: "grey.200", flexShrink: 0 }} />
+                <InputBase
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search vaults"
+                  sx={{
+                    flex: 1,
+                    minWidth: 0,
+                    color: "common.black",
+                    "& input": {
+                      p: 0,
+                      ...TYPE_BODY_XS,
+                      "&::placeholder": { color: "rgba(255, 255, 255, 0.45)", opacity: 1 },
+                    },
+                  }}
+                />
+                {query && (
+                  <ButtonBase onClick={() => setQuery("")} aria-label="Clear search" sx={{ color: "grey.200", "&:hover": { color: "common.black" } }}>
+                    <CloseRoundedIcon sx={{ fontSize: "13px" }} />
+                  </ButtonBase>
+                )}
+              </Box>
+
+              {hasFilters && (
+                <ButtonBase
+                  onClick={clearFilters}
+                  sx={{
+                    height: "28px",
+                    px: "8px",
+                    borderRadius: "9999px",
+                    color: "grey.200",
+                    whiteSpace: "nowrap",
+                    ...TYPE_BODY_XS,
+                    "&:hover": { color: "common.black", backgroundColor: "rgba(255, 255, 255, 0.05)" },
+                  }}
+                >
+                  Clear
+                </ButtonBase>
+              )}
+
+              <Box sx={{ ml: "4px", display: { xs: "none", md: "block" } }}>
+                <ViewSwitcher view={view} onChange={changeView} />
+              </Box>
+            </Box>
           </Box>
-        </Box>
         )}
       </Box>
 
