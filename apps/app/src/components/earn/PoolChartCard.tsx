@@ -1218,21 +1218,19 @@ export default function PoolChartCard({
                 </>
               )}
 
-              {/* Portals-style bottom time-axis hover tick ruler */}
-              {(() => {
+              {/* Portals-style bottom time-axis hover tick ruler (shown only while hovering) */}
+              {hoveredPrimary && (() => {
                 const TICK_COUNT = 68;
                 const centerY = padTop + plotH + 16;
-                const hoverX = hoveredPrimary ? hoveredPrimary.x : null;
+                const hoverX = hoveredPrimary.x;
                 const radius = 48;
                 return Array.from({ length: TICK_COUNT }, (_, i) => {
                   const tx = padLeft + (i / (TICK_COUNT - 1)) * plotW;
                   let boost = 0;
-                  if (hoverX != null) {
-                    const dist = Math.abs(tx - hoverX);
-                    if (dist < radius) {
-                      const c = Math.cos((dist / radius) * (Math.PI / 2));
-                      boost = c * c;
-                    }
+                  const dist = Math.abs(tx - hoverX);
+                  if (dist < radius) {
+                    const c = Math.cos((dist / radius) * (Math.PI / 2));
+                    boost = c * c;
                   }
                   const h = 5.5 + boost * 11.5;
                   const w = 1.6 + boost * 1.1;

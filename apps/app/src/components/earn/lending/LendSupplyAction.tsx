@@ -56,7 +56,7 @@ export default function LendSupplyAction({
   const me = activeWallet?.address ?? null;
 
   const [amount, setAmount] = useState("");
-  const [useAsCollateral, setUseAsCollateral] = useState(true);
+  const [useAsCollateral, setUseAsCollateral] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [tx, setTx] = useState<{ open: boolean; title: string; steps: TxStep[]; error: string | null }>({
@@ -72,7 +72,7 @@ export default function LendSupplyAction({
   }, [tab, market.key]);
 
   useEffect(() => {
-    setUseAsCollateral(true);
+    setUseAsCollateral(false);
   }, [market.key]);
 
   const { effSupplyApy, supBlnd } = effectiveRates(market, blndPx);

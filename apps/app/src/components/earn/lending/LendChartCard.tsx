@@ -1046,11 +1046,12 @@ export default function LendChartCard({
                   </>
                 )}
 
-                {/* 68-tick magnifying bottom hover ruler */}
+                {/* 68-tick magnifying bottom hover ruler (shown only while hovering) */}
                 {hoverLen >= 2 &&
+                  hoverX != null &&
                   Array.from({ length: 68 }, (_, i) => {
                     const tx = padLeft + (i / 67) * plotW;
-                    const dist = hoverX != null ? Math.abs(tx - hoverX) : 999;
+                    const dist = Math.abs(tx - hoverX);
                     const boost = dist < 36 ? Math.cos((dist / 36) * (Math.PI / 2)) : 0;
                     const th = 4 + boost * 8;
                     return (
