@@ -1033,21 +1033,15 @@ export default function LendBorrow() {
           alignItems: "stretch",
         }}
       >
-        {/* Left Main Card: Detail-style Hero Header + Tracked TVL & Weighted APY tiles */}
+        {/* Left Main Column: Detail-style Hero Header + Tracked TVL & Weighted APY tiles directly on bare background */}
         <Box
-          className="seidar-card"
-          sx={(t) => ({
+          sx={{
             display: "flex",
             flexDirection: "column",
             gap: "16px",
-            p: "16px",
-            borderRadius: "24px",
-            backgroundColor: t.palette.surfaceBg.section,
-            border: `1px solid ${t.palette.border.main1000}`,
-          })}
+            minWidth: 0,
+          }}
         >
-          <StickyCardCap />
-
           {/* Index Hero Header (matches Detail page 64px icon + 32px title + full-size summary line) */}
           <Box
             sx={{

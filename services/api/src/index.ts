@@ -55,7 +55,18 @@ const app = new Hono();
 app.use(
   "*",
   cors({
-    origin: ORIGINS.includes("*") ? "*" : ORIGINS,
+    origin: ORIGINS.includes("*")
+      ? "*"
+      : (origin) => {
+          if (!origin) return "";
+          if (ORIGINS.includes(origin)) return origin;
+          for (const pat of ORIGINS) {
+            if (pat.startsWith("https://*.") && origin.startsWith("https://") && origin.endsWith(pat.slice("https://*".length))) {
+              return origin;
+            }
+          }
+          return "";
+        },
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowHeaders: ["Content-Type", "X-API-Key", "Authorization"],
   }),

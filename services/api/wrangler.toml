@@ -49,3 +49,39 @@ BLEND_LEVERAGE_CONTRACT = "CB2XUBNX5WI77MAPZ76X67CUPWGOGDFBK7TIBQ2UTFAVGTIPFTTQC
 
 [observability]
 enabled = true
+
+# Isolated staging Worker (seidar-api-staging.seidar-frontend.workers.dev):
+# Separate Worker script, separate D1 database (seidar-db-staging), separate KV namespace (seidar-cache-staging),
+# and NO production custom domain routes — deploying `--env staging` never touches production api.seidar.xyz.
+[env.staging]
+name = "seidar-api-staging"
+workers_dev = true
+routes = []
+
+[env.staging.triggers]
+crons = ["* * * * *"]
+
+[[env.staging.kv_namespaces]]
+binding = "CACHE"
+id = "44f13e5bc69c4360ad417d68a8b77862"
+
+[[env.staging.send_email]]
+name = "FEEDBACK_EMAIL"
+allowed_destination_addresses = ["feedback@seidar.xyz"]
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "seidar-db-staging"
+database_id = "a56b26c4-3b63-4dad-8306-5ab117b10f75"
+
+[env.staging.vars]
+CORS_ORIGINS = "https://staging.seidar-app.pages.dev,https://*.seidar-app.pages.dev,https://seidar-app.pages.dev,http://localhost:3001,http://localhost:3014"
+API_RL_LIMIT = "120"
+API_RL_QUOTE_LIMIT = "600"
+API_RL_WINDOW_MS = "60000"
+FEEDBACK_TO = "feedback@seidar.xyz"
+XOXNO_REFERRAL_ID = "2"
+BLEND_LEVERAGE_CONTRACT = "CB2XUBNX5WI77MAPZ76X67CUPWGOGDFBK7TIBQ2UTFAVGTIPFTTQCOMZ"
+
+[env.staging.observability]
+enabled = true
