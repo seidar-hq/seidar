@@ -1,13 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import ButtonBase from "@mui/material/ButtonBase";
 import CircularProgress from "@mui/material/CircularProgress";
 import Divider from "@mui/material/Divider";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
-import { Measured, MeasuredBlock } from "@/components/common/Skeleton";
+import { Measured } from "@/components/common/Skeleton";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { alpha, styled, useTheme } from "@mui/material/styles";
@@ -25,11 +26,12 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import ZoomChart from "@/components/common/ZoomChart";
 import PeriodButtons, { type Period } from "@/components/common/PeriodButtons";
 import { SectionHeaderLeft, SectionHeaderRow, VerticalRule } from "@/components/common/SectionCard";
 import Tabs, { type TabItem } from "@/components/common/Tabs";
 import TokenLogo from "@/components/common/TokenLogo";
+import ChartLoadingWave from "@/components/earn/ChartLoadingWave";
+import { splitBaselineSegments } from "@/components/earn/chartSegments";
 import { formatUsd } from "@/lib/format";
 import type { Portfolio } from "@/portfolio/usePortfolio";
 import { usePerformance, usePortfolioSeries, usePriceChanges, type Range, type SeriesPoint } from "@/portfolio/useSeries";
@@ -96,6 +98,49 @@ const compactUsd = (v: number) => {
 const valueOf = (p: { assets: number; positions: number }, view: View) =>
   view === "assets" ? p.assets : view === "positions" ? p.positions : p.assets + p.positions;
 
+const CHART_GREEN = "#37AE7F";
+const CHART_ORANGE = "#D48655";
+const CHART_ASH = "#8A8F98";
+const CHART_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const RANGE_SPAN_MS: Record<Range, number> = {
+  "1h": 3_600_000,
+  "1d": 86_400_000,
+  "7d": 7 * 86_400_000,
+  "14d": 14 * 86_400_000,
+  "30d": 30 * 86_400_000,
+  "90d": 90 * 86_400_000,
+  "1y": 365 * 86_400_000,
+};
+
+function fmtChartDate(ts: number, intraday: boolean): string {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "";
+  if (intraday) return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return `${CHART_MONTHS[d.getMonth()]} ${d.getDate()}`;
+}
+
+function fmtChartDateShort(ts: number): string {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${CHART_MONTHS[d.getMonth()]} ${d.getDate()}`;
+}
+
+function fmtChartDateTime(ts: number): string {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${CHART_MONTHS[d.getMonth()]} ${d.getDate()}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+}
+
+function sampleChartPoints(pts: { t: number; v: number }[], maxCount = 96): { t: number; v: number }[] {
+  if (pts.length <= maxCount) return pts;
+  const out: { t: number; v: number }[] = [];
+  for (let i = 0; i < maxCount; i++) {
+    const idx = Math.round((i / (maxCount - 1)) * (pts.length - 1));
+    out.push(pts[idx]);
+  }
+  return out;
+}
+
 function Timeline({
   view,
   range,
@@ -103,6 +148,7 @@ function Timeline({
   series,
   loading,
   dataLoading,
+  headlineUsd,
 }: {
   view: View;
   range: Range;
@@ -110,47 +156,469 @@ function Timeline({
   series: SeriesPoint[];
   loading: boolean;
   dataLoading: boolean;
+  headlineUsd: number;
 }) {
   const theme = useTheme();
+  const dark = theme.palette.mode === "dark";
+  const uid = useId().replace(/:/g, "");
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
   // Wait for both the active view's balances/positions and chart history so the chart never goes live before the headline total.
   const busy = dataLoading || (series.length === 0 && loading);
-  // One line for the chosen view (assets + positions together, assets only, or positions only),
-  // green when it ends the period above where it started and red when below.
-  const points = series.map((p) => ({ t: p.time, v: valueOf(p, view) }));
-  const up = points.length < 2 || points[points.length - 1].v >= points[0].v;
-  const color = up ? theme.palette.green.main : theme.palette.error.main;
   const label = VIEW_LABEL[view];
+  const intraday = range === "1d";
 
-  let body: React.ReactNode;
-  if (busy) body = null;
-  else if (series.length === 0) body = <Empty text="No price history available for these assets yet." />;
-  else
-    body = (
-      <ZoomChart
-        height="24.5rem"
-        scales="shared"
-        fixed
-        fadeAfterCrosshair
-        format={compactUsd}
-        intraday={range === "1d" || range === "7d"}
-        fitKey={`${range}:${view}`}
-        series={[{ id: view, label, color, kind: "area" as const, points }]}
-      />
-    );
+  const primaryPts = useMemo(() => {
+    const raw = series.map((p) => ({ t: p.time, v: valueOf(p, view) })).filter((p) => Number.isFinite(p.v));
+    if (raw.length >= 2) return sampleChartPoints(raw, 96);
+    if (raw.length === 1) {
+      const span = RANGE_SPAN_MS[range] ?? 86_400_000;
+      return [
+        { t: raw[0].t - span, v: raw[0].v },
+        { t: raw[0].t, v: raw[0].v },
+      ];
+    }
+    if (!busy && headlineUsd <= 0.0001) {
+      const now = Date.now();
+      const span = RANGE_SPAN_MS[range] ?? 86_400_000;
+      return Array.from({ length: 16 }, (_, i) => ({
+        t: now - span + (i / 15) * span,
+        v: 0,
+      }));
+    }
+    return [];
+  }, [series, view, range, busy, headlineUsd]);
+
+  const W = 820;
+  const H = 316;
+  const padLeft = 0;
+  const padRight = 58;
+  const padTop = 14;
+  const padBottom = 44;
+  const plotW = W - padLeft - padRight;
+  const plotH = H - padTop - padBottom;
+
+  const isFlatSeries = useMemo(() => {
+    if (primaryPts.length < 2) return false;
+    const v0 = primaryPts[0].v;
+    const eps = Math.max(Math.abs(v0) * 1e-6, 1e-6);
+    return primaryPts.every((p) => Math.abs(p.v - v0) <= eps);
+  }, [primaryPts]);
+  const isFlatZero = isFlatSeries && Math.abs(primaryPts[0]?.v ?? 0) <= 1e-6;
+
+  const primaryScale = useMemo(() => {
+    if (!primaryPts.length) return { lo: 0, hi: 1, ticks: [] as number[] };
+    const vals = primaryPts.map((p) => p.v);
+    let lo = Math.min(...vals);
+    let hi = Math.max(...vals);
+    const span = hi - lo;
+    const flatEps = Math.max(Math.abs(hi) * 1e-6, 1e-6);
+    if (span <= flatEps && Math.abs(hi) <= flatEps) {
+      // Centered $0.00 baseline when empty/flat zero
+      return { lo: -1, hi: 1, ticks: [] as number[] };
+    }
+    const pad = span > flatEps ? span * 0.16 : Math.max(Math.abs(hi) * 0.05, 0.01);
+    lo = Math.max(0, lo - pad);
+    hi += pad;
+    const ticks = Array.from({ length: 5 }, (_, i) => hi - (i / 4) * (hi - lo));
+    return { lo, hi, ticks };
+  }, [primaryPts]);
+
+  const primaryCoords = useMemo(() => {
+    const denom = Math.max(1e-9, primaryScale.hi - primaryScale.lo);
+    const len = primaryPts.length;
+    return primaryPts.map((p, i) => ({
+      x: padLeft + (len <= 1 ? plotW : (i / (len - 1)) * plotW),
+      y: padTop + (1 - Math.max(0, Math.min(1, (p.v - primaryScale.lo) / denom))) * plotH,
+      ...p,
+    }));
+  }, [primaryPts, primaryScale, padLeft, plotW, padTop, plotH]);
+
+  const baselineVal = primaryPts.length ? primaryPts[0].v : 0;
+  const baselineY = (() => {
+    const denom = Math.max(1e-9, primaryScale.hi - primaryScale.lo);
+    return padTop + (1 - Math.max(0, Math.min(1, (baselineVal - primaryScale.lo) / denom))) * plotH;
+  })();
+  const areaAnchorY = isFlatSeries ? padTop + plotH : baselineY;
+  const primarySegments = useMemo(
+    () => splitBaselineSegments(primaryCoords, areaAnchorY),
+    [primaryCoords, areaAnchorY],
+  );
+
+  const safeHoverIdx = hoverIdx != null && hoverIdx < primaryCoords.length ? hoverIdx : null;
+  const hoveredPrimary = safeHoverIdx != null ? primaryCoords[safeHoverIdx] : null;
+  const lastPrimary = primaryCoords[primaryCoords.length - 1] ?? null;
+  const latestColor = isFlatZero ? CHART_ASH : lastPrimary && lastPrimary.v < baselineVal - 1e-9 ? CHART_ORANGE : CHART_GREEN;
+  const hoveredColor = isFlatZero ? CHART_ASH : hoveredPrimary && hoveredPrimary.v < baselineVal - 1e-9 ? CHART_ORANGE : CHART_GREEN;
+
+  const dateTicks = useMemo(() => {
+    if (primaryCoords.length < 2) return [];
+    const count = Math.min(6, primaryCoords.length);
+    const out: { x: number; label: string }[] = [];
+    for (let i = 0; i < count; i++) {
+      const idx = Math.round(((i + 0.5) / count) * (primaryCoords.length - 1));
+      const c = primaryCoords[idx];
+      if (c) out.push({ x: c.x, label: fmtChartDate(c.t, intraday) });
+    }
+    return out;
+  }, [primaryCoords, intraday]);
+
+  const dateRangeLabel = busy
+    ? "Loading…"
+    : primaryPts.length >= 2
+      ? intraday
+        ? `${fmtChartDate(primaryPts[0].t, true)} – ${fmtChartDate(primaryPts[primaryPts.length - 1].t, true)}`
+        : `${fmtChartDateShort(primaryPts[0].t)} – ${fmtChartDateShort(primaryPts[primaryPts.length - 1].t)}`
+      : "Live on-chain";
+
+  const axisTickColor = dark ? "rgba(255,255,255,0.38)" : "rgba(15,23,42,0.45)";
+  const dateTickColor = dark ? "rgba(255,255,255,0.42)" : "rgba(15,23,42,0.48)";
+  const baselineStroke = dark ? "rgba(255,255,255,0.16)" : "rgba(15,23,42,0.16)";
+  const crosshairStroke = dark ? "rgba(255,255,255,0.20)" : "rgba(15,23,42,0.22)";
+  const dotStroke = dark ? "#0F0F0F" : theme.palette.surfaceBg.section;
 
   return (
-    <Box>
-      <Box sx={{ position: "relative" }}>
-        <MeasuredBlock loading={busy} height="24.5rem">
-          {body}
-        </MeasuredBlock>
+    <Box sx={{ display: "flex", flexDirection: "column" }}>
+      <Box
+        sx={{
+          position: "relative",
+          width: "100%",
+          minWidth: 0,
+          maxWidth: "100%",
+          overflow: "hidden",
+          minHeight: "17.5rem",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "center",
+        }}
+        onMouseLeave={() => setHoverIdx(null)}
+      >
+        {busy ? (
+          <ChartLoadingWave width={W} height={H} label="Loading portfolio history…" />
+        ) : primaryCoords.length >= 2 ? (
+          <Box sx={{ width: "100%", maxWidth: "100%", overflow: "hidden", position: "relative" }}>
+            <svg
+              viewBox={`0 0 ${W} ${H}`}
+              preserveAspectRatio="xMidYMid meet"
+              style={{ width: "100%", maxWidth: "100%", height: "auto", display: "block", overflow: "hidden" }}
+              onMouseMove={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                if (rect.width <= 0) return;
+                const svgX = ((e.clientX - rect.left) / rect.width) * W;
+                const ratio = Math.max(0, Math.min(1, (svgX - padLeft) / plotW));
+                setHoverIdx(Math.round(ratio * (primaryCoords.length - 1)));
+              }}
+            >
+              <defs>
+                <linearGradient id={`${uid}-grad-pos`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={CHART_GREEN} stopOpacity="0.22" />
+                  <stop offset="100%" stopColor={CHART_GREEN} stopOpacity="0" />
+                </linearGradient>
+                <linearGradient id={`${uid}-grad-neg`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={CHART_ORANGE} stopOpacity="0" />
+                  <stop offset="100%" stopColor={CHART_ORANGE} stopOpacity="0.22" />
+                </linearGradient>
+                <linearGradient id={`${uid}-grad-ash`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={CHART_ASH} stopOpacity="0.24" />
+                  <stop offset="100%" stopColor={CHART_ASH} stopOpacity="0" />
+                </linearGradient>
+              </defs>
+
+              {/* Dashed starting baseline (omitted on flat lines) */}
+              {!isFlatSeries && (
+                <line
+                  x1={padLeft}
+                  x2={padLeft + plotW}
+                  y1={baselineY}
+                  y2={baselineY}
+                  stroke={baselineStroke}
+                  strokeWidth="1"
+                  strokeDasharray="3 5"
+                />
+              )}
+
+              {/* Split-baseline curve & area fill */}
+              {primarySegments.map((seg, i) => (
+                <g key={i}>
+                  <path
+                    d={seg.areaPath}
+                    fill={`url(#${uid}-${isFlatZero ? "grad-ash" : seg.side === "above" ? "grad-pos" : "grad-neg"})`}
+                  />
+                  <path
+                    d={seg.linePath}
+                    fill="none"
+                    stroke={isFlatZero ? CHART_ASH : seg.side === "above" ? CHART_GREEN : CHART_ORANGE}
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                  />
+                </g>
+              ))}
+
+              {/* Right Y-axis ticks */}
+              {primaryScale.ticks.map((tick, i) => {
+                const denom = Math.max(1e-9, primaryScale.hi - primaryScale.lo);
+                const y = padTop + (1 - Math.max(0, Math.min(1, (tick - primaryScale.lo) / denom))) * plotH;
+                const lastY = lastPrimary
+                  ? Math.max(padTop + 10, Math.min(padTop + plotH - 2, lastPrimary.y + 4))
+                  : null;
+                if (lastY != null && Math.abs(y + 4 - lastY) < 14) return null;
+                return (
+                  <text
+                    key={i}
+                    x={W}
+                    y={y + 4}
+                    textAnchor="end"
+                    fill={axisTickColor}
+                    fontSize="11"
+                    fontFamily="inherit"
+                  >
+                    {compactUsd(tick)}
+                  </text>
+                );
+              })}
+
+              {/* Highlighted latest value on right Y-axis */}
+              {lastPrimary && (
+                <text
+                  x={W}
+                  y={Math.max(padTop + 10, Math.min(padTop + plotH - 2, lastPrimary.y + 4))}
+                  textAnchor="end"
+                  fill={latestColor}
+                  fontSize="11"
+                  fontWeight="600"
+                  fontFamily="inherit"
+                >
+                  {compactUsd(lastPrimary.v)}
+                </text>
+              )}
+
+              {/* Pulsating live endpoint dot */}
+              {lastPrimary && !hoveredPrimary && (
+                <>
+                  <circle
+                    cx={lastPrimary.x}
+                    cy={lastPrimary.y}
+                    r="4"
+                    fill={latestColor}
+                    stroke={dotStroke}
+                    strokeWidth="3"
+                    pointerEvents="none"
+                  />
+                  <circle
+                    cx={lastPrimary.x}
+                    cy={lastPrimary.y}
+                    r="3"
+                    fill={latestColor}
+                    className="seidar-chart-dot-pulse"
+                    pointerEvents="none"
+                  />
+                </>
+              )}
+
+              {/* Hover crosshair & active dot */}
+              {hoveredPrimary && (
+                <>
+                  <line
+                    x1={hoveredPrimary.x}
+                    x2={hoveredPrimary.x}
+                    y1={padTop}
+                    y2={padTop + plotH + 8}
+                    stroke={crosshairStroke}
+                    strokeWidth="1"
+                    strokeDasharray="3 3"
+                  />
+                  <circle
+                    cx={hoveredPrimary.x}
+                    cy={hoveredPrimary.y}
+                    r="4.5"
+                    fill={hoveredColor}
+                    stroke={dotStroke}
+                    strokeWidth="2.5"
+                  />
+                </>
+              )}
+
+              {/* Bottom 68-tick magnifying hover ruler */}
+              {(() => {
+                const TICK_COUNT = 68;
+                const centerY = padTop + plotH + 16;
+                const hoverX = hoveredPrimary ? hoveredPrimary.x : null;
+                const radius = 48;
+                return Array.from({ length: TICK_COUNT }, (_, i) => {
+                  const tx = padLeft + (i / (TICK_COUNT - 1)) * plotW;
+                  let boost = 0;
+                  if (hoverX != null) {
+                    const dist = Math.abs(tx - hoverX);
+                    if (dist < radius) {
+                      const c = Math.cos((dist / radius) * (Math.PI / 2));
+                      boost = c * c;
+                    }
+                  }
+                  const h = 5.5 + boost * 11.5;
+                  const w = 1.6 + boost * 1.1;
+                  const op = 0.16 + boost * 0.8;
+                  return (
+                    <rect
+                      key={i}
+                      x={tx - w / 2}
+                      y={centerY - h / 2}
+                      width={w}
+                      height={h}
+                      rx={w / 2}
+                      fill={dark ? `rgba(255, 255, 255, ${op.toFixed(3)})` : `rgba(15, 23, 42, ${op.toFixed(3)})`}
+                    />
+                  );
+                });
+              })()}
+
+              {/* Bottom date ticks */}
+              {dateTicks.map((dt, i) => (
+                <text
+                  key={i}
+                  x={dt.x}
+                  y={H - 6}
+                  textAnchor="middle"
+                  fill={dateTickColor}
+                  fontSize="11"
+                  fontFamily="inherit"
+                >
+                  {dt.label}
+                </text>
+              ))}
+            </svg>
+
+            {/* Floating glass hover tooltip matching VaultChartCard */}
+            {hoveredPrimary && (() => {
+              const delta = hoveredPrimary.v - baselineVal;
+              const deltaPct = baselineVal > 0 ? (delta / baselineVal) * 100 : 0;
+              return (
+                <Box
+                  sx={{
+                    position: "absolute",
+                    top: `${Math.max(8, Math.min(58, (hoveredPrimary.y / H) * 100 - 12))}%`,
+                    left:
+                      hoveredPrimary.x > plotW * 0.62
+                        ? undefined
+                        : `${Math.min(72, Math.max(2, (hoveredPrimary.x / W) * 100 + 2))}%`,
+                    right:
+                      hoveredPrimary.x > plotW * 0.62
+                        ? `${Math.max(10, 100 - (hoveredPrimary.x / W) * 100 + 2)}%`
+                        : undefined,
+                    px: "14px",
+                    py: "10px",
+                    borderRadius: "14px",
+                    backgroundColor: dark ? "rgba(18, 18, 18, 0.94)" : "rgba(255, 255, 255, 0.96)",
+                    border: dark ? "1px solid rgba(255,255,255,0.10)" : "1px solid rgba(15,23,42,0.10)",
+                    boxShadow: "0 10px 28px rgba(0, 0, 0, 0.45)",
+                    backdropFilter: "blur(8px)",
+                    pointerEvents: "none",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "4px",
+                    fontVariantNumeric: "tabular-nums",
+                    zIndex: 3,
+                  }}
+                >
+                  <Typography sx={{ fontSize: "13px", fontWeight: 600, color: "common.black", lineHeight: 1.2, whiteSpace: "nowrap" }}>
+                    {fmtChartDateTime(hoveredPrimary.t)}
+                  </Typography>
+                  <Typography sx={{ fontSize: "13px", fontWeight: 600, color: isFlatZero ? "common.black" : hoveredColor, lineHeight: 1.2, whiteSpace: "nowrap" }}>
+                    {label}: {formatUsd(hoveredPrimary.v)}
+                  </Typography>
+                  {baselineVal > 0 && Math.abs(delta) >= 0.005 && (
+                    <Typography sx={{ fontSize: "12px", fontWeight: 500, color: delta >= 0 ? CHART_GREEN : CHART_ORANGE, lineHeight: 1.2, whiteSpace: "nowrap" }}>
+                      {delta >= 0 ? "+" : "−"}
+                      {formatUsd(Math.abs(delta))} ({delta >= 0 ? "+" : "−"}
+                      {Math.abs(deltaPct).toFixed(2)}%)
+                    </Typography>
+                  )}
+                </Box>
+              );
+            })()}
+          </Box>
+        ) : (
+          <Empty text="No price history available for these assets yet." minHeight="17.5rem" />
+        )}
+
         {!dataLoading && loading && series.length > 0 && (
           <Box sx={{ position: "absolute", top: "0.5rem", right: "0.5rem" }}>
             <CircularProgress size={16} />
           </Box>
         )}
       </Box>
-      <PeriodButtons periods={TIMELINE_PERIODS} value={range} onChange={onRangeChange} />
+
+      {/* Bottom Controls Bar matching VaultChartCard: date range pill + timeframe pill switcher */}
+      <Box
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: "10px",
+          pt: "8px",
+        }}
+      >
+        <Box
+          sx={{
+            display: "inline-flex",
+            alignItems: "center",
+            height: "32px",
+            px: "12px",
+            borderRadius: "9999px",
+            backgroundColor: dark ? "rgba(255,255,255,0.03)" : "rgba(15,23,42,0.04)",
+            border: dark ? "1px solid rgba(255,255,255,0.07)" : "1px solid rgba(15,23,42,0.08)",
+            fontSize: "12.5px",
+            fontWeight: 500,
+            color: dark ? "rgba(255,255,255,0.78)" : "rgba(15,23,42,0.72)",
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          {dateRangeLabel}
+        </Box>
+
+        <Box
+          role="radiogroup"
+          aria-label="Chart timeframe"
+          sx={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "2px",
+            p: "3px",
+            borderRadius: "9999px",
+            backgroundColor: dark ? "rgba(255,255,255,0.03)" : "rgba(15,23,42,0.04)",
+            border: dark ? "1px solid rgba(255,255,255,0.07)" : "1px solid rgba(15,23,42,0.08)",
+          }}
+        >
+          {TIMELINE_PERIODS.map((p) => {
+            const on = p.value === range;
+            return (
+              <ButtonBase
+                key={p.value}
+                onClick={() => {
+                  onRangeChange(p.value);
+                  setHoverIdx(null);
+                }}
+                sx={{
+                  height: "26px",
+                  px: "11px",
+                  borderRadius: "9999px",
+                  fontSize: "12px",
+                  fontWeight: on ? 600 : 500,
+                  color: on ? "#FFFFFF" : dark ? "rgba(255,255,255,0.52)" : "rgba(15,23,42,0.56)",
+                  backgroundColor: on ? "sidebar.primary" : "transparent",
+                  transition: "background-color 140ms ease, color 140ms ease",
+                  "&:hover": {
+                    color: on ? "#FFFFFF" : "common.black",
+                  },
+                }}
+              >
+                {p.label}
+              </ButtonBase>
+            );
+          })}
+        </Box>
+      </Box>
     </Box>
   );
 }
@@ -587,6 +1055,7 @@ export default function PortfolioBalance({ portfolio }: { portfolio: Portfolio }
           series={timelineSeries}
           loading={seriesLoading || (view === "all" && portfolio.positionsLoading)}
           dataLoading={dataLoading}
+          headlineUsd={headlineUsd}
         />
       )}
       {tab === "allocation" && <Allocation portfolio={portfolio} view={view} dataLoading={dataLoading} />}

@@ -454,10 +454,11 @@ export default function LendChartCard({
         aria-label="Lending market metrics"
         sx={{
           display: "grid",
-          gridTemplateColumns: {
-            xs: "repeat(2, minmax(0, 1fr))",
-            md: `repeat(${tabs.length}, minmax(0, 1fr))`,
-          },
+          gridAutoFlow: "column",
+          gridAutoColumns: "minmax(124px, 1fr)",
+          overflowX: "auto",
+          scrollbarWidth: "none",
+          "&::-webkit-scrollbar": { display: "none" },
           px: "16px",
           pt: "14px",
           pb: "4px",
@@ -497,7 +498,6 @@ export default function LendChartCard({
                       height: "36px",
                       backgroundColor: "rgba(255, 255, 255, 0.08)",
                       pointerEvents: "none",
-                      display: { xs: "none", md: "block" },
                     }
                   : undefined,
               }}

@@ -29,12 +29,12 @@ import { fmtCents, fmtCompactUsd, usePredictMarkets, type PredictEvent } from "@
 import { fmtPx, usePerpsMarket } from "@/components/trade/perps/usePerps";
 import { apiJson } from "@/lib/api";
 import { AUTOMATIONS_ENABLED, DISCOVER_ENABLED, PREDICT_ENABLED } from "@/lib/features";
+import { useFollowLabels } from "@/lib/followLabels";
 import { shortAddress } from "@/lib/format";
 import { publicJson } from "@/lib/session";
-import { defaultWalletName } from "@/lib/walletName";
 import { isStellarAddress } from "@/lib/wallets";
 import { useTokenCatalogue } from "@/portfolio/usePortfolio";
-import { SEARCH_TOPICS, useTypewriter } from "./useTypewriter";
+import { HIGHLIGHT_SEARCH_TOPICS, SEARCH_TOPICS, useTypewriterState } from "./useTypewriter";
 
 const GREEN = "#29ba64";
 const RED = "#d95d57";
@@ -223,7 +223,8 @@ function DeltaChevron({ tone }: { tone: "up" | "down" }) {
 }
 
 function TypedSearchWord() {
-  const typed = useTypewriter(SEARCH_TOPICS, true);
+  const { text: typed, word } = useTypewriterState(SEARCH_TOPICS, true);
+  const highlight = HIGHLIGHT_SEARCH_TOPICS.has(word);
   return (
     <Typography
       component="span"
@@ -233,7 +234,7 @@ function TypedSearchWord() {
         fontWeight: 500,
         letterSpacing: "-0.024em",
         lineHeight: 1.25,
-        color: "#f2f2f2",
+        color: highlight ? "primary.main" : "#f2f2f2",
       }}
     >
       {typed}
@@ -317,6 +318,7 @@ function SearchDialogBody({
   const { market: perpsMarket } = usePerpsMarket();
   const { markets: lendMarkets } = useLendMarkets();
   const { rows: vaultRows } = useVaultList();
+  const followLabels = useFollowLabels();
 
   const term = query.trim();
 
@@ -522,7 +524,7 @@ function SearchDialogBody({
       rows.push({
         id: `addr:${directAddressMatch}`,
         route: `/profile?address=${encodeURIComponent(directAddressMatch)}`,
-        name: defaultWalletName(directAddressMatch),
+        name: followLabels[directAddressMatch] || shortAddress(directAddressMatch, 4, 4),
         ticker: shortAddress(directAddressMatch, 4, 4),
         icon: <ProfileAvatar address={directAddressMatch} size="28px" />,
         tags: [{ label: "Traders", kind: "trader" }],
@@ -537,7 +539,7 @@ function SearchDialogBody({
         rows.push({
           id: `trader:${p.address}`,
           route: `/profile?address=${encodeURIComponent(p.address)}`,
-          name: p.username ?? defaultWalletName(p.address),
+          name: followLabels[p.address] || p.username || shortAddress(p.address, 4, 4),
           ticker: shortAddress(p.address, 4, 4),
           icon: <ProfileAvatar address={p.address} src={p.avatar} size="28px" />,
           tags: [{ label: "Traders", kind: "trader" }],
@@ -689,7 +691,7 @@ function SearchDialogBody({
     }
 
     return rows;
-  }, [tab, term, directAddressMatch, people, matchedTokens, bestLendByCode, matchedLend, perpsMatches, perpsMarket, matchedPredict, matchedPages]);
+  }, [tab, term, directAddressMatch, people, followLabels, matchedTokens, bestLendByCode, matchedLend, perpsMatches, perpsMarket, matchedPredict, matchedPages]);
 
   // Keep selectedIndex within bounds
   useEffect(() => {

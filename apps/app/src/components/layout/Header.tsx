@@ -33,7 +33,7 @@ import { useThemeMode } from "@/theme/ThemeModeContext";
 import NotificationButton from "./NotificationButton";
 import FeedbackDialog from "./FeedbackDialog";
 import SearchDialog from "./SearchDialog";
-import { SEARCH_TOPICS, useTypewriter } from "./useTypewriter";
+import { HIGHLIGHT_SEARCH_TOPICS, SEARCH_TOPICS, useTypewriterState } from "./useTypewriter";
 
 const Root = styled(AppBar)(({ theme }) => ({
   position: "fixed",
@@ -329,7 +329,8 @@ const menuPaperSx = (theme: Theme, minWidth: string) => ({
 type HoverTimer = React.MutableRefObject<ReturnType<typeof setTimeout> | null>;
 
 function TypedSearchQuery({ active }: { active: boolean }) {
-  const typed = useTypewriter(SEARCH_TOPICS, active);
+  const { text, word } = useTypewriterState(SEARCH_TOPICS, active);
+  const isBlue = HIGHLIGHT_SEARCH_TOPICS.has(word);
   return (
     <Typography
       noWrap
@@ -337,11 +338,11 @@ function TypedSearchQuery({ active }: { active: boolean }) {
         lineHeight: "1.5rem",
         fontSize: "0.875rem",
         fontWeight: 500,
-        color: "sidebar.heading",
+        color: isBlue ? "primary.main" : "sidebar.heading",
         textAlign: "left",
       }}
     >
-      {typed}
+      {text}
     </Typography>
   );
 }

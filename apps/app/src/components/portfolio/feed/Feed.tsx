@@ -25,6 +25,7 @@ import { assetHref, compactUsd, priceText, useMarketAssets, type MarketAsset } f
 import ProfileAvatar from "@/components/common/ProfileAvatar";
 import { fmtPx } from "@/components/trade/perps/usePerps";
 import { shortAddress } from "@/lib/format";
+import { useFollowLabel } from "@/lib/followLabels";
 import { useFollowing } from "@/lib/follows";
 import { useTokenWatchlist } from "@/lib/tokenWatchlist";
 import { useWallet } from "@/wallet/WalletContext";
@@ -120,7 +121,8 @@ function WalletTrigger({
   hover: HoverHandlers;
 }) {
   const canHover = G_ADDR.test(address);
-  const text = label || shortAddress(address, 4, 4);
+  const customLabel = useFollowLabel(canHover ? address : null);
+  const text = customLabel || label || shortAddress(address, 4, 4);
   return (
     <Box
       component="span"

@@ -13,6 +13,7 @@ import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import TokenLogo from "@/components/common/TokenLogo";
 import type { MarketAsset } from "@/components/market/marketData";
+import { PositionBadge } from "./EarnUI";
 import { compactUsd } from "./lendData";
 import {
   VAULT_PROTOCOLS,
@@ -465,10 +466,12 @@ function ViewSwitcher({
 function VaultGridCard({
   row,
   issuer,
+  positionUsd,
   onOpen,
 }: {
   row: EnrichedVault;
   issuer: string | null;
+  positionUsd?: number;
   onOpen: () => void;
 }) {
   const meta = vaultProtocol(row.protocol);
@@ -515,21 +518,25 @@ function VaultGridCard({
       <TokenLogo code={row.assetCode} issuer={issuer} contract={row.asset} size="40px" />
 
       {/* 2. Vault title */}
-      <Typography
-        className="seidar-display"
-        noWrap
-        sx={{
-          mt: "14px",
-          maxWidth: "100%",
-          fontSize: "20px",
-          lineHeight: "24px",
-          fontWeight: 500,
-          letterSpacing: "-0.03em",
-          color: "common.black",
-        }}
-      >
-        {row.name}
-      </Typography>
+      <Box sx={{ mt: "14px", display: "flex", alignItems: "center", gap: "6px", maxWidth: "100%", minWidth: 0 }}>
+        <Typography
+          className="seidar-display"
+          noWrap
+          sx={{
+            minWidth: 0,
+            fontSize: "20px",
+            lineHeight: "24px",
+            fontWeight: 500,
+            letterSpacing: "-0.03em",
+            color: "common.black",
+          }}
+        >
+          {row.name}
+        </Typography>
+        {positionUsd != null && (
+          <PositionBadge tip={positionUsd >= 0.01 ? `Your deposit: ${compactUsd(positionUsd)}` : "Active deposit"} />
+        )}
+      </Box>
 
       {/* 3. Inline TVL • APY stats line */}
       <Box
@@ -617,6 +624,7 @@ export default function VaultsDirectory({
   loading,
   issuerOf,
   onOpenVault,
+  positionByVault,
   showPositions = false,
   onShowPositionsChange,
   positionsCount = 0,
@@ -627,6 +635,7 @@ export default function VaultsDirectory({
   loading: boolean;
   issuerOf: (contract: string) => string | null;
   onOpenVault: (address: string) => void;
+  positionByVault?: Map<string, number>;
   showPositions?: boolean;
   onShowPositionsChange?: (open: boolean) => void;
   positionsCount?: number;
@@ -1071,6 +1080,7 @@ export default function VaultsDirectory({
               key={r.address}
               row={r}
               issuer={issuerOf(r.asset)}
+              positionUsd={positionByVault?.get(r.address)}
               onOpen={() => onOpenVault(r.address)}
             />
           ))}
@@ -1197,9 +1207,20 @@ export default function VaultsDirectory({
                         )}
                       </Box>
                       <Box sx={{ minWidth: 0 }}>
-                        <Typography sx={{ ...TYPE_BODY_S, color: "common.black" }} noWrap>
-                          {r.name}
-                        </Typography>
+                        <Box sx={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+                          <Typography sx={{ ...TYPE_BODY_S, color: "common.black", minWidth: 0 }} noWrap>
+                            {r.name}
+                          </Typography>
+                          {positionByVault?.has(r.address) && (
+                            <PositionBadge
+                              tip={
+                                (positionByVault.get(r.address) ?? 0) >= 0.01
+                                  ? `Your deposit: ${compactUsd(positionByVault.get(r.address))}`
+                                  : "Active deposit"
+                              }
+                            />
+                          )}
+                        </Box>
                         <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }} noWrap>
                           {meta.name}
                           {r.curator && r.curator !== meta.name ? ` · ${r.curator}` : ""}

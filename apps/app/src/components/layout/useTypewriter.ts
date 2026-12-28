@@ -6,6 +6,7 @@ import { PREDICT_ENABLED } from "@/lib/features";
 export const SEARCH_TOPICS = [
   "tokens",
   "anything",
+  "everything",
   "perps",
   ...(PREDICT_ENABLED ? (["predictions"] as const) : []),
   "traders",
@@ -13,8 +14,10 @@ export const SEARCH_TOPICS = [
   "vaults",
 ] as const;
 
-/** Types, holds, and erases each word while `active` is true; freezes cleanly for reduced motion. */
-export function useTypewriter(words: readonly string[], active = true): string {
+export const HIGHLIGHT_SEARCH_TOPICS = new Set<string>(["anything", "everything"]);
+
+/** Types, holds, and erases each word while `active` is true; returns typed text + full current word. */
+export function useTypewriterState(words: readonly string[], active = true): { text: string; word: string } {
   const [wordIdx, setWordIdx] = useState(0);
   const [charCount, setCharCount] = useState(words[0]?.length ?? 0);
   const [deleting, setDeleting] = useState(false);
@@ -54,6 +57,11 @@ export function useTypewriter(words: readonly string[], active = true): string {
     return () => clearTimeout(timer);
   }, [active, reduced, words, word, charCount, deleting]);
 
-  if (reduced) return words[0] ?? "";
-  return word.slice(0, charCount);
+  if (reduced) return { text: words[0] ?? "", word: words[0] ?? "" };
+  return { text: word.slice(0, charCount), word };
+}
+
+/** Types, holds, and erases each word while `active` is true; freezes cleanly for reduced motion. */
+export function useTypewriter(words: readonly string[], active = true): string {
+  return useTypewriterState(words, active).text;
 }

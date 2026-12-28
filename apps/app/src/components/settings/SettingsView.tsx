@@ -20,7 +20,6 @@ import ConnectWalletButton from "@/components/common/ConnectWalletButton";
 import ProfileAvatar from "@/components/common/ProfileAvatar";
 import { checkUsername, imageToAvatar, NAME_MAX, nameProblem, useProfile } from "@/lib/profile";
 import { useAppPreferences, type AppLanguage, type DisplayCurrency, type NumberFormatMode } from "@/lib/preferences";
-import { defaultWalletName } from "@/lib/walletName";
 import { useWallet } from "@/wallet/WalletContext";
 
 export type SettingsTabId = "general" | "profile";
@@ -445,7 +444,7 @@ function ProfilePane() {
         <InputBase
           value={name}
           onChange={(e) => setName(e.target.value.replace(/\s/g, "").slice(0, NAME_MAX))}
-          placeholder={defaultWalletName(address).replace(/\s/g, "_").slice(0, NAME_MAX)}
+          placeholder="Choose a username"
           fullWidth
           endAdornment={check.state === "checking" ? <CircularProgress size={16} sx={{ color: muted }} /> : null}
           inputProps={{ maxLength: NAME_MAX, "aria-label": "Username", autoCapitalize: "off", spellCheck: false }}

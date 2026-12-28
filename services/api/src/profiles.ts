@@ -10,7 +10,6 @@
 import { checkSession } from "./auth.js";
 import { ensureSchema, getPool } from "./db.js";
 import { initFollowCursor } from "./follow-alerts.js";
-import { deterministicWalletName } from "./wallet-name.js";
 
 const isWallet = (v: string) => /^G[A-Z2-7]{55}$/.test(v);
 
@@ -44,55 +43,6 @@ const bearer = (h: string | undefined | null) => (h && /^Bearer\s+(.+)$/i.exec(h
 
 type Row = { address: string; username: string | null; avatar: string | null };
 
-/** Pick the first deterministic handle for `address` not currently held by another wallet. */
-async function pickFreeDefaultName(pool: ReturnType<typeof getPool>, address: string, startNonce = 0): Promise<{ name: string; nonce: number }> {
-  for (let nonce = startNonce; nonce < 32; nonce++) {
-    const base = deterministicWalletName(address, nonce);
-    const candidate = nonce < 24 ? base : `${base.slice(0, 15)}${address.slice(-4)}${nonce - 24}`;
-    const taken = await pool.query<{ address: string }>("SELECT address FROM profiles WHERE username_key = $1 LIMIT 1", [usernameKey(candidate)]);
-    if (taken.rows.length === 0 || taken.rows[0].address === address) return { name: candidate, nonce };
-  }
-  return { name: deterministicWalletName(address, 0), nonce: 0 };
-}
-
-/**
- * Assign a deterministic, non-conflicting username to `address` when it has none yet.
- * Retries higher nonces on unique-key collision so two wallets never receive the same handle.
- */
-async function assignDefaultUsername(pool: ReturnType<typeof getPool>, address: string, hasRow: boolean): Promise<string> {
-  const now = new Date().toISOString();
-  for (let start = 0; start < 32; ) {
-    const { name: candidate, nonce } = await pickFreeDefaultName(pool, address, start);
-    start = nonce + 1;
-    const key = usernameKey(candidate);
-    try {
-      if (hasRow) {
-        await pool.query(
-          "UPDATE profiles SET username = $1, username_key = $2, updated_at = $3 WHERE address = $4 AND username IS NULL",
-          [candidate, key, now, address],
-        );
-      } else {
-        await pool.query(
-          `INSERT INTO profiles (address, username, username_key, avatar, updated_at)
-           VALUES ($1, $2, $3, NULL, $4)
-           ON CONFLICT (address) DO UPDATE SET
-             username = COALESCE(profiles.username, EXCLUDED.username),
-             username_key = COALESCE(profiles.username_key, EXCLUDED.username_key)`,
-          [address, candidate, key, now],
-        );
-      }
-      const check = await pool.query<{ username: string | null }>("SELECT username FROM profiles WHERE address = $1", [address]);
-      if (check.rows[0]?.username) return check.rows[0].username;
-      return candidate;
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      if (/unique|constraint/i.test(msg)) continue;
-      throw e;
-    }
-  }
-  return deterministicWalletName(address, 0);
-}
-
 /** Public profiles for up to 100 wallets: { [address]: { username, avatar } }. */
 export async function getProfiles(addresses: string[]) {
   const list = [...new Set(addresses.filter(isWallet))].slice(0, 100);
@@ -106,8 +56,7 @@ export async function getProfiles(addresses: string[]) {
     const profiles: Record<string, { username: string | null; avatar: string | null }> = {};
     for (const addr of list) {
       const existing = byAddr.get(addr);
-      const username = existing?.username ?? (await assignDefaultUsername(pool, addr, Boolean(existing)));
-      profiles[addr] = { username, avatar: existing?.avatar ?? null };
+      profiles[addr] = { username: existing?.username ?? null, avatar: existing?.avatar ?? null };
     }
     return { status: 200, body: { ok: true, profiles } };
   } catch {
@@ -144,11 +93,10 @@ export async function searchProfiles(raw: string) {
         [addressQ, addressQ],
       );
       rows.forEach(add);
-      // A full wallet is findable by address even before it has a profile: assign its default handle.
+      // A full wallet is findable by address even before it has a profile.
       if (isWallet(addressQ) && !seen.has(addressQ) && results.length < 10) {
         seen.add(addressQ);
-        const username = await assignDefaultUsername(pool, addressQ, false);
-        results.push({ address: addressQ, username, avatar: null });
+        results.push({ address: addressQ, username: null, avatar: null });
       }
     };
     const byName = async () => {
@@ -167,9 +115,6 @@ export async function searchProfiles(raw: string) {
     else {
       await byAddress();
       await byName();
-    }
-    for (const r of results) {
-      if (!r.username) r.username = await assignDefaultUsername(pool, r.address, true);
     }
     return { status: 200, body: { ok: true, results } };
   } catch {
@@ -210,11 +155,8 @@ export async function saveProfile(address: string, authHeader: string | undefine
     const pool = getPool();
     const cur = (await pool.query<Row>("SELECT address, username, avatar FROM profiles WHERE address = $1", [address])).rows[0] ?? null;
     const nextAvatar = avatar === undefined ? (cur?.avatar ?? null) : avatar || null;
-    // Absent -> keep existing (or assign deterministic default); "" -> reset to deterministic default.
-    const nextName =
-      username === undefined
-        ? (cur?.username ?? (await pickFreeDefaultName(pool, address)).name)
-        : username || (await pickFreeDefaultName(pool, address)).name;
+    // Absent -> keep existing; "" -> clear username back to null so the wallet shows its address.
+    const nextName = username === undefined ? (cur?.username ?? null) : username || null;
     if (nextName) {
       const taken = await pool.query<{ address: string }>("SELECT address FROM profiles WHERE username_key = $1 AND address <> $2 LIMIT 1", [usernameKey(nextName), address]);
       if (taken.rows.length) return { status: 409, body: { ok: false, error: "That username is taken" } };
@@ -289,12 +231,10 @@ export async function getFollowing(address: string) {
        LIMIT 200`,
       [address],
     );
-    const people = await Promise.all(
-      rows.map(async (r) => ({
-        ...r,
-        username: r.username ?? (await assignDefaultUsername(pool, r.address, false)),
-      })),
-    );
+    const people = rows.map((r) => ({
+      ...r,
+      username: r.username ?? null,
+    }));
     return { status: 200, body: { ok: true, people } };
   } catch {
     return { status: 200, body: { ok: false, error: "db-unavailable" } };

@@ -249,9 +249,6 @@ export default function InsightsTab() {
   const { byAddress: perpsByAddress } = usePerpsAccounts(perpsAddress ? [perpsAddress] : []);
   const perpsAcct = perpsAddress ? (perpsByAddress[`zenex:acct:${perpsAddress}`] ?? null) : null;
 
-  // Stable session seeds so random fallback selection among top live opportunities does not flicker across polls.
-  const [fallbackSeeds] = useState(() => [Math.random(), Math.random()]);
-
   const marketByCode = useMemo(() => {
     const m = new Map<string, MarketAsset>();
     for (const a of marketAssets) {
@@ -381,17 +378,17 @@ export default function InsightsTab() {
         return { token, codeUp, idleAmount: spendable, px, idleUsd };
       })
       .filter((row) => row.idleAmount > 0 && (row.px == null || row.idleUsd >= 0.05))
-      .sort((a, b) => b.idleUsd - a.idleUsd || b.idleAmount - a.idleAmount);
+      .sort((a, b) => b.idleUsd - a.idleUsd || b.idleAmount - a.idleAmount || a.codeUp.localeCompare(b.codeUp));
 
     const matched: InsightItem[] = [];
     for (const { token, codeUp, idleAmount, px, idleUsd } of idleAssets) {
       const single = yieldOpps
         .filter((o) => o.kind === "single" && o.code === codeUp)
-        .sort((a, b) => b.apy - a.apy || b.tvlUsd - a.tvlUsd)[0];
+        .sort((a, b) => b.score - a.score || b.tvlUsd - a.tvlUsd || a.protocol.localeCompare(b.protocol))[0];
       const lpFallback = !single
         ? yieldOpps
             .filter((o) => o.kind === "lp" && o.tokens.includes(codeUp))
-            .sort((a, b) => b.tvlUsd - a.tvlUsd || b.apy - a.apy)[0]
+            .sort((a, b) => b.score - a.score || b.tvlUsd - a.tvlUsd || a.protocol.localeCompare(b.protocol))[0]
         : null;
       const best = single ?? lpFallback;
       if (!best) continue;
@@ -411,13 +408,14 @@ export default function InsightsTab() {
     if (matched.length > 0) return matched;
 
     // Wait until wallet assets and primary market loaders finish before falling back to generic picks,
-    // so held tokens like XLM don't temporarily flicker into random USDT/USDC recommendations.
+    // so held tokens like XLM don't temporarily flicker into unrelated recommendations.
     if ((hasAccount && busy) || lendLoading || vaultsLoading || (poolsLoading && !yieldOpps.length)) return [];
 
-    // Holding no eligible idle tokens (or disconnected): recommend 2 top live places across Stellar earn markets.
-    const credibleSingle = yieldOpps.filter((o) => o.kind === "single" && o.tvlUsd >= 25_000).sort((a, b) => b.score - a.score);
-    const anySingle = yieldOpps.filter((o) => o.kind === "single").sort((a, b) => b.score - a.score);
-    const anyLp = yieldOpps.filter((o) => o.kind === "lp").sort((a, b) => b.score - a.score);
+    // Holding no eligible idle tokens (or disconnected): deterministically recommend the top 2 live markets.
+    const byStableRank = (a: YieldOpp, b: YieldOpp) => b.score - a.score || b.tvlUsd - a.tvlUsd || a.code.localeCompare(b.code);
+    const credibleSingle = yieldOpps.filter((o) => o.kind === "single" && o.tvlUsd >= 25_000).sort(byStableRank);
+    const anySingle = yieldOpps.filter((o) => o.kind === "single").sort(byStableRank);
+    const anyLp = yieldOpps.filter((o) => o.kind === "lp").sort(byStableRank);
     const ordered = [...credibleSingle, ...anySingle, ...anyLp];
 
     const distinctByCode: YieldOpp[] = [];
@@ -426,18 +424,12 @@ export default function InsightsTab() {
       if (seenCodes.has(o.code)) continue;
       seenCodes.add(o.code);
       distinctByCode.push(o);
-      if (distinctByCode.length >= 6) break;
+      if (distinctByCode.length >= 2) break;
     }
 
     if (!distinctByCode.length) return [];
-    const picks: YieldOpp[] = [];
-    const poolCopy = [...distinctByCode];
-    for (let i = 0; i < 2 && poolCopy.length > 0; i++) {
-      const idx = Math.floor(fallbackSeeds[i] * poolCopy.length) % poolCopy.length;
-      picks.push(poolCopy.splice(idx, 1)[0]);
-    }
 
-    return picks.map((o) => ({
+    return distinctByCode.map((o) => ({
       id: `earn-pick:${o.code}:${o.href}`,
       lead: "",
       accent: `${o.apy.toFixed(2)}% APY`,
@@ -447,7 +439,7 @@ export default function InsightsTab() {
       href: o.href,
       icon: <TokenLogo code={o.code} issuer={o.issuer} size="1.75rem" />,
     }));
-  }, [hasAccount, busy, lendLoading, vaultsLoading, poolsLoading, portfolio.assets, marketByCode, yieldOpps, fallbackSeeds]);
+  }, [hasAccount, busy, lendLoading, vaultsLoading, poolsLoading, portfolio.assets, marketByCode, yieldOpps]);
 
   // 3. Your Positions (shows if user has DeFi/perps positions or priced holdings).
   const positionItems = useMemo<InsightItem[]>(() => {
@@ -761,70 +753,8 @@ export default function InsightsTab() {
   }, [watchlistIds, marketAssets, marketByCode, changes]);
 
   return (
-    <Box sx={{ height: "34.25rem", display: "flex", flexDirection: "column", position: "relative", isolation: "isolate", overflow: "hidden" }}>
-      <Box
-        aria-hidden
-        sx={{
-          position: "absolute",
-          inset: 0,
-          zIndex: 0,
-          overflow: "hidden",
-          pointerEvents: "none",
-          userSelect: "none",
-        }}
-      >
-        {/* Localized green bloom = blurred, saturated copy of the coin (Deposit $50 position) */}
-        <Box
-          component="img"
-          src="/assets/insights-coin.svg"
-          alt=""
-          sx={{
-            position: "absolute",
-            top: "5.5rem",
-            right: "-3.25rem",
-            width: "13.5rem",
-            height: "13.5rem",
-            opacity: (t) => (t.palette.mode === "dark" ? 0.34 : 0.2),
-            filter: "blur(4rem) saturate(1.5)",
-            transform: "translateZ(0)",
-            pointerEvents: "none",
-            userSelect: "none",
-          }}
-        />
-        {/* Right-side glossy coin anchored at the Deposit $50 vertical position */}
-        <Box
-          sx={{
-            position: "absolute",
-            top: "9.25rem",
-            right: "0.75rem",
-            width: "4.75rem",
-            height: "4.75rem",
-            opacity: (t) => (t.palette.mode === "dark" ? 0.92 : 0.85),
-            pointerEvents: "none",
-            userSelect: "none",
-          }}
-        >
-          <Box
-            component="img"
-            src="/assets/insights-coin.svg"
-            alt=""
-            sx={{
-              display: "block",
-              width: "100%",
-              height: "100%",
-              filter: "drop-shadow(0 0.25rem 0.625rem rgba(0, 0, 0, 0.38))",
-              "@keyframes insightsCoinPop": {
-                "0%": { opacity: 0, transform: "scale(0.9) rotate(-6deg)" },
-                "100%": { opacity: 1, transform: "scale(1) rotate(0deg)" },
-              },
-              animation: "insightsCoinPop 480ms cubic-bezier(.22,.9,.3,1) both",
-              "@media (prefers-reduced-motion: reduce)": { animation: "none" },
-            }}
-          />
-        </Box>
-      </Box>
-
-      <Box sx={{ position: "relative", zIndex: 1, flex: 1, minHeight: 0, overflowY: "auto", overscrollBehaviorY: "contain", px: "0.625rem", pt: "0.75rem", pb: "1rem", scrollbarWidth: "thin" }}>
+    <Box sx={{ height: "34.25rem", display: "flex", flexDirection: "column", position: "relative", overflow: "hidden" }}>
+      <Box sx={{ position: "relative", flex: 1, minHeight: 0, overflowY: "auto", px: "0.625rem", pt: "1.25rem", pb: "1rem", scrollbarWidth: "thin" }}>
         {!activeWallet && (
           <Box sx={{ px: "0.375rem", mb: "1rem" }}>
             <Button variant="solid" fullWidth onClick={() => void openConnectModal()} sx={{ borderRadius: "999rem", height: "2.625rem" }}>

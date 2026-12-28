@@ -331,8 +331,7 @@ export default function SwapOrderAutomations({
   const [tpPreset, setTpPreset] = useState<number | null>(10);
   const [slPreset, setSlPreset] = useState<number | null>(-10);
   const [stopLossMode, setStopLossMode] = useState<"fixed" | "trailing">("fixed");
-  const [limitSlipMode, setLimitSlipMode] = useState<"auto" | "custom">("auto");
-  const [limitCustomSlip, setLimitCustomSlip] = useState("");
+  const [limitSlip, setLimitSlip] = useState("0.5");
   const [slipDialogOpen, setSlipDialogOpen] = useState(false);
   const [trailPct, setTrailPct] = useState("5");
   const [trailPreset, setTrailPreset] = useState<number | null>(5);
@@ -907,10 +906,7 @@ export default function SwapOrderAutomations({
       const validUntil = cfg.ledger + Math.max(60, Math.round(expirySeconds / 5));
       const expiresAt = Date.now() + expirySeconds * 1000;
 
-      const customSlipBps =
-        limitSlipMode === "custom"
-          ? Math.round(Math.min(50, Math.max(0.1, Number(limitCustomSlip) || 0.5)) * 100)
-          : undefined;
+      const customSlipBps = Math.round(Math.min(50, Math.max(0.1, Number(limitSlip) || 0.5)) * 100);
 
       if (limitStrategy === "oco") {
         const plan = limitOcoPlan({
@@ -1072,7 +1068,6 @@ export default function SwapOrderAutomations({
     limitStrategy === "take_profit" || limitStrategy === "stop_loss" || limitStrategy === "buy_dip" || limitStrategy === "buy_pump"
       ? limitStrategy
       : "take_profit";
-  const needsSlipBuffer = limitStrategy === "stop_loss" || limitStrategy === "buy_pump";
   const bracketBuyQty = isBracket && fromAmtNum > 0 && triggerNum > 0 ? fromAmtNum / triggerNum : 0;
 
   return (
@@ -1447,8 +1442,7 @@ export default function SwapOrderAutomations({
                         {!isUsdQuote && livePrice != null ? ` ${quoteCode}` : ""}
                       </ButtonBase>
                       <SlippageInlineTrigger
-                        mode={limitSlipMode}
-                        customValue={limitCustomSlip}
+                        value={limitSlip}
                         onClick={() => setSlipDialogOpen(true)}
                       />
                     </Box>
@@ -1566,8 +1560,7 @@ export default function SwapOrderAutomations({
                       {fmtDeltaPct(slNum, livePrice) ? `${fmtDeltaPct(slNum, livePrice)} vs market` : "Triggers below target"}
                     </Typography>
                     <SlippageInlineTrigger
-                      mode={limitSlipMode}
-                      customValue={limitCustomSlip}
+                      value={limitSlip}
                       onClick={() => setSlipDialogOpen(true)}
                     />
                   </Box>
@@ -1635,8 +1628,7 @@ export default function SwapOrderAutomations({
                         : `Buys ${baseCode} below entry price`}
                     </Typography>
                     <SlippageInlineTrigger
-                      mode={limitSlipMode}
-                      customValue={limitCustomSlip}
+                      value={limitSlip}
                       onClick={() => setSlipDialogOpen(true)}
                     />
                   </Box>
@@ -2300,23 +2292,8 @@ export default function SwapOrderAutomations({
       <LimitSlippageDialog
         open={slipDialogOpen}
         onClose={() => setSlipDialogOpen(false)}
-        mode={limitSlipMode}
-        customValue={limitCustomSlip}
-        autoPct={
-          from && to && STABLES.has(from.code.toUpperCase()) && STABLES.has(to.code.toUpperCase())
-            ? 0.1
-            : needsSlipBuffer || isOco || isBracket
-              ? 1.5
-              : 0.5
-        }
-        onSelectAuto={() => {
-          setLimitSlipMode("auto");
-          setLimitCustomSlip("");
-        }}
-        onSelectCustom={(val) => {
-          setLimitSlipMode("custom");
-          setLimitCustomSlip(val);
-        }}
+        value={limitSlip}
+        onChange={setLimitSlip}
       />
       <TxDialog open={flow.open} title={flow.title} steps={flow.steps} error={flow.error} onClose={flow.close} />
     </Box>

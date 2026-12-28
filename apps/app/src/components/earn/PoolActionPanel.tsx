@@ -8,10 +8,10 @@ import CircularProgress from "@mui/material/CircularProgress";
 import Collapse from "@mui/material/Collapse";
 import InputBase from "@mui/material/InputBase";
 import Slider from "@mui/material/Slider";
-import Switch from "@mui/material/Switch";
 import Typography from "@mui/material/Typography";
 import { styled } from "@mui/material/styles";
 import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
+import PillSwitch from "@/components/common/PillSwitch";
 import Shimmer from "@/components/common/Shimmer";
 import TokenLogo from "@/components/common/TokenLogo";
 import TokenSelectDialog, { type SwapToken } from "@/components/swap/TokenSelectDialog";
@@ -604,7 +604,7 @@ export default function PoolActionPanel({
                 <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: "common.black" }}>
                   Concentrated Range
                 </Typography>
-                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
                   <Typography
                     component="label"
                     htmlFor="pool-cl-advanced"
@@ -612,17 +612,11 @@ export default function PoolActionPanel({
                   >
                     Advanced
                   </Typography>
-                  <Switch
+                  <PillSwitch
                     id="pool-cl-advanced"
-                    size="small"
                     checked={advanced}
-                    onChange={(_, v) => setAdvanced(v)}
-                    sx={{
-                      "& .MuiSwitch-switchBase": { color: "grey.200" },
-                      "& .MuiSwitch-switchBase.Mui-checked": { color: "#FFFFFF" },
-                      "& .MuiSwitch-track": { backgroundColor: "overlay.white20", opacity: 1 },
-                      "& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track": { backgroundColor: GREEN, opacity: 1 },
-                    }}
+                    onChange={setAdvanced}
+                    ariaLabel="Advanced concentrated range"
                   />
                 </Box>
               </Box>

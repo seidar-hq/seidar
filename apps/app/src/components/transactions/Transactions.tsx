@@ -3,11 +3,10 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import FormControlLabel from "@mui/material/FormControlLabel";
-import Switch from "@mui/material/Switch";
 import Typography from "@mui/material/Typography";
 import { useTheme } from "@mui/material/styles";
 import SaveAltIcon from "@mui/icons-material/SaveAlt";
+import PillSwitch from "@/components/common/PillSwitch";
 import { PortfolioPageSkeleton } from "@/components/layout/PageSkeletons";
 import { SpotLocked } from "@/components/trade/TradeLocked";
 import { StickyCardCap } from "@/components/common/SectionCard";
@@ -119,14 +118,23 @@ export function HistoryCard({ height, addresses }: { height?: string; /** Wallet
         <Typography sx={{ fontSize: "1.125rem", fontWeight: 600, color: "common.black" }}>Transactions</Typography>
         {viewable && (
           <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-            <FormControlLabel
-              control={<Switch size="small" checked={showDust} onChange={(e) => setShowDust(e.target.checked)} />}
-              label={
-                <Typography variant="subtitle3" color="grey.200">
-                  Show dust
-                </Typography>
-              }
-            />
+            <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
+              <PillSwitch
+                id="transactions-show-dust"
+                checked={showDust}
+                onChange={setShowDust}
+                ariaLabel="Show dust"
+              />
+              <Typography
+                component="label"
+                htmlFor="transactions-show-dust"
+                variant="subtitle3"
+                color="grey.200"
+                sx={{ cursor: "pointer", userSelect: "none" }}
+              >
+                Show dust
+              </Typography>
+            </Box>
             <TransactionFilter value={filter} onChange={setFilter} />
           </Box>
         )}

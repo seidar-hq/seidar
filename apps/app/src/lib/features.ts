@@ -14,3 +14,6 @@ export const AUTOMATIONS_ENABLED = process.env.NEXT_PUBLIC_ENABLE_AUTOMATIONS ==
 
 /** Prediction markets (Polymarket via Polygon Safe + CCTP). On hold behind a build-time flag. */
 export const PREDICT_ENABLED = process.env.NEXT_PUBLIC_ENABLE_PREDICT === "1";
+
+/** Live Feed tab in the portfolio action card. Visible in dev mode only until enabled for production. */
+export const FEED_ENABLED = process.env.NEXT_PUBLIC_ENABLE_FEED === "1";

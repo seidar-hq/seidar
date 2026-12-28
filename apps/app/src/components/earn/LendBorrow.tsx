@@ -624,6 +624,19 @@ export default function LendBorrow() {
     return w ? walletLabel(w) : a.slice(0, 6);
   };
 
+  const positionByMarket = useMemo(() => {
+    const map = new Map<string, { suppliedUsd: number; borrowedUsd: number }>();
+    for (const l of positions.legs) {
+      if (l.suppliedUsd <= 0.01 && l.borrowedUsd <= 0.01 && l.supplied <= 0 && l.borrowed <= 0 && l.lent <= 0) continue;
+      const key = `${l.protocol}:${l.pool}:${l.contract}`;
+      const prev = map.get(key) ?? { suppliedUsd: 0, borrowedUsd: 0 };
+      prev.suppliedUsd += l.suppliedUsd;
+      prev.borrowedUsd += l.borrowedUsd;
+      map.set(key, prev);
+    }
+    return map;
+  }, [positions.legs]);
+
   // User positions grouped by wallet x pool
   const mine = useMemo<PoolPos[]>(() => {
     const by = new Map<string, PoolPos>();
@@ -1153,6 +1166,7 @@ export default function LendBorrow() {
           mode={lendMode}
           onModeChange={setLendMode}
           onOpenMarket={openMarket}
+          positionByMarket={positionByMarket}
           showPositions={showPositions}
           onShowPositionsChange={setShowPositions}
           positionsCount={mine.length}

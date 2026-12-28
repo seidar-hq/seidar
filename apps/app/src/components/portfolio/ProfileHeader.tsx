@@ -16,9 +16,9 @@ import ProfileAvatar from "@/components/common/ProfileAvatar";
 import EditProfileDialog from "./EditProfileDialog";
 import Shimmer from "@/components/common/Shimmer";
 import { useAccountInfo } from "@/components/discover/discoverData";
+import { useFollowLabel } from "@/lib/followLabels";
 import { useFollow, useFollowing } from "@/lib/follows";
 import { formatUsd, shortAddress } from "@/lib/format";
-import { defaultWalletName } from "@/lib/walletName";
 import type { usePortfolio } from "@/portfolio/usePortfolio";
 import { useWallet } from "@/wallet/WalletContext";
 import FollowButton from "./FollowButton";
@@ -192,12 +192,13 @@ export default function ProfileHeader({
   const [editing, setEditing] = useState(false);
   const [followingOpen, setFollowingOpen] = useState(false);
   const { profile } = useProfile(address);
+  const followLabel = useFollowLabel(own ? null : address);
   const following = useFollowing(own ? address : null);
   const canFollow = !own && Boolean(address) && activeWallet?.address !== address;
   const follow = useFollow(canFollow ? address : null);
 
   const joined = info?.created ? new Date(info.created).toLocaleDateString([], { month: "short", year: "numeric" }) : null;
-  const name = profile.name ?? info?.label ?? (address ? defaultWalletName(address) : "Wallet");
+  const name = followLabel || profile.name || info?.label || (address ? shortAddress(address, 4, 4) : "Wallet");
 
   return (
     <Box sx={{ position: "relative", display: "flex", flexDirection: "column", gap: "1.25rem" }}>
@@ -292,7 +293,7 @@ export default function ProfileHeader({
       </Box>
 
 
-      {own && address && <EditProfileDialog address={address} open={editing} onClose={() => setEditing(false)} fallbackName={defaultWalletName(address)} />}
+      {own && address && <EditProfileDialog address={address} open={editing} onClose={() => setEditing(false)} fallbackName={shortAddress(address, 4, 4)} />}
       {own && address && (
         <FollowingDialog
           open={followingOpen}

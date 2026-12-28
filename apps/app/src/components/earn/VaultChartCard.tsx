@@ -626,10 +626,11 @@ export default function VaultChartCard({
         aria-label="Vault metrics"
         sx={{
           display: "grid",
-          gridTemplateColumns: {
-            xs: "repeat(2, minmax(0, 1fr))",
-            md: "repeat(5, minmax(0, 1fr))",
-          },
+          gridAutoFlow: "column",
+          gridAutoColumns: "minmax(124px, 1fr)",
+          overflowX: "auto",
+          scrollbarWidth: "none",
+          "&::-webkit-scrollbar": { display: "none" },
           px: "16px",
           pt: "14px",
           pb: "4px",
@@ -659,7 +660,6 @@ export default function VaultChartCard({
                       height: "36px",
                       backgroundColor: "rgba(255, 255, 255, 0.08)",
                       pointerEvents: "none",
-                      display: { xs: "none", md: "block" },
                     }
                   : undefined,
               }}

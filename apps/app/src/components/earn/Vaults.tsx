@@ -844,6 +844,14 @@ export default function Vaults() {
     return tvlWithApy > 0 ? weightedSum / tvlWithApy : null;
   }, [rows]);
   const myDepositsUsd = portfolio.vaults.reduce((sum, v) => sum + v.usd, 0);
+  const positionByVault = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const v of portfolio.vaults) {
+      if (v.usd <= 0.01 && Number(v.shares) <= 0) continue;
+      map.set(v.vault, (map.get(v.vault) ?? 0) + v.usd);
+    }
+    return map;
+  }, [portfolio.vaults]);
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: "12px", width: "100%", pb: "2rem" }}>
@@ -1063,6 +1071,7 @@ export default function Vaults() {
           loading={loading}
           issuerOf={issuer}
           onOpenVault={(address) => open(address)}
+          positionByVault={positionByVault}
           showPositions={showPositions}
           onShowPositionsChange={setShowPositions}
           positionsCount={mine.length}

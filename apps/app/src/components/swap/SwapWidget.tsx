@@ -31,7 +31,7 @@ import { useBalances } from "@/wallet/useBalances";
 import { useWallet } from "@/wallet/WalletContext";
 import { SWAP_TABS, SwapAccordion, SwapDetails, SwapSummary } from "./SwapLockedWidget";
 import TokenSelectDialog, { type SwapToken } from "./TokenSelectDialog";
-import LimitSlippageDialog, { SlippageInlineTrigger } from "./LimitSlippageDialog";
+import LimitSlippageDialog from "./LimitSlippageDialog";
 import { useSwapTokens } from "./useSwapTokens";
 import { ReceiveFlow, SendFlow } from "./TransferFlows";
 import InsightsTab from "./InsightsTab";
@@ -150,7 +150,6 @@ function WalletGlyph() {
 const spendableMax = (t: SwapToken | null) =>
   !t ? 0 : Math.max(0, Number((t.balance - (t.code === "XLM" && !t.issuer ? 2 : 0)).toFixed(7)));
 
-const MARKET_STABLES = new Set(["USDC", "EURC", "PYUSD", "USDT0", "USDGLO"]);
 
 const MainButton = styled(Button)({ height: "3rem", borderRadius: "999rem" });
 
@@ -287,8 +286,7 @@ function SwapPanel({
   const [inputDenom, setInputDenom] = useState<"token" | "usd">("token");
   const [pctAnchor, setPctAnchor] = useState<HTMLElement | null>(null);
   const [customPct, setCustomPct] = useState("");
-  const [slipMode, setSlipMode] = useState<"auto" | "custom">("auto");
-  const [customSlip, setCustomSlip] = useState("");
+  const [slippageVal, setSlippageVal] = useState("0.5");
   const [slipDialogOpen, setSlipDialogOpen] = useState(false);
   const [picker, setPicker] = useState<"from" | "to" | null>(null);
   const [details, setDetails] = useState(false);
@@ -316,10 +314,7 @@ function SwapPanel({
     onPairChange?.(cp.base, cp.quote);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isControlled, from?.contract, to?.contract]);
-  const isStablePair =
-    !!from && !!to && MARKET_STABLES.has(from.code.toUpperCase()) && MARKET_STABLES.has(to.code.toUpperCase());
-  const autoSlipPct = isStablePair ? 0.1 : 0.5;
-  const slippage = slipMode === "auto" ? String(autoSlipPct) : customSlip || String(autoSlipPct);
+  const slippage = slippageVal || "0.5";
   const slipNum = Number(slippage);
   const slipBad = !(slipNum > 0 && slipNum < 100);
   const pxIn = from ? (prices[from.code] ?? prices[from.code.toUpperCase()] ?? from.price) : null;
@@ -671,15 +666,26 @@ function SwapPanel({
       </Box>
 
       <SpaceRow sx={{ pt: "0.125rem" }}>
-        <SlippageInlineTrigger
-          size="md"
-          mode={slipMode}
-          customValue={customSlip}
-          onClick={() => setSlipDialogOpen(true)}
-        />
-        <Typography variant="subtitle3" color="grey.200" sx={{ fontVariantNumeric: "tabular-nums" }}>
-          {slipMode === "auto" ? `${autoSlipPct}%` : `${slippage}%`}
+        <Typography variant="subtitle3" color="grey.200">
+          Max slippage
         </Typography>
+        <ButtonBase
+          onClick={() => setSlipDialogOpen(true)}
+          aria-label="Edit slippage tolerance"
+          sx={{
+            fontSize: "0.875rem",
+            fontWeight: 600,
+            color: "common.black",
+            borderBottom: "1px dotted currentColor",
+            lineHeight: 1.2,
+            pb: "1px",
+            fontVariantNumeric: "tabular-nums",
+            transition: "opacity 140ms ease",
+            "&:hover": { opacity: 0.8 },
+          }}
+        >
+          {`${slippage}%`}
+        </ButtonBase>
       </SpaceRow>
       {(slipBad || slipNum > 5) && (
         <Typography variant="subtitle3" color={slipBad ? "error.main" : "warning.main"} sx={{ textAlign: "right", mt: "-0.5rem" }}>
@@ -855,17 +861,8 @@ function SwapPanel({
         open={slipDialogOpen}
         onClose={() => setSlipDialogOpen(false)}
         variant="market"
-        mode={slipMode}
-        customValue={customSlip}
-        autoPct={autoSlipPct}
-        onSelectAuto={() => {
-          setSlipMode("auto");
-          setCustomSlip("");
-        }}
-        onSelectCustom={(val) => {
-          setSlipMode("custom");
-          setCustomSlip(val);
-        }}
+        value={slippageVal}
+        onChange={setSlippageVal}
       />
 
       <TokenSelectDialog
@@ -939,8 +936,8 @@ function AutomationsComingSoon({ mode }: { mode: "limit" | "dca" }) {
       </Typography>
       <Typography sx={{ fontSize: "0.875rem", color: "grey.200", maxWidth: "18rem", lineHeight: 1.5 }}>
         {isDca
-          ? "Automated dollar-cost averaging will unlock once Seidar smart-account contracts are live."
-          : "Automated limit, stop-loss, and take-profit orders will unlock once Seidar smart-account contracts are live."}
+          ? "Automatically buy or sell on a recurring schedule."
+          : "Set target price orders with automatic stop-loss and take-profit."}
       </Typography>
     </Box>
   );
@@ -971,7 +968,7 @@ export function SwapModalFlow({ tokens, onClose }: { tokens: SwapToken[]; onClos
           </DialogCloseButton>
         )}
       </Box>
-      <Box sx={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", overscrollBehaviorY: "contain" }}>
+      <Box sx={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto" }}>
         <Box sx={{ px: "1rem", pt: "0.25rem" }}>
           <SwapOrderModeTabs
             orderMode={orderMode}
@@ -1099,8 +1096,7 @@ export default function SwapWidget({
               minHeight: 0,
               display: "flex",
               flexDirection: "column",
-              overflowY: shown === "feed" ? "hidden" : "auto",
-              overscrollBehaviorY: "contain",
+              overflowY: onSwapMarket ? "visible" : shown === "feed" ? "hidden" : "auto",
               scrollbarWidth: "thin",
             }}
           >

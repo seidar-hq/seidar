@@ -159,6 +159,41 @@ export function StatusPill({ info, small }: { info: StatusInfo | null; small?: b
   );
 }
 
+/** Green pill shown beside an index row name when the user holds an active position in it. */
+export function PositionBadge({ label = "Position", tip }: { label?: string; tip?: string }) {
+  const pill = (
+    <Box
+      component="span"
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "4px",
+        height: "20px",
+        px: "7px",
+        borderRadius: "9999px",
+        backgroundColor: "rgba(55, 174, 127, 0.14)",
+        border: "1px solid rgba(55, 174, 127, 0.34)",
+        color: "#37AE7F",
+        fontSize: "11px",
+        fontWeight: 600,
+        lineHeight: 1,
+        whiteSpace: "nowrap",
+        flexShrink: 0,
+      }}
+    >
+      <Box component="span" sx={{ width: "5px", height: "5px", borderRadius: "50%", backgroundColor: "#37AE7F", flexShrink: 0 }} />
+      {label}
+    </Box>
+  );
+  return tip ? (
+    <Tooltip title={tip} arrow placement="top">
+      {pill}
+    </Tooltip>
+  ) : (
+    pill
+  );
+}
+
 /** Small uppercase row action ("SUPPLY", "BORROW"), same size everywhere. */
 export function RowAction({
   label,

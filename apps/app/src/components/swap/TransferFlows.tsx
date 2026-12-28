@@ -323,7 +323,7 @@ function FlowFrame({
             <CloseRoundedIcon />
           </DialogCloseButton>
         </Box>
-        <Box sx={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", overscrollBehaviorY: "contain", px: "1.25rem", pt: "0.125rem", pb: "1.5rem" }}>
+        <Box sx={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", px: "1.25rem", pt: "0.125rem", pb: "1.5rem" }}>
           <Typography sx={{ mb: "1.25rem", fontSize: "0.875rem", lineHeight: 1.5, color: "grey.200" }}>{sub}</Typography>
           {children}
         </Box>

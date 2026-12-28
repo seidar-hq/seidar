@@ -687,7 +687,16 @@ export default function Pools() {
   const [showPositions, setShowPositions] = useState(false);
 
   const multi = portfolioWallets.length > 1 && portfolioAddresses.length > 1;
-  const lp = portfolio.supplied.filter((r) => r.kind === "lp");
+  const lp = useMemo(() => portfolio.supplied.filter((r) => r.kind === "lp"), [portfolio.supplied]);
+  const positionByPool = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of lp) {
+      if (r.usd <= 0.01 && (r.amount ?? 0) <= 0) continue;
+      const key = `${r.protocol}:${r.pool}`;
+      map.set(key, (map.get(key) ?? 0) + r.usd);
+    }
+    return map;
+  }, [lp]);
   const posBusy = portfolio.lpRefreshing;
   const posFirstLoad = portfolio.lpLoading && lp.length === 0 && portfolioAddresses.length > 0;
   const poolOf = (r: SupplyRow) => pools.find((p) => p.protocol === r.protocol && p.address === r.pool);
@@ -978,6 +987,7 @@ export default function Pools() {
           rows={list}
           loading={loading}
           onOpenPool={(p) => open(p)}
+          positionByPool={positionByPool}
           showPositions={showPositions}
           onShowPositionsChange={setShowPositions}
           positionsCount={lp.length}

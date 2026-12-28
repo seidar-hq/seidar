@@ -71,7 +71,7 @@ export default function EditProfileDialog({ address, open, onClose, fallbackName
   const blocked = check.state === "invalid" || check.state === "taken" || check.state === "checking" || saving;
   const hint =
     check.state === "idle" || !name.trim()
-      ? { color: MODAL.muted, text: `${3}–${NAME_MAX} characters: letters, numbers, _ and . Leave empty to use the default wallet name.` }
+      ? { color: MODAL.muted, text: `${3}–${NAME_MAX} characters: letters, numbers, _ and . Leave empty to show your wallet address.` }
       : check.state === "checking"
         ? { color: MODAL.muted, text: "Checking…" }
         : check.state === "ok"

@@ -675,11 +675,11 @@ export default function PoolChartCard({
       <Box
         sx={{
           display: "grid",
-          gridTemplateColumns: {
-            xs: "repeat(2, minmax(0, 1fr))",
-            sm: "repeat(3, minmax(0, 1fr))",
-            md: "repeat(5, minmax(0, 1fr))",
-          },
+          gridAutoFlow: "column",
+          gridAutoColumns: "minmax(124px, 1fr)",
+          overflowX: "auto",
+          scrollbarWidth: "none",
+          "&::-webkit-scrollbar": { display: "none" },
           px: "16px",
           pt: "14px",
           pb: "4px",
@@ -704,7 +704,6 @@ export default function PoolChartCard({
                 <Box
                   aria-hidden
                   sx={{
-                    display: { xs: "none", md: "block" },
                     position: "absolute",
                     left: "-1px",
                     top: "20%",

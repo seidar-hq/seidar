@@ -9,6 +9,7 @@ import SwapWidget from "@/components/swap/SwapWidget";
 import SwapLockedWidget from "@/components/swap/SwapLockedWidget";
 import { useAgent } from "@/components/agent/AgentContext";
 import { pinnedColumnAt, usePinnedColumn } from "@/components/earn/EarnUI";
+import { FEED_ENABLED } from "@/lib/features";
 import { useWallet } from "@/wallet/WalletContext";
 import News from "./News";
 import Feed from "./feed/Feed";
@@ -33,17 +34,19 @@ const PINNED = {
  * The action card's tabs beyond Swap / Transfer / Insights.
  * Note: `TokensList` (`./TokensList.tsx`) is intentionally kept in the codebase so the Tokens tab can be restored later.
  */
-const EXTRA_TABS = [
-  {
-    id: "feed",
-    label: "Feed",
-    node: (
-      <Box sx={{ flex: 1, minHeight: 0, height: "100%", display: "flex", flexDirection: "column" }}>
-        <Feed />
-      </Box>
-    ),
-  },
-];
+const EXTRA_TABS = FEED_ENABLED
+  ? [
+      {
+        id: "feed",
+        label: "Feed",
+        node: (
+          <Box sx={{ flex: 1, minHeight: 0, height: "100%", display: "flex", flexDirection: "column" }}>
+            <Feed />
+          </Box>
+        ),
+      },
+    ]
+  : [];
 
 export default function PortfolioColumns({ children, actionsEnabled = true }: { children: React.ReactNode; actionsEnabled?: boolean }) {
   const { signedIn } = useWallet();

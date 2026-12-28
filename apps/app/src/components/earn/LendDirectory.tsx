@@ -15,7 +15,7 @@ import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import TokenLogo from "@/components/common/TokenLogo";
 import { useTokenCatalogue } from "@/portfolio/usePortfolio";
-import { StatusPill } from "./EarnUI";
+import { PositionBadge, StatusPill } from "./EarnUI";
 import { canLeverage, leverageSpokes, maxLeverage } from "./leverage";
 import {
   LEND_PROTOCOLS,
@@ -464,8 +464,22 @@ function ProtocolBadgeIcon({ protocol, size = 40 }: { protocol: LendProtocol; si
 }
 
 /** Portals-style Market identity cell: 40x40 full-bleed protocol circle + name + uppercase subtitle. */
-function MarketIdentityCell({ m }: { m: EnrichedMarket }) {
+function MarketIdentityCell({
+  m,
+  position,
+}: {
+  m: EnrichedMarket;
+  position?: { suppliedUsd: number; borrowedUsd: number };
+}) {
   const st = marketStatus(m.status);
+  const posTip = position
+    ? [
+        position.suppliedUsd >= 0.01 ? `Supplied ${compactUsd(position.suppliedUsd)}` : null,
+        position.borrowedUsd >= 0.01 ? `Borrowed ${compactUsd(position.borrowedUsd)}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ") || "Active position"
+    : undefined;
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
       <ProtocolBadgeIcon protocol={m.protocol} size={40} />
@@ -478,10 +492,12 @@ function MarketIdentityCell({ m }: { m: EnrichedMarket }) {
               overflow: "hidden",
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
+              minWidth: 0,
             }}
           >
             {m.displayName}
           </Typography>
+          {position && <PositionBadge tip={posTip} />}
           {st && <StatusPill info={st} small />}
         </Box>
         <Typography
@@ -928,6 +944,7 @@ const LendTableRows = memo(function LendTableRows({
   rows,
   mode,
   activeGrid,
+  positionByMarket,
   onOpenMarket,
   onBorrowEnter,
   onBorrowLeave,
@@ -936,6 +953,7 @@ const LendTableRows = memo(function LendTableRows({
   rows: EnrichedMarket[];
   mode: LendIndexMode;
   activeGrid: string;
+  positionByMarket?: Map<string, { suppliedUsd: number; borrowedUsd: number }>;
   onOpenMarket: (m: Market, mode: LendIndexMode, pair?: { collateral?: Market; debt?: Market }) => void;
   onBorrowEnter: (market: EnrichedMarket, el: HTMLElement) => void;
   onBorrowLeave: () => void;
@@ -979,7 +997,7 @@ const LendTableRows = memo(function LendTableRows({
             }}
           >
             <Box role="cell" sx={{ px: "14px", py: "14px", minWidth: 0 }}>
-              <MarketIdentityCell m={m} />
+              <MarketIdentityCell m={m} position={positionByMarket?.get(`${m.protocol}:${m.pool}:${m.contract}`)} />
             </Box>
             <Box role="cell" sx={{ px: "14px", py: "14px", minWidth: 0 }}>
               {mode === "borrow" ? <CollateralCell m={m} /> : <AssetPillCell m={m} />}
@@ -1094,6 +1112,7 @@ const LendDirectory = memo(function LendDirectory({
   mode,
   onModeChange,
   onOpenMarket,
+  positionByMarket,
   showPositions = false,
   onShowPositionsChange,
   positionsCount = 0,
@@ -1105,6 +1124,7 @@ const LendDirectory = memo(function LendDirectory({
   mode: LendIndexMode;
   onModeChange: (next: LendIndexMode) => void;
   onOpenMarket: (m: Market, mode: LendIndexMode, pair?: { collateral?: Market; debt?: Market }) => void;
+  positionByMarket?: Map<string, { suppliedUsd: number; borrowedUsd: number }>;
   showPositions?: boolean;
   onShowPositionsChange?: (open: boolean) => void;
   positionsCount?: number;
@@ -1872,6 +1892,7 @@ const LendDirectory = memo(function LendDirectory({
                 rows={sorted}
                 mode={mode}
                 activeGrid={activeGrid}
+                positionByMarket={positionByMarket}
                 onOpenMarket={onOpenMarket}
                 onBorrowEnter={openBorrowHover}
                 onBorrowLeave={scheduleHoverClose}

@@ -12,6 +12,7 @@ import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import { PairLogos } from "@/components/common/TokenLogo";
+import { PositionBadge } from "./EarnUI";
 import { compactUsd, pct } from "./lendData";
 import {
   POOL_VENUES,
@@ -307,9 +308,11 @@ function FilterPill({
 /** Portals hairline 4-column grid card matching VaultGridCard: pair logos, title, inline TVL • APY, and protocol metadata footer. */
 function PoolGridCard({
   pool,
+  positionUsd,
   onClick,
 }: {
   pool: Pool;
+  positionUsd?: number;
   onClick: () => void;
 }) {
   const meta = venueMeta(pool.protocol);
@@ -356,21 +359,25 @@ function PoolGridCard({
       <PairLogos legs={pool.legs} size="40px" />
 
       {/* 2. Pool title */}
-      <Typography
-        className="seidar-display"
-        noWrap
-        sx={{
-          mt: "14px",
-          maxWidth: "100%",
-          fontSize: "20px",
-          lineHeight: "24px",
-          fontWeight: 500,
-          letterSpacing: "-0.03em",
-          color: "common.black",
-        }}
-      >
-        {pool.pair}
-      </Typography>
+      <Box sx={{ mt: "14px", display: "flex", alignItems: "center", gap: "6px", maxWidth: "100%", minWidth: 0 }}>
+        <Typography
+          className="seidar-display"
+          noWrap
+          sx={{
+            minWidth: 0,
+            fontSize: "20px",
+            lineHeight: "24px",
+            fontWeight: 500,
+            letterSpacing: "-0.03em",
+            color: "common.black",
+          }}
+        >
+          {pool.pair}
+        </Typography>
+        {positionUsd != null && (
+          <PositionBadge tip={positionUsd >= 0.01 ? `Your liquidity: ${compactUsd(positionUsd)}` : "Active LP position"} />
+        )}
+      </Box>
 
       {/* 3. Inline TVL • APY stats line */}
       <Box
@@ -451,6 +458,7 @@ export default function PoolsDirectory({
   rows,
   loading,
   onOpenPool,
+  positionByPool,
   showPositions = false,
   onShowPositionsChange,
   positionsCount = 0,
@@ -459,6 +467,7 @@ export default function PoolsDirectory({
   rows: Pool[];
   loading: boolean;
   onOpenPool: (p: Pool) => void;
+  positionByPool?: Map<string, number>;
   showPositions?: boolean;
   onShowPositionsChange?: (open: boolean) => void;
   positionsCount?: number;
@@ -1211,17 +1220,29 @@ export default function PoolsDirectory({
                       <Box role="cell" sx={{ display: "flex", alignItems: "center", gap: "12px", px: "14px", py: "14px", minWidth: 0 }}>
                         <PairLogos legs={p.legs} size="40px" />
                         <Box sx={{ minWidth: 0 }}>
-                          <Typography
-                            sx={{
-                              ...TYPE_BODY_S,
-                              color: "common.black",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            {p.pair}
-                          </Typography>
+                          <Box sx={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+                            <Typography
+                              sx={{
+                                ...TYPE_BODY_S,
+                                color: "common.black",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                                minWidth: 0,
+                              }}
+                            >
+                              {p.pair}
+                            </Typography>
+                            {positionByPool?.has(`${p.protocol}:${p.address}`) && (
+                              <PositionBadge
+                                tip={
+                                  (positionByPool.get(`${p.protocol}:${p.address}`) ?? 0) >= 0.01
+                                    ? `Your liquidity: ${compactUsd(positionByPool.get(`${p.protocol}:${p.address}`))}`
+                                    : "Active LP position"
+                                }
+                              />
+                            )}
+                          </Box>
                           <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }} noWrap>
                             {poolTypeLabel(p.poolType)}
                             {isConcentrated(p) ? " CL" : ""}
@@ -1371,6 +1392,7 @@ export default function PoolsDirectory({
                 <PoolGridCard
                   key={p.key}
                   pool={p}
+                  positionUsd={positionByPool?.get(`${p.protocol}:${p.address}`)}
                   onClick={() => onOpenPool(p)}
                 />
               ))}

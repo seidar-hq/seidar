@@ -6,7 +6,6 @@
 
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { authJson, publicJson } from "@/lib/session";
-import { defaultWalletName } from "@/lib/walletName";
 import type { WalletKind } from "@/lib/wallets";
 
 const KEY = "seidar:profiles";
@@ -92,7 +91,7 @@ export async function checkUsername(name: string, address: string): Promise<{ av
 export function useProfile(address: string | null) {
   const store = useSyncExternalStore(subscribe, read, () => EMPTY);
   const stored = (address && store[address]) || {};
-  const profile: Profile = address ? { name: stored.name ?? defaultWalletName(address), avatar: stored.avatar } : {};
+  const profile: Profile = address ? { name: stored.name, avatar: stored.avatar } : {};
   useEffect(() => {
     if (address) void refresh(address);
   }, [address]);

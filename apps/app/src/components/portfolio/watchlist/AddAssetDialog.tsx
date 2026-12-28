@@ -77,12 +77,17 @@ export default function AddAssetDialog({
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <Typography sx={{ fontSize: "0.9375rem", fontWeight: 600 }} noWrap>
                     {a.code}
-                    <Box component="span" sx={{ ml: "0.5rem", fontWeight: 400, color: MODAL.muted, fontSize: "0.8125rem" }}>
-                      {a.name !== a.code ? a.name : ""}
-                    </Box>
                   </Typography>
                   <Typography sx={{ fontSize: "0.75rem", color: MODAL.muted }} noWrap>
-                    {a.domain ?? (a.issuer ? shortAddress(a.issuer) : a.contract ? shortAddress(a.contract) : "Stellar Lumens")}
+                    {a.name && a.name !== a.code
+                      ? a.name
+                      : a.code.toUpperCase() === "XLM" && !a.issuer
+                        ? "Stellar Lumens"
+                        : a.issuer
+                          ? shortAddress(a.issuer)
+                          : a.contract
+                            ? shortAddress(a.contract)
+                            : a.code}
                   </Typography>
                 </Box>
                 <Box sx={{ textAlign: "right", mr: "0.25rem" }}>
