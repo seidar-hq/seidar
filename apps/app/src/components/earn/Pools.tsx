@@ -849,13 +849,13 @@ export default function Pools() {
                 display: "grid",
                 placeItems: "center",
                 background:
-                  "radial-gradient(circle at 30% 25%, rgba(92, 132, 255, 0.36) 0%, rgba(19, 28, 52, 0.92) 62%, #10131C 100%)",
-                border: "1px solid rgba(92, 132, 255, 0.34)",
-                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.14), 0 8px 20px rgba(0,0,0,0.35)",
-                color: "#7CA4FF",
+                  "radial-gradient(circle at 30% 22%, #5F8CFF 0%, #2B4FA8 54%, #182A5B 100%)",
+                border: "1.5px solid rgba(147, 184, 255, 0.48)",
+                boxShadow: "inset 0 1px 1px rgba(255,255,255,0.28), 0 8px 22px rgba(0,0,0,0.42)",
+                color: "#EEF4FF",
               }}
             >
-              <WaterOutlinedIcon sx={{ fontSize: "30px" }} />
+              <WaterOutlinedIcon sx={{ fontSize: "34px" }} />
             </Box>
 
             <Typography

@@ -1,23 +1,51 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { forwardRef, useCallback, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Dialog from "@mui/material/Dialog";
-import InputBase from "@mui/material/InputBase";
+import Slide from "@mui/material/Slide";
 import Typography from "@mui/material/Typography";
+import type { TransitionProps } from "@mui/material/transitions";
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import RemoveRoundedIcon from "@mui/icons-material/RemoveRounded";
 import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import SwapHorizRoundedIcon from "@mui/icons-material/SwapHorizRounded";
 import Shimmer from "@/components/common/Shimmer";
+import { HIGHLIGHT_SEARCH_TOPICS, SEARCH_TOPICS, useTypewriterState } from "@/components/layout/useTypewriter";
 import { SwapModalFlow } from "@/components/swap/SwapWidget";
 import { useSwapTokens } from "@/components/swap/useSwapTokens";
 import { useWallet } from "@/wallet/WalletContext";
 
 const UP = "#37AE7F";
 const DOWN = "#E85B5B";
+
+const SlideUpTransition = forwardRef(function SlideUpTransition(
+  props: TransitionProps & { children: ReactElement<unknown, string | React.JSXElementConstructor<unknown>> },
+  ref: React.Ref<unknown>,
+) {
+  return <Slide direction="up" ref={ref} {...props} />;
+});
+
+function MobileTypedSearchTopic() {
+  const { text, word } = useTypewriterState(SEARCH_TOPICS, true);
+  const isBlue = HIGHLIGHT_SEARCH_TOPICS.has(word);
+  return (
+    <Typography
+      noWrap
+      sx={{
+        fontSize: "15px",
+        fontWeight: 500,
+        lineHeight: "22px",
+        color: isBlue ? "primary.main" : "#FFFFFF",
+        textAlign: "left",
+      }}
+    >
+      {text}
+    </Typography>
+  );
+}
 
 /** Mini SVG sparkline for the compact mobile Tracked TVL card, matching the live trajectory curve. */
 function MiniTvlSpark({ values, positive }: { values: number[]; positive: boolean }) {
@@ -273,6 +301,7 @@ export function EarnMobileMetricStrip({
       <Dialog
         open={sheetTab !== null}
         onClose={() => setSheetTab(null)}
+        TransitionComponent={SlideUpTransition}
         fullWidth
         maxWidth="xs"
         slotProps={{
@@ -486,18 +515,23 @@ export function ScrollFadeStrip({
 }
 
 /**
- * Floating bottom mobile search bar + circular Swap action button for Earn index pages
- * (Vaults, Pools, Lend & Borrow), matching the Portals mobile bottom bar.
+ * Floating bottom mobile search pill (with desktop typewriter effect) + circular Swap button
+ * for Earn index pages (Vaults, Pools, Lend & Borrow). Tapping the search pill slides up the
+ * global SearchDialog modal.
  */
 export function EarnMobileBottomBar({
-  value,
-  onChange,
-  placeholder = "Search",
+  // Kept optional so directory call sites stay backwards-compatible.
+  value: _value,
+  onChange: _onChange,
+  placeholder: _placeholder,
 }: {
-  value: string;
-  onChange: (next: string) => void;
+  value?: string;
+  onChange?: (next: string) => void;
   placeholder?: string;
-}) {
+} = {}) {
+  void _value;
+  void _onChange;
+  void _placeholder;
   const { activeWallet } = useWallet();
   const [swapOpen, setSwapOpen] = useState(false);
   const swapTokens = useSwapTokens(swapOpen ? (activeWallet?.address ?? null) : null);
@@ -517,8 +551,10 @@ export function EarnMobileBottomBar({
           pointerEvents: "none",
         }}
       >
-        {/* Frosted glass search pill */}
-        <Box
+        {/* Frosted glass clickable Search trigger pill with desktop typewriter effect */}
+        <ButtonBase
+          onClick={() => window.dispatchEvent(new Event("seidar:open-search"))}
+          aria-label="Open search"
           sx={{
             flex: 1,
             minWidth: 0,
@@ -527,6 +563,7 @@ export function EarnMobileBottomBar({
             borderRadius: "9999px",
             display: "flex",
             alignItems: "center",
+            justifyContent: "flex-start",
             gap: "10px",
             backgroundColor: "rgba(20, 20, 20, 0.92)",
             backdropFilter: "blur(16px)",
@@ -534,43 +571,39 @@ export function EarnMobileBottomBar({
             border: "1px solid rgba(255, 255, 255, 0.14)",
             boxShadow: "0 12px 32px rgba(0, 0, 0, 0.62)",
             pointerEvents: "auto",
-            transition: "border-color 140ms ease",
-            "&:focus-within": { borderColor: "rgba(255, 255, 255, 0.30)" },
+            transition: "background-color 140ms ease, border-color 140ms ease",
+            "&:active": {
+              backgroundColor: "rgba(34, 34, 34, 0.96)",
+              borderColor: "rgba(255, 255, 255, 0.28)",
+            },
           }}
         >
           <SearchRoundedIcon sx={{ fontSize: "20px", color: "rgba(255,255,255,0.68)", flexShrink: 0 }} />
-          <InputBase
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder={placeholder}
-            fullWidth
-            inputProps={{ "aria-label": placeholder }}
-            sx={{
-              fontSize: "15px",
-              fontWeight: 500,
-              color: "#FFFFFF",
-              "& input": {
-                p: 0,
-                "&::placeholder": { color: "rgba(255,255,255,0.48)", opacity: 1 },
-              },
-            }}
-          />
-          {value && (
-            <ButtonBase
-              onClick={() => onChange("")}
-              aria-label="Clear search"
-              sx={{
-                width: "24px",
-                height: "24px",
-                borderRadius: "50%",
-                color: "rgba(255,255,255,0.65)",
-                "&:hover": { color: "#FFFFFF" },
-              }}
-            >
-              <CloseRoundedIcon sx={{ fontSize: "16px" }} />
-            </ButtonBase>
-          )}
-        </Box>
+          <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px", minWidth: 0, flex: 1, overflow: "hidden" }}>
+            <Typography sx={{ fontSize: "15px", fontWeight: 500, color: "rgba(255,255,255,0.52)", flexShrink: 0, lineHeight: "22px" }}>
+              Search
+            </Typography>
+            <Box aria-hidden sx={{ display: "inline-flex", alignItems: "center", minWidth: 0, overflow: "hidden" }}>
+              <MobileTypedSearchTopic />
+              <Box
+                component="span"
+                sx={{
+                  width: "1.5px",
+                  height: "15px",
+                  ml: "2px",
+                  backgroundColor: "#FFFFFF",
+                  flexShrink: 0,
+                  "@keyframes seidarMobCaret": {
+                    "0%, 49%": { opacity: 1 },
+                    "50%, 100%": { opacity: 0 },
+                  },
+                  animation: "seidarMobCaret 1s steps(1) infinite",
+                  "@media (prefers-reduced-motion: reduce)": { animation: "none" },
+                }}
+              />
+            </Box>
+          </Box>
+        </ButtonBase>
 
         {/* Circular Swap quick-action button */}
         <ButtonBase
@@ -605,22 +638,27 @@ export function EarnMobileBottomBar({
       <Dialog
         open={swapOpen}
         onClose={() => setSwapOpen(false)}
+        TransitionComponent={SlideUpTransition}
         fullWidth
         maxWidth="xs"
         slotProps={{
           backdrop: {
             sx: {
               backgroundColor: "rgba(0, 0, 0, 0.66)",
-              backdropFilter: "blur(10px)",
-              WebkitBackdropFilter: "blur(10px)",
+              backdropFilter: "blur(12px)",
+              WebkitBackdropFilter: "blur(12px)",
             },
           },
           paper: {
             elevation: 0,
             sx: (t) => ({
-              m: "12px",
-              width: "calc(100% - 24px)",
-              maxWidth: "26rem",
+              position: "fixed",
+              bottom: "calc(10px + env(safe-area-inset-bottom, 0px))",
+              left: "10px",
+              right: "10px",
+              m: 0,
+              width: "calc(100% - 20px)",
+              maxWidth: "calc(100% - 20px)",
               maxHeight: "88dvh",
               borderRadius: "24px",
               backgroundColor: t.palette.surfaceBg.section,
@@ -741,10 +779,11 @@ export function EarnDetailMobileBar({
         </ButtonBase>
       </Box>
 
-      {/* Blurred-backdrop mobile Action Sheet */}
+      {/* Blurred-backdrop slide-up mobile Action Sheet */}
       <Dialog
         open={sheetOpen}
         onClose={onCloseSheet}
+        TransitionComponent={SlideUpTransition}
         fullWidth
         maxWidth="xs"
         slotProps={{
@@ -757,6 +796,7 @@ export function EarnDetailMobileBar({
           },
           paper: {
             elevation: 0,
+            ...({ "data-lenis-prevent": true } as object),
             sx: {
               position: "fixed",
               bottom: "calc(10px + env(safe-area-inset-bottom, 0px))",
@@ -775,14 +815,14 @@ export function EarnDetailMobileBar({
           },
         }}
       >
-        <Box sx={{ position: "relative", maxHeight: "88dvh", overflowY: "auto", borderRadius: "24px" }}>
+        <Box data-lenis-prevent sx={{ position: "relative", maxHeight: "88dvh", overflowY: "auto", borderRadius: "24px" }}>
           <ButtonBase
             onClick={onCloseSheet}
             aria-label="Close panel"
             sx={{
               position: "absolute",
-              top: "12px",
-              right: "12px",
+              top: "14px",
+              right: "14px",
               zIndex: 5,
               width: "30px",
               height: "30px",

@@ -1,12 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useRouter } from "next/navigation";
 import Box from "@mui/material/Box";
 import CircularProgress from "@mui/material/CircularProgress";
 import Dialog from "@mui/material/Dialog";
 import InputBase from "@mui/material/InputBase";
+import Slide from "@mui/material/Slide";
 import Typography from "@mui/material/Typography";
+import useMediaQuery from "@mui/material/useMediaQuery";
+import { useTheme } from "@mui/material/styles";
+import type { TransitionProps } from "@mui/material/transitions";
 import type { SvgIconComponent } from "@mui/icons-material";
 import AltRouteOutlinedIcon from "@mui/icons-material/AltRouteOutlined";
 import AutoModeOutlinedIcon from "@mui/icons-material/AutoModeOutlined";
@@ -1212,6 +1216,13 @@ function SearchDialogBody({
   );
 }
 
+const SlideUpTransition = forwardRef(function SlideUpTransition(
+  props: TransitionProps & { children: ReactElement<unknown, string | React.JSXElementConstructor<unknown>> },
+  ref: React.Ref<unknown>,
+) {
+  return <Slide direction="up" ref={ref} {...props} />;
+});
+
 export default function SearchDialog({
   open,
   handleClose,
@@ -1221,34 +1232,59 @@ export default function SearchDialog({
   handleClose: () => void;
   onOpenSettings?: () => void;
 }) {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+
   return (
     <Dialog
       open={open}
       onClose={handleClose}
+      TransitionComponent={isMobile ? SlideUpTransition : undefined}
       maxWidth={false}
       sx={{
         "& .MuiBackdrop-root": {
-          backgroundColor: "rgba(0, 0, 0, 0.52)",
-          backdropFilter: "blur(12px)",
-          WebkitBackdropFilter: "blur(12px)",
+          backgroundColor: isMobile ? "rgba(0, 0, 0, 0.48)" : "rgba(0, 0, 0, 0.52)",
+          backdropFilter: isMobile ? "blur(14px)" : "blur(12px)",
+          WebkitBackdropFilter: isMobile ? "blur(14px)" : "blur(12px)",
         },
       }}
       PaperProps={{
-        sx: {
-          width: { xs: "94vw", sm: "clamp(700px, 62.6vw, 836px)" },
-          maxWidth: "94vw",
-          height: { xs: "min(466px, 88vh)", sm: "min(466px, 86vh)" },
-          maxHeight: "88vh",
-          m: "20px",
-          padding: "0 5px 5px",
-          borderRadius: { xs: "18px", sm: "21px" },
-          overflow: "hidden",
-          backgroundColor: "#0f0f0f",
-          backgroundImage: "none",
-          border: "1px solid #262626",
-          boxShadow: "0 38px 110px rgba(0, 0, 0, 0.84), 0 8px 30px rgba(0, 0, 0, 0.6)",
-          color: "#f2f2f2",
-        },
+        ...({ "data-lenis-prevent": true } as object),
+        sx: isMobile
+          ? {
+              position: "fixed",
+              bottom: "calc(8px + env(safe-area-inset-bottom, 0px))",
+              left: "8px",
+              right: "8px",
+              m: 0,
+              width: "calc(100% - 16px)",
+              maxWidth: "calc(100% - 16px)",
+              height: "min(78dvh, 640px)",
+              maxHeight: "84dvh",
+              padding: "0 5px 5px",
+              borderRadius: "24px",
+              overflow: "hidden",
+              backgroundColor: "#0f0f0f",
+              backgroundImage: "none",
+              border: "1px solid #262626",
+              boxShadow: "0 38px 110px rgba(0, 0, 0, 0.84), 0 8px 30px rgba(0, 0, 0, 0.6)",
+              color: "#f2f2f2",
+            }
+          : {
+              width: "clamp(700px, 62.6vw, 836px)",
+              maxWidth: "94vw",
+              height: "min(466px, 86vh)",
+              maxHeight: "88vh",
+              m: "20px",
+              padding: "0 5px 5px",
+              borderRadius: "21px",
+              overflow: "hidden",
+              backgroundColor: "#0f0f0f",
+              backgroundImage: "none",
+              border: "1px solid #262626",
+              boxShadow: "0 38px 110px rgba(0, 0, 0, 0.84), 0 8px 30px rgba(0, 0, 0, 0.6)",
+              color: "#f2f2f2",
+            },
       }}
     >
       {open ? <SearchDialogBody handleClose={handleClose} onOpenSettings={onOpenSettings} /> : null}

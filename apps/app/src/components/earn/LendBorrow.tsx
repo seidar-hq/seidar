@@ -1116,13 +1116,13 @@ export default function LendBorrow() {
                 display: "grid",
                 placeItems: "center",
                 background:
-                  "radial-gradient(circle at 30% 25%, rgba(155, 123, 255, 0.36) 0%, rgba(32, 24, 58, 0.92) 62%, #13111C 100%)",
-                border: "1px solid rgba(155, 123, 255, 0.34)",
-                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.14), 0 8px 20px rgba(0,0,0,0.35)",
-                color: "#B49BFF",
+                  "radial-gradient(circle at 30% 22%, #9E7BFF 0%, #5635A8 54%, #2B1A58 100%)",
+                border: "1.5px solid rgba(201, 182, 255, 0.48)",
+                boxShadow: "inset 0 1px 1px rgba(255,255,255,0.28), 0 8px 22px rgba(0,0,0,0.42)",
+                color: "#F3EEFF",
               }}
             >
-              <HandshakeOutlinedIcon sx={{ fontSize: "30px" }} />
+              <HandshakeOutlinedIcon sx={{ fontSize: "34px" }} />
             </Box>
 
             <Typography
