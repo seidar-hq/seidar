@@ -6,6 +6,7 @@ import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import HandshakeOutlinedIcon from "@mui/icons-material/HandshakeOutlined";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import DataTable, { type Column } from "@/components/common/DataTable";
 import { StickyCardCap } from "@/components/common/SectionCard";
@@ -768,9 +769,6 @@ export default function LendBorrow() {
   };
 
   const totalSupplied = useMemo(() => markets.reduce((s, m) => s + m.suppliedUsd, 0), [markets]);
-  const totalBorrowed = useMemo(() => markets.reduce((s, m) => s + m.borrowedUsd, 0), [markets]);
-  const avgUtil = totalSupplied > 0 ? (totalBorrowed / totalSupplied) * 100 : null;
-  const myNetUsd = mine.reduce((s, r) => s + (r.supUsd - r.debtUsd), 0);
 
   // Right side card: Top 5 markets adapting to active Supply / Borrow / Multiply mode
   const topMarkets = useMemo(() => {
@@ -1035,7 +1033,7 @@ export default function LendBorrow() {
           alignItems: "stretch",
         }}
       >
-        {/* Left Main Card */}
+        {/* Left Main Card: Detail-style Hero Header + Tracked TVL & Weighted APY tiles */}
         <Box
           className="seidar-card"
           sx={(t) => ({
@@ -1049,67 +1047,73 @@ export default function LendBorrow() {
           })}
         >
           <StickyCardCap />
-          <LendSummaryLine markets={markets} totalTvl={totalSupplied} loading={loading} />
+
+          {/* Index Hero Header (matches Detail page 64px icon + 32px title + full-size summary line) */}
+          <Box
+            sx={{
+              px: "4px",
+              pt: "2px",
+              display: "grid",
+              gridTemplateColumns: { xs: "auto minmax(0, 1fr)", sm: "auto minmax(0, 1fr)" },
+              gridTemplateAreas: {
+                xs: `"icon title" "subrow subrow"`,
+                sm: `"icon title" "icon subrow"`,
+              },
+              columnGap: { xs: "12px", sm: "16px" },
+              rowGap: { xs: "10px", sm: "6px" },
+              alignItems: "center",
+            }}
+          >
+            <Box
+              sx={{
+                gridArea: "icon",
+                width: "64px",
+                height: "64px",
+                borderRadius: "50%",
+                flexShrink: 0,
+                display: "grid",
+                placeItems: "center",
+                background:
+                  "radial-gradient(circle at 30% 25%, rgba(155, 123, 255, 0.36) 0%, rgba(32, 24, 58, 0.92) 62%, #13111C 100%)",
+                border: "1px solid rgba(155, 123, 255, 0.34)",
+                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.14), 0 8px 20px rgba(0,0,0,0.35)",
+                color: "#B49BFF",
+              }}
+            >
+              <HandshakeOutlinedIcon sx={{ fontSize: "30px" }} />
+            </Box>
+
+            <Typography
+              component="h1"
+              sx={{
+                gridArea: "title",
+                minWidth: 0,
+                fontSize: { xs: "24px", sm: "32px" },
+                fontWeight: 500,
+                letterSpacing: "-0.03em",
+                lineHeight: { xs: "28px", sm: "36px" },
+                color: "common.black",
+              }}
+            >
+              Lend &amp; Borrow
+            </Typography>
+
+            <Box sx={{ gridArea: "subrow", minWidth: 0 }}>
+              <LendSummaryLine markets={markets} totalTvl={totalSupplied} loading={loading} />
+            </Box>
+          </Box>
 
           <Box
             sx={{
+              flex: 1,
               display: "grid",
               gridTemplateColumns: { xs: "1fr", sm: "minmax(0, 2.35fr) minmax(14rem, 1fr)" },
               gap: "8px",
+              alignItems: "stretch",
             }}
           >
             <TrackedLendTvlTile markets={markets} totalTvl={totalSupplied} assets={assets} loading={loading} />
             <WeightedLendApyTile markets={markets} blndPx={blndPx} mode={lendMode} loading={loading} />
-          </Box>
-
-          {/* Key Metrics strip */}
-          <Box
-            sx={(t) => ({
-              mt: "auto",
-              pt: "12px",
-              borderTop: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : t.palette.border.main1000}`,
-              display: "grid",
-              gridTemplateColumns: {
-                xs: "repeat(2, minmax(0, 1fr))",
-                sm: portfolioAddresses.length > 0 ? "repeat(4, minmax(0, 1fr))" : "repeat(3, minmax(0, 1fr))",
-              },
-              gap: "12px",
-            })}
-          >
-            <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-              <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>Tracked Markets</Typography>
-              <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
-                <Shimmer on={loading} width="3rem" height="1.25rem">
-                  {formatAmount(markets.length, 0)}
-                </Shimmer>
-              </Typography>
-            </Box>
-            <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-              <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>Total Borrowed</Typography>
-              <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
-                <Shimmer on={loading} width="4.5rem" height="1.25rem">
-                  {compactUsd(totalBorrowed)}
-                </Shimmer>
-              </Typography>
-            </Box>
-            <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-              <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>Avg Utilization</Typography>
-              <Typography sx={{ ...TYPE_BODY_S, color: DELTA_UP, fontVariantNumeric: "tabular-nums" }}>
-                <Shimmer on={loading} width="3.5rem" height="1.25rem">
-                  {pct(avgUtil, 1)}
-                </Shimmer>
-              </Typography>
-            </Box>
-            {portfolioAddresses.length > 0 && (
-              <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-                <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>Your Net Position</Typography>
-                <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
-                  <Shimmer on={posFirstLoad || posBusy} width="4.5rem" height="1.25rem">
-                    {formatUsd(myNetUsd)}
-                  </Shimmer>
-                </Typography>
-              </Box>
-            )}
           </Box>
         </Box>
 

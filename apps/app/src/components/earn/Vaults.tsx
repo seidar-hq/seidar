@@ -7,6 +7,7 @@ import ButtonBase from "@mui/material/ButtonBase";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
+import SavingsOutlinedIcon from "@mui/icons-material/SavingsOutlined";
 import DataTable, { type Column } from "@/components/common/DataTable";
 import { StickyCardCap } from "@/components/common/SectionCard";
 import TokenLogo from "@/components/common/TokenLogo";
@@ -843,7 +844,6 @@ export default function Vaults() {
     }
     return tvlWithApy > 0 ? weightedSum / tvlWithApy : null;
   }, [rows]);
-  const myDepositsUsd = portfolio.vaults.reduce((sum, v) => sum + v.usd, 0);
   const positionByVault = useMemo(() => {
     const map = new Map<string, number>();
     for (const v of portfolio.vaults) {
@@ -864,7 +864,7 @@ export default function Vaults() {
           alignItems: "stretch",
         }}
       >
-        {/* Left Main Card: Description + Tracked TVL & Weighted APY tiles + Key Metrics */}
+        {/* Left Main Card: Detail-style Hero Header + Tracked TVL & Weighted APY tiles */}
         <Box
           className="seidar-card"
           sx={(t) => ({
@@ -879,14 +879,69 @@ export default function Vaults() {
         >
           <StickyCardCap />
 
-          <VaultsSummaryLine rows={rows} totalTvl={totalTvl} loading={loading} />
+          {/* Index Hero Header (matches Detail page 64px icon + 32px title + full-size summary line) */}
+          <Box
+            sx={{
+              px: "4px",
+              pt: "2px",
+              display: "grid",
+              gridTemplateColumns: { xs: "auto minmax(0, 1fr)", sm: "auto minmax(0, 1fr)" },
+              gridTemplateAreas: {
+                xs: `"icon title" "subrow subrow"`,
+                sm: `"icon title" "icon subrow"`,
+              },
+              columnGap: { xs: "12px", sm: "16px" },
+              rowGap: { xs: "10px", sm: "6px" },
+              alignItems: "center",
+            }}
+          >
+            <Box
+              sx={{
+                gridArea: "icon",
+                width: "64px",
+                height: "64px",
+                borderRadius: "50%",
+                flexShrink: 0,
+                display: "grid",
+                placeItems: "center",
+                background:
+                  "radial-gradient(circle at 30% 25%, rgba(55, 174, 127, 0.34) 0%, rgba(20, 42, 34, 0.92) 62%, #111614 100%)",
+                border: "1px solid rgba(55, 174, 127, 0.32)",
+                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.14), 0 8px 20px rgba(0,0,0,0.35)",
+                color: "#37AE7F",
+              }}
+            >
+              <SavingsOutlinedIcon sx={{ fontSize: "30px" }} />
+            </Box>
+
+            <Typography
+              component="h1"
+              sx={{
+                gridArea: "title",
+                minWidth: 0,
+                fontSize: { xs: "24px", sm: "32px" },
+                fontWeight: 500,
+                letterSpacing: "-0.03em",
+                lineHeight: { xs: "28px", sm: "36px" },
+                color: "common.black",
+              }}
+            >
+              Vaults
+            </Typography>
+
+            <Box sx={{ gridArea: "subrow", minWidth: 0 }}>
+              <VaultsSummaryLine rows={rows} totalTvl={totalTvl} loading={loading} />
+            </Box>
+          </Box>
 
           {/* Tracked TVL + Weighted APY tiles */}
           <Box
             sx={{
+              flex: 1,
               display: "grid",
               gridTemplateColumns: { xs: "1fr", sm: "minmax(0, 2.35fr) minmax(14rem, 1fr)" },
               gap: "8px",
+              alignItems: "stretch",
             }}
           >
             <TrackedTvlTile
@@ -898,50 +953,6 @@ export default function Vaults() {
               loading={loading}
             />
             <WeightedApyTile rows={rows} weightedApy={weightedApy} loading={loading} />
-          </Box>
-
-          {/* Key Metrics strip */}
-          <Box
-            sx={(t) => ({
-              mt: "auto",
-              pt: "12px",
-              borderTop: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : t.palette.border.main1000}`,
-              display: "grid",
-              gridTemplateColumns: {
-                xs: "repeat(2, minmax(0, 1fr))",
-                sm: portfolio.addresses.length > 0 ? "repeat(4, minmax(0, 1fr))" : "repeat(3, minmax(0, 1fr))",
-              },
-              gap: "12px",
-            })}
-          >
-            <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-              <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>Tracked Vaults</Typography>
-              <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
-                <Shimmer on={loading} width="3rem" height="1.25rem">{formatAmount(rows.length, 0)}</Shimmer>
-              </Typography>
-            </Box>
-            <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-              <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>Best APY</Typography>
-              <Typography sx={{ ...TYPE_BODY_S, color: "#37AE7F", fontVariantNumeric: "tabular-nums" }}>
-                <Shimmer on={loading} width="4rem" height="1.25rem">{top[0] ? apyText(top[0]) : "—"}</Shimmer>
-              </Typography>
-            </Box>
-            <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-              <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>Protocols</Typography>
-              <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
-                {PROTOCOL_COUNT}
-              </Typography>
-            </Box>
-            {portfolio.addresses.length > 0 && (
-              <Box sx={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-                <Typography sx={{ ...TYPE_BODY_XS, color: "grey.200" }}>Your Deposits</Typography>
-                <Typography sx={{ ...TYPE_BODY_S, color: "common.black", fontVariantNumeric: "tabular-nums" }}>
-                  <Shimmer on={portfolio.vaultsLoading || posBusy} width="4.5rem" height="1.25rem">
-                    {formatUsd(myDepositsUsd)}
-                  </Shimmer>
-                </Typography>
-              </Box>
-            )}
           </Box>
         </Box>
 
