@@ -10,7 +10,6 @@ import IconButton from "@mui/material/IconButton";
 import ListItemButton from "@mui/material/ListItemButton";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
-import Toolbar from "@mui/material/Toolbar";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
@@ -78,8 +77,8 @@ function SeidarBrandLogo({
   onClick?: () => void;
   clickable?: boolean;
 }) {
-  const iconSize = size === "drawer" ? "2rem" : "2.15rem";
-  const wordH = size === "drawer" ? "1.25rem" : "1.35rem";
+  const iconSize = size === "drawer" ? "28px" : "2.15rem";
+  const wordH = size === "drawer" ? "20px" : "1.35rem";
   return (
     <Box
       onClick={onClick}
@@ -87,7 +86,7 @@ function SeidarBrandLogo({
       sx={{
         display: "inline-flex",
         alignItems: "center",
-        gap: size === "drawer" ? "0.45rem" : "0.35rem",
+        gap: size === "drawer" ? "8px" : "0.35rem",
         flexShrink: 0,
         cursor: clickable ? "pointer" : "default",
         userSelect: "none",
@@ -155,40 +154,60 @@ const NavItem = styled(ListItemButton, { shouldForwardProp: (p) => p !== "active
   }),
 );
 
-const MobileNavItem = styled(ListItemButton, { shouldForwardProp: (p) => p !== "active" && p !== "indented" })<{
+const MobileNavItem = styled(ButtonBase, { shouldForwardProp: (p) => p !== "active" && p !== "indented" })<{
   active?: boolean;
   indented?: boolean;
 }>(({ theme, active, indented }) => ({
   position: "relative",
+  flex: "0 0 auto",
   display: "flex",
   alignItems: "center",
-  gap: "0.875rem",
+  justifyContent: "flex-start",
+  textAlign: "left",
+  gap: "16px",
   width: "100%",
-  minHeight: "unset",
-  padding: indented ? "0.625rem 1.375rem 0.625rem 3.5rem" : "0.6875rem 1.375rem",
+  height: indented ? "46px" : "50px",
+  padding: indented ? "0 20px 0 64px" : "0 20px 0 28px",
   borderRadius: 0,
   whiteSpace: "nowrap",
   backgroundColor: "transparent",
-  color: active ? theme.palette.sidebar.heading : theme.palette.sidebar.subText,
+  color: active ? "#FFFFFF" : "rgba(255, 255, 255, 0.78)",
   transition: "background-color 140ms ease, color 140ms ease",
-  "&:hover": {
-    backgroundColor: theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.04)" : theme.palette.overlay.info08,
-    color: theme.palette.sidebar.heading,
+  "&.Mui-focusVisible": {
+    backgroundColor: "transparent",
+  },
+  "@media (hover: hover)": {
+    "&:hover": {
+      backgroundColor: theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.045)" : theme.palette.overlay.info08,
+      color: theme.palette.sidebar.heading,
+    },
+  },
+  "&:active": {
+    backgroundColor: theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.07)" : theme.palette.overlay.info08,
   },
   ...(active && {
     "&::before": {
       content: '""',
       position: "absolute",
-      left: "0.5rem",
+      left: "12px",
       top: "50%",
       transform: "translateY(-50%)",
       width: "2.5px",
-      height: "1.25rem",
+      height: "22px",
       borderRadius: "999px",
       backgroundColor: theme.palette.primary.main,
     },
   }),
 }));
+
+const MobileNavIconSlot = styled(Box)({
+  width: "20px",
+  height: "20px",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  flexShrink: 0,
+});
 
 const NavIconImg = styled("img")({ width: "1.25rem", height: "1.25rem" });
 
@@ -283,14 +302,15 @@ const DesktopOnly = styled(Box)(({ theme }) => ({
 }));
 
 const MobileDrawerList = styled(Box)(({ theme }) => ({
-  padding: "0.875rem 0 1.5rem",
+  padding: "16px 0 32px",
   display: "flex",
   flexDirection: "column",
-  gap: "0.125rem",
+  alignItems: "stretch",
+  justifyContent: "flex-start",
+  gap: "2px",
   backgroundColor: theme.palette.surfaceBg.main,
   flex: 1,
   minHeight: 0,
-  justifyContent: "flex-start",
   overflowY: "auto",
 }));
 
@@ -443,7 +463,8 @@ export default function Header() {
   );
 
   const navigate = (value: string) => {
-    if (!isActive(value)) router.push(value);
+    const alreadyThere = value === "/portfolio" ? pathname === "/" || pathname === "/portfolio" : pathname === value;
+    if (!alreadyThere) router.push(value);
     setDrawerOpen(false);
   };
 
@@ -704,22 +725,34 @@ export default function Header() {
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         ModalProps={{ keepMounted: true }}
+        slotProps={{
+          backdrop: {
+            sx: {
+              backgroundColor: "rgba(0, 0, 0, 0.62)",
+            },
+          },
+        }}
         sx={{
           display: { xs: "block", lg: "none" },
+          zIndex: (t) => t.zIndex.modal + 10,
           "& .MuiDrawer-paper": {
-            width: "min(19.5rem, 78vw)",
+            width: "75vw",
+            minWidth: "260px",
+            maxWidth: "340px",
             backgroundColor: theme.palette.surfaceBg.main,
             backgroundImage: "none",
             borderRight: `1px solid ${isDarkMode ? "rgba(255, 255, 255, 0.08)" : theme.palette.border.main600}`,
+            boxShadow: "none",
             display: "flex",
             flexDirection: "column",
+            overflow: "hidden",
           },
         }}
       >
-        <Toolbar
+        <Box
           sx={{
-            px: "1.25rem",
-            minHeight: "4.25rem !important",
+            height: "72px",
+            px: "24px",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
@@ -733,30 +766,30 @@ export default function Header() {
             onClick={() => setDrawerOpen(false)}
             aria-label="Close menu"
             sx={{
-              width: "2rem",
-              height: "2rem",
+              width: "32px",
+              height: "32px",
               p: 0,
-              color: theme.palette.grey[200],
+              color: "rgba(255, 255, 255, 0.56)",
               "&:hover": { color: theme.palette.sidebar.heading, backgroundColor: "rgba(255, 255, 255, 0.05)" },
             }}
           >
-            <CloseRoundedIcon sx={{ fontSize: "1.2rem" }} />
+            <CloseRoundedIcon sx={{ fontSize: "18px" }} />
           </IconButton>
-        </Toolbar>
+        </Box>
         <MobileDrawerList>
           {NAV.map((item) => {
             if (item.value === "/trade") {
               const tradeParentActive = pathname === "/trade";
               return (
-                <Box key={item.value} sx={{ display: "flex", flexDirection: "column", mt: "0.25rem" }}>
-                  <MobileNavItem active={tradeParentActive} onClick={() => navigate("/trade/dex")}>
-                    {navIcon(item, tradeParentActive, "1.25rem")}
+                <Box key={item.value} sx={{ display: "flex", flexDirection: "column", flex: "0 0 auto", mt: "4px" }}>
+                  <MobileNavItem disableRipple active={tradeParentActive} onClick={() => navigate("/trade/dex")}>
+                    <MobileNavIconSlot sx={{ opacity: tradeParentActive ? 1 : 0.78 }}>{navIcon(item, tradeParentActive, "20px")}</MobileNavIconSlot>
                     <Typography
                       sx={{
-                        fontSize: "0.96875rem",
-                        fontWeight: 500,
-                        lineHeight: 1.3,
-                        color: tradeParentActive ? theme.palette.sidebar.heading : theme.palette.sidebar.subText,
+                        fontSize: "16px",
+                        fontWeight: tradeParentActive ? 500 : 400,
+                        lineHeight: "22px",
+                        color: tradeParentActive ? "#FFFFFF" : "rgba(255, 255, 255, 0.78)",
                       }}
                     >
                       {item.title}
@@ -765,13 +798,13 @@ export default function Header() {
                   {TRADE_ITEMS.map((sub) => {
                     const active = pathname === sub.path || pathname.startsWith(`${sub.path}/`) || pathname.startsWith(`${sub.path}?`);
                     return (
-                      <MobileNavItem key={sub.path} active={active} indented onClick={() => navigate(sub.path)}>
+                      <MobileNavItem key={sub.path} disableRipple active={active} indented onClick={() => navigate(sub.path)}>
                         <Typography
                           sx={{
-                            fontSize: "0.96875rem",
+                            fontSize: "16px",
                             fontWeight: active ? 500 : 400,
-                            lineHeight: 1.3,
-                            color: active ? theme.palette.sidebar.heading : theme.palette.sidebar.subText,
+                            lineHeight: "22px",
+                            color: active ? "#FFFFFF" : "rgba(255, 255, 255, 0.72)",
                           }}
                         >
                           {sub.title}
@@ -784,16 +817,16 @@ export default function Header() {
             }
             if (item.value === "/earn") {
               return (
-                <Box key={item.value} sx={{ display: "flex", flexDirection: "column", mt: "1.125rem" }}>
+                <Box key={item.value} sx={{ display: "flex", flexDirection: "column", flex: "0 0 auto", mt: "22px" }}>
                   <Typography
                     sx={{
-                      px: "1.375rem",
-                      pb: "0.375rem",
-                      fontSize: "0.6875rem",
-                      fontWeight: 600,
-                      letterSpacing: "0.09em",
+                      px: "28px",
+                      pb: "8px",
+                      fontSize: "12px",
+                      fontWeight: 500,
+                      letterSpacing: "0.14em",
                       textTransform: "uppercase",
-                      color: theme.palette.grey[200],
+                      color: "rgba(255, 255, 255, 0.48)",
                     }}
                   >
                     {item.title}
@@ -802,20 +835,21 @@ export default function Header() {
                     const SubIcon = sub.Icon;
                     const active = pathname === sub.path || pathname.startsWith(`${sub.path}/`) || pathname.startsWith(`${sub.path}?`);
                     return (
-                      <MobileNavItem key={sub.path} active={active} onClick={() => navigate(sub.path)}>
-                        <SubIcon
-                          sx={{
-                            fontSize: "1.25rem",
-                            color: active ? theme.palette.sidebar.heading : theme.palette.sidebar.subText,
-                            flexShrink: 0,
-                          }}
-                        />
+                      <MobileNavItem key={sub.path} disableRipple active={active} onClick={() => navigate(sub.path)}>
+                        <MobileNavIconSlot>
+                          <SubIcon
+                            sx={{
+                              fontSize: "20px",
+                              color: active ? "#FFFFFF" : "rgba(255, 255, 255, 0.72)",
+                            }}
+                          />
+                        </MobileNavIconSlot>
                         <Typography
                           sx={{
-                            fontSize: "0.96875rem",
-                            fontWeight: 500,
-                            lineHeight: 1.3,
-                            color: active ? theme.palette.sidebar.heading : theme.palette.sidebar.subText,
+                            fontSize: "16px",
+                            fontWeight: active ? 500 : 400,
+                            lineHeight: "22px",
+                            color: active ? "#FFFFFF" : "rgba(255, 255, 255, 0.78)",
                           }}
                         >
                           {sub.title}
@@ -828,14 +862,14 @@ export default function Header() {
             }
             const active = isActive(item.value);
             return (
-              <MobileNavItem key={item.value} active={active} onClick={() => navigate(item.value)}>
-                {navIcon(item, active, "1.25rem")}
+              <MobileNavItem key={item.value} disableRipple active={active} onClick={() => navigate(item.value)}>
+                <MobileNavIconSlot sx={{ opacity: active ? 1 : 0.78 }}>{navIcon(item, active, "20px")}</MobileNavIconSlot>
                 <Typography
                   sx={{
-                    fontSize: "0.96875rem",
-                    fontWeight: 500,
-                    lineHeight: 1.3,
-                    color: active ? theme.palette.sidebar.heading : theme.palette.sidebar.subText,
+                    fontSize: "16px",
+                    fontWeight: active ? 500 : 400,
+                    lineHeight: "22px",
+                    color: active ? "#FFFFFF" : "rgba(255, 255, 255, 0.78)",
                   }}
                 >
                   {item.title}
