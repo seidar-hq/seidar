@@ -141,10 +141,20 @@ type WcConnectHandle = {
   keep: () => void;
   abandon: () => Promise<void>;
 };
+type WcRelayer = {
+  connected?: boolean;
+  connecting?: boolean;
+  on?: (event: string, listener: (arg?: unknown) => void) => void;
+  off?: (event: string, listener: (arg?: unknown) => void) => void;
+  removeListener?: (event: string, listener: (arg?: unknown) => void) => void;
+  transportOpen?: () => Promise<void>;
+  restartTransport?: () => Promise<void>;
+};
 type WcModuleHandle = {
   getSessions(): Promise<WcSession[]>;
   lastPeer: WalletPeer | null;
   prepare(): void;
+  ensureConnected(timeoutMs?: number): Promise<void>;
   connectInDialog(onUri: (uri: string) => void, opts?: { useNativeModal?: boolean }): WcConnectHandle;
 };
 
@@ -173,11 +183,30 @@ async function walletConnectModule() {
     type Proposal = Awaited<ReturnType<InstanceType<typeof WalletConnectModule>["signClient"]["connect"]>> & { at: number };
     const chains = [WalletConnectTargetChain.PUBLIC];
 
+    const originAuthError = () => {
+      const origin = typeof window !== "undefined" ? window.location.origin : APP_URL;
+      return `WalletConnect blocked this domain (${origin}). Add it to Allowed Domains in your Reown Cloud dashboard, then try again.`;
+    };
+
+    const isOriginAuthFailure = (err: unknown): boolean => {
+      const e = err as { code?: unknown; message?: unknown } | null;
+      const msg = typeof err === "string" ? err : String(e?.message ?? "");
+      const code = e?.code;
+      return (
+        code === 3000 ||
+        code === 403 ||
+        /unauthorized|origin not allowed|invalid project id|forbidden|403|3000/i.test(msg)
+      );
+    };
+
     // Creating a pairing takes several seconds of relay round trips, and the kit showed nothing while
     // it ran (so people tapped again and again). Keep one pairing ready so a tap opens the wallet
     // picker at once. Proposals expire after 5 minutes; an older one is replaced on use.
     class PreparedWalletConnect extends WalletConnectModule {
-      private next: Promise<Proposal> | null = null;
+      private readyProposal: Proposal | null = null;
+      private pendingProposal: Promise<Proposal> | null = null;
+      private relayerWired = false;
+      private relayAuthError: string | null = null;
       private readonly nativeModalOpen: (args?: { uri?: string }) => Promise<void>;
       lastPeer: WalletPeer | null = null;
 
@@ -191,6 +220,105 @@ async function walletConnectModule() {
         modal.open = () => Promise.resolve();
       }
 
+      private relayer(): WcRelayer | null {
+        return ((this.signClient as unknown as { core?: { relayer?: WcRelayer } } | undefined)?.core?.relayer) ?? null;
+      }
+
+      wireRelayer(): void {
+        if (this.relayerWired) return;
+        const r = this.relayer();
+        if (!r?.on) return;
+        this.relayerWired = true;
+        r.on("relayer_error", (err) => {
+          this.readyProposal = null;
+          this.pendingProposal = null;
+          if (isOriginAuthFailure(err)) this.relayAuthError = originAuthError();
+        });
+        r.on("relayer_connect", () => {
+          this.relayAuthError = null;
+          this.prepare();
+        });
+        const onDrop = () => {
+          this.readyProposal = null;
+        };
+        r.on("relayer_disconnect", onDrop);
+        r.on("relayer_transport_closed", onDrop);
+        // Mobile browsers suspend WebSockets when switching to a wallet app or locking the screen;
+        // wake the relay cleanly when returning to the tab.
+        if (typeof document !== "undefined") {
+          document.addEventListener("visibilitychange", () => {
+            if (document.visibilityState !== "visible" || this.relayAuthError) return;
+            const rel = this.relayer();
+            if (rel && !rel.connected && !rel.connecting) {
+              this.readyProposal = null;
+              void rel.transportOpen?.().catch(() => {});
+            }
+          });
+        }
+      }
+
+      /** Ensure the WalletConnect relay WebSocket is live before proposing or sending a sign request. */
+      async ensureConnected(timeoutMs = 8_000): Promise<void> {
+        this.wireRelayer();
+        if (this.relayAuthError) throw new Error(this.relayAuthError);
+        const r = this.relayer();
+        if (!r || r.connected) return;
+
+        await new Promise<void>((resolve, reject) => {
+          let done = false;
+          const finish = (err?: Error) => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            const off = r.off ?? r.removeListener;
+            off?.call(r, "relayer_connect", onConnect);
+            off?.call(r, "relayer_error", onError);
+            if (err) reject(err);
+            else resolve();
+          };
+          const onConnect = () => {
+            this.relayAuthError = null;
+            finish();
+          };
+          const onError = (err: unknown) => {
+            if (isOriginAuthFailure(err)) {
+              this.relayAuthError = originAuthError();
+              finish(new Error(this.relayAuthError));
+            }
+          };
+          r.on?.("relayer_connect", onConnect);
+          r.on?.("relayer_error", onError);
+          const timer = setTimeout(() => {
+            if (this.relayAuthError) finish(new Error(this.relayAuthError));
+            else if (r.connected) finish();
+            else finish(new Error("Couldn't reach the WalletConnect relay. Check your connection and try again."));
+          }, timeoutMs);
+
+          const openP = r.connecting && r.restartTransport ? r.restartTransport() : r.transportOpen?.();
+          void openP?.then(
+            () => {
+              if (r.connected) finish();
+            },
+            (err: unknown) => {
+              if (isOriginAuthFailure(err)) {
+                this.relayAuthError = originAuthError();
+                finish(new Error(this.relayAuthError));
+              } else {
+                const host = typeof window !== "undefined" ? window.location.hostname : "";
+                const isPreviewHost = Boolean(host && host !== "app.seidar.xyz" && host !== "localhost" && host !== "127.0.0.1");
+                finish(
+                  new Error(
+                    isPreviewHost
+                      ? `Couldn't connect to the WalletConnect relay from ${window.location.origin}. Make sure this domain is added to Allowed Domains in Reown Cloud, then try again.`
+                      : "Couldn't reach the WalletConnect relay. Check your connection and try again.",
+                  ),
+                );
+              }
+            },
+          );
+        });
+      }
+
       private propose(): Promise<Proposal> {
         return this.signClient
           .connect({
@@ -201,19 +329,94 @@ async function walletConnectModule() {
       }
 
       prepare(): void {
-        if (this.next || !this.signClient) return;
+        this.wireRelayer();
+        if (this.relayAuthError || this.readyProposal || this.pendingProposal || !this.signClient) return;
+        // Only pre-warm once the relay socket is actually open; avoids doomed 60s publish retries on startup.
+        const r = this.relayer();
+        if (r && !r.connected) return;
         const p = this.propose();
-        this.next = p;
-        p.catch(() => {
-          if (this.next === p) this.next = null;
-        });
+        this.pendingProposal = p;
+        p.then(
+          (res) => {
+            if (this.pendingProposal === p) {
+              this.pendingProposal = null;
+              this.readyProposal = res;
+            }
+          },
+          () => {
+            if (this.pendingProposal === p) this.pendingProposal = null;
+          },
+        );
       }
 
-      private async take(): Promise<Proposal> {
-        const p = this.next;
-        this.next = null;
-        const ready = p ? await p.catch(() => null) : null;
-        return ready && Date.now() - ready.at < 4 * 60_000 ? ready : this.propose();
+      private async take(stopped: Promise<null>, isCancelled: () => boolean): Promise<Proposal> {
+        this.wireRelayer();
+        if (this.relayAuthError) throw new Error(this.relayAuthError);
+
+        // 1. Instant hit if a pre-warmed proposal already settled and the relay is live.
+        const cached = this.readyProposal;
+        this.readyProposal = null;
+        if (cached && Date.now() - cached.at < 4 * 60_000 && this.relayer()?.connected !== false) {
+          return cached;
+        }
+
+        // 2. If a background proposal is already in flight, give it a brief window instead of waiting 60s.
+        const inflight = this.pendingProposal;
+        this.pendingProposal = null;
+        if (inflight) {
+          const hit = await Promise.race([
+            inflight.then((p) => ({ ok: true as const, p })).catch(() => ({ ok: false as const })),
+            stopped.then(() => ({ cancelled: true as const })),
+            new Promise<{ timeout: true }>((res) => setTimeout(() => res({ timeout: true }), 5_000)),
+          ]);
+          if ("cancelled" in hit || isCancelled()) throw new Error(CONNECT_CANCELLED);
+          if (this.relayAuthError) throw new Error(this.relayAuthError);
+          if ("ok" in hit && hit.ok && Date.now() - hit.p.at < 4 * 60_000) return hit.p;
+        }
+
+        // 3. Ensure relay WebSocket is live (waking suspended mobile sockets or failing fast on 403 origin blocks).
+        const relayReady = await Promise.race([
+          this.ensureConnected(8_000).then(() => true),
+          stopped.then(() => false),
+        ]);
+        if (!relayReady || isCancelled()) throw new Error(CONNECT_CANCELLED);
+
+        // 4. Create a fresh proposal with a hard 18s ceiling so mobile never hangs 2 minutes in publishCustom.
+        let onAuthErr: ((err: unknown) => void) | null = null;
+        const r = this.relayer();
+        const authAbort = new Promise<never>((_, reject) => {
+          onAuthErr = (err: unknown) => {
+            if (isOriginAuthFailure(err)) {
+              this.relayAuthError = originAuthError();
+              reject(new Error(this.relayAuthError));
+            }
+          };
+          r?.on?.("relayer_error", onAuthErr);
+        });
+        authAbort.catch(() => {});
+
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const fresh = await Promise.race([
+            this.propose().then((p) => ({ p })),
+            stopped.then(() => null),
+            authAbort,
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(
+                () => reject(new Error("WalletConnect timed out creating a pairing. Check your connection and try again.")),
+                18_000,
+              );
+            }),
+          ]);
+          if (!fresh || isCancelled()) throw new Error(CONNECT_CANCELLED);
+          return fresh.p;
+        } finally {
+          clearTimeout(timer);
+          if (onAuthErr) {
+            const off = r?.off ?? r?.removeListener;
+            off?.call(r, "relayer_error", onAuthErr);
+          }
+        }
       }
 
       private async dropPairing(topic: string): Promise<void> {
@@ -283,7 +486,7 @@ async function walletConnectModule() {
         const result = (async (): Promise<WcConnectResult> => {
           try {
             await this.runChecks();
-            const { uri, approval } = await this.take();
+            const { uri, approval } = await this.take(stopped, () => cancelled);
             if (!uri) throw new Error("WalletConnect didn't return a pairing code.");
             pairingTopic = /^wc:([^@]+)@/.exec(uri)?.[1] ?? "";
             if (cancelled) {
@@ -301,7 +504,7 @@ async function walletConnectModule() {
                 if (st.open) shown = true;
                 else if (shown && !cancelled) wake();
               });
-              void this.nativeModalOpen({ uri }).catch(() => {});
+              await this.nativeModalOpen({ uri });
             }
             const approvalP = Promise.resolve(approval());
             approvalP.catch(() => {});
@@ -368,6 +571,7 @@ async function walletConnectModule() {
     // Its sign client starts asynchronously. The kit checks availability when the modal opens, so a
     // module that isn't ready yet would be listed as "Install"; wait for it (bounded) first.
     for (let i = 0; i < 40 && !(await wc.isAvailable()); i++) await new Promise((r) => setTimeout(r, 200));
+    wc.wireRelayer();
     wc.prepare();
     wcInstance = wc as unknown as typeof wcInstance;
     return [wc];
@@ -599,6 +803,13 @@ export function walletErrorMessage(e: unknown, walletName = "The wallet"): strin
   if (/walletconnect.*(not been started|isn['’]?t available)/i.test(msg)) {
     return "WalletConnect isn't ready yet. Try again in a moment.";
   }
+  if (/failed to publish (custom )?payload/i.test(msg)) {
+    return "Couldn't reach the WalletConnect relay. If you're on a staging/preview URL, make sure this domain is allowlisted in Reown Cloud; otherwise check your connection and try again.";
+  }
+  if (/unauthorized|origin not allowed/i.test(msg)) {
+    const origin = typeof window !== "undefined" ? window.location.origin : APP_URL;
+    return `WalletConnect blocked this domain (${origin}). Add it to Allowed Domains in your Reown Cloud dashboard, then try again.`;
+  }
   if (!msg || /unhandled error from the wallet/i.test(msg)) return "The wallet couldn't complete the request. Try again.";
   return msg;
 }
@@ -628,10 +839,11 @@ export async function kitGetAddress(id: KitWalletId): Promise<string | null> {
   }
 }
 
-/** WalletConnect's sign client starts asynchronously; after a reload give it a few seconds before signing. */
+/** WalletConnect's sign client starts asynchronously; after a reload or mobile app switch, wake the relay before signing. */
 async function walletConnectReady() {
   const mod = modulesById.get("wallet_connect");
   for (let i = 0; i < 40 && mod && !(await mod.isAvailable().catch(() => false)); i++) await new Promise((r) => setTimeout(r, 250));
+  if (wcInstance) await wcInstance.ensureConnected(8_000);
 }
 
 /** Thrown when a watch-only wallet is asked to sign; carries the built XDR for inspection. */

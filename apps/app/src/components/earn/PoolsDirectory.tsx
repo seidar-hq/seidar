@@ -1171,7 +1171,7 @@ export default function PoolsDirectory({
                     }}
                   >
                     {/* Header: pair logos + pair name + protocol & pool type badge */}
-                    <Box sx={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0, mb: "18px" }}>
                       <PairLogos legs={p.legs} size="40px" />
                       <Box sx={{ minWidth: 0, flex: 1 }}>
                         <Box sx={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>

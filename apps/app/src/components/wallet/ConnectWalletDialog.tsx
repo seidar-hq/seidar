@@ -847,7 +847,9 @@ export default function ConnectWalletDialog({
                     {detail.kind === "sign" ? "Sign-in didn't complete" : "Connection didn't complete"}
                   </Typography>
                   <Typography sx={{ fontSize: "13px", color: "#8a8a8a" }}>
-                    Check your wallet extension and try again
+                    {detail.choice.id === "wallet_connect" || mobileDevice
+                      ? "Check your wallet and try again"
+                      : "Check your wallet extension and try again"}
                   </Typography>
                 </Box>
 

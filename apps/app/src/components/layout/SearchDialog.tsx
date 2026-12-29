@@ -1128,7 +1128,10 @@ function SearchDialogBody({
                               key={`${item.id}-${p.lbl}-${pIdx}`}
                               component="span"
                               sx={{
-                                display: pIdx === 0 && item.pills.length > 2 ? { xs: "none", sm: "inline-flex" } : "inline-flex",
+                                display:
+                                  p.lbl === "M/Cap" || (pIdx === 0 && item.pills.length > 2)
+                                    ? { xs: "none", sm: "inline-flex" }
+                                    : "inline-flex",
                                 alignItems: "center",
                                 gap: "6px",
                                 height: "21px",

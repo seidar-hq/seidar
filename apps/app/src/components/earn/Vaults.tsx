@@ -922,8 +922,8 @@ export default function Vaults() {
             <Box
               sx={(t) => ({
                 gridArea: "icon",
-                width: "64px",
-                height: "64px",
+                width: "72px",
+                height: "72px",
                 borderRadius: "50%",
                 flexShrink: 0,
                 display: "grid",
@@ -933,7 +933,7 @@ export default function Vaults() {
                 color: t.palette.mode === "dark" ? "#FFFFFF" : "#141414",
               })}
             >
-              <SavingsOutlinedIcon sx={{ fontSize: "32px" }} />
+              <SavingsOutlinedIcon sx={{ fontSize: "40px" }} />
             </Box>
 
             <Typography

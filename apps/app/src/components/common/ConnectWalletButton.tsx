@@ -12,11 +12,12 @@ export default function ConnectWalletButton() {
       variant="solid"
       fullWidth
       sx={{
-        padding: "0.375rem 0.500rem 0.313rem 0.500rem",
+        padding: "0.375rem 0.75rem 0.313rem 0.75rem",
         transition: "200ms ease",
         textTransform: "none",
-        fontSize: "0.875rem",
-        fontWeight: 500,
+        fontSize: "1rem",
+        fontWeight: 600,
+        whiteSpace: "nowrap",
         width: "10.063rem",
         height: "3rem",
       }}

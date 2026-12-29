@@ -39,7 +39,8 @@ import { useShared } from "@/lib/useShared";
 import { usePortfolio, useTokenCatalogue } from "@/portfolio/usePortfolio";
 import { useWallet } from "@/wallet/WalletContext";
 import { pinnedColumnAt, usePinnedColumn } from "@/components/earn/EarnUI";
-import AssetTrade from "./AssetTrade";
+import { EarnDetailMobileBar } from "@/components/earn/EarnMobileChrome";
+import AssetTrade, { type TradeSide } from "./AssetTrade";
 import PriceChart from "./PriceChart";
 import type { TvOrderLine } from "@/components/trade/perps/PerpsChart";
 import { HoldersTab, MyOrdersTab, TradersTab, TradesTab, useAssetHolders, useDirectoryMap } from "./AssetActivity";
@@ -1083,8 +1084,8 @@ const NewsCard = memo(function NewsCard({ code, name }: { code: string; name: st
 
 // ---------------------------------------------------------------- page
 
-/** From here up the page is two columns, each scrolling on its own. */
-const TWO_COL = "(min-width: 56rem)";
+/** From here up the page is two columns, each scrolling on its own (matches MUI `md` = 900px). */
+const TWO_COL = "(min-width: 56.25rem)";
 
 /** One Stellar asset, two columns: the token, its chart, activity and details · trade and news. */
 export default function Asset() {
@@ -1115,6 +1116,8 @@ export default function Asset() {
   const [selectedWallet, setSelectedWallet] = useState<string | null>(null);
   const [tradeJumpSeq, setTradeJumpSeq] = useState(0);
   const [orderLines, setOrderLines] = useState<TvOrderLine[]>([]);
+  const [tradeSide, setTradeSide] = useState<TradeSide>("buy");
+  const [mobileTradeOpen, setMobileTradeOpen] = useState(false);
   const day = useChart(chartKey, "1d");
   const today = useMemo(
     () => (day.points.length >= 2 ? { low: Math.min(...day.points.map((p) => p.px)), high: Math.max(...day.points.map((p) => p.px)) } : null),
@@ -1156,6 +1159,7 @@ export default function Asset() {
   useEffect(() => {
     setWalletFilter(null);
     setSelectedWallet(null);
+    setMobileTradeOpen(false);
   }, [id]);
 
   const onSelectWallet = useCallback((address: string) => setSelectedWallet(address), []);
@@ -1175,6 +1179,7 @@ export default function Asset() {
         sx={{
           minHeight: "100vh",
           mt: "0.4rem",
+          pb: { xs: "6rem", md: "2rem" },
           display: "grid",
           gap: "1rem",
           alignItems: "start",
@@ -1221,12 +1226,49 @@ export default function Asset() {
             </Typography>
           )}
         </Box>
-        {/* Right column: buy / sell and news. */}
+        {/* Right column: buy / sell (desktop; mobile uses floating bottom bar + sheet) and news. */}
         <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem", ...pinnedColumnAt(TWO_COL) }} {...rightCol}>
-          <AssetTrade code={code} issuer={issuer} contract={contract} icon={a?.icon ?? null} onOrderLinesChange={setOrderLines} />
+          <Box sx={{ display: { xs: "none", md: "block" } }}>
+            <AssetTrade
+              code={code}
+              issuer={issuer}
+              contract={contract}
+              icon={a?.icon ?? null}
+              side={tradeSide}
+              onSideChange={setTradeSide}
+              onOrderLinesChange={setOrderLines}
+            />
+          </Box>
           <NewsCard code={code} name={a?.name ?? null} />
         </Box>
       </Box>
+
+      {/* Mobile floating bottom Search + Buy / Sell bar (matching Vault / Pool / Lending detail pages) */}
+      <EarnDetailMobileBar
+        primaryLabel="Buy"
+        secondaryLabel="Sell"
+        onPrimary={() => {
+          setTradeSide("buy");
+          setMobileTradeOpen(true);
+        }}
+        onSecondary={() => {
+          setTradeSide("sell");
+          setMobileTradeOpen(true);
+        }}
+        sheetOpen={mobileTradeOpen}
+        onCloseSheet={() => setMobileTradeOpen(false)}
+      >
+        {mobileTradeOpen && (
+          <AssetTrade
+            code={code}
+            issuer={issuer}
+            contract={contract}
+            icon={a?.icon ?? null}
+            side={tradeSide}
+            onSideChange={setTradeSide}
+          />
+        )}
+      </EarnDetailMobileBar>
 
       <WalletSummaryDrawer
         address={selectedWallet}

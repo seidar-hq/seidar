@@ -53,7 +53,8 @@ import { postJson, toBase } from "@/lib/tx";
 import { useShared } from "@/lib/useShared";
 import { useWallet } from "@/wallet/WalletContext";
 
-type Side = "buy" | "sell";
+export type TradeSide = "buy" | "sell";
+type Side = TradeSide;
 type ExpiryPreset = "custom" | "1h" | "1d" | "1w" | "30d";
 type DcaUnit = "minute" | "hour" | "day" | "week";
 
@@ -330,12 +331,16 @@ export default function AssetTrade({
   issuer,
   contract,
   icon = null,
+  side: controlledSide,
+  onSideChange,
   onOrderLinesChange,
 }: {
   code: string;
   issuer: string | null;
   contract: string | null;
   icon?: string | null;
+  side?: Side;
+  onSideChange?: (next: Side) => void;
   onOrderLinesChange?: (lines: TvOrderLine[]) => void;
 }) {
   const { activeWallet, isConnected, openConnectModal } = useWallet();
@@ -362,9 +367,14 @@ export default function AssetTrade({
     }
   }, [tokens, code, issuer, contract, icon]);
 
-  const [side, setSide] = useState<Side>("buy");
+  const [internalSide, setInternalSide] = useState<Side>(controlledSide ?? "buy");
+  const side = controlledSide ?? internalSide;
+  const setSide = (next: Side) => {
+    setInternalSide(next);
+    onSideChange?.(next);
+  };
   const [orderMode, setOrderMode] = useState<SwapOrderMode>("market");
-  const [limitStrategy, setLimitStrategy] = useState<LimitStrategy>("buy_dip");
+  const [limitStrategy, setLimitStrategy] = useState<LimitStrategy>((controlledSide ?? "buy") === "sell" ? "take_profit" : "buy_dip");
   const [otherC, setOtherC] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
   const [slippage, setSlippage] = useState("0.5");
@@ -1176,17 +1186,19 @@ export default function AssetTrade({
       }}
     >
       {/* Buy / Sell Ghost Tabs (matches Vault & Pool Deposit / Withdraw header) */}
-      <Tabs
-        tabs={[
-          { id: "buy", label: "Buy", padding: "8px 12px" },
-          { id: "sell", label: "Sell", padding: "8px 12px" },
-        ]}
-        activeTab={side}
-        setActiveTab={(id) => handleSideChange(id as Side)}
-        isPathProvided={false}
-        fullWidth={false}
-        variant={GHOST_VARIANT}
-      />
+      <Box sx={{ pr: { xs: "2.5rem", md: 0 } }}>
+        <Tabs
+          tabs={[
+            { id: "buy", label: "Buy", padding: "8px 12px" },
+            { id: "sell", label: "Sell", padding: "8px 12px" },
+          ]}
+          activeTab={side}
+          setActiveTab={(id) => handleSideChange(id as Side)}
+          isPathProvided={false}
+          fullWidth={false}
+          variant={GHOST_VARIANT}
+        />
+      </Box>
 
       {/* Market / Limit / DCA Order Mode Tabs */}
       <Box sx={{ mt: "-0.375rem" }}>
