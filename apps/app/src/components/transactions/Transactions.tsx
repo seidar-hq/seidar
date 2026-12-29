@@ -108,6 +108,11 @@ export function HistoryCard({ height, addresses }: { height?: string; /** Wallet
         border: (t) => `1px solid ${t.palette.border.main1000}`,
         borderRadius: "24px",
         ...(fill ? { height, display: "flex", flexDirection: "column" } : {}),
+        [theme.breakpoints.down("sm")]: {
+          "& th": { fontSize: "13px !important", lineHeight: "18px !important" },
+          "& td .MuiTypography-body1, & td .MuiTypography-body3": { fontSize: "14px !important", lineHeight: "19px !important" },
+          "& td .MuiTypography-caption, & td .MuiTypography-subtitle3": { fontSize: "12.5px !important", lineHeight: "17px !important" },
+        },
       }}
       padding="1rem"
       width="100%"
@@ -115,7 +120,7 @@ export function HistoryCard({ height, addresses }: { height?: string; /** Wallet
     >
       <StickyCardCap />
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem", mb: "1rem", flexShrink: 0 }}>
-        <Typography sx={{ fontSize: "1.125rem", fontWeight: 600, color: "common.black" }}>Transactions</Typography>
+        <Typography sx={{ fontSize: { xs: "17px", sm: "1.125rem" }, fontWeight: 600, color: "common.black" }}>Transactions</Typography>
         {viewable && (
           <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
             <Box sx={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>

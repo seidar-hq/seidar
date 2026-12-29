@@ -80,7 +80,7 @@ const Panel = styled(Box)({ position: "relative", zIndex: 1, flex: 1, minHeight:
 
 const Empty = ({ text, minHeight = "24.5rem" }: { text: string; minHeight?: string }) => (
   <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight, mt: "1rem" }}>
-    <Typography variant="subtitle2" color="grey.200">
+    <Typography variant="subtitle2" color="grey.200" sx={{ fontSize: { xs: "14px", sm: undefined } }}>
       {text}
     </Typography>
   </Box>
@@ -789,15 +789,15 @@ function Allocation({ portfolio, view, dataLoading }: { portfolio: Portfolio; vi
                 <Box sx={{ display: "flex", alignItems: "center", gap: "0.625rem", minWidth: 0 }}>
                   <Box sx={{ width: "0.5rem", height: "0.5rem", borderRadius: "50%", flexShrink: 0, backgroundColor: colors[i % colors.length] }} />
                   {s.key !== "other" && <TokenLogo code={s.code} issuer={s.issuer} size="2.25rem" />}
-                  <Typography variant="body3" color="common.black" noWrap>
+                  <Typography variant="body3" color="common.black" noWrap sx={{ fontSize: { xs: "14.5px", sm: undefined }, lineHeight: { xs: "20px", sm: undefined } }}>
                     {s.name}
                   </Typography>
                 </Box>
                 <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-end" }}>
-                  <Typography variant="body1" sx={{ fontWeight: 500, color: "primary.main" }}>
+                  <Typography variant="body1" sx={{ fontWeight: 500, color: "primary.main", fontSize: { xs: "14px", sm: undefined }, lineHeight: { xs: "19px", sm: undefined } }}>
                     {s.pct.toFixed(2)}%
                   </Typography>
-                  <Typography variant="caption" color="grey.200">
+                  <Typography variant="caption" color="grey.200" sx={{ fontSize: { xs: "12.5px", sm: undefined }, lineHeight: { xs: "17px", sm: undefined } }}>
                     {formatUsd(s.usd)}
                   </Typography>
                 </Box>
@@ -921,7 +921,7 @@ function Performer({ portfolio, range, onRangeChange, dataLoading }: { portfolio
     <Box sx={{ pb: "1.25rem" }}>
       <Box sx={{ display: "flex", alignItems: "center", gap: "1rem", mb: "1rem" }}>
         <Rule />
-        <Typography variant="subtitle5" sx={{ color: "common.black", textTransform: "uppercase", whiteSpace: "nowrap" }}>
+        <Typography variant="subtitle5" sx={{ color: "common.black", textTransform: "uppercase", whiteSpace: "nowrap", fontSize: { xs: "12px", sm: undefined } }}>
           {title}
         </Typography>
         <Rule flip />
@@ -989,14 +989,24 @@ export default function PortfolioBalance({ portfolio }: { portfolio: Portfolio }
         <SectionHeaderLeft sx={{ alignItems: "flex-start" }}>
           {/* Net worth and its move over the active period, in place of a title. */}
           <Box>
-            <Typography component="div" sx={{ fontSize: { xs: "1.5rem", sm: "1.75rem" }, fontWeight: 700, color: "common.black", lineHeight: 1.15, letterSpacing: "-0.02em" }}>
+            <Typography
+              component="div"
+              sx={{
+                fontSize: { xs: "24px", sm: "1.75rem" },
+                fontWeight: 700,
+                color: "common.black",
+                lineHeight: { xs: "28px", sm: 1.15 },
+                letterSpacing: "-0.02em",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
               <Shimmer on={dataLoading} width="10rem" height="2rem">
                 {formatUsd(headlineUsd)}
               </Shimmer>
             </Typography>
             {!dataLoading && !perf.loading && perf.base > 0 && (
-              <Typography sx={{ mt: "0.125rem", fontSize: "0.875rem", whiteSpace: "nowrap" }}>
-                <Box component="span" sx={{ color: perf.delta >= 0 ? "green.main" : "error.main" }}>
+              <Typography sx={{ mt: { xs: "4px", sm: "0.125rem" }, fontSize: { xs: "13.5px", sm: "0.875rem" }, lineHeight: { xs: "18px", sm: 1.4 }, whiteSpace: "nowrap" }}>
+                <Box component="span" sx={{ color: perf.delta >= 0 ? "green.main" : "error.main", fontWeight: { xs: 500, sm: 400 } }}>
                   {perf.delta >= 0 ? "+" : "−"}
                   {formatUsd(Math.abs(perf.delta))} ({perf.pct >= 0 ? "+" : "−"}
                   {Math.abs(perf.pct).toFixed(2)}%)
@@ -1017,12 +1027,12 @@ export default function PortfolioBalance({ portfolio }: { portfolio: Portfolio }
               >
                 <Button
                   onClick={(e) => setAnchor(e.currentTarget)}
-                  sx={{ gap: "0.5rem", p: 0, minWidth: 0, height: "2rem", textTransform: "none", "&:hover": { backgroundColor: "transparent" } }}
+                  sx={{ gap: { xs: "4px", sm: "0.5rem" }, p: 0, minWidth: 0, height: { xs: "28px", sm: "2rem" }, textTransform: "none", "&:hover": { backgroundColor: "transparent" } }}
                 >
-                  <Typography variant="body1" sx={{ color: "primary.main", whiteSpace: "nowrap", fontSize: "0.875rem" }}>
+                  <Typography variant="body1" sx={{ color: "primary.main", whiteSpace: "nowrap", fontSize: { xs: "14px", sm: "0.875rem" }, fontWeight: 500 }}>
                     {VIEW_LABEL[view]}
                   </Typography>
-                  <KeyboardArrowDown sx={{ fontSize: "1.25rem", color: "primary.main" }} />
+                  <KeyboardArrowDown sx={{ fontSize: { xs: "18px", sm: "1.25rem" }, color: "primary.main" }} />
                 </Button>
               </Tooltip>
               <Menu
@@ -1078,7 +1088,19 @@ export default function PortfolioBalance({ portfolio }: { portfolio: Portfolio }
             </>
           )}
         </SectionHeaderLeft>
-        <Tabs tabs={TABS} activeTab={tab} setActiveTab={setTab} isPathProvided={false} />
+        <Box
+          sx={(t) => ({
+            [t.breakpoints.down("sm")]: {
+              "& .MuiTypography-body1": {
+                fontSize: "13.5px",
+                lineHeight: "18px",
+                fontWeight: 500,
+              },
+            },
+          })}
+        >
+          <Tabs tabs={TABS} activeTab={tab} setActiveTab={setTab} isPathProvided={false} />
+        </Box>
       </SectionHeaderRow>
       {tab === "timeline" && (
         <Timeline

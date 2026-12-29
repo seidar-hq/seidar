@@ -29,8 +29,27 @@ type P = ReturnType<typeof usePortfolio>;
 const Stat = ({ value, label, onClick }: { value: React.ReactNode; label: string; onClick?: () => void }) => {
   const body = (
     <>
-      <Typography sx={{ fontSize: "1.25rem", fontWeight: 600, color: "common.black", lineHeight: 1.2 }}>{value}</Typography>
-      <Typography sx={{ fontSize: "0.8125rem", color: "grey.200" }}>{label}</Typography>
+      <Typography
+        sx={{
+          fontSize: { xs: "18px", sm: "1.25rem" },
+          fontWeight: 600,
+          color: "common.black",
+          lineHeight: { xs: "22px", sm: 1.2 },
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        {value}
+      </Typography>
+      <Typography
+        sx={{
+          fontSize: { xs: "12.5px", sm: "0.8125rem" },
+          fontWeight: { xs: 500, sm: 400 },
+          lineHeight: { xs: "17px", sm: 1.35 },
+          color: "grey.200",
+        }}
+      >
+        {label}
+      </Typography>
     </>
   );
   return onClick ? (
@@ -39,24 +58,34 @@ const Stat = ({ value, label, onClick }: { value: React.ReactNode; label: string
       aria-label={`View ${label.toLowerCase()}`}
       sx={{
         display: "block",
-        minWidth: "4.5rem",
-        px: "0.5rem",
+        minWidth: { xs: "auto", sm: "4.5rem" },
+        px: { xs: "6px", sm: "0.5rem" },
+        ml: { xs: "-6px", sm: 0 },
         py: "0.25rem",
         my: "-0.25rem",
         borderRadius: "0.75rem",
-        textAlign: "center",
+        textAlign: { xs: "left", sm: "center" },
         "&:hover": { backgroundColor: "overlay.white08" },
       }}
     >
       {body}
     </ButtonBase>
   ) : (
-    <Box sx={{ textAlign: "center", minWidth: "4.5rem" }}>{body}</Box>
+    <Box sx={{ textAlign: { xs: "left", sm: "center" }, minWidth: { xs: "auto", sm: "4.5rem" } }}>{body}</Box>
   );
 };
 
 const Meta = ({ children }: { children: React.ReactNode }) => (
-  <Typography component="span" sx={{ fontSize: "0.875rem", color: "grey.200", whiteSpace: "nowrap" }}>
+  <Typography
+    component="span"
+    sx={{
+      fontSize: { xs: "13.5px", sm: "0.875rem" },
+      lineHeight: { xs: "19px", sm: 1.4 },
+      fontWeight: { xs: 500, sm: 400 },
+      color: "grey.200",
+      whiteSpace: "nowrap",
+    }}
+  >
     {children}
   </Typography>
 );
@@ -204,13 +233,22 @@ export default function ProfileHeader({
     <Box sx={{ position: "relative", display: "flex", flexDirection: "column", gap: "1.25rem" }}>
       <HeaderWave />
       {/* Identity + stats */}
-      <Box sx={{ position: "relative", zIndex: 1, display: "flex", alignItems: "center", gap: "1rem", px: { xs: "0.5rem", sm: "1rem" }, flexWrap: "wrap" }}>
+      <Box sx={{ position: "relative", zIndex: 1, display: "flex", alignItems: "center", gap: { xs: "14px", sm: "1rem" }, px: { xs: "4px", sm: "1rem" }, flexWrap: "wrap" }}>
         <Box sx={{ borderRadius: "50%", lineHeight: 0 }}>
           {address ? <ProfileAvatar address={address} src={profile.avatar} size="5.5rem" /> : <Box sx={{ width: "5.5rem", height: "5.5rem", borderRadius: "50%", backgroundColor: "overlay.white08" }} />}
         </Box>
         <Box sx={{ minWidth: 0, flex: "1 1 10rem", pb: "0.25rem" }}>
-          <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem", minWidth: 0 }}>
-            <Typography sx={{ fontSize: { xs: "1.25rem", sm: "1.5rem" }, fontWeight: 600, color: "common.black" }} noWrap>
+          <Box sx={{ display: "flex", alignItems: "center", gap: { xs: "10px", sm: "0.75rem" }, minWidth: 0 }}>
+            <Typography
+              sx={{
+                fontSize: { xs: "24px", sm: "1.5rem" },
+                lineHeight: { xs: "28px", sm: 1.25 },
+                letterSpacing: { xs: "-0.025em", sm: "normal" },
+                fontWeight: 600,
+                color: "common.black",
+              }}
+              noWrap
+            >
               {name}
             </Typography>
             {own && address && (
@@ -219,11 +257,11 @@ export default function ProfileHeader({
                 aria-label="Edit profile"
                 sx={{
                   flexShrink: 0,
-                  gap: "0.375rem",
-                  px: "0.75rem",
-                  height: "2rem",
+                  gap: { xs: "5px", sm: "0.375rem" },
+                  px: { xs: "11px", sm: "0.75rem" },
+                  height: { xs: "30px", sm: "2rem" },
                   borderRadius: "999rem",
-                  fontSize: "0.8125rem",
+                  fontSize: { xs: "13px", sm: "0.8125rem" },
                   fontWeight: 500,
                   color: "grey.200",
                   border: (th) => `0.0625rem solid ${th.palette.overlay.white16}`,
@@ -231,14 +269,16 @@ export default function ProfileHeader({
                   "&:hover": { color: "common.black", backgroundColor: "overlay.white08" },
                 }}
               >
-                <EditOutlinedIcon sx={{ fontSize: "0.9375rem" }} />
+                <EditOutlinedIcon sx={{ fontSize: { xs: "14px", sm: "0.9375rem" } }} />
                 Edit
               </ButtonBase>
             )}
           </Box>
           {address && (
-            <Box sx={{ display: "flex", alignItems: "center", gap: "0.25rem", flexWrap: "wrap" }}>
-              <Typography sx={{ fontSize: "1rem", color: "grey.200" }}>{shortAddress(address, 4, 4)}</Typography>
+            <Box sx={{ display: "flex", alignItems: "center", gap: { xs: "4px", sm: "0.25rem" }, flexWrap: "wrap", mt: { xs: "2px", sm: 0 } }}>
+              <Typography sx={{ fontSize: { xs: "14px", sm: "1rem" }, lineHeight: { xs: "20px", sm: 1.4 }, color: "grey.200" }}>
+                {shortAddress(address, 4, 4)}
+              </Typography>
               <Tooltip title={copied ? "Copied" : "Copy address"} arrow placement="bottom">
                 <IconButton
                   size="small"
@@ -249,13 +289,24 @@ export default function ProfileHeader({
                   }}
                   sx={{ color: "grey.200" }}
                 >
-                  <ContentCopyOutlinedIcon sx={{ fontSize: "0.875rem" }} />
+                  <ContentCopyOutlinedIcon sx={{ fontSize: { xs: "15px", sm: "0.875rem" } }} />
                 </IconButton>
               </Tooltip>
             </Box>
           )}
         </Box>
-        <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: { xs: "0.75rem", sm: "1.5rem" }, rowGap: "0.75rem", pb: "0.25rem", width: { xs: "100%", sm: "auto" }, justifyContent: { xs: "space-between", sm: "flex-end" } }}>
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: { xs: "24px", sm: "1.5rem" },
+            rowGap: { xs: "12px", sm: "0.75rem" },
+            pb: "0.25rem",
+            width: { xs: "100%", sm: "auto" },
+            justifyContent: { xs: "flex-start", sm: "flex-end" },
+          }}
+        >
           <Stat
             value={
               <Shimmer on={portfolio.assetsLoading} width="4.25rem" height="1.5rem">
@@ -286,7 +337,7 @@ export default function ProfileHeader({
         </Box>
       </Box>
 
-      <Box sx={{ position: "relative", zIndex: 1, display: "flex", alignItems: "center", gap: "1.25rem", flexWrap: "wrap", px: { xs: "0.5rem", sm: "1rem" } }}>
+      <Box sx={{ position: "relative", zIndex: 1, display: "flex", alignItems: "center", gap: { xs: "14px", sm: "1.25rem" }, rowGap: { xs: "6px", sm: "0.75rem" }, flexWrap: "wrap", px: { xs: "4px", sm: "1rem" } }}>
         {joined && <Meta>On Stellar since {joined}</Meta>}
         {info?.payments != null && <Meta>{info.payments.toLocaleString()} payments</Meta>}
         {info?.activity?.monthly && <Meta>Activity: {info.activity.monthly}</Meta>}

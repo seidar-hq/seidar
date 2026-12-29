@@ -52,8 +52,8 @@ export default function ProfileTabs({ tab, onTab, publicView }: { tab: ProfileTa
     ({
       position: "relative",
       px: "0.25rem",
-      height: "3rem",
-      fontSize: { xs: "0.9375rem", sm: "1.0625rem" },
+      height: { xs: "44px", sm: "3rem" },
+      fontSize: { xs: "15px", sm: "1.0625rem" },
       fontWeight: 600,
       whiteSpace: "nowrap",
       color: on ? "common.black" : "grey.200",
@@ -63,7 +63,7 @@ export default function ProfileTabs({ tab, onTab, publicView }: { tab: ProfileTa
 
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: "1rem", borderBottom: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
-      <Box ref={row} sx={{ position: "relative", display: "flex", alignItems: "center", gap: { xs: "1rem", sm: "1.75rem" }, flex: 1, minWidth: 0, overflowX: "auto", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }}>
+      <Box ref={row} sx={{ position: "relative", display: "flex", alignItems: "center", gap: { xs: "20px", sm: "1.75rem" }, flex: 1, minWidth: 0, overflowX: "auto", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }}>
         {tabs.map((t) => (
           <ButtonBase
             key={t.id}

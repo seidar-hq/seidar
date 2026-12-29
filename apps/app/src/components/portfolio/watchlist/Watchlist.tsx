@@ -96,10 +96,10 @@ const pill = (on: boolean) =>
   ({
     flexShrink: 0,
     gap: "0.375rem",
-    px: "1rem",
-    height: "2.5rem",
+    px: { xs: "14px", sm: "1rem" },
+    height: { xs: "34px", sm: "2.5rem" },
     borderRadius: "999rem",
-    fontSize: "0.9375rem",
+    fontSize: { xs: "14px", sm: "0.9375rem" },
     fontWeight: 600,
     whiteSpace: "nowrap",
     color: on ? "common.black" : "grey.200",
@@ -134,7 +134,7 @@ const menuPaper = {
 const COLS = "minmax(9.5rem, 1.4fr) minmax(6rem, 1fr) minmax(5rem, 0.8fr) minmax(5rem, 0.8fr) minmax(4.5rem, 0.7fr) minmax(8.5rem, 1fr)";
 
 const Head = ({ children, right }: { children: React.ReactNode; right?: boolean }) => (
-  <Typography sx={{ fontSize: "0.8125rem", color: "grey.200", fontWeight: 500, textAlign: right ? "right" : "left", whiteSpace: "nowrap" }}>{children}</Typography>
+  <Typography sx={{ fontSize: { xs: "13px", sm: "0.8125rem" }, color: "grey.200", fontWeight: 500, textAlign: right ? "right" : "left", whiteSpace: "nowrap" }}>{children}</Typography>
 );
 
 /** A group name being typed (new group or rename): Enter saves, Escape or leaving cancels. */

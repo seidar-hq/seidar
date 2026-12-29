@@ -62,7 +62,7 @@ function ConnectedPortfolio() {
   return (
     <>
       <ProfileHeader portfolio={portfolio} />
-      <Box sx={{ mt: "3.5rem" }}>
+      <Box sx={{ mt: { xs: "20px", sm: "3.5rem" } }}>
         <ProfileTabs tab={tab} onTab={pick} />
       </Box>
       {tab === "overview" ? (
