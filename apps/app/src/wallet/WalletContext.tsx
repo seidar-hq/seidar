@@ -6,6 +6,7 @@ import ConnectWalletDialog, { type ConnectDetail } from "@/components/wallet/Con
 import {
   WATCH_ENABLED,
   isConnectCancelled,
+  isPhone,
   isStellarAddress,
   kitDisconnect,
   kitSelectWallet,
@@ -275,11 +276,16 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     (choice: WalletChoice) => {
       cancelCurrent();
       const runId = runRef.current;
-      setDetail({ phase: "connecting", choice, uri: null });
-      const attempt = startWalletConnect(choice.id, (uri) => {
-        if (runRef.current !== runId) return;
-        setDetail((d) => (d && d.phase === "connecting" && d.choice.id === choice.id ? { ...d, uri } : d));
-      });
+      const useNativeModal = choice.id === "wallet_connect" && isPhone();
+      setDetail({ phase: "connecting", choice, uri: null, nativeModal: useNativeModal });
+      const attempt = startWalletConnect(
+        choice.id,
+        (uri) => {
+          if (runRef.current !== runId) return;
+          setDetail((d) => (d && d.phase === "connecting" && d.choice.id === choice.id ? { ...d, uri } : d));
+        },
+        { useNativeModal },
+      );
       attemptRef.current = attempt;
       attempt.result.then(
         (connection) => {
@@ -294,7 +300,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         (e: unknown) => {
           if (runRef.current !== runId) return;
           attemptRef.current = null;
-          if (isConnectCancelled(e)) return;
+          if (isConnectCancelled(e)) {
+            setDetail(null);
+            return;
+          }
           setDetail({ phase: "error", choice, kind: "connect", message: walletErrorMessage(e, choice.name) });
         },
       );

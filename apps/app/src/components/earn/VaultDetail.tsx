@@ -81,13 +81,18 @@ const Layout = styled(Box)({
   "@media (max-width: 75rem)": { gridTemplateColumns: "minmax(0, 1fr)" },
 });
 
-// Outer card: Seidar neutral obsidian surface (#0F0F0F) with 24px roundness.
-const PortalsCard = styled(Box)(({ theme }) => ({
+// Outer card: Mercuryo obsidian card surface (#080808 -> #090909) with 24px roundness & top-lit #2A2A2A rim.
+const PortalsCardRoot = styled(Box)(({ theme }) => ({
   borderRadius: "24px",
   backgroundColor: theme.palette.surfaceBg.section,
   border: `1px solid ${theme.palette.border.main1000}`,
   minWidth: 0,
 }));
+
+function PortalsCard({ className, ...props }: React.ComponentProps<typeof PortalsCardRoot>) {
+  const cls = className ? (className.includes("seidar-card") ? className : `seidar-card ${className}`) : "seidar-card";
+  return <PortalsCardRoot className={cls} {...props} />;
+}
 
 type VaultActivityResp = {
   ok?: boolean;
@@ -880,7 +885,7 @@ export default function VaultDetail() {
             gap: "8px",
             px: "16px",
             py: "12px",
-            backgroundColor: "rgba(15, 15, 15, 0.92)",
+            backgroundColor: "rgba(9, 9, 9, 0.92)",
             backdropFilter: "blur(12px)",
             borderTopLeftRadius: "24px",
             borderTopRightRadius: "24px",

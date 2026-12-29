@@ -254,11 +254,11 @@ export function EarnMobileMetricStrip({
     p: "12px 13px",
     borderRadius: "18px",
     textAlign: "left" as const,
-    backgroundColor: t.palette.mode === "dark" ? "#141414" : t.palette.surfaceBg.softInset,
-    border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.10)" : t.palette.border.main1000}`,
+    backgroundColor: t.palette.mode === "dark" ? t.palette.surfaceBg.section : t.palette.surfaceBg.softInset,
+    border: `1px solid ${t.palette.border.main1000}`,
     transition: "background-color 140ms ease, border-color 140ms ease",
     "&:active": {
-      backgroundColor: t.palette.mode === "dark" ? "#1B1B1B" : t.palette.surfaceBg.pill,
+      backgroundColor: t.palette.mode === "dark" ? "#131313" : t.palette.surfaceBg.pill,
       borderColor: "rgba(255, 255, 255, 0.22)",
     },
   });
@@ -273,7 +273,7 @@ export function EarnMobileMetricStrip({
           width: "100%",
         }}
       >
-        <ButtonBase onClick={() => setSheetTab("tvl")} sx={cardSx} aria-label={`Inspect ${tvlLabel}`}>
+        <ButtonBase className="seidar-card" onClick={() => setSheetTab("tvl")} sx={cardSx} aria-label={`Inspect ${tvlLabel}`}>
           <Box sx={{ minWidth: 0 }}>
             <Typography noWrap sx={{ fontSize: "12px", fontWeight: 500, color: "grey.200", lineHeight: 1.3 }}>
               {tvlLabel}
@@ -297,7 +297,7 @@ export function EarnMobileMetricStrip({
           <MiniTvlSpark values={tvlSpark} positive={tvlPositive} />
         </ButtonBase>
 
-        <ButtonBase onClick={() => setSheetTab("apy")} sx={cardSx} aria-label={`Inspect ${apyLabel}`}>
+        <ButtonBase className="seidar-card" onClick={() => setSheetTab("apy")} sx={cardSx} aria-label={`Inspect ${apyLabel}`}>
           <Box sx={{ minWidth: 0 }}>
             <Typography noWrap sx={{ fontSize: "12px", fontWeight: 500, color: "grey.200", lineHeight: 1.3 }}>
               {apyLabel}
@@ -339,6 +339,7 @@ export function EarnMobileMetricStrip({
           },
           paper: {
             elevation: 0,
+            className: "seidar-card",
             sx: (t) => ({
               position: "fixed",
               bottom: "calc(10px + env(safe-area-inset-bottom, 0px))",
@@ -348,10 +349,10 @@ export function EarnMobileMetricStrip({
               width: "calc(100% - 20px)",
               maxWidth: "calc(100% - 20px)",
               borderRadius: "24px",
-              backgroundColor: t.palette.mode === "dark" ? "#141414" : t.palette.surfaceBg.section,
+              backgroundColor: t.palette.mode === "dark" ? "#090909" : t.palette.surfaceBg.section,
               backgroundImage: "none",
-              border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.11)" : t.palette.border.main1000}`,
-              boxShadow: "0 20px 56px rgba(0, 0, 0, 0.72)",
+              border: `1px solid ${t.palette.border.main1000}`,
+              boxShadow: "0 20px 56px rgba(0, 0, 0, 0.78)",
               p: "14px",
               display: "flex",
               flexDirection: "column",
@@ -445,7 +446,7 @@ export function EarnMobileMetricStrip({
  */
 export function ScrollFadeStrip({
   children,
-  fadeBg = "#0F0F0F",
+  fadeBg = "#090909",
   ariaLabel,
   role,
   sx,

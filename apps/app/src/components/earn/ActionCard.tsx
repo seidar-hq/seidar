@@ -259,6 +259,7 @@ export default function ActionCard({
   const reason = tab?.blocked ?? blocker;
   return (
     <Box
+      className="seidar-card"
       sx={{
         display: "flex",
         flexDirection: "column",

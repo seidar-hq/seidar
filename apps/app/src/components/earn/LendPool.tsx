@@ -69,19 +69,24 @@ const Layout = styled(Box)({
   "@media (max-width: 75rem)": { gridTemplateColumns: "minmax(0, 1fr)" },
 });
 
-const PortalsCard = styled(Box)(({ theme }) => ({
+const PortalsCardRoot = styled(Box)(({ theme }) => ({
   borderRadius: "24px",
   backgroundColor: theme.palette.surfaceBg.section,
   border: `1px solid ${theme.palette.border.main1000}`,
   minWidth: 0,
 }));
 
+function PortalsCard({ className, ...props }: React.ComponentProps<typeof PortalsCardRoot>) {
+  const cls = className ? (className.includes("seidar-card") ? className : `seidar-card ${className}`) : "seidar-card";
+  return <PortalsCardRoot className={cls} {...props} />;
+}
+
 const Main = styled(PlainCard)({ display: "flex", flexDirection: "column", gap: "1.75rem", padding: "1.5rem", minWidth: 0 });
 
 const Panel = styled(Box)(({ theme }) => ({
   borderRadius: "20px",
-  border: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.08)" : theme.palette.border.main1000}`,
-  backgroundColor: theme.palette.mode === "dark" ? "#141414" : theme.palette.surfaceBg.softInset,
+  border: `1px solid ${theme.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : theme.palette.border.main1000}`,
+  backgroundColor: theme.palette.mode === "dark" ? "#0E0E0E" : theme.palette.surfaceBg.softInset,
   padding: "16px 18px",
   display: "flex",
   flexDirection: "column",

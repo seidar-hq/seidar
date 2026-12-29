@@ -12,11 +12,11 @@ import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import ErrorOutlineRoundedIcon from "@mui/icons-material/ErrorOutlineRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import { shortAddress } from "@/lib/format";
-import { displayMeta, walletMeta, type WalletChoice, type WalletConnection, type WalletKind, type WalletPeer } from "@/lib/wallets";
+import { displayMeta, isPhone, walletMeta, type WalletChoice, type WalletConnection, type WalletKind, type WalletPeer } from "@/lib/wallets";
 import { CopyButton } from "./WalletParts";
 
 export type ConnectDetail =
-  | { phase: "connecting"; choice: WalletChoice; uri: string | null }
+  | { phase: "connecting"; choice: WalletChoice; uri: string | null; nativeModal?: boolean }
   | { phase: "connected"; choice: WalletChoice; connection: WalletConnection }
   | { phase: "signing"; choice: WalletChoice; connection: WalletConnection }
   | { phase: "error"; choice: WalletChoice; kind: "connect"; message: string }
@@ -204,10 +204,16 @@ export default function ConnectWalletDialog({
   onSignIn,
 }: Props) {
   const isDetail = !!detail;
+  const mobileDevice = isPhone();
+  // On phones, WalletConnect uses Reown AppKit's native wallet picker & deep-linking sheet, so hide
+  // Seidar's MUI Dialog while AppKit is open to avoid covering it with MUI's z-index 1300 backdrop.
+  const nativeWcModalActive =
+    detail?.phase === "connecting" && detail.choice.id === "wallet_connect" && !!detail.nativeModal && !!detail.uri;
   const [spinning, setSpinning] = useState(false);
   const [orbitKey, setOrbitKey] = useState(0);
 
-  const qrUri = detail?.phase === "connecting" && detail.choice.id === "wallet_connect" ? detail.uri : null;
+  const qrUri =
+    detail?.phase === "connecting" && detail.choice.id === "wallet_connect" && !detail.nativeModal ? detail.uri : null;
   const [qr, setQr] = useState<string | null>(null);
   const [qrError, setQrError] = useState(false);
 
@@ -266,7 +272,7 @@ export default function ConnectWalletDialog({
 
   return (
     <Dialog
-      open={open}
+      open={open && !nativeWcModalActive}
       onClose={(_, reason) => reason !== "backdropClick" && onClose()}
       maxWidth={false}
       aria-label="Connect Wallet"
@@ -484,7 +490,7 @@ export default function ConnectWalletDialog({
                               lineHeight: 1,
                             }}
                           >
-                            QR CODE
+                            {mobileDevice ? "MOBILE" : "QR CODE"}
                           </Box>
                         )}
                         <svg
@@ -583,66 +589,99 @@ export default function ConnectWalletDialog({
               textAlign: "center",
             }}
           >
-            {/* 1. WalletConnect QR pairing */}
+            {/* 1. WalletConnect pairing (mobile opens native AppKit modal; desktop shows QR + Copy link) */}
             {detail.phase === "connecting" && detail.choice.id === "wallet_connect" && (
-              <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "14px", width: "100%" }}>
-                <Box
-                  sx={{
-                    width: "212px",
-                    height: "212px",
-                    flexShrink: 0,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    p: "12px",
-                    borderRadius: "14px",
-                    backgroundColor: "#ffffff",
-                    boxShadow: "0 8px 24px rgba(0, 0, 0, 0.35)",
-                  }}
-                >
-                  {qr ? (
-                    <Box component="img" src={qr} alt="WalletConnect pairing QR code" sx={{ width: "100%", height: "100%", display: "block" }} />
-                  ) : qrError ? (
-                    <Typography sx={{ fontSize: "12px", lineHeight: 1.45, color: "#111111" }}>
-                      Couldn&apos;t draw QR code. Copy the pairing link below into your wallet.
-                    </Typography>
-                  ) : (
-                    <CircularProgress size={26} sx={{ color: "#111111" }} />
-                  )}
+              detail.nativeModal ? (
+                <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "14px", width: "100%" }}>
+                  <CircularProgress size={28} sx={{ color: "#346CFF" }} />
+                  <Typography sx={{ fontSize: "15px", fontWeight: 500, color: "#f3f3f3" }}>
+                    Opening WalletConnect…
+                  </Typography>
+                  <Typography sx={{ fontSize: "13px", color: "#8a8a8a", lineHeight: 1.4 }}>
+                    Preparing mobile wallet connection.
+                  </Typography>
                 </Box>
-
-                {qr ? (
-                  <Box>
-                    <Typography sx={{ fontSize: "16px", fontWeight: 600, letterSpacing: "-0.018em", color: "#f3f3f3", mb: "6px" }}>
-                      Scan with your wallet
-                    </Typography>
-                    <Typography sx={{ fontSize: "13.5px", color: "#8a8a8a", lineHeight: 1.35 }}>
-                      Open your Stellar wallet&apos;s WalletConnect scanner and approve the connection.
-                    </Typography>
-                  </Box>
-                ) : qrError && detail.uri ? (
+              ) : (
+                <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "14px", width: "100%" }}>
                   <Box
                     sx={{
-                      width: "100%",
-                      maxHeight: "64px",
-                      overflow: "auto",
-                      p: "8px 10px",
-                      borderRadius: "8px",
-                      backgroundColor: "#151515",
-                      border: "1px solid #2e2e2e",
-                      textAlign: "left",
+                      width: "212px",
+                      height: "212px",
+                      flexShrink: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      p: "12px",
+                      borderRadius: "14px",
+                      backgroundColor: "#ffffff",
+                      boxShadow: "0 8px 24px rgba(0, 0, 0, 0.35)",
                     }}
                   >
-                    <Typography sx={{ fontSize: "11px", lineHeight: 1.4, color: "#9c9c9c", wordBreak: "break-all" }}>
-                      {detail.uri}
-                    </Typography>
+                    {qr ? (
+                      <Box component="img" src={qr} alt="WalletConnect pairing QR code" sx={{ width: "100%", height: "100%", display: "block" }} />
+                    ) : qrError ? (
+                      <Typography sx={{ fontSize: "12px", lineHeight: 1.45, color: "#111111" }}>
+                        Couldn&apos;t draw QR code. Copy the pairing link below into your wallet.
+                      </Typography>
+                    ) : (
+                      <CircularProgress size={26} sx={{ color: "#111111" }} />
+                    )}
                   </Box>
-                ) : (
-                  <Typography sx={{ fontSize: "14px", color: "#8a8a8a" }}>
-                    {detail.uri ? "Generating QR code…" : "Creating a pairing code…"}
-                  </Typography>
-                )}
-              </Box>
+
+                  {qr ? (
+                    <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "8px" }}>
+                      <Box>
+                        <Typography sx={{ fontSize: "16px", fontWeight: 600, letterSpacing: "-0.018em", color: "#f3f3f3", mb: "6px" }}>
+                          Scan with your wallet
+                        </Typography>
+                        <Typography sx={{ fontSize: "13.5px", color: "#8a8a8a", lineHeight: 1.35 }}>
+                          Open your Stellar wallet&apos;s WalletConnect scanner and approve the connection.
+                        </Typography>
+                      </Box>
+                      {detail.uri && (
+                        <Box
+                          sx={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            px: "10px",
+                            py: "5px",
+                            borderRadius: "999px",
+                            backgroundColor: "#161616",
+                            border: "1px solid #2e2e2e",
+                          }}
+                        >
+                          <Typography sx={{ fontSize: "12px", fontWeight: 500, color: "#b5b5b5" }}>Copy pairing link</Typography>
+                          <CopyButton text={detail.uri} size="0.85rem" />
+                        </Box>
+                      )}
+                    </Box>
+                  ) : qrError && detail.uri ? (
+                    <Box
+                      sx={{
+                        width: "100%",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "8px",
+                        p: "8px 10px",
+                        borderRadius: "8px",
+                        backgroundColor: "#151515",
+                        border: "1px solid #2e2e2e",
+                        textAlign: "left",
+                      }}
+                    >
+                      <Typography sx={{ fontSize: "11px", lineHeight: 1.4, color: "#9c9c9c", wordBreak: "break-all", flex: 1, maxHeight: "56px", overflow: "auto" }}>
+                        {detail.uri}
+                      </Typography>
+                      <CopyButton text={detail.uri} />
+                    </Box>
+                  ) : (
+                    <Typography sx={{ fontSize: "14px", color: "#8a8a8a" }}>
+                      {detail.uri ? "Generating QR code…" : "Creating a pairing code…"}
+                    </Typography>
+                  )}
+                </Box>
+              )
             )}
 
             {/* 2. Extension / Web wallet connecting OR signing — Exact metamask-connecting-modal.html */}

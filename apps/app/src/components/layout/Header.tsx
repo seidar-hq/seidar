@@ -188,11 +188,11 @@ const CircleIconButton = styled(IconButton, { shouldForwardProp: (p) => p !== "b
     const hover = dark ? theme.palette.surfaceBg.softInset : theme.palette.grey[300];
     const line = dark ? theme.palette.overlay.white08 : theme.palette.border.main600;
     return {
-      width: "2.5rem",
-      height: "2.5rem",
-      minWidth: "2.5rem",
+      width: "2.75rem",
+      height: "2.75rem",
+      minWidth: "2.75rem",
       flexShrink: 0,
-      padding: "0.55rem",
+      padding: 0,
       borderRadius: "50%",
       backgroundColor: bordered ? "transparent" : bg,
       borderTop: `0.0625rem solid ${line}`,
@@ -229,9 +229,10 @@ const MobileMenuButton = styled(IconButton)(({ theme }) => {
   const line = dark ? theme.palette.overlay.white08 : theme.palette.border.main600;
   return {
     display: "none",
-    width: "2.625rem",
-    height: "2.625rem",
-    minWidth: "2.625rem",
+    width: "2.75rem",
+    height: "2.75rem",
+    minWidth: "2.75rem",
+    padding: 0,
     flexShrink: 0,
     borderRadius: "50%",
     backgroundColor: bg,
@@ -245,10 +246,10 @@ const MobileMenuButton = styled(IconButton)(({ theme }) => {
 /** Staggered 3-line left-aligned menu icon (top & middle full, bottom half). */
 function StaggeredMenuIcon() {
   return (
-    <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" aria-hidden>
-      <line x1="3.5" y1="6.5" x2="20.5" y2="6.5" />
-      <line x1="3.5" y1="12" x2="20.5" y2="12" />
-      <line x1="3.5" y1="17.5" x2="12" y2="17.5" />
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.35" strokeLinecap="round" aria-hidden>
+      <line x1="3" y1="6.5" x2="21" y2="6.5" />
+      <line x1="3" y1="12" x2="21" y2="12" />
+      <line x1="3" y1="17.5" x2="12.5" y2="17.5" />
     </svg>
   );
 }
@@ -660,7 +661,7 @@ export default function Header() {
           </SearchTrigger>
           <Tooltip title="Feedback" arrow placement="bottom">
             <CircleIconButton onClick={() => setFeedbackOpen(true)} aria-label="Send feedback" sx={{ color: theme.palette.sidebar.heading }}>
-              <FeedbackOutlinedIcon sx={{ fontSize: "1.25rem" }} />
+              <FeedbackOutlinedIcon sx={{ fontSize: "1.55rem" }} />
             </CircleIconButton>
           </Tooltip>
           <NotificationButton />

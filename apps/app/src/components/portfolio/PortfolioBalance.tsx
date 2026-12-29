@@ -275,7 +275,7 @@ function Timeline({
   const dateTickColor = dark ? "rgba(255,255,255,0.42)" : "rgba(15,23,42,0.48)";
   const baselineStroke = dark ? "rgba(255,255,255,0.16)" : "rgba(15,23,42,0.16)";
   const crosshairStroke = dark ? "rgba(255,255,255,0.20)" : "rgba(15,23,42,0.22)";
-  const dotStroke = dark ? "#0F0F0F" : theme.palette.surfaceBg.section;
+  const dotStroke = dark ? "#090909" : theme.palette.surfaceBg.section;
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column" }}>

@@ -73,12 +73,17 @@ const Layout = styled(Box)({
   "@media (max-width: 75rem)": { gridTemplateColumns: "minmax(0, 1fr)" },
 });
 
-const PortalsCard = styled(Box)(({ theme }) => ({
+const PortalsCardRoot = styled(Box)(({ theme }) => ({
   borderRadius: "24px",
   backgroundColor: theme.palette.surfaceBg.section,
   border: `1px solid ${theme.palette.border.main1000}`,
   minWidth: 0,
 }));
+
+function PortalsCard({ className, ...props }: React.ComponentProps<typeof PortalsCardRoot>) {
+  const cls = className ? (className.includes("seidar-card") ? className : `seidar-card ${className}`) : "seidar-card";
+  return <PortalsCardRoot className={cls} {...props} />;
+}
 
 type Trade = {
   type: string;
@@ -773,7 +778,7 @@ export default function PoolPage() {
             gap: "8px",
             px: "16px",
             py: "12px",
-            backgroundColor: "rgba(15, 15, 15, 0.92)",
+            backgroundColor: "rgba(9, 9, 9, 0.92)",
             backdropFilter: "blur(12px)",
             borderTopLeftRadius: "24px",
             borderTopRightRadius: "24px",

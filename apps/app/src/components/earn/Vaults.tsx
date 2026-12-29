@@ -443,16 +443,17 @@ function TrackedTvlTile({
 
   return (
     <Box
+      className={compact ? undefined : "seidar-card"}
       sx={(t) => ({
         display: "flex",
         flexDirection: "column",
         justifyContent: "space-between",
         minWidth: 0,
         minHeight: compact ? "11.5rem" : "15rem",
-        borderRadius: compact ? "18px" : "30px",
+        borderRadius: compact ? "18px" : "24px",
         overflow: "hidden",
-        backgroundColor: t.palette.mode === "dark" ? (compact ? "#111111" : "#141414") : t.palette.surfaceBg.softInset,
-        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.09)" : t.palette.border.main1000}`,
+        backgroundColor: t.palette.mode === "dark" ? (compact ? "#0D0D0D" : t.palette.surfaceBg.section) : t.palette.surfaceBg.softInset,
+        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : t.palette.border.main1000}`,
       })}
     >
       <Box sx={{ p: compact ? "14px 16px 2px" : "16px 18px 4px", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "0.75rem" }}>
@@ -642,6 +643,7 @@ function WeightedApyTile({
 
   return (
     <Box
+      className={compact ? undefined : "seidar-card"}
       sx={(t) => ({
         display: "flex",
         flexDirection: "column",
@@ -649,10 +651,10 @@ function WeightedApyTile({
         minWidth: 0,
         minHeight: compact ? "11.5rem" : "15rem",
         p: compact ? "14px 16px 12px" : "16px 18px 14px",
-        borderRadius: compact ? "18px" : "30px",
+        borderRadius: compact ? "18px" : "24px",
         overflow: "hidden",
-        backgroundColor: t.palette.mode === "dark" ? (compact ? "#111111" : "#141414") : t.palette.surfaceBg.softInset,
-        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.09)" : t.palette.border.main1000}`,
+        backgroundColor: t.palette.mode === "dark" ? (compact ? "#0D0D0D" : t.palette.surfaceBg.section) : t.palette.surfaceBg.softInset,
+        border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.06)" : t.palette.border.main1000}`,
       })}
     >
       <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
@@ -918,7 +920,7 @@ export default function Vaults() {
             }}
           >
             <Box
-              sx={{
+              sx={(t) => ({
                 gridArea: "icon",
                 width: "64px",
                 height: "64px",
@@ -926,14 +928,12 @@ export default function Vaults() {
                 flexShrink: 0,
                 display: "grid",
                 placeItems: "center",
-                background:
-                  "radial-gradient(circle at 30% 22%, #3AC28F 0%, #1F6B4E 54%, #133A2C 100%)",
-                border: "1.5px solid rgba(110, 231, 183, 0.45)",
-                boxShadow: "inset 0 1px 1px rgba(255,255,255,0.28), 0 8px 22px rgba(0,0,0,0.42)",
-                color: "#E8FFF5",
-              }}
+                backgroundColor: t.palette.mode === "dark" ? "#333333" : "#E6E6EA",
+                border: `1px solid ${t.palette.mode === "dark" ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.08)"}`,
+                color: t.palette.mode === "dark" ? "#FFFFFF" : "#141414",
+              })}
             >
-              <SavingsOutlinedIcon sx={{ fontSize: "34px" }} />
+              <SavingsOutlinedIcon sx={{ fontSize: "32px" }} />
             </Box>
 
             <Typography

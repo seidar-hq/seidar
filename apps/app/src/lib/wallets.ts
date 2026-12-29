@@ -109,7 +109,7 @@ const WALLET_TAGLINE: Record<KitWalletId, string> = {
   lobstr: "Browser extension",
   rabet: "Browser extension",
   hana: "Browser extension",
-  wallet_connect: "Mobile wallet · QR code",
+  wallet_connect: "Mobile & desktop wallets",
 };
 
 const WALLET_URL: Record<KitWalletId, string> = {
@@ -145,7 +145,7 @@ type WcModuleHandle = {
   getSessions(): Promise<WcSession[]>;
   lastPeer: WalletPeer | null;
   prepare(): void;
-  connectInDialog(onUri: (uri: string) => void): WcConnectHandle;
+  connectInDialog(onUri: (uri: string) => void, opts?: { useNativeModal?: boolean }): WcConnectHandle;
 };
 
 let wcInstance: WcModuleHandle | null = null;
@@ -178,13 +178,16 @@ async function walletConnectModule() {
     // picker at once. Proposals expire after 5 minutes; an older one is replaced on use.
     class PreparedWalletConnect extends WalletConnectModule {
       private next: Promise<Proposal> | null = null;
+      private readonly nativeModalOpen: (args?: { uri?: string }) => Promise<void>;
       lastPeer: WalletPeer | null = null;
 
       constructor(params: ConstructorParameters<typeof WalletConnectModule>[0]) {
         super(params);
-        // Reown's AppKit modal must stay closed: Seidar renders the WalletConnect QR in its own
-        // dialog. The base module opens AppKit from its `display_uri` listener (and getAddress).
-        const modal = this.modal as unknown as { open: (...args: unknown[]) => Promise<void> };
+        // Save Reown AppKit's real `open` so mobile can launch the native wallet chooser & deep-link
+        // flow, while preventing the base module's automatic `display_uri` listener from popping up
+        // AppKit during background `prepare()` calls or desktop inline-QR pairing.
+        const modal = this.modal as unknown as { open: (args?: { uri?: string }) => Promise<void> };
+        this.nativeModalOpen = modal.open.bind(modal);
         modal.open = () => Promise.resolve();
       }
 
@@ -220,17 +223,38 @@ async function walletConnectModule() {
         } catch {}
       }
 
-      /** Pair in Seidar's own dialog: `onUri` receives the QR link, approval resolves the connection. */
-      connectInDialog(onUri: (uri: string) => void): WcConnectHandle {
+      /**
+       * Pair WalletConnect: on desktop renders the QR inside Seidar's dialog (`onUri`);
+       * on mobile (`useNativeModal`) opens Reown AppKit's native wallet picker & deep-link sheet
+       * just like original Seidar so installed mobile wallets (LOBSTR, Varial, MetaMask, etc.)
+       * open directly without scanning a QR code.
+       */
+      connectInDialog(onUri: (uri: string) => void, opts?: { useNativeModal?: boolean }): WcConnectHandle {
+        const useNativeModal = !!opts?.useNativeModal;
         let cancelled = false;
         let kept = false;
         let released = false;
         let pairingTopic = "";
         let sessionTopic = "";
+        let unsubscribeModal: (() => void) | null = null;
         let wake = () => {};
         const stopped = new Promise<null>((resolve) => {
           wake = () => resolve(null);
         });
+
+        const closeNativeModal = () => {
+          if (unsubscribeModal) {
+            try {
+              unsubscribeModal();
+            } catch {}
+            unsubscribeModal = null;
+          }
+          if (useNativeModal) {
+            try {
+              this.modal.close();
+            } catch {}
+          }
+        };
 
         const closeSession = async (topic: string) => {
           if (!topic) return;
@@ -246,6 +270,7 @@ async function walletConnectModule() {
           if (released || kept) return;
           released = true;
           cancelled = true;
+          closeNativeModal();
           wake();
           const st = sessionTopic;
           const pt = pairingTopic;
@@ -270,6 +295,14 @@ async function walletConnectModule() {
             try {
               onUri(uri);
             } catch {}
+            if (useNativeModal) {
+              let shown = false;
+              unsubscribeModal = this.modal.subscribeState((st) => {
+                if (st.open) shown = true;
+                else if (shown && !cancelled) wake();
+              });
+              void this.nativeModalOpen({ uri }).catch(() => {});
+            }
             const approvalP = Promise.resolve(approval());
             approvalP.catch(() => {});
             // An approval can still land after cancel/abandon; drop the session that pairing created.
@@ -301,6 +334,7 @@ async function walletConnectModule() {
             if (!kept) await release();
             throw e;
           } finally {
+            closeNativeModal();
             this.prepare();
           }
         })();
@@ -387,8 +421,10 @@ class CheckedMetaMask extends MetaMaskModule {
   }
 }
 
-const isPhone = () =>
-  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) && window.matchMedia("(pointer: coarse)").matches;
+export const isPhone = () =>
+  typeof window !== "undefined" &&
+  (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+    (window.matchMedia("(pointer: coarse)").matches && window.innerWidth < 900));
 
 /** True when the wallet answers within `ms` (some extension probes never settle when absent). */
 const availableWithin = (m: { isAvailable(): Promise<boolean> }, ms = 800) =>
@@ -455,7 +491,11 @@ export async function kitWalletChoices(): Promise<WalletChoice[]> {
 }
 
 /** Connect one kit module directly (no kit authModal); the returned connection stays uncommitted until kept. */
-export function startWalletConnect(id: KitWalletId, onUri?: (uri: string) => void): WalletConnectAttempt {
+export function startWalletConnect(
+  id: KitWalletId,
+  onUri?: (uri: string) => void,
+  opts?: { useNativeModal?: boolean },
+): WalletConnectAttempt {
   let cancelled = false;
   let activeWc: WcConnectHandle | null = null;
   const walletName = WALLETS.find((w) => w.id === id)?.name ?? "This wallet";
@@ -467,9 +507,12 @@ export function startWalletConnect(id: KitWalletId, onUri?: (uri: string) => voi
 
     if (id === "wallet_connect") {
       if (!wcInstance) throw new Error("WalletConnect isn't available right now. Try again in a moment.");
-      const wc = wcInstance.connectInDialog((uri) => {
-        if (!cancelled) onUri?.(uri);
-      });
+      const wc = wcInstance.connectInDialog(
+        (uri) => {
+          if (!cancelled) onUri?.(uri);
+        },
+        { useNativeModal: opts?.useNativeModal ?? isPhone() },
+      );
       if (cancelled) {
         wc.cancel();
         throw new Error(CONNECT_CANCELLED);

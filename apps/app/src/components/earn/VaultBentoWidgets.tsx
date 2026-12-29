@@ -31,8 +31,8 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 export const BentoTile = styled(Box)({
   borderRadius: "20px",
-  backgroundColor: "#141414",
-  border: "1px solid rgba(255, 255, 255, 0.08)",
+  backgroundColor: "#0E0E0E",
+  border: "1px solid rgba(255, 255, 255, 0.065)",
   padding: "14px",
   display: "flex",
   flexDirection: "column",
