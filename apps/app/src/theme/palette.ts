@@ -298,9 +298,9 @@ export const lightColors = {
 
 export const darkColors = {
     surfaceBg: {
-      // Mercuryo-inspired pitch-black canvas (#000000) + On-Ramp/Spend obsidian cards (#080808 -> #090909)
+      // Neutral obsidian canvas (#0A0A0A) + Mercuryo On-Ramp/Spend obsidian cards (#080808 -> #090909)
       // with stepped dark neutral insets (#111111 < #171717 < #1B1B1B).
-      main: "#000000",
+      main: "#0A0A0A",
       section: "#090909",
       tableHeader: "#0E0E0E",
       softInset: "#111111",
@@ -592,7 +592,7 @@ export const darkColors = {
         "radial-gradient(85% 120% at 50% 100%, rgba(52, 108, 255, 0.42) 0%, rgba(52, 108, 255, 0) 78%)",
       kpiCardLocked: "linear-gradient(180deg, #111215 0%, #1D2539 100%)",
     },
-    scrollbar: { track: "#000000", thumb: "#2A2A2A" },
+    scrollbar: { track: "#0A0A0A", thumb: "#2A2A2A" },
   };
 
 export type AppColors = typeof darkColors;

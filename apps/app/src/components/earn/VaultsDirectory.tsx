@@ -1053,11 +1053,48 @@ export default function VaultsDirectory({
             ))}
           </Box>
         ) : (
-          <Box sx={{ p: "12px 16px", display: "flex", flexDirection: "column", gap: "10px" }}>
-            {Array.from({ length: 6 }).map((_, i) => (
-              <Skeleton key={i} variant="rounded" height={58} sx={{ borderRadius: "12px" }} />
-            ))}
-          </Box>
+          <>
+            <Box sx={{ display: { xs: "flex", md: "none" }, flexDirection: "column", width: "100%" }}>
+              {Array.from({ length: 5 }).map((_, i) => (
+                <Box
+                  key={i}
+                  sx={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "12px",
+                    px: "14px",
+                    py: "16px",
+                    borderBottom: i < 4 ? "1px solid rgba(255, 255, 255, 0.07)" : "none",
+                  }}
+                >
+                  <Box sx={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                    <Skeleton variant="circular" width={40} height={40} sx={{ flexShrink: 0 }} />
+                    <Box sx={{ display: "flex", flexDirection: "column", gap: "6px", flex: 1 }}>
+                      <Skeleton variant="rounded" width="58%" height={18} />
+                      <Skeleton variant="rounded" width="4.5rem" height={18} sx={{ borderRadius: "9999px" }} />
+                    </Box>
+                  </Box>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                    <Skeleton variant="circular" width={18} height={18} />
+                    <Skeleton variant="rounded" width="3.25rem" height={14} />
+                  </Box>
+                  <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "8px" }}>
+                    {[0, 1, 2, 3].map((c) => (
+                      <Box key={c} sx={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+                        <Skeleton variant="rounded" width="60%" height={11} />
+                        <Skeleton variant="rounded" width="80%" height={15} />
+                      </Box>
+                    ))}
+                  </Box>
+                </Box>
+              ))}
+            </Box>
+            <Box sx={{ display: { xs: "none", md: "flex" }, p: "12px 16px", flexDirection: "column", gap: "10px" }}>
+              {Array.from({ length: 6 }).map((_, i) => (
+                <Skeleton key={i} variant="rounded" height={58} sx={{ borderRadius: "12px" }} />
+              ))}
+            </Box>
+          </>
         )
       ) : sorted.length === 0 ? (
         <Box sx={{ py: "4rem", px: "1.5rem", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: "10px" }}>

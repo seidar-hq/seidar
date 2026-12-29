@@ -441,7 +441,7 @@ export default function BridgeForm({
   useEffect(() => {
     setState({ routes: [], quote: null, selectedRouteId: null });
     setQuoteError(null);
-    if (!isConnected || !(Number(amount) > 0)) return;
+    if (!(Number(amount) > 0)) return;
     if (direction === "in" && (!chain || !token)) return;
     if (direction === "out" && !outChain) return;
 
@@ -480,7 +480,7 @@ export default function BridgeForm({
     }, 450);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isConnected, direction, chain?.chain, token?.tokenAddress, dest, outChain?.chain, amount, toAccount]);
+  }, [direction, chain?.chain, token?.tokenAddress, dest, outChain?.chain, amount, toAccount]);
 
   const fillFromBrowserWallet = async (field: "fromAccount" | "outRecipient") => {
     const eth = ethereum();
@@ -748,13 +748,8 @@ export default function BridgeForm({
         </Box>
       </Box>
 
-      {/* Locked until a wallet is connected */}
-      <Box
-        inert={!isConnected}
-        aria-disabled={!isConnected}
-        sx={isConnected ? undefined : { pointerEvents: "none", userSelect: "none", opacity: 0.5 }}
-      >
-        {/* Network Selector Row */}
+      {/* Network Selector Row */}
+      <Box>
         <Box sx={{ mb: "1rem" }}>
           <Typography variant="subtitle1" sx={{ mb: "0.75rem", ...t.bodyLarge }}>
             Select Network
@@ -1089,12 +1084,12 @@ export default function BridgeForm({
         )}
       </Box>
 
-      {isConnected && direction === "in" && trust === false && (
+      {direction === "in" && trust === false && (
         <Alert
           severity="warning"
           sx={{ mb: "0.75rem" }}
           action={
-            toAccount === activeWallet?.address ? (
+            isConnected && toAccount === activeWallet?.address ? (
               <Button size="small" onClick={addTrustline}>
                 Add trustline
               </Button>
@@ -1105,7 +1100,7 @@ export default function BridgeForm({
         </Alert>
       )}
 
-      {isConnected && quoteError && (
+      {quoteError && (
         <Alert severity="error" sx={{ mb: "0.75rem" }}>
           {quoteError}
         </Alert>

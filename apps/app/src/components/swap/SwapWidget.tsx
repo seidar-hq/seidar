@@ -273,7 +273,7 @@ function SwapPanel({
   onChartOverlayChange?: ChartOverlayListener;
 }) {
   const balBusy = useBalanceBusy();
-  const { activeWallet } = useWallet();
+  const { activeWallet, isConnected, openConnectModal } = useWallet();
   const tx = useTxRunner();
   const [localFromC, setLocalFromC] = useState<string | null>(null);
   const [localToC, setLocalToC] = useState<string | null>(null);
@@ -328,7 +328,7 @@ function SwapPanel({
         : ""
       : amount;
   const base = from && cleanAmount(tokenAmountStr) ? toBase(cleanAmount(tokenAmountStr)!, from.decimals) : null;
-  const insufficient = !!from && !!cleanAmount(tokenAmountStr) && fromAmtNum > from.balance;
+  const insufficient = isConnected && !!from && !!cleanAmount(tokenAmountStr) && fromAmtNum > from.balance;
 
   // Receiving a classic asset needs a trustline on this wallet. XLM and
   // Soroban-only tokens have no issuer, so they never need one.
@@ -489,6 +489,10 @@ function SwapPanel({
   };
 
   const primaryAction = async () => {
+    if (!isConnected) {
+      void openConnectModal();
+      return;
+    }
     if (needsTrust) {
       if (!watchOnly) void addTrustline();
       return;
@@ -505,7 +509,10 @@ function SwapPanel({
 
   let cta = "EXCHANGE";
   let disabled = true;
-  if (!from || !to) cta = "SELECT TOKENS";
+  if (!isConnected) {
+    cta = "CONNECT WALLET";
+    disabled = false;
+  } else if (!from || !to) cta = "SELECT TOKENS";
   else if (from.contract === to.contract) cta = "SELECT DIFFERENT TOKENS";
   else if (!base) cta = "ENTER AMOUNT";
   else if (slipBad) cta = "SET SLIPPAGE";

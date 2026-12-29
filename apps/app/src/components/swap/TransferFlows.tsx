@@ -343,7 +343,20 @@ function FlowFrame({
 // ---------------------------------------------------------------- Receive
 
 function ReceiveOnStellar({ address }: { address: string }) {
+  const { openConnectModal } = useWallet();
   const qr = useQr(address);
+  if (!address) {
+    return (
+      <Box sx={{ p: "1rem", borderRadius: "1rem", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`, display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+        <Typography sx={{ fontSize: "0.875rem", color: "grey.200", lineHeight: 1.5 }}>
+          Connect a Stellar wallet to view your deposit address and QR code.
+        </Typography>
+        <Button variant="solid" fullWidth onClick={() => void openConnectModal()}>
+          Connect wallet
+        </Button>
+      </Box>
+    );
+  }
   return (
     <Box sx={{ p: "0.875rem", borderRadius: "1rem", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "0.875rem", minWidth: 0 }}>
       <Note>Only send from the Stellar network. Tokens sent from other networks to this address may be lost.</Note>
@@ -731,7 +744,7 @@ function InDepositPanel({ deposit, token, net, onReset }: { deposit: InQuote; to
 }
 
 export function ReceiveFlow({ onClose, hideHeader = false }: { onClose?: () => void; hideHeader?: boolean } = {}) {
-  const { activeWallet } = useWallet();
+  const { activeWallet, openConnectModal } = useWallet();
   const address = activeWallet?.address ?? "";
   const { list } = useReceiveNetworks();
   const [netId, setNetId] = useState<string>(STELLAR);
@@ -749,7 +762,20 @@ export function ReceiveFlow({ onClose, hideHeader = false }: { onClose?: () => v
         <NetworkSelect value={net} list={list} onChange={(n) => setNetId(n.id)} />
       </Step>
       {bridged ? (
-        <ReceiveBridge key={net.id} net={net as Network & { source: InNetwork }} address={address} />
+        address ? (
+          <ReceiveBridge key={net.id} net={net as Network & { source: InNetwork }} address={address} />
+        ) : (
+          <Step n={2} title="Connect Stellar Wallet" state="current" last>
+            <Box sx={{ p: "1rem", borderRadius: "1rem", border: (t) => `0.0625rem solid ${t.palette.overlay.white08}`, display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+              <Typography sx={{ fontSize: "0.875rem", color: "grey.200", lineHeight: 1.5 }}>
+                Connect your Stellar wallet to generate a cross-chain deposit address for {net.name}.
+              </Typography>
+              <Button variant="solid" fullWidth onClick={() => void openConnectModal()}>
+                Connect wallet
+              </Button>
+            </Box>
+          </Step>
+        )
       ) : (
         <>
           <Step n={2} title="Select Token" state="done">
@@ -1158,7 +1184,7 @@ function RecipientBookDialog({
 }
 
 export function SendFlow({ tokens, onClose, hideHeader = false }: { tokens: SwapToken[]; onClose?: () => void; hideHeader?: boolean }) {
-  const { activeWallet } = useWallet();
+  const { activeWallet, isConnected, openConnectModal } = useWallet();
   const tx = useTxRunner();
   const list = useSendNetworks();
   const [netId, setNetId] = useState<string>(STELLAR);
@@ -1199,7 +1225,7 @@ export function SendFlow({ tokens, onClose, hideHeader = false }: { tokens: Swap
     : null;
   const watchOnly = activeWallet?.walletId === "watch";
   const clean = cleanAmount(amount);
-  const tooMuch = !!token && !!clean && Number(clean) > token.balance;
+  const tooMuch = isConnected && !!token && !!clean && Number(clean) > token.balance;
   const needsSwap = !!route && !!token && token.contract !== usdc.contract;
   const swapBase = needsSwap && clean ? toBase(clean, token.decimals) : null;
   const swapQ = useSwapQuote(needsSwap ? token : null, needsSwap ? usdc : null, swapBase, 0.5);
@@ -1319,7 +1345,8 @@ export function SendFlow({ tokens, onClose, hideHeader = false }: { tokens: Swap
 
   const ready = route ? `Send to ${route.name}` : "Send";
   let cta = ready;
-  if (watchOnly) cta = "Watch-only wallet can't send";
+  if (!isConnected) cta = "Connect wallet";
+  else if (watchOnly) cta = "Watch-only wallet can't send";
   else if (!token) cta = held.length ? "Pick a token" : "No tokens to send";
   else if (!clean) cta = "Enter amount";
   else if (tooMuch) cta = `Not enough ${token.code}`;
@@ -1456,7 +1483,13 @@ export function SendFlow({ tokens, onClose, hideHeader = false }: { tokens: Swap
         </Box>
       </Step>
       {/* Full card width, from the left edge (not indented under the step numbers). */}
-      <Button variant="solid" fullWidth sx={{ mt: "1.25rem" }} disabled={cta !== ready} onClick={() => void (route ? sendOut() : sendStellar())}>
+      <Button
+        variant="solid"
+        fullWidth
+        sx={{ mt: "1.25rem" }}
+        disabled={isConnected && cta !== ready}
+        onClick={() => (!isConnected ? void openConnectModal() : void (route ? sendOut() : sendStellar()))}
+      >
         {cta}
       </Button>
       {tracking && <OutTracker hash={tracking.hash} net={tracking.net} amount={tracking.amount} />}

@@ -556,30 +556,14 @@ function AssetPillCell({ m }: { m: EnrichedMarket }) {
   );
 }
 
-/** Borrow tab Collateral cell: token icon, symbol, and token name subtitle. */
+/** Borrow tab Collateral cell: token icon and symbol abbreviation only. */
 function CollateralCell({ m }: { m: EnrichedMarket }) {
-  const showSub = m.tokenName && m.tokenName.toLowerCase() !== m.code.toLowerCase();
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0, maxWidth: "100%" }}>
       <TokenLogo code={m.code} issuer={m.issuer} contract={m.contract} src={m.xoxno?.logoUrl} size="28px" />
-      <Box sx={{ minWidth: 0 }}>
-        <Typography component="span" sx={{ ...TYPE_BODY_S, color: "common.black", fontWeight: 600, display: "block" }} noWrap>
-          {m.code}
-        </Typography>
-        {showSub && (
-          <Typography
-            sx={{
-              fontSize: "12px",
-              lineHeight: "16px",
-              color: "grey.200",
-              mt: "1px",
-            }}
-            noWrap
-          >
-            {m.tokenName}
-          </Typography>
-        )}
-      </Box>
+      <Typography component="span" sx={{ ...TYPE_BODY_S, color: "common.black", fontWeight: 600, display: "block" }} noWrap>
+        {m.code}
+      </Typography>
     </Box>
   );
 }
@@ -743,9 +727,7 @@ function BorrowAgainstCard({
 
       {/* Borrowable asset rows */}
       <Box sx={{ maxHeight: "320px", overflowY: "auto", px: "8px", pb: "8px", display: "flex", flexDirection: "column", gap: "2px" }}>
-        {market.borrowOptions.map((opt) => {
-          const showSub = opt.tokenName && opt.tokenName.toLowerCase() !== opt.market.code.toLowerCase();
-          return (
+        {market.borrowOptions.map((opt) => (
             <ButtonBase
               key={opt.market.key}
               onClick={(e) => {
@@ -770,16 +752,9 @@ function BorrowAgainstCard({
             >
               <Box sx={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
                 <TokenLogo code={opt.market.code} issuer={opt.market.issuer} contract={opt.market.contract} src={opt.market.xoxno?.logoUrl} size="28px" />
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography sx={{ fontSize: "14px", fontWeight: 600, color: "common.black", lineHeight: 1.25 }} noWrap>
-                    {opt.market.code}
-                  </Typography>
-                  {showSub && (
-                    <Typography sx={{ fontSize: "12px", color: "grey.200", lineHeight: 1.25 }} noWrap>
-                      {opt.tokenName}
-                    </Typography>
-                  )}
-                </Box>
+                <Typography sx={{ fontSize: "14px", fontWeight: 600, color: "common.black", lineHeight: 1.25 }} noWrap>
+                  {opt.market.code}
+                </Typography>
               </Box>
               <Box sx={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
                 <Typography sx={{ fontSize: "14px", fontWeight: 600, color: "common.black", lineHeight: 1.25 }}>
@@ -814,8 +789,7 @@ function BorrowAgainstCard({
                 {compactUsd(opt.market.availableUsd)}
               </Typography>
             </ButtonBase>
-          );
-        })}
+          ))}
       </Box>
     </Box>
   );
@@ -1738,14 +1712,39 @@ const LendDirectory = memo(function LendDirectory({
           {/* Mobile stacked lending cards — zero horizontal scroll */}
           <Box sx={{ display: { xs: "flex", md: "none" }, flexDirection: "column", width: "100%" }}>
             {loading && !sorted.length ? (
-              <Box sx={{ p: "12px 14px", display: "flex", flexDirection: "column", gap: "10px" }}>
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <Skeleton
+              <Box sx={{ display: "flex", flexDirection: "column", width: "100%" }}>
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <Box
                     key={i}
-                    variant="rounded"
-                    height={112}
-                    sx={{ borderRadius: "14px", bgcolor: "rgba(255, 255, 255, 0.06)" }}
-                  />
+                    sx={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "12px",
+                      px: "14px",
+                      py: "16px",
+                      borderBottom: i < 4 ? "1px solid rgba(255, 255, 255, 0.07)" : "none",
+                    }}
+                  >
+                    <Box sx={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                      <Skeleton variant="circular" width={40} height={40} sx={{ flexShrink: 0 }} />
+                      <Box sx={{ display: "flex", flexDirection: "column", gap: "6px", flex: 1 }}>
+                        <Skeleton variant="rounded" width="58%" height={18} />
+                        <Skeleton variant="rounded" width="4rem" height={18} sx={{ borderRadius: "9999px" }} />
+                      </Box>
+                    </Box>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                      <Skeleton variant="circular" width={18} height={18} />
+                      <Skeleton variant="rounded" width="3.25rem" height={14} />
+                    </Box>
+                    <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "8px" }}>
+                      {[0, 1, 2, 3].map((c) => (
+                        <Box key={c} sx={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+                          <Skeleton variant="rounded" width="60%" height={11} />
+                          <Skeleton variant="rounded" width="80%" height={15} />
+                        </Box>
+                      ))}
+                    </Box>
+                  </Box>
                 ))}
               </Box>
             ) : !sorted.length ? (
@@ -1776,7 +1775,6 @@ const LendDirectory = memo(function LendDirectory({
                   }
                 };
                 const last = idx === sorted.length - 1;
-                const showTokenName = m.tokenName && m.tokenName.toLowerCase() !== m.code.toLowerCase();
                 return (
                   <Box
                     key={m.key}
@@ -1834,7 +1832,6 @@ const LendDirectory = memo(function LendDirectory({
                         >
                           <Typography sx={{ fontSize: "11.5px", lineHeight: "15px", fontWeight: 500, color: "grey.200" }} noWrap>
                             {LEND_PROTOCOLS[m.protocol].name}
-                            {m.subtitle ? ` · ${m.subtitle}` : ""}
                           </Typography>
                         </Box>
                       </Box>
@@ -1847,11 +1844,6 @@ const LendDirectory = memo(function LendDirectory({
                         <Typography sx={{ fontSize: "13px", lineHeight: "18px", fontWeight: 600, color: "common.black" }} noWrap>
                           {m.code}
                         </Typography>
-                        {showTokenName && (
-                          <Typography sx={{ fontSize: "12px", lineHeight: "18px", color: "grey.200" }} noWrap>
-                            {m.tokenName}
-                          </Typography>
-                        )}
                       </Box>
                       {mode === "borrow" && (
                         <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>

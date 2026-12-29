@@ -86,7 +86,20 @@ function WalletName({ address }: { address: string }) {
 }
 
 /** History table: date + type, assets moved, protocol, counterparty, wallet, fee and explorer link. */
-export default function ActivityTable({ items, loading, multi, fill = false }: { items: ActivityItem[]; loading: boolean; multi: boolean; /** Fill the parent's height and scroll inside. */ fill?: boolean }) {
+export default function ActivityTable({
+  items,
+  loading,
+  multi,
+  fill = false,
+  emptyDataText = "No activity yet",
+}: {
+  items: ActivityItem[];
+  loading: boolean;
+  multi: boolean;
+  /** Fill the parent's height and scroll inside. */
+  fill?: boolean;
+  emptyDataText?: string;
+}) {
   const columns: Column<ActivityItem>[] = [
     { id: "type", header: "Type", cell: (i) => <TypeCell i={i} /> },
     { id: "assets", header: "Assets", cell: (i) => <Legs i={i} /> },
@@ -141,7 +154,7 @@ export default function ActivityTable({ items, loading, multi, fill = false }: {
       columns={columns}
       rows={items}
       isLoading={loading && items.length === 0}
-      emptyDataText="No activity yet"
+      emptyDataText={emptyDataText}
       fill={fill}
       getRowId={(i) => `${i.wallet}:${i.id}`}
     />

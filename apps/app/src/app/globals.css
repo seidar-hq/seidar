@@ -102,7 +102,7 @@ html {
   overflow-y: scroll;
   /* Prevent browser scroll anchoring from fighting Lenis RAF updates when live content resizes above the fold. */
   overflow-anchor: none;
-  background-color: var(--app-bg, #000000);
+  background-color: var(--app-bg, #0A0A0A);
 }
 
 body {
@@ -111,7 +111,7 @@ body {
   max-width: 100vw;
   overflow-x: clip;
   overflow-anchor: none;
-  background-color: var(--app-bg, #000000);
+  background-color: var(--app-bg, #0A0A0A);
   padding: 0 !important;
   margin: 0;
 }
@@ -179,7 +179,7 @@ body {
 }
 
 /* Mercuryo On-Ramp & Spend card surface language in dark mode:
- * deep #080808 -> #090909 obsidian gradient on pure #000000 canvas, ultra-subtle matte grain texture,
+ * deep #080808 -> #090909 obsidian gradient on #0A0A0A canvas, ultra-subtle matte grain texture,
  * and the signature 1px #2A2A2A top-lit fading rim border. */
 html[data-theme="dark"] .seidar-card {
   background: linear-gradient(180deg, #080808 0%, #090909 100%) !important;
@@ -243,7 +243,7 @@ html[data-theme="dark"] .seidar-card::after {
   inset-inline: 0;
   top: -6rem;
   bottom: 100%;
-  background-color: var(--app-bg, #000000);
+  background-color: var(--app-bg, #0A0A0A);
   pointer-events: none;
 }
 
@@ -266,7 +266,7 @@ html[data-theme="dark"] .seidar-card::after {
   border-top-left-radius: 24px;
   border-top-right-radius: 24px;
   background-color: var(--seidar-card-bg, #090909);
-  box-shadow: inset 0 0 0 1px var(--seidar-card-top-border, #2A2A2A), 0 0 0 48px var(--app-bg, #000000);
+  box-shadow: inset 0 0 0 1px var(--seidar-card-top-border, #2A2A2A), 0 0 0 48px var(--app-bg, #0A0A0A);
   clip-path: inset(0 0 8px 0);
   mask-composite: no-clip;
   mask-image: linear-gradient(

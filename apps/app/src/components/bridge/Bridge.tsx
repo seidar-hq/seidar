@@ -11,12 +11,10 @@ import Typography from "@mui/material/Typography";
 import { useTheme } from "@mui/material/styles";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import QRCode from "qrcode";
-import { ConnectPill } from "@/components/trade/TradeLocked";
 import { CopyButton } from "@/components/wallet/WalletParts";
 import { formatAmount, shortAddress } from "@/lib/format";
 import { postJson } from "@/lib/tx";
 import { useThemeMode } from "@/theme/ThemeModeContext";
-import { useWallet } from "@/wallet/WalletContext";
 import BridgeForm, { chainLogo, fmtEta, type BridgeState, type EvmTxPayload } from "./BridgeForm";
 import { bridgeLayout, bridgeText, summaryStyles } from "./bridgeStyles";
 
@@ -286,7 +284,6 @@ function OutCompletedPanel({ state, onReset }: { state: BridgeState; onReset: ()
 function TransactionSummary({ state, onReset }: { state: BridgeState; onReset: () => void }) {
   const theme = useTheme();
   const { isDarkMode } = useThemeMode();
-  const { isConnected, openConnectModal } = useWallet();
   const s = useMemo(() => summaryStyles(theme, isDarkMode), [theme, isDarkMode]);
 
   const fromName = state.direction === "in" ? (state.chain?.name ?? "Source") : "Stellar";
@@ -300,15 +297,7 @@ function TransactionSummary({ state, onReset }: { state: BridgeState; onReset: (
       <Typography variant="h6" color="common.black">
         Transaction Summary
       </Typography>
-      {!isConnected ? (
-        <Box sx={s.lockedBody}>
-          <Box component="img" src="/assets/bridgeSummaryLocked.svg" alt="" sx={s.lockedIllustration} />
-          <Typography variant="subtitle10" color="sidebar.subText" sx={{ textAlign: "center", maxWidth: "16.375rem" }}>
-            Connect a wallet to bridge assets to or from Stellar.
-          </Typography>
-          <ConnectPill onClick={openConnectModal} sx={{ alignSelf: "center" }} />
-        </Box>
-      ) : state.deposit ? (
+      {state.deposit ? (
         <DepositPanel state={state} onReset={onReset} />
       ) : state.directOrder ? (
         <DirectBridgePanel state={state} onReset={onReset} />

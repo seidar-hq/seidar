@@ -1124,14 +1124,38 @@ export default function PoolsDirectory({
           {/* Mobile stacked pool cards — zero horizontal scroll */}
           <Box sx={{ display: { xs: "flex", md: "none" }, flexDirection: "column", width: "100%" }}>
             {loading && rows.length === 0 ? (
-              <Box sx={{ p: "12px 14px", display: "flex", flexDirection: "column", gap: "10px" }}>
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <Skeleton
+              <Box sx={{ display: "flex", flexDirection: "column", width: "100%" }}>
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <Box
                     key={i}
-                    variant="rounded"
-                    height={108}
-                    sx={{ borderRadius: "14px", bgcolor: "rgba(255, 255, 255, 0.06)" }}
-                  />
+                    sx={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "12px",
+                      px: "14px",
+                      py: "16px",
+                      borderBottom: i < 4 ? "1px solid rgba(255, 255, 255, 0.07)" : "none",
+                    }}
+                  >
+                    <Box sx={{ display: "flex", alignItems: "center", gap: "12px", mb: "18px" }}>
+                      <Box sx={{ display: "inline-flex", alignItems: "center", flexShrink: 0 }}>
+                        <Skeleton variant="circular" width={40} height={40} />
+                        <Skeleton variant="circular" width={40} height={40} sx={{ ml: "-12px" }} />
+                      </Box>
+                      <Box sx={{ display: "flex", flexDirection: "column", gap: "6px", flex: 1 }}>
+                        <Skeleton variant="rounded" width="52%" height={18} />
+                        <Skeleton variant="rounded" width="5.5rem" height={18} sx={{ borderRadius: "9999px" }} />
+                      </Box>
+                    </Box>
+                    <Box sx={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "8px" }}>
+                      {[0, 1, 2, 3].map((c) => (
+                        <Box key={c} sx={{ display: "flex", flexDirection: "column", gap: "5px" }}>
+                          <Skeleton variant="rounded" width="60%" height={11} />
+                          <Skeleton variant="rounded" width="80%" height={15} />
+                        </Box>
+                      ))}
+                    </Box>
+                  </Box>
                 ))}
               </Box>
             ) : visible.length === 0 ? (

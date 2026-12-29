@@ -5,7 +5,6 @@ import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
-import SwapLockedWidget from "@/components/swap/SwapLockedWidget";
 import SwapWidget, { type SwapChartOverlay } from "@/components/swap/SwapWidget";
 import type { SwapToken } from "@/components/swap/TokenSelectDialog";
 import ActivityTable from "@/components/transactions/ActivityTable";
@@ -15,7 +14,6 @@ import { useWallet } from "@/wallet/WalletContext";
 import PairChart from "./PairChart";
 import Perps from "./Perps";
 import Bridge from "@/components/bridge/Bridge";
-import { MarketLocked } from "./TradeLocked";
 
 const Predict =
   process.env.NEXT_PUBLIC_ENABLE_PREDICT === "1"
@@ -37,13 +35,17 @@ function SwapHistory() {
       <Typography variant="subtitle2" color="common.black" sx={{ mb: "1rem" }}>
         Swap history
       </Typography>
-      <ActivityTable items={act.items.slice(0, 20)} loading={act.loading} multi={false} />
+      <ActivityTable
+        items={act.items.slice(0, 20)}
+        loading={!!address && act.loading}
+        multi={false}
+        emptyDataText={address ? "No swaps yet" : "Connect a wallet to view your swap history"}
+      />
     </Box>
   );
 }
 
 function SwapTab() {
-  const { isConnected } = useWallet();
   const [pair, setPair] = useState<{ from: SwapToken | null; to: SwapToken | null }>({ from: null, to: null });
   const [chartOverlay, setChartOverlay] = useState<SwapChartOverlay>({ liveRate: null, orderLines: [] });
   const handlePairChange = useCallback((from: SwapToken | null, to: SwapToken | null) => {
@@ -66,30 +68,20 @@ function SwapTab() {
       }}
     >
       <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem" }}>
-        {isConnected ? (
-          <>
-            <PairChart
-              base={pair.from}
-              quote={pair.to}
-              liveRate={chartOverlay.liveRate}
-              orderLines={chartOverlay.orderLines}
-            />
-            <SwapHistory />
-          </>
-        ) : (
-          <MarketLocked />
-        )}
+        <PairChart
+          base={pair.from}
+          quote={pair.to}
+          liveRate={chartOverlay.liveRate}
+          orderLines={chartOverlay.orderLines}
+        />
+        <SwapHistory />
       </Box>
       <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem" }}>
-        {isConnected ? (
-          <SwapWidget
-            showInsights={false}
-            onPairChange={handlePairChange}
-            onChartOverlayChange={handleChartOverlayChange}
-          />
-        ) : (
-          <SwapLockedWidget />
-        )}
+        <SwapWidget
+          showInsights={false}
+          onPairChange={handlePairChange}
+          onChartOverlayChange={handleChartOverlayChange}
+        />
       </Box>
     </Box>
   );
