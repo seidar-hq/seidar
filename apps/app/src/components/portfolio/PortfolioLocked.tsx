@@ -77,10 +77,6 @@ const ConnectPill = styled(ButtonBase)(({ theme }) => ({
   borderRadius: "3.125rem",
   background: theme.palette.gradient.buttonGradient,
   boxShadow: theme.palette.mode === "dark" ? `0rem 0.25rem 1.25rem 0rem ${theme.palette.shadow.elevated}` : "none",
-  [theme.breakpoints.down("sm")]: {
-    height: "36px",
-    padding: "0 14px",
-  },
 }));
 
 const PillIcon = styled("img")({ width: "1.125rem", height: "1.125rem" });
@@ -146,19 +142,19 @@ export default function PortfolioLocked() {
     <>
       <Root>
         <TopBlock>
-          <Typography variant="h6" sx={{ pl: { xs: "4px", sm: "1.625rem" }, color: "common.black", fontSize: { xs: "22px", sm: undefined }, lineHeight: { xs: "28px", sm: undefined } }}>
+          <Typography variant="h6" sx={{ pl: "1.625rem", color: "common.black" }}>
             All Portfolios
           </Typography>
           <TopRow>
-            <IntroColumn sx={{ pl: { xs: "4px", sm: "1.625rem" } }}>
-              <Typography variant="subtitle9" color="sidebar.subText" sx={{ fontSize: { xs: "14px", sm: undefined }, lineHeight: { xs: "20px", sm: undefined } }}>
+            <IntroColumn>
+              <Typography variant="subtitle9" color="sidebar.subText">
                 Track balances, allocations, performance, rewards,
                 <Box component="br" sx={{ display: { xs: "none", md: "block" } }} /> and AI insights across all your wallets in
                 one place.
               </Typography>
               <ButtonsRow>
                 <ConnectPill onClick={openConnectModal}>
-                  <Typography variant="subtitle3" color="sidebar.white" sx={{ fontSize: { xs: "13.5px", sm: undefined } }}>
+                  <Typography variant="subtitle3" color="sidebar.white">
                     Connect Wallet
                   </Typography>
                   <PillIcon src="/assets/locked/walletGradient.svg" alt="" />
@@ -194,7 +190,7 @@ export default function PortfolioLocked() {
         <BalancePanel>
           <SectionHeaderRow>
             <SectionHeaderLeft>
-              <Typography variant="h6" sx={{ fontWeight: 500, color: "common.black", fontSize: { xs: "18px", sm: undefined } }}>
+              <Typography variant="h6" sx={{ fontWeight: 500, color: "common.black" }}>
                 Portfolio Balance
               </Typography>
             </SectionHeaderLeft>

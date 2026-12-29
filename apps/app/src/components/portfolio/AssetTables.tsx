@@ -518,42 +518,11 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
       (PREDICT_ENABLED && predict.loading));
 
   return (
-    <Root
-      padding={2}
-      mt="1rem"
-      width="100%"
-      sx={(t) => ({
-        ...(height ? { height, display: "flex", flexDirection: "column", flexWrap: "nowrap" } : {}),
-        [t.breakpoints.down("sm")]: {
-          "& th": { fontSize: "13px !important", lineHeight: "18px !important" },
-          "& td .MuiTypography-body1, & td .MuiTypography-body3": { fontSize: "14px !important", lineHeight: "19px !important" },
-          "& td .MuiTypography-caption, & td .MuiTypography-subtitle3": { fontSize: "12.5px !important", lineHeight: "17px !important" },
-        },
-      })}
-    >
-      <Box
-        sx={(t) => ({
-          display: "flex",
-          flexWrap: "wrap",
-          gap: "0.75rem",
-          justifyContent: "space-between",
-          alignItems: "center",
-          mb: "1rem",
-          flexShrink: 0,
-          [t.breakpoints.down("sm")]: {
-            "& .MuiTypography-body1": {
-              fontSize: "13.5px",
-              lineHeight: "18px",
-              fontWeight: 500,
-            },
-          },
-        })}
-      >
-        <Box sx={{ maxWidth: "100%", overflowX: "auto", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }}>
-          <Tabs tabs={TABS} activeTab={tab} setActiveTab={setTab} isPathProvided={false} />
-        </Box>
+    <Root padding={2} mt="1rem" width="100%" sx={{ ...(height ? { height, display: "flex", flexDirection: "column", flexWrap: "nowrap" } : {}) }}>
+      <Box sx={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", justifyContent: "space-between", alignItems: "center", mb: "1rem", flexShrink: 0 }}>
+        <Tabs tabs={TABS} activeTab={tab} setActiveTab={setTab} isPathProvided={false} />
         {portfolio.healthFactor != null && (tab === "borrowed" || (tab === "all" && portfolio.borrowed.length > 0)) && (
-          <Typography variant="subtitle1" color="grey.200" sx={{ fontSize: { xs: "13.5px", sm: undefined } }}>
+          <Typography variant="subtitle1" color="grey.200">
             Health factor{" "}
             <Box component="span" sx={{ color: portfolio.healthFactor < 1.2 ? "error.main" : "green.main" }}>
               {portfolio.healthFactor.toFixed(2)}

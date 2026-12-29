@@ -114,7 +114,7 @@ export default function News() {
           id="news-header"
           sx={{ pointerEvents: "none", padding: "1rem 1rem 0" }}
         >
-          <Typography component="span" variant="subtitle2" color="common.black" sx={{ fontSize: { xs: "15px", sm: undefined } }}>
+          <Typography component="span" variant="subtitle2" color="common.black">
             News
           </Typography>
         </AccordionSummary>
@@ -126,10 +126,10 @@ export default function News() {
                   <Box key={loading ? i : `${item.link}-${i}`} sx={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
                     <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
                       <Box sx={{ display: "flex", flexDirection: "column", gap: "0.625rem" }}>
-                        <Typography variant="caption" color="grey.200" sx={{ fontSize: { xs: "12.5px", sm: undefined }, lineHeight: { xs: "17px", sm: undefined } }}>
+                        <Typography variant="caption" color="grey.200">
                           {formatDate(item.pubDate)}
                         </Typography>
-                        <Typography variant="body3" color="common.black" sx={{ fontSize: { xs: "14.5px", sm: undefined }, lineHeight: { xs: "20px", sm: undefined } }}>
+                        <Typography variant="body3" color="common.black">
                           {item.title}
                         </Typography>
                       </Box>
