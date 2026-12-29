@@ -75,7 +75,44 @@ export const walletMeta = (id: WalletKind | null | undefined): WalletMeta | unde
   id === "watch" ? (DEMO ? WALLETS[0] : WATCH_META) : WALLETS.find((w) => w.id === id);
 
 /** The wallet app on the other end of a WalletConnect session (e.g. Varial or LOBSTR mobile). */
-export type WalletPeer = { name: string; icon?: string };
+export type WalletPeer = { name: string; icon?: string; redirect?: { native?: string; universal?: string } };
+
+/** Reject javascript:/data: URIs while allowing https:// universal links and native wallet schemes. */
+const safeDeepLink = (u: unknown): string | undefined => {
+  if (typeof u !== "string") return undefined;
+  const s = u.trim();
+  if (!s || /^(javascript|data|vbscript):/i.test(s)) return undefined;
+  if (/^https:\/\//i.test(s) || /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^[a-z][a-z0-9+.-]*:/i.test(s)) return s;
+  return undefined;
+};
+
+/** Best mobile deep link to jump directly back into the active WalletConnect wallet app. */
+export function walletDeepLinkUrl(peer?: WalletPeer | null): string | null {
+  if (typeof window !== "undefined") {
+    try {
+      const raw = window.localStorage.getItem("WALLETCONNECT_DEEPLINK_CHOICE");
+      if (raw) {
+        const parsed = JSON.parse(raw) as { href?: unknown } | null;
+        const href = safeDeepLink(parsed?.href);
+        if (href) return href;
+      }
+    } catch {}
+  }
+  return safeDeepLink(peer?.redirect?.native) ?? safeDeepLink(peer?.redirect?.universal) ?? null;
+}
+
+/** Open the connected mobile wallet app from a direct user tap (bypasses async popup blockers). */
+export function openWalletDeepLink(peer?: WalletPeer | null): boolean {
+  if (typeof window === "undefined") return false;
+  const url = walletDeepLinkUrl(peer);
+  if (!url) return false;
+  if (/^https?:\/\//i.test(url)) {
+    window.open(url, "_blank", "noopener,noreferrer");
+  } else {
+    window.location.href = url;
+  }
+  return true;
+}
 
 /** What to show for a linked wallet: over WalletConnect, the wallet app that answered, not WalletConnect itself. */
 export function displayMeta(id: WalletKind | null | undefined, peer?: WalletPeer | null): WalletMeta | undefined {
@@ -88,13 +125,20 @@ export function displayMeta(id: WalletKind | null | undefined, peer?: WalletPeer
   return peer.icon ? { id: "wallet_connect", name: peer.name, logo: peer.icon, bg: "#FFFFFF", bleed: true } : { ...base!, name: peer.name };
 }
 
-type WcSession = { topic: string; peer?: { metadata?: { name?: string; icons?: string[] } }; namespaces: { stellar?: { accounts: string[] } } };
+type WcSession = {
+  topic: string;
+  peer?: { metadata?: { name?: string; icons?: string[]; redirect?: { native?: string; universal?: string } } };
+  namespaces: { stellar?: { accounts: string[] } };
+};
 
 const peerOf = (s: WcSession | null | undefined): WalletPeer | null => {
   const m = s?.peer?.metadata;
   if (!m?.name) return null;
   const icon = m.icons?.find((u) => /^https:\/\//.test(u));
-  return icon ? { name: m.name, icon } : { name: m.name };
+  const native = safeDeepLink(m.redirect?.native);
+  const universal = safeDeepLink(m.redirect?.universal);
+  const redirect = native || universal ? { ...(native ? { native } : {}), ...(universal ? { universal } : {}) } : undefined;
+  return { name: m.name, ...(icon ? { icon } : {}), ...(redirect ? { redirect } : {}) };
 };
 
 /** Internal marker for an attempt the user cancelled; callers ignore it instead of showing an error. */
@@ -144,9 +188,13 @@ type WcConnectHandle = {
 type WcRelayer = {
   connected?: boolean;
   connecting?: boolean;
+  provider?: { connection?: { socket?: { readyState?: number } } };
+  subscriber?: { topics?: string[] };
   on?: (event: string, listener: (arg?: unknown) => void) => void;
   off?: (event: string, listener: (arg?: unknown) => void) => void;
   removeListener?: (event: string, listener: (arg?: unknown) => void) => void;
+  request?: (req: { method: string; params?: unknown }) => Promise<{ messages?: unknown[] } | null>;
+  handleBatchMessageEvents?: (messages: unknown[]) => Promise<void>;
   transportOpen?: () => Promise<void>;
   restartTransport?: () => Promise<void>;
 };
@@ -155,6 +203,8 @@ type WcModuleHandle = {
   lastPeer: WalletPeer | null;
   prepare(): void;
   ensureConnected(timeoutMs?: number): Promise<void>;
+  trackWait<T>(topic: string | undefined, fn: () => Promise<T>): Promise<T>;
+  topicForAddress(address?: string): Promise<string | undefined>;
   connectInDialog(onUri: (uri: string) => void, opts?: { useNativeModal?: boolean }): WcConnectHandle;
 };
 
@@ -208,6 +258,14 @@ async function walletConnectModule() {
       private relayerWired = false;
       private relayAuthError: string | null = null;
       private readonly nativeModalOpen: (args?: { uri?: string }) => Promise<void>;
+      private activeWaits = 0;
+      private readonly activeTopics = new Set<string>();
+      private lastRelayActivityAt = 0;
+      private lastHiddenAt = 0;
+      private lastWakeAt = 0;
+      private wakeInFlight: Promise<void> | null = null;
+      private prepareTimer: ReturnType<typeof setTimeout> | null = null;
+      private followUpFetchTimer: ReturnType<typeof setTimeout> | null = null;
       lastPeer: WalletPeer | null = null;
 
       constructor(params: ConstructorParameters<typeof WalletConnectModule>[0]) {
@@ -224,6 +282,172 @@ async function walletConnectModule() {
         return ((this.signClient as unknown as { core?: { relayer?: WcRelayer } } | undefined)?.core?.relayer) ?? null;
       }
 
+      private schedulePrepare(delayMs = 8_000): void {
+        if (this.prepareTimer) clearTimeout(this.prepareTimer);
+        this.prepareTimer = setTimeout(() => {
+          this.prepareTimer = null;
+          if (this.activeWaits === 0) this.prepare();
+        }, delayMs);
+      }
+
+      /** Collect topics currently awaited or subscribed so we can pull queued relay messages immediately. */
+      private collectTopics(rel: WcRelayer): string[] {
+        const out = new Set<string>();
+        for (const t of this.activeTopics) if (t) out.add(t);
+        for (const t of rel.subscriber?.topics ?? []) if (t) out.add(t);
+        return Array.from(out);
+      }
+
+      /**
+       * Fast active sync + liveness probe over the existing relay WebSocket.
+       * Returns `true` if the relay answered (delivering any queued messages immediately),
+       * or `false` if the socket is a half-open mobile zombie that timed out / errored.
+       */
+      private async probeAndFetch(rel: WcRelayer, timeoutMs = 750): Promise<boolean> {
+        const topics = this.collectTopics(rel);
+        if (!topics.length || typeof rel.request !== "function") return false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const res = await Promise.race([
+            rel.request({ method: "irn_batchFetchMessages", params: { topics } }).then((data) => ({ ok: true as const, data })),
+            new Promise<{ ok: false }>((resolve) => {
+              timer = setTimeout(() => resolve({ ok: false }), timeoutMs);
+            }),
+          ]);
+          if (!res.ok) return false;
+          this.lastRelayActivityAt = Date.now();
+          const msgs = res.data?.messages;
+          if (Array.isArray(msgs) && msgs.length > 0 && typeof rel.handleBatchMessageEvents === "function") {
+            await rel.handleBatchMessageEvents(msgs).catch(() => {});
+          }
+          return true;
+        } catch {
+          return false;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      /**
+       * Mobile browsers freeze WebSockets while the user is in a wallet app, leaving half-open
+       * zombie sockets where `relayer.connected` still reads `true` for 15–30+ seconds.
+       * When returning to Seidar while awaiting an approval or signature, probe immediately via
+       * `irn_batchFetchMessages` (pulling queued messages in ~150ms if alive) and force
+       * `restartTransport()` right away if the socket is dead or stalled.
+       */
+      private wakeRelay(): Promise<void> {
+        if (this.relayAuthError) return Promise.resolve();
+        const rel = this.relayer();
+        if (!rel) return Promise.resolve();
+        if (this.wakeInFlight) return this.wakeInFlight;
+        const now = Date.now();
+        if (now - this.lastWakeAt < 350) return Promise.resolve();
+        this.lastWakeAt = now;
+
+        const run = (async () => {
+          // Idle tab (no pending wallet approval or signature): only reopen if explicitly closed.
+          if (this.activeWaits === 0) {
+            if (!rel.connected && !rel.connecting) {
+              this.readyProposal = null;
+              await rel.transportOpen?.().catch(() => {});
+            }
+            return;
+          }
+
+          const resumedAt = Date.now();
+          if (this.followUpFetchTimer) {
+            clearTimeout(this.followUpFetchTimer);
+            this.followUpFetchTimer = null;
+          }
+
+          // Case 1: OS already closed the socket — reopen immediately (or restart if stuck connecting).
+          if (!rel.connected) {
+            this.readyProposal = null;
+            if (!rel.connecting) {
+              await rel.transportOpen?.().catch(() => {});
+            } else {
+              await new Promise((r) => setTimeout(r, 1_000));
+              if (!rel.connected && this.activeWaits > 0) {
+                await rel.restartTransport?.().catch(() => {});
+              }
+            }
+            return;
+          }
+
+          // Case 2: Relayer thinks it is connected, but underlying WebSocket is already closing/closed.
+          const wsState = rel.provider?.connection?.socket?.readyState;
+          if (typeof wsState === "number" && wsState !== 1) {
+            await rel.restartTransport?.().catch(() => {});
+            return;
+          }
+
+          // Case 3: Socket appears open — give Chrome/Safari 80ms to flush any already-buffered frame.
+          await new Promise((r) => setTimeout(r, 80));
+          if (this.activeWaits === 0 || this.lastRelayActivityAt >= resumedAt) return;
+
+          // Probe live socket & actively pull any queued approval/signature messages in one round trip.
+          const alive = await this.probeAndFetch(rel, 750);
+          if (this.activeWaits === 0 || this.lastRelayActivityAt >= resumedAt) {
+            // If alive & we still haven't received the wallet's publish (e.g. wallet finished publishing
+            // a moment after app switch), do one quiet follow-up pull in 1.3s.
+            if (alive && this.activeWaits > 0) {
+              this.followUpFetchTimer = setTimeout(() => {
+                this.followUpFetchTimer = null;
+                if (this.activeWaits === 0 || typeof document === "undefined" || document.visibilityState !== "visible") return;
+                const liveRel = this.relayer();
+                if (liveRel?.connected) void this.probeAndFetch(liveRel, 900);
+              }, 1_300);
+            }
+            return;
+          }
+
+          // Probe failed/timed out => half-open mobile zombie socket; reconnect + resubscribe immediately.
+          if (!alive) {
+            await rel.restartTransport?.().catch(() => {});
+          }
+        })().finally(() => {
+          this.wakeInFlight = null;
+        });
+
+        this.wakeInFlight = run;
+        return run;
+      }
+
+      async trackWait<T>(topic: string | undefined, fn: () => Promise<T>): Promise<T> {
+        this.wireRelayer();
+        this.activeWaits += 1;
+        if (topic) this.activeTopics.add(topic);
+        try {
+          return await fn();
+        } finally {
+          this.activeWaits = Math.max(0, this.activeWaits - 1);
+          if (topic) this.activeTopics.delete(topic);
+          if (this.activeWaits === 0 && this.followUpFetchTimer) {
+            clearTimeout(this.followUpFetchTimer);
+            this.followUpFetchTimer = null;
+          }
+        }
+      }
+
+      async topicForAddress(address?: string): Promise<string | undefined> {
+        if (address) {
+          const hit = wcSessionPaths.value.find((p) => p.publicKey === address);
+          if (hit?.topic) return hit.topic;
+        }
+        try {
+          const sessions = (await this.getSessions()) as unknown as WcSession[];
+          if (address) {
+            const match = sessions.find((s) =>
+              (s.namespaces?.stellar?.accounts ?? []).some((a) => a.split(":")[2] === address),
+            );
+            if (match?.topic) return match.topic;
+          }
+          return sessions[0]?.topic;
+        } catch {
+          return undefined;
+        }
+      }
+
       wireRelayer(): void {
         if (this.relayerWired) return;
         const r = this.relayer();
@@ -234,9 +458,14 @@ async function walletConnectModule() {
           this.pendingProposal = null;
           if (isOriginAuthFailure(err)) this.relayAuthError = originAuthError();
         });
+        r.on("relayer_message", () => {
+          this.lastRelayActivityAt = Date.now();
+        });
         r.on("relayer_connect", () => {
           this.relayAuthError = null;
-          this.prepare();
+          this.lastRelayActivityAt = Date.now();
+          // Don't burn relay round-trips creating a spare pairing while connecting or signing.
+          if (this.activeWaits === 0) this.prepare();
         });
         const onDrop = () => {
           this.readyProposal = null;
@@ -244,16 +473,24 @@ async function walletConnectModule() {
         r.on("relayer_disconnect", onDrop);
         r.on("relayer_transport_closed", onDrop);
         // Mobile browsers suspend WebSockets when switching to a wallet app or locking the screen;
-        // wake the relay cleanly when returning to the tab.
+        // wake & actively resync the relay as soon as the user switches back.
         if (typeof document !== "undefined") {
           document.addEventListener("visibilitychange", () => {
-            if (document.visibilityState !== "visible" || this.relayAuthError) return;
-            const rel = this.relayer();
-            if (rel && !rel.connected && !rel.connecting) {
-              this.readyProposal = null;
-              void rel.transportOpen?.().catch(() => {});
+            if (document.visibilityState === "hidden") {
+              this.lastHiddenAt = Date.now();
+              return;
             }
+            if (document.visibilityState === "visible") void this.wakeRelay();
           });
+        }
+        if (typeof window !== "undefined") {
+          const onResume = () => {
+            if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+            void this.wakeRelay();
+          };
+          window.addEventListener("pageshow", onResume);
+          window.addEventListener("focus", onResume);
+          window.addEventListener("online", onResume);
         }
       }
 
@@ -262,7 +499,22 @@ async function walletConnectModule() {
         this.wireRelayer();
         if (this.relayAuthError) throw new Error(this.relayAuthError);
         const r = this.relayer();
-        if (!r || r.connected) return;
+        if (!r) return;
+        if (r.connected) {
+          const wsState = r.provider?.connection?.socket?.readyState;
+          if (typeof wsState === "number" && wsState !== 1) {
+            await r.restartTransport?.().catch(() => {});
+          } else if (this.lastHiddenAt > this.lastRelayActivityAt && this.collectTopics(r).length > 0) {
+            // The tab was backgrounded since our last confirmed relay frame; verify the socket isn't a
+            // half-open mobile zombie before publishing a signing request into it.
+            const alive = await this.probeAndFetch(r, 700);
+            if (!alive) await r.restartTransport?.().catch(() => {});
+            else return;
+          } else {
+            return;
+          }
+        }
+        if (r.connected) return;
 
         await new Promise<void>((resolve, reject) => {
           let done = false;
@@ -517,7 +769,9 @@ async function walletConnectModule() {
                 }
               })
               .catch(() => {});
-            const approved = await Promise.race([approvalP.then((session) => ({ session })), stopped.then(() => null)]);
+            const approved = await this.trackWait(pairingTopic, () =>
+              Promise.race([approvalP.then((session) => ({ session })), stopped.then(() => null)]),
+            );
             if (!approved) throw new Error(CONNECT_CANCELLED);
             const session = approved.session as unknown as WcSession;
             sessionTopic = session.topic;
@@ -531,14 +785,20 @@ async function walletConnectModule() {
             const accounts = (session.namespaces?.stellar?.accounts ?? []).map((a) => a.split(":")[2]).filter(Boolean);
             if (!accounts.length) throw new Error("WalletConnect didn't share a Stellar address.");
             this.lastPeer = peerOf(session);
-            wcSessionPaths.value = [...wcSessionPaths.value, ...accounts.map((publicKey) => ({ publicKey, topic: session.topic }))];
+            // Put the freshly approved session first so SWK's `paths.find(...)` always routes the
+            // immediate SEP-53 sign-in and later transactions to this live session, never a stale one.
+            wcSessionPaths.value = [
+              ...accounts.map((publicKey) => ({ publicKey, topic: session.topic })),
+              ...wcSessionPaths.value.filter((p) => p.topic !== session.topic),
+            ];
             return { address: accounts[0], peer: this.lastPeer, topic: session.topic };
           } catch (e) {
             if (!kept) await release();
             throw e;
           } finally {
             closeNativeModal();
-            this.prepare();
+            // Defer spare-pairing pre-warm so it doesn't compete with the immediate auto sign-in request.
+            this.schedulePrepare(8_000);
           }
         })();
         result.catch(() => {});
@@ -858,8 +1118,15 @@ export async function kitSignTransaction(id: WalletKind, xdr: string, address?: 
   if (id === "watch") throw new WatchOnlyError(xdr);
   const k = await kit();
   k.setWallet(id);
-  if (id === "wallet_connect") await walletConnectReady();
-  const r = (await k.signTransaction(xdr, { networkPassphrase: NETWORK_PASSPHRASE, address })) as unknown;
+  let r: unknown;
+  if (id === "wallet_connect") {
+    await walletConnectReady();
+    const topic = await wcInstance?.topicForAddress(address);
+    const run = () => k.signTransaction(xdr, { networkPassphrase: NETWORK_PASSPHRASE, address });
+    r = wcInstance ? await wcInstance.trackWait(topic, run) : await run();
+  } else {
+    r = await k.signTransaction(xdr, { networkPassphrase: NETWORK_PASSPHRASE, address });
+  }
   if (typeof r === "string" && r) return r;
   const out = (r as { signedTxXdr?: unknown } | null)?.signedTxXdr;
   if (typeof out === "string" && out) return out;
@@ -878,10 +1145,17 @@ export async function kitSignMessage(id: WalletKind, message: string, address: s
   if (typeof mod.signMessage !== "function") {
     throw { code: -3, message: `The selected module "${mod.productId}" does not support the "signMessage" method.` };
   }
-  if (id === "wallet_connect") await walletConnectReady();
-  // Sign on the module itself instead of selecting it in the kit: cancelling or failing sign-in
-  // must leave an already-connected wallet's kit state untouched.
-  const r = (await mod.signMessage(message, { networkPassphrase: NETWORK_PASSPHRASE, address })) as unknown;
+  let r: unknown;
+  if (id === "wallet_connect") {
+    await walletConnectReady();
+    const topic = await wcInstance?.topicForAddress(address);
+    // Sign on the module itself instead of selecting it in the kit: cancelling or failing sign-in
+    // must leave an already-connected wallet's kit state untouched.
+    const run = () => mod.signMessage!(message, { networkPassphrase: NETWORK_PASSPHRASE, address });
+    r = wcInstance ? await wcInstance.trackWait(topic, run) : await run();
+  } else {
+    r = await mod.signMessage(message, { networkPassphrase: NETWORK_PASSPHRASE, address });
+  }
   const out = typeof r === "string" ? r : (r as { signedMessage?: unknown } | null)?.signedMessage;
   if (typeof out === "string" && out) return out;
   // Some wallets hand back raw bytes.

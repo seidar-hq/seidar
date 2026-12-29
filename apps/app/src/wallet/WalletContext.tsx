@@ -227,14 +227,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
    * The connection stays uncommitted until the signature verifies; cancelling abandons it cleanly.
    */
   const beginSignIn = useCallback(
-    (choice: WalletChoice, connection: WalletConnection) => {
-      if (signingRef.current === connection) return;
+    (choice: WalletChoice, connection: WalletConnection, force = false) => {
+      if (!force && signingRef.current === connection) return;
       signingRef.current = connection;
       const runId = ++runRef.current;
       setDetail({ phase: "signing", choice, connection });
       const hadSession = !!sessionToken(connection.address);
       const name = displayMeta(choice.id, connection.peer)?.name ?? choice.name;
-      ensureSession(connection.address, connection.walletId).then(
+      ensureSession(connection.address, connection.walletId, { force }).then(
         () => {
           if (runRef.current !== runId) {
             if (signingRef.current === connection) signingRef.current = null;
@@ -295,7 +295,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           }
           attemptRef.current = null;
           connRef.current = connection;
-          setDetail({ phase: "connected", choice, connection });
+          // Auto-prompt SEP-53 sign-in immediately once connected (no intermediate Sign in click).
+          beginSignIn(choice, connection);
         },
         (e: unknown) => {
           if (runRef.current !== runId) return;
@@ -308,7 +309,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         },
       );
     },
-    [cancelCurrent],
+    [cancelCurrent, beginSignIn],
   );
 
   const closeConnectDialog = useCallback(() => {
@@ -341,12 +342,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     if (detail.phase === "signing") {
-      beginSignIn(detail.choice, detail.connection);
+      beginSignIn(detail.choice, detail.connection, true);
       return;
     }
     if (detail.phase === "error") {
       if (detail.kind === "connect") startConnect(detail.choice);
-      else beginSignIn(detail.choice, detail.connection);
+      else beginSignIn(detail.choice, detail.connection, true);
     }
   }, [detail, startConnect, beginSignIn]);
 

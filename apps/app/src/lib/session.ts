@@ -44,11 +44,13 @@ export function clearSession(address: string) {
 const inflight = new Map<string, Promise<string>>();
 
 /** A live token for `address`, asking the wallet to sign in when there isn't one. */
-export function ensureSession(address: string, walletId: WalletKind): Promise<string> {
+export function ensureSession(address: string, walletId: WalletKind, opts?: { force?: boolean }): Promise<string> {
   const have = sessionToken(address);
   if (have) return Promise.resolve(have);
-  const running = inflight.get(address);
-  if (running) return running;
+  if (!opts?.force) {
+    const running = inflight.get(address);
+    if (running) return running;
+  }
   const p = (async () => {
     const ch = await call<{ ok?: boolean; message?: string }>(`/api/auth/challenge?address=${address}`);
     if (!ch?.ok || !ch.message) throw new Error(ch?.error === "db-unavailable" ? "Saving is unavailable right now. Try again shortly." : "Couldn't start sign-in.");
@@ -65,7 +67,9 @@ export function ensureSession(address: string, walletId: WalletKind): Promise<st
       /* this visit only */
     }
     return v.token;
-  })().finally(() => inflight.delete(address));
+  })().finally(() => {
+    if (inflight.get(address) === p) inflight.delete(address);
+  });
   inflight.set(address, p);
   return p;
 }

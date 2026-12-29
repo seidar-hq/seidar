@@ -12,7 +12,17 @@ import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import ErrorOutlineRoundedIcon from "@mui/icons-material/ErrorOutlineRounded";
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import { shortAddress } from "@/lib/format";
-import { displayMeta, isPhone, walletMeta, type WalletChoice, type WalletConnection, type WalletKind, type WalletPeer } from "@/lib/wallets";
+import {
+  displayMeta,
+  isPhone,
+  openWalletDeepLink,
+  walletDeepLinkUrl,
+  walletMeta,
+  type WalletChoice,
+  type WalletConnection,
+  type WalletKind,
+  type WalletPeer,
+} from "@/lib/wallets";
 import { CopyButton } from "./WalletParts";
 
 export type ConnectDetail =
@@ -254,6 +264,8 @@ export default function ConnectWalletDialog({
   const meta = detail ? displayMeta(detail.choice.id, peer) : undefined;
   const displayName = meta?.name ?? detail?.choice.name ?? "";
   const address = detail && "connection" in detail ? detail.connection.address : null;
+  const canOpenWalletApp =
+    detail?.phase === "signing" && detail.choice.id === "wallet_connect" && mobileDevice && !!walletDeepLinkUrl(peer);
 
   const pick = (choice: WalletChoice) => {
     if (!choice.available) {
@@ -749,15 +761,43 @@ export default function ConnectWalletDialog({
                     letterSpacing: "-0.01em",
                     color: "#8a8a8a",
                     lineHeight: 1.35,
-                    mb: "24px",
+                    mb: canOpenWalletApp ? "18px" : "24px",
                   }}
                 >
                   {detail.phase === "signing"
-                    ? "Approve sign-in message in the wallet"
+                    ? "Approve the free sign-in message in your wallet"
                     : "Accept connection request in the wallet"}
                 </Typography>
 
-                <RetryButton onClick={triggerRetry} spinning={spinning} />
+                {canOpenWalletApp ? (
+                  <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "10px", width: "100%" }}>
+                    <Box
+                      component="button"
+                      type="button"
+                      onClick={() => openWalletDeepLink(peer)}
+                      sx={{
+                        width: "100%",
+                        height: "40px",
+                        borderRadius: "10px",
+                        border: "none",
+                        backgroundColor: "#346CFF",
+                        color: "#ffffff",
+                        fontFamily: "inherit",
+                        fontSize: "14px",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                        transition: "background-color 0.15s ease, transform 0.12s ease",
+                        "&:hover": { backgroundColor: "#255BE8" },
+                        "&:active": { transform: "scale(0.985)" },
+                      }}
+                    >
+                      Open {displayName}
+                    </Box>
+                    <RetryButton onClick={triggerRetry} spinning={spinning} />
+                  </Box>
+                ) : (
+                  <RetryButton onClick={triggerRetry} spinning={spinning} />
+                )}
               </>
             )}
 
