@@ -8,6 +8,7 @@ import Box from "@mui/material/Box";
 import SwapWidget from "@/components/swap/SwapWidget";
 import SwapLockedWidget from "@/components/swap/SwapLockedWidget";
 import { useAgent } from "@/components/agent/AgentContext";
+import { EarnMobileBottomBar } from "@/components/earn/EarnMobileChrome";
 import { pinnedColumnAt, usePinnedColumn } from "@/components/earn/EarnUI";
 import { FEED_ENABLED } from "@/lib/features";
 import { useWallet } from "@/wallet/WalletContext";
@@ -55,7 +56,7 @@ export default function PortfolioColumns({ children, actionsEnabled = true }: { 
   const rightCol = usePinnedColumn();
 
   return (
-    <Box sx={{ minHeight: "100vh" }}>
+    <Box sx={{ minHeight: "100vh", pb: { xs: "5.25rem", sm: 0 } }}>
       <Box
         sx={{
           display: "grid",
@@ -73,6 +74,7 @@ export default function PortfolioColumns({ children, actionsEnabled = true }: { 
           <News />
         </Box>
       </Box>
+      <EarnMobileBottomBar />
     </Box>
   );
 }

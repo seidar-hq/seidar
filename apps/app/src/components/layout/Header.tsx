@@ -29,7 +29,6 @@ import SettingsModal from "@/components/settings/SettingsModal";
 import HeaderWallet from "@/components/wallet/HeaderWallet";
 import { DerivativesDropdownIcon, PredictDropdownIcon, SearchIcon, SwapDropdownIcon } from "@/components/icons/HeaderIcons";
 import { useThemeMode } from "@/theme/ThemeModeContext";
-import NotificationButton from "./NotificationButton";
 import FeedbackDialog from "./FeedbackDialog";
 import SearchDialog from "./SearchDialog";
 import { HIGHLIGHT_SEARCH_TOPICS, SEARCH_TOPICS, useTypewriterState } from "./useTypewriter";
@@ -543,6 +542,14 @@ export default function Header() {
       <NavIconImg src={isDarkMode || active ? item.lightIcon : item.darkIcon} alt="" sx={{ width: size, height: size }} />
     );
 
+  const hasMobileBottomSearch =
+    pathname === "/" ||
+    pathname.startsWith("/portfolio") ||
+    pathname.startsWith("/dashboard") ||
+    pathname.startsWith("/profile") ||
+    pathname.startsWith("/earn") ||
+    pathname.startsWith("/token");
+
   return (
     <>
       <Root position="fixed" className="mui-fixed">
@@ -640,7 +647,7 @@ export default function Header() {
             aria-label="Search"
             onClick={() => setSearchOpen(true)}
             sx={{
-              display: pathname.startsWith("/earn") || pathname.startsWith("/token") ? { xs: "none", sm: "inline-flex" } : "inline-flex",
+              display: hasMobileBottomSearch ? { xs: "none", sm: "inline-flex" } : "inline-flex",
               width: { xs: "2.75rem", sm: "14.5rem", xl: "15.5rem" },
               px: { xs: 0, sm: "0.875rem" },
               justifyContent: { xs: "center", sm: "flex-start" },
@@ -705,7 +712,6 @@ export default function Header() {
               <FeedbackOutlinedIcon sx={{ fontSize: "1.55rem" }} />
             </CircleIconButton>
           </Tooltip>
-          <NotificationButton />
           <HeaderWallet
             onOpenSettings={() => {
               if (isDesktop) setSettingsOpen(true);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -31,6 +31,7 @@ import { SectionHeaderLeft, SectionHeaderRow, VerticalRule } from "@/components/
 import Tabs, { type TabItem } from "@/components/common/Tabs";
 import TokenLogo from "@/components/common/TokenLogo";
 import ChartLoadingWave from "@/components/earn/ChartLoadingWave";
+import { useChartContainerWidth } from "@/components/earn/EarnMobileChrome";
 import { splitBaselineSegments } from "@/components/earn/chartSegments";
 import { formatUsd } from "@/lib/format";
 import type { Portfolio } from "@/portfolio/usePortfolio";
@@ -189,13 +190,16 @@ function Timeline({
     return [];
   }, [series, view, range, busy, headlineUsd]);
 
-  const W = 820;
-  const H = 316;
+  const chartBoxRef = useRef<HTMLDivElement | null>(null);
+  const measuredW = useChartContainerWidth(chartBoxRef);
+  const W = measuredW > 0 ? Math.max(280, Math.round(measuredW)) : 820;
+  const isNarrow = W < 520;
+  const H = isNarrow ? 252 : 316;
   const padLeft = 0;
-  const padRight = 58;
+  const padRight = isNarrow ? 48 : 58;
   const padTop = 14;
-  const padBottom = 44;
-  const plotW = W - padLeft - padRight;
+  const padBottom = 42;
+  const plotW = Math.max(120, W - padLeft - padRight);
   const plotH = H - padTop - padBottom;
 
   const isFlatSeries = useMemo(() => {
@@ -253,7 +257,7 @@ function Timeline({
 
   const dateTicks = useMemo(() => {
     if (primaryCoords.length < 2) return [];
-    const count = Math.min(6, primaryCoords.length);
+    const count = Math.min(isNarrow ? 3 : 6, primaryCoords.length);
     const out: { x: number; label: string }[] = [];
     for (let i = 0; i < count; i++) {
       const idx = Math.round(((i + 0.5) / count) * (primaryCoords.length - 1));
@@ -261,7 +265,7 @@ function Timeline({
       if (c) out.push({ x: c.x, label: fmtChartDate(c.t, intraday) });
     }
     return out;
-  }, [primaryCoords, intraday]);
+  }, [primaryCoords, intraday, isNarrow]);
 
   const dateRangeLabel = busy
     ? "Loading…"
@@ -280,13 +284,14 @@ function Timeline({
   return (
     <Box sx={{ display: "flex", flexDirection: "column" }}>
       <Box
+        ref={chartBoxRef}
         sx={{
           position: "relative",
           width: "100%",
           minWidth: 0,
           maxWidth: "100%",
           overflow: "hidden",
-          minHeight: "17.5rem",
+          minHeight: isNarrow ? `${H}px` : "17.5rem",
           display: "flex",
           flexDirection: "column",
           justifyContent: "center",
@@ -299,8 +304,9 @@ function Timeline({
           <Box sx={{ width: "100%", maxWidth: "100%", overflow: "hidden", position: "relative" }}>
             <svg
               viewBox={`0 0 ${W} ${H}`}
-              preserveAspectRatio="xMidYMid meet"
-              style={{ width: "100%", maxWidth: "100%", height: "auto", display: "block", overflow: "hidden" }}
+              width="100%"
+              height={H}
+              style={{ width: "100%", maxWidth: "100%", height: `${H}px`, display: "block", overflow: "hidden", touchAction: "pan-y" }}
               onMouseMove={(e) => {
                 const rect = e.currentTarget.getBoundingClientRect();
                 if (rect.width <= 0) return;
@@ -308,6 +314,25 @@ function Timeline({
                 const ratio = Math.max(0, Math.min(1, (svgX - padLeft) / plotW));
                 setHoverIdx(Math.round(ratio * (primaryCoords.length - 1)));
               }}
+              onTouchStart={(e) => {
+                const touch = e.touches[0];
+                if (!touch) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                if (rect.width <= 0) return;
+                const svgX = ((touch.clientX - rect.left) / rect.width) * W;
+                const ratio = Math.max(0, Math.min(1, (svgX - padLeft) / plotW));
+                setHoverIdx(Math.round(ratio * (primaryCoords.length - 1)));
+              }}
+              onTouchMove={(e) => {
+                const touch = e.touches[0];
+                if (!touch) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                if (rect.width <= 0) return;
+                const svgX = ((touch.clientX - rect.left) / rect.width) * W;
+                const ratio = Math.max(0, Math.min(1, (svgX - padLeft) / plotW));
+                setHoverIdx(Math.round(ratio * (primaryCoords.length - 1)));
+              }}
+              onTouchEnd={() => setHoverIdx(null)}
             >
               <defs>
                 <linearGradient id={`${uid}-grad-pos`} x1="0" y1="0" x2="0" y2="1">
@@ -546,33 +571,39 @@ function Timeline({
         )}
       </Box>
 
-      {/* Bottom Controls Bar matching VaultChartCard: date range pill + timeframe pill switcher */}
+      {/* Bottom Controls Bar matching VaultChartCard: date range pill + timeframe pill switcher (single row on mobile) */}
       <Box
         sx={{
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: "10px",
+          flexWrap: "nowrap",
+          gap: { xs: "6px", sm: "10px" },
           pt: "8px",
+          minWidth: 0,
         }}
       >
         <Box
           sx={{
             display: "inline-flex",
             alignItems: "center",
-            height: "32px",
-            px: "12px",
+            height: { xs: "28px", sm: "32px" },
+            px: { xs: "9px", sm: "12px" },
             borderRadius: "9999px",
             backgroundColor: dark ? "rgba(255,255,255,0.03)" : "rgba(15,23,42,0.04)",
             border: dark ? "1px solid rgba(255,255,255,0.07)" : "1px solid rgba(15,23,42,0.08)",
-            fontSize: "12.5px",
+            fontSize: { xs: "11px", sm: "12.5px" },
             fontWeight: 500,
             color: dark ? "rgba(255,255,255,0.78)" : "rgba(15,23,42,0.72)",
             fontVariantNumeric: "tabular-nums",
+            whiteSpace: "nowrap",
+            minWidth: 0,
+            overflow: "hidden",
           }}
         >
-          {dateRangeLabel}
+          <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {dateRangeLabel}
+          </Box>
         </Box>
 
         <Box
@@ -581,11 +612,12 @@ function Timeline({
           sx={{
             display: "inline-flex",
             alignItems: "center",
-            gap: "2px",
-            p: "3px",
+            gap: { xs: "1px", sm: "2px" },
+            p: { xs: "2px", sm: "3px" },
             borderRadius: "9999px",
             backgroundColor: dark ? "rgba(255,255,255,0.03)" : "rgba(15,23,42,0.04)",
             border: dark ? "1px solid rgba(255,255,255,0.07)" : "1px solid rgba(15,23,42,0.08)",
+            flexShrink: 0,
           }}
         >
           {TIMELINE_PERIODS.map((p) => {
@@ -598,11 +630,12 @@ function Timeline({
                   setHoverIdx(null);
                 }}
                 sx={{
-                  height: "26px",
-                  px: "11px",
+                  height: { xs: "24px", sm: "26px" },
+                  px: { xs: "7px", sm: "11px" },
                   borderRadius: "9999px",
-                  fontSize: "12px",
+                  fontSize: { xs: "11px", sm: "12px" },
                   fontWeight: on ? 600 : 500,
+                  whiteSpace: "nowrap",
                   color: on ? "#FFFFFF" : dark ? "rgba(255,255,255,0.52)" : "rgba(15,23,42,0.56)",
                   backgroundColor: on ? "sidebar.primary" : "transparent",
                   transition: "background-color 140ms ease, color 140ms ease",
@@ -909,7 +942,9 @@ function Performer({ portfolio, range, onRangeChange, dataLoading }: { portfolio
           {column("Worst Performer", first ? SAMPLE_MOVERS : worst, false)}
         </Box>
       </Measured>
-      <PeriodButtons periods={PERFORMER_PERIODS} value={range} onChange={onRangeChange} />
+      <Box sx={{ mt: "0.5rem", overflowX: "auto", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }}>
+        <PeriodButtons periods={PERFORMER_PERIODS} value={range} onChange={onRangeChange} noTopMargin />
+      </Box>
     </Box>
   );
 }
