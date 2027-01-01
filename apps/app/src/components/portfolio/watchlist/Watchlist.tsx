@@ -280,7 +280,26 @@ export default function Watchlist({ height }: { /** Fixed section height; the ta
   const table = (
     <>
       {/* Mobile stacked cards — zero horizontal scrolling */}
-      <Box sx={{ display: { xs: "flex", md: "none" }, flexDirection: "column", width: "100%", minWidth: 0 }}>
+      <Box
+        data-lenis-prevent={height ? true : undefined}
+        sx={{
+          display: { xs: "flex", md: "none" },
+          flexDirection: "column",
+          width: "100%",
+          minWidth: 0,
+          ...(height
+            ? {
+                flex: "1 1 0%",
+                minHeight: 0,
+                height: "100%",
+                overflowY: "auto",
+                overscrollBehaviorY: "contain",
+                scrollbarWidth: "none",
+                "&::-webkit-scrollbar": { display: "none" },
+              }
+            : {}),
+        }}
+      >
         {loading && !assets.length && ids.length ? (
           <Box sx={{ display: "flex", flexDirection: "column", width: "100%" }}>
             {ids.slice(0, 5).map((id, idx, arr) => (
@@ -417,7 +436,17 @@ export default function Watchlist({ height }: { /** Fixed section height; the ta
       </Box>
 
       {/* Desktop multi-column table */}
-      <Box sx={{ display: { xs: "none", md: "block" }, minWidth: 0, overflow: "auto", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" }, ...(height ? { height: "100%" } : {}) }}>
+      <Box
+        data-lenis-prevent={height ? true : undefined}
+        sx={{
+          display: { xs: "none", md: "block" },
+          minWidth: 0,
+          overflow: "auto",
+          scrollbarWidth: "none",
+          "&::-webkit-scrollbar": { display: "none" },
+          ...(height ? { flex: "1 1 0%", minHeight: 0, height: "100%", overscrollBehaviorY: "contain" } : {}),
+        }}
+      >
         <Box sx={{ minWidth: "44rem", ...(height ? { minHeight: "100%", display: "flex", flexDirection: "column" } : {}) }}>
         {/* Column titles stay in view while the rows scroll. */}
         <Box sx={{ position: "sticky", top: 0, zIndex: 1, backgroundColor: "surfaceBg.section", display: "grid", gridTemplateColumns: COLS, gap: "0.75rem", alignItems: "center", px: "1rem", py: "0.75rem", borderBottom: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
@@ -525,7 +554,21 @@ export default function Watchlist({ height }: { /** Fixed section height; the ta
   const canAddGroup = watch.groups.length < GROUP_MAX;
 
   return (
-    <Box sx={{ mt: "1.25rem", containerType: "inline-size", ...(height ? { height: { xs: "auto", md: height }, display: "flex", flexDirection: "column" } : {}) }}>
+    <Box
+      sx={{
+        mt: "1.25rem",
+        containerType: "inline-size",
+        ...(height
+          ? {
+              height: { xs: "min(70dvh, 42rem)", md: height },
+              maxHeight: { xs: "min(70dvh, 42rem)", md: height },
+              overflow: "hidden",
+              display: "flex",
+              flexDirection: "column",
+            }
+          : {}),
+      }}
+    >
       {/* Lists on the left; news, period, add and the list menu on the right. */}
       <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", mb: "1rem", flexShrink: 0 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: "0.25rem", flex: { xs: "1 0 100%", sm: "1 1 0%" }, minWidth: 0, overflowX: "auto", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }}>
@@ -673,19 +716,20 @@ export default function Watchlist({ height }: { /** Fixed section height; the ta
           gap: "1rem",
           gridTemplateColumns: "1fr",
           "@container (min-width: 56rem)": newsOn ? { gridTemplateColumns: "minmax(0, 1fr) 21rem" } : {},
-          ...(height ? { flex: 1, minHeight: 0, gridTemplateRows: "minmax(0, 1fr)" } : {}),
+          ...(height ? { flex: "1 1 0%", minHeight: 0, overflow: "hidden", gridTemplateRows: "minmax(0, 1fr)" } : {}),
         }}
       >
         <Box
           sx={{
-            display: newsOn ? "none" : "block",
-            "@container (min-width: 56rem)": { display: "block" },
+            display: newsOn ? "none" : "flex",
+            flexDirection: "column",
+            "@container (min-width: 56rem)": { display: "flex" },
             borderRadius: "24px",
             p: "0.5rem",
             backgroundColor: "surfaceBg.section",
             border: (t) => `1px solid ${t.palette.border.main1000}`,
             minWidth: 0,
-            ...(height ? { minHeight: 0, overflow: "hidden" } : {}),
+            ...(height ? { height: "100%", minHeight: 0, overflow: "hidden" } : {}),
           }}
         >
           {table}

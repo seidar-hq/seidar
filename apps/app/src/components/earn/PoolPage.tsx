@@ -24,6 +24,15 @@ import { useWallet } from "@/wallet/WalletContext";
 import EarnActivityTable, { ActivityScopeToggle, BaseQuoteToggle, type ActivityScope, type EarnActivityRow } from "./EarnActivityTable";
 import { Breadcrumbs } from "./EarnUI";
 import { EarnDetailMobileBar } from "./EarnMobileChrome";
+import EarnDetailMobileOverview, {
+  MiniDropletVisual,
+  MiniFlowBarsVisual,
+  MiniGaugeBarVisual,
+  MiniSparklineVisual,
+  MiniSplitBarVisual,
+  type EarnMetricItem,
+} from "./EarnDetailMetricOverview";
+import { compactUsd } from "./lendData";
 import PoolActionPanel, { type ClPosition, type PoolActionMode } from "./PoolActionPanel";
 import PoolCompositionPill, { type CompositionLeg } from "./PoolCompositionPill";
 import {
@@ -435,6 +444,146 @@ export default function PoolPage() {
       ? activityRows.filter((r) => r.account != null && r.account === me)
       : activityRows;
 
+  const tvlPoints = history
+    .filter((p) => Number.isFinite(p.t) && Number.isFinite(p.tvlUsd) && p.tvlUsd >= 0)
+    .map((p) => ({ t: p.t, v: p.tvlUsd }));
+  const shortPoolContract = pool.address.length > 10 ? `${pool.address.slice(0, 4)}…${pool.address.slice(-4)}` : pool.address;
+  const poolRevenueSummary = cl
+    ? `Traders swapping in this ${meta.name} pool pay ${feeText(pool.feeBps)} swap fees to LPs whose tick ranges cover the active spot price.`
+    : `Traders swapping in this ${meta.name} pool pay ${feeText(pool.feeBps)} swap fees pro-rata to liquidity providers, so yield moves directly with on-chain trading volume.`;
+
+  const mobilePoolMetrics: EarnMetricItem[] = [
+    {
+      id: "tvl",
+      section: "default",
+      label: "TVL",
+      value: compactUsd(pool.tvlUsd),
+      layout: "hero",
+      visual: <MiniSparklineVisual values={tvlPoints.slice(-14).map((p) => p.v)} positive />,
+      detailContent: <PoolTvlBentoTile pool={pool} tvlPoints={tvlPoints} />,
+    },
+    {
+      id: "volume",
+      section: "default",
+      label: "Volume",
+      value: compactUsd(vol24),
+      subValue: "/ 24h",
+      layout: "half",
+      visual: <MiniFlowBarsVisual values={history.slice(-6).map((p) => p.volumeUsd)} signed={false} />,
+      detailContent: <VolumeBarsBentoTile pool={pool} history={history} vol24={vol24} />,
+    },
+    {
+      id: "tvl_split",
+      section: "default",
+      label: "TVL split",
+      value: compositionLegs.map((l) => `${Math.round(l.sharePct)}%`).join(" / "),
+      layout: "half",
+      visual: <MiniSplitBarVisual ratios={compositionLegs.map((l) => l.sharePct)} />,
+      detailContent: <TvlSplitBentoTile pool={pool} usd={usd} />,
+    },
+    {
+      id: "fees_24h",
+      section: "default",
+      label: "24h fees",
+      value: fees24 != null ? compactUsd(fees24) : "$—",
+      valueColor: fees24 != null && fees24 > 0 ? GREEN : undefined,
+      layout: "half",
+      visual: (
+        <MiniFlowBarsVisual
+          values={history.slice(-6).map((p) => (p.volumeUsd * (pool.feeBps ?? 0)) / 10_000)}
+          signed={false}
+        />
+      ),
+      detailContent: <Fees24hBentoTile pool={pool} fees24={fees24} />,
+    },
+    {
+      id: "liq_dist",
+      section: "default",
+      label: "Liquidity distribution",
+      value: cl ? "Concentrated" : poolTypeLabel(pool.poolType),
+      layout: "half",
+      visual: <MiniDropletVisual filledBands={cl ? 4 : 3} />,
+      detailContent: <LiquidityDistBentoTile pool={pool} cl={cl} clInfo={clInfo} spot={spot} />,
+    },
+    ...legs.slice(0, 2).map((leg, i): EarnMetricItem => {
+      const m = marketForLeg(leg);
+      const rKey = ref(leg);
+      const px = usd(i) ?? m?.price ?? null;
+      const pxStr =
+        px == null || !Number.isFinite(px) || px <= 0
+          ? "—"
+          : px >= 1
+            ? `$${px.toFixed(2)}`
+            : px >= 0.01
+              ? `$${px.toFixed(4)}`
+              : `$${px.toPrecision(3)}`;
+      return {
+        id: `tok-${leg.contract}`,
+        section: "default",
+        label: leg.code,
+        value: pxStr,
+        layout: "half",
+        visual: <MiniGaugeBarVisual pct={m?.change24h != null ? Math.min(100, Math.abs(m.change24h) * 8) : 35} />,
+        detailContent: (
+          <PoolTokenInfoBentoTile
+            leg={leg}
+            market={m}
+            livePrice={usd(i)}
+            changes={{
+              d1: m?.change24h ?? null,
+              d7: m?.change7d ?? null,
+              d30: rKey ? (chg30Resp?.changes?.[rKey] ?? null) : null,
+              d90: rKey ? (chg90Resp?.changes?.[rKey] ?? null) : null,
+            }}
+          />
+        ),
+      };
+    }),
+    {
+      id: "revenue_model",
+      section: "default",
+      label: "Revenue model",
+      value: feeText(pool.feeBps),
+      layout: "row",
+      preview: (
+        <Typography
+          sx={{
+            fontSize: "14px",
+            fontWeight: 500,
+            lineHeight: 1.4,
+            color: "#FFFFFF",
+            display: "-webkit-box",
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: "vertical",
+            overflow: "hidden",
+          }}
+        >
+          {poolRevenueSummary}
+        </Typography>
+      ),
+      detailContent: <PoolRevenueModelTile pool={pool} cl={cl} />,
+    },
+    {
+      id: "contract",
+      section: "default",
+      label: "Contract",
+      value: shortPoolContract,
+      layout: "row",
+      preview: (
+        <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+          <Typography sx={{ fontSize: "14px", fontWeight: 600, color: "#FFFFFF" }}>
+            {legs.map((l) => l.code).join(" / ")}
+          </Typography>
+          <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.52)", fontVariantNumeric: "tabular-nums" }}>
+            {shortPoolContract}
+            {pool.trades7d != null ? ` · ${pool.trades7d.toLocaleString()} swaps / 7d` : ""}
+          </Typography>
+        </Box>
+      ),
+      detailContent: <PoolContractsTreeTile pool={pool} onCopyAddress={(addr) => copyText(addr, "addr")} />,
+    },
+  ];
+
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", width: "100%", pb: { xs: "6rem", md: "3rem" } }}>
       <Breadcrumbs
@@ -637,29 +786,33 @@ export default function PoolPage() {
             />
           </PortalsCard>
 
-          {/* CARD 2: 8-COLUMN POOL BENTO OVERVIEW (TVL / Liquidity Dist / Volume / TVL Split / 24h Fees / Token Info / About & Contracts) */}
+          {/* CARD 2: POOL OVERVIEW — Compact clickable mobile card + sheet (< md), 8-col bento mosaic (md+) */}
           <PortalsCard sx={{ p: "16px", display: "flex", flexDirection: "column", gap: "18px" }}>
-            {/* 8-COLUMN POOL BENTO MOSAIC */}
+            <EarnDetailMobileOverview
+              idPrefix="pool-mob"
+              entity={{
+                icon: <PairLogos legs={legs} size="40px" />,
+                protocolLogo: meta.logo,
+                protocolName: meta.name,
+                protocolBg: meta.logo && (meta.logo.endsWith(".svg") || meta.logo.includes("curve")) ? "#141414" : undefined,
+                title: legs.map((l) => l.code).join(" / "),
+                subtitle: `${meta.name} · ${feeText(pool.feeBps)}`,
+              }}
+              metrics={mobilePoolMetrics}
+            />
+
+            {/* 8-COLUMN POOL BENTO MOSAIC (desktop md+) */}
             <Box
               sx={{
-                display: "grid",
-                gridTemplateColumns: {
-                  xs: "1fr",
-                  sm: "repeat(4, minmax(0, 1fr))",
-                  md: "repeat(8, minmax(0, 1fr))",
-                },
+                display: { xs: "none", md: "grid" },
+                gridTemplateColumns: "repeat(8, minmax(0, 1fr))",
                 gap: "8px",
                 alignItems: "stretch",
               }}
             >
               {/* ROW 1: TVL Line Chart (4 cols) + Liquidity Distribution Histogram (4 cols) */}
               <Box sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column" }}>
-                <PoolTvlBentoTile
-                  pool={pool}
-                  tvlPoints={history
-                    .filter((p) => Number.isFinite(p.t) && Number.isFinite(p.tvlUsd) && p.tvlUsd >= 0)
-                    .map((p) => ({ t: p.t, v: p.tvlUsd }))}
-                />
+                <PoolTvlBentoTile pool={pool} tvlPoints={tvlPoints} />
               </Box>
 
               <Box sx={{ gridColumn: { xs: "span 1", sm: "span 4", md: "span 4" }, display: "flex", flexDirection: "column" }}>

@@ -1073,6 +1073,7 @@ export default function LendDetailShell() {
                 blndPx={blndPx}
                 poolInfo={myPoolInfo}
                 onClaimBlnd={() => void runClaimBlnd()}
+                supplySpark={primarySnap.points.map((p) => p.suppliedUsd)}
               />
             )}
             {mode === "borrow" && collateral && debt && borrowSim && (

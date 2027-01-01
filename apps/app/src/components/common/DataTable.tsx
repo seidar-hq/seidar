@@ -311,7 +311,7 @@ export default function DataTable<Row>({
       {showSkeleton ? (
         <>
           {/* Mobile card-shaped loading skeleton (matches VaultsDirectory) */}
-          <Box sx={{ display: { xs: "flex", md: "none" }, flexDirection: "column", width: "100%" }}>
+          <Box sx={{ display: { xs: "flex", md: "none" }, flexDirection: "column", width: "100%", ...(fill ? { flex: "1 1 0%", minHeight: 0, overflow: "hidden" } : {}) }}>
             {Array.from({ length: Math.min(skeletonCount, 5) }).map((_, i, arr) => (
               <Box
                 key={`msk-${i}`}
@@ -362,11 +362,22 @@ export default function DataTable<Row>({
           {/* Mobile stacked cards — zero horizontal scrolling */}
           {visible.length > 0 && (
             <Box
+              data-lenis-prevent={fill ? true : undefined}
               sx={{
                 display: { xs: "flex", md: "none" },
                 flexDirection: "column",
                 width: "100%",
                 minWidth: 0,
+                ...(fill
+                  ? {
+                      flex: "1 1 0%",
+                      minHeight: 0,
+                      overflowY: "auto",
+                      overscrollBehaviorY: "contain",
+                      scrollbarWidth: "none",
+                      "&::-webkit-scrollbar": { display: "none" },
+                    }
+                  : {}),
               }}
             >
               {visible.map((row, i) => {
@@ -397,10 +408,11 @@ export default function DataTable<Row>({
               backgroundColor: "transparent",
               backgroundImage: "none",
               border: "0px",
-              ...(fill ? { flex: "0 1 auto", minHeight: 0, flexDirection: "column", overflow: "hidden" } : {}),
+              ...(fill ? { flex: "1 1 0%", minHeight: 0, flexDirection: "column", overflow: "hidden" } : {}),
             }}
           >
             <TableContainer
+              data-lenis-prevent={fill ? true : undefined}
               sx={{
                 border: "none",
                 borderRadius: "1rem",
@@ -411,7 +423,7 @@ export default function DataTable<Row>({
                 width: "100%",
                 backgroundColor: "transparent",
                 ...(fill
-                  ? { flex: "1 1 auto", minHeight: 0, overscrollBehaviorY: "contain", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }
+                  ? { flex: "1 1 0%", minHeight: 0, height: "100%", overscrollBehaviorY: "contain", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }
                   : {}),
               }}
             >
@@ -491,8 +503,8 @@ export default function DataTable<Row>({
         minWidth: 0,
         display: "flex",
         flexDirection: "column",
-        ...(fill ? { flex: 1, minHeight: 0 } : {}),
-        ...(empty && !inset && !emptyMinHeight ? { minHeight: { xs: "18rem", md: "30rem" } } : {}),
+        ...(fill ? { flex: "1 1 0%", minHeight: 0, overflow: "hidden" } : {}),
+        ...(empty && !inset && !emptyMinHeight && !fill ? { minHeight: { xs: "18rem", md: "30rem" } } : {}),
         ...(inset
           ? {
               backgroundColor: theme.palette.surfaceBg.section,

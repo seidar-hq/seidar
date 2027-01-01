@@ -31,7 +31,18 @@ import EarnActivityTable, { ActivityScopeToggle, type ActivityScope, type EarnAc
 import VaultHoldersTable, { type VaultHoldersData } from "./VaultHoldersTable";
 import { BentoSection, BentoSectionPills, Breadcrumbs, type BentoSectionSpec } from "./EarnUI";
 import { EarnDetailMobileBar } from "./EarnMobileChrome";
-import { useVaultList, vaultProtocol, type VaultDetailInfo } from "./vaultData";
+import EarnDetailMobileOverview, {
+  MiniDotMatrix,
+  MiniDropletVisual,
+  MiniFlowBarsVisual,
+  MiniGaugeBarVisual,
+  MiniRangeRuler,
+  MiniSegmentedBlocks,
+  MiniSparklineVisual,
+  type EarnMetricItem,
+} from "./EarnDetailMetricOverview";
+import { compactUsd } from "./lendData";
+import { apyText, useVaultList, vaultProtocol, withdrawalText, type VaultDetailInfo } from "./vaultData";
 import VaultActionPanel, { type VaultActionMode } from "./VaultActionPanel";
 import {
   ApyBentoTile,
@@ -431,6 +442,289 @@ export default function VaultDetail() {
   const hasHistory =
     seriesByMetric.apy.length >= 2 || seriesByMetric.tvl.length >= 2 || seriesByMetric.price.length >= 2;
 
+  // Compact live summaries for the mobile Image-1 metric overview + Image-2 bottom sheet
+  const effectiveApy = vault.apyPct ?? detail?.apyPct ?? detail?.ownApy7d ?? detail?.ownApy30d ?? null;
+  const apyVals = [effectiveApy, detail?.ownApy7d, detail?.ownApy30d, ...seriesByMetric.apy.map((p) => p.v)].filter(
+    (v): v is number => v != null && Number.isFinite(v) && v >= 0,
+  );
+  const apyLo = apyVals.length ? Math.min(...apyVals) : 0;
+  const apyHi = apyVals.length ? Math.max(...apyVals) : 0;
+  const apyCur = effectiveApy ?? apyVals[0] ?? 0;
+  const apyRatio = apyHi > apyLo + 1e-4 ? (apyCur - apyLo) / (apyHi - apyLo) : 0.78;
+  const apyDelta = (() => {
+    if (seriesByMetric.apy.length >= 2) {
+      const cutoff = seriesByMetric.apy[seriesByMetric.apy.length - 1].t - 7 * 86_400_000;
+      const startPt = seriesByMetric.apy.find((p) => p.t >= cutoff) ?? seriesByMetric.apy[0];
+      const endPt = seriesByMetric.apy[seriesByMetric.apy.length - 1];
+      if (startPt && endPt && Number.isFinite(startPt.v) && Number.isFinite(endPt.v)) {
+        const diff = endPt.v - startPt.v;
+        if (Math.abs(diff) >= 0.005) return { text: `${Math.abs(diff).toFixed(2)}%`, period: "1W", positive: diff >= 0 };
+      }
+    }
+    if (vault.apyChange1dPp != null && Number.isFinite(vault.apyChange1dPp) && Math.abs(vault.apyChange1dPp) >= 0.005) {
+      return { text: `${Math.abs(vault.apyChange1dPp).toFixed(2)}%`, period: "1D", positive: vault.apyChange1dPp >= 0 };
+    }
+    return null;
+  })();
+
+  const flowStats = (() => {
+    if (seriesByMetric.flow.length < 2) return { total: 0, hasData: false, splitCols: 6 };
+    const endT = seriesByMetric.flow[seriesByMetric.flow.length - 1].t;
+    const recent = seriesByMetric.flow.filter((p) => p.t >= endT - 7 * 86_400_000);
+    const pts = recent.length >= 2 ? recent : seriesByMetric.flow.slice(-14);
+    let pos = 0;
+    let neg = 0;
+    for (const p of pts) {
+      if (p.v > 0) pos += p.v;
+      else if (p.v < 0) neg += Math.abs(p.v);
+    }
+    const sum = pos + neg;
+    if (sum <= 0.01) return { total: 0, hasData: false, splitCols: 6 };
+    return { total: sum, hasData: true, splitCols: Math.max(1, Math.min(11, Math.round((pos / sum) * 12))) };
+  })();
+
+  const riskStats = (() => {
+    const tvlRisk =
+      vault.tvlUsd > 0
+        ? Math.min(35, Math.max(4, Math.round(35 - (Math.log10(Math.max(100, vault.tvlUsd)) - 2) * 6.5)))
+        : 35;
+    const exitRisk = !vault.withdrawalDays ? 4 : vault.withdrawalDays <= 7 ? 14 : 24;
+    const historyRisk = hasHistory ? 5 : 16;
+    const statusRisk = vault.paused ? 20 : vault.apySource === "advertised" ? 9 : 3;
+    const score = Math.max(0, Math.min(100, tvlRisk + exitRisk + historyRisk + statusRisk));
+    const tierIdx = score >= 75 ? 3 : score >= 50 ? 2 : score >= 25 ? 1 : 0;
+    const labels = ["Low", "Moderate", "Elevated", "High"];
+    return { score, tierIdx, label: labels[tierIdx] };
+  })();
+
+  const isInstantExit = !vault.withdrawalDays;
+  const exitFilledBands = isInstantExit ? 4 : vault.withdrawalDays! <= 7 ? 2 : 1;
+  const shortContract = vault.address.length > 10 ? `${vault.address.slice(0, 4)}…${vault.address.slice(-4)}` : vault.address;
+  const revenueSummaryText =
+    vault.protocol === "defindex"
+      ? `${vault.assetCode} deposits route automatically into yield strategies managed by ${meta.name} on Stellar.`
+      : `${vault.assetCode} borrowers and liquidity venues pay this yield via ${meta.name}, tracked on-chain by Seidar.`;
+
+  const mobileVaultMetrics: EarnMetricItem[] = [
+    {
+      id: "apy",
+      section: "performance",
+      label: "APY",
+      value: apyText({ apyPct: effectiveApy }),
+      delta: apyDelta,
+      subValue: !apyDelta ? (vault.apySource === "advertised" ? "Curator rate" : "Live on-chain") : undefined,
+      layout: "hero",
+      visual: <MiniRangeRuler loText={`${apyLo.toFixed(2)}%`} hiText={`${apyHi.toFixed(2)}%`} ratio={apyRatio} />,
+      detailContent: <ApyBentoTile vault={vault} detail={detail} apySeries={seriesByMetric.apy} />,
+    },
+    {
+      id: "flow_volume",
+      section: "performance",
+      label: "Flow volume",
+      value: flowStats.hasData ? compactUsd(flowStats.total) : "$—",
+      layout: "half",
+      visual: <MiniDotMatrix splitCols={flowStats.splitCols} hasData={flowStats.hasData} />,
+      detailContent: <FlowMatrixBentoTile flowSeries={seriesByMetric.flow} />,
+    },
+    {
+      id: "net_flow",
+      section: "performance",
+      label: "Net daily flow",
+      value:
+        netDailyFlowUsd != null
+          ? netDailyFlowUsd === 0
+            ? "$0"
+            : `${netDailyFlowUsd > 0 ? "+" : "-"}${compactUsd(Math.abs(netDailyFlowUsd))}`
+          : "$—",
+      valueColor: netDailyFlowUsd != null && netDailyFlowUsd !== 0 ? (netDailyFlowUsd > 0 ? GREEN : ORANGE) : undefined,
+      layout: "half",
+      visual: <MiniFlowBarsVisual values={seriesByMetric.flow.slice(-6).map((p) => p.v)} signed />,
+      detailContent: <NetFlowBentoTile vault={vault} netDailyFlowUsd={netDailyFlowUsd} />,
+    },
+    {
+      id: "tvl",
+      section: "liquidity",
+      label: "TVL",
+      value: compactUsd(vault.tvlUsd),
+      layout: "half",
+      visual: (
+        <MiniSparklineVisual
+          values={seriesByMetric.tvl.slice(-14).map((p) => p.v)}
+          positive={(vault.tvlChange7dPct ?? vault.tvlChange1dPct ?? 0) >= 0}
+        />
+      ),
+      detailContent: <TvlBentoTile vault={vault} tvlSeries={seriesByMetric.tvl} protocolName={meta.name} />,
+    },
+    {
+      id: "depositors",
+      section: "liquidity",
+      label: "Depositors",
+      value: typeof detail?.depositors === "number" ? detail.depositors.toLocaleString() : "Live",
+      layout: "half",
+      visual: <MiniGaugeBarVisual pct={typeof detail?.depositors === "number" ? Math.min(100, Math.max(18, Math.log10(detail.depositors + 1) * 32)) : 50} />,
+      detailContent: (
+        <ContractsTreeBentoTile
+          vault={vault}
+          detail={detail}
+          detailLoading={detailLoading}
+          onCopyAddress={(addr) => copyText(addr, "addr")}
+        />
+      ),
+    },
+    {
+      id: "fee",
+      section: "liquidity",
+      label: "Fee",
+      value: perfFeeBps != null ? `${(perfFeeBps / 100).toFixed(1)}%` : "0.0%",
+      layout: "half",
+      visual: <MiniGaugeBarVisual pct={perfFeeBps != null ? Math.min(100, (perfFeeBps / 100) * 3) : 0} />,
+      detailContent: <ExitTermsMiniStack vault={vault} perfFeeBps={perfFeeBps} detailLoading={detailLoading} />,
+    },
+    {
+      id: "exit",
+      section: "liquidity",
+      label: "Exit",
+      value: withdrawalText(vault),
+      valueColor: isInstantExit ? GREEN : ORANGE,
+      layout: "half",
+      visual: <MiniDropletVisual filledBands={exitFilledBands} color={isInstantExit ? GREEN : ORANGE} />,
+      detailContent: <ExitTermsMiniStack vault={vault} perfFeeBps={perfFeeBps} detailLoading={detailLoading} />,
+    },
+    {
+      id: "risk",
+      section: "safety",
+      label: "Risk",
+      value: riskStats.label,
+      subValue: `${riskStats.score}/100`,
+      layout: "half",
+      visual: <MiniSegmentedBlocks activeIndex={riskStats.tierIdx} colors={["#3CB96A", "#A3BE44", "#D48655", "#E85B5B"]} />,
+      detailContent: <RiskBentoTile vault={vault} hasHistory={hasHistory} />,
+    },
+    {
+      id: "wrapping_depth",
+      section: "safety",
+      label: "Wrapping depth",
+      value: detail?.symbol || vault.assetCode,
+      layout: "half",
+      visual: <MiniGaugeBarVisual pct={65} />,
+      detailContent: <WrappingDepthBentoTile vault={vault} detail={detail} issuer={issuer} tokenPageHref={tokenPageHref} />,
+    },
+    {
+      id: "revenue_model",
+      section: "safety",
+      label: "Revenue model",
+      value: detail?.ownApy7d != null ? `${detail.ownApy7d.toFixed(1)}% 7D` : meta.name,
+      layout: "row",
+      preview: (
+        <Typography
+          sx={{
+            fontSize: "14px",
+            fontWeight: 500,
+            lineHeight: 1.4,
+            color: "#FFFFFF",
+            display: "-webkit-box",
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: "vertical",
+            overflow: "hidden",
+          }}
+        >
+          {revenueSummaryText}
+        </Typography>
+      ),
+      detailContent: (
+        <RevenueModelBentoTile
+          vault={vault}
+          detail={detail}
+          issuer={issuer}
+          tokenPageHref={tokenPageHref}
+          strategiesCount={strategies.length}
+        />
+      ),
+    },
+    ...(strategies.length > 0
+      ? [
+          {
+            id: "active_strategies",
+            section: "safety",
+            label: "Active Strategies",
+            value: `${strategies.length}`,
+            layout: "row" as const,
+            preview: (
+              <Typography sx={{ fontSize: "14px", fontWeight: 500, color: "#FFFFFF" }} noWrap>
+                {strategies.map((s) => s.name.replace(/_/g, " ")).join(" · ")}
+              </Typography>
+            ),
+            detailContent: (
+              <BentoTile sx={{ gap: "10px" }}>
+                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                  <AccountTreeOutlinedIcon sx={{ fontSize: "15px", color: "rgba(255,255,255,0.52)" }} />
+                  <Typography sx={{ fontSize: "13.5px", fontWeight: 500, color: "rgba(255,255,255,0.78)" }}>
+                    Active Strategies
+                  </Typography>
+                </Box>
+                <Box sx={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                  {strategies.map((s) => (
+                    <Box
+                      key={s.address}
+                      sx={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "12px",
+                        px: "12px",
+                        py: "8px",
+                        borderRadius: "12px",
+                        backgroundColor: "rgba(255,255,255,0.03)",
+                        border: "1px solid rgba(255,255,255,0.06)",
+                      }}
+                    >
+                      <Box
+                        component="a"
+                        href={`https://stellar.expert/explorer/public/contract/${s.address}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        sx={{ fontSize: "13px", fontWeight: 500, color: "rgba(255,255,255,0.88)", textDecoration: "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                      >
+                        {s.name.replace(/_/g, " ")}
+                      </Box>
+                      <Typography sx={{ fontSize: "12px", fontWeight: 600, color: s.paused ? ORANGE : GREEN, flexShrink: 0 }}>
+                        {s.paused ? "Paused" : "Active"}
+                      </Typography>
+                    </Box>
+                  ))}
+                </Box>
+              </BentoTile>
+            ),
+          },
+        ]
+      : []),
+    {
+      id: "contract",
+      section: "safety",
+      label: "Contract",
+      value: shortContract,
+      layout: "row",
+      preview: (
+        <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+          <Typography sx={{ fontSize: "14px", fontWeight: 600, color: "#FFFFFF" }}>
+            {detail?.symbol || vault.assetCode}
+          </Typography>
+          <Typography sx={{ fontSize: "12.5px", color: "rgba(255,255,255,0.52)", fontVariantNumeric: "tabular-nums" }}>
+            {shortContract}
+          </Typography>
+        </Box>
+      ),
+      detailContent: (
+        <ContractsTreeBentoTile
+          vault={vault}
+          detail={detail}
+          detailLoading={detailLoading}
+          onCopyAddress={(addr) => copyText(addr, "addr")}
+        />
+      ),
+    },
+  ];
+
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: "0.875rem", width: "100%", pb: { xs: "6rem", md: "3rem" } }}>
       <Breadcrumbs
@@ -663,8 +957,22 @@ export default function VaultDetail() {
             />
           </PortalsCard>
 
-          {/* CARD 3: GROUPED VAULT BENTO OVERVIEW (Performance / Liquidity / Safety pills + labelled sections) */}
+          {/* CARD 3: GROUPED VAULT OVERVIEW — Compact clickable mobile card + sheet (< md), 8-col bento mosaic (md+) */}
           <PortalsCard sx={{ p: "16px", display: "flex", flexDirection: "column", gap: "22px" }}>
+            <EarnDetailMobileOverview
+              idPrefix="vault-mob"
+              sections={bentoSections}
+              entity={{
+                icon: <TokenLogo code={vault.assetCode} issuer={issuer} contract={vault.asset} size="40px" />,
+                protocolLogo: meta.logo,
+                protocolName: meta.name,
+                title: vault.name,
+                subtitle: detail?.symbol || vault.assetCode,
+              }}
+              metrics={mobileVaultMetrics}
+            />
+
+            <Box sx={{ display: { xs: "none", md: "flex" }, flexDirection: "column", gap: "22px" }}>
             <BentoSectionPills
               sections={bentoSections}
               active={bentoSection}
@@ -824,6 +1132,7 @@ export default function VaultDetail() {
                 )}
               </Box>
             </BentoSection>
+            </Box>
           </PortalsCard>
         </Box>
 

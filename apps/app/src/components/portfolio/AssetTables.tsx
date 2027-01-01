@@ -919,7 +919,23 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
   };
 
   return (
-    <Root padding={2} mt="1rem" width="100%" sx={{ ...(height ? { height: { xs: "auto", md: height }, display: "flex", flexDirection: "column", flexWrap: "nowrap" } : {}) }}>
+    <Root
+      padding={2}
+      mt="1rem"
+      width="100%"
+      sx={{
+        ...(height
+          ? {
+              height: { xs: "min(70dvh, 42rem)", md: height },
+              maxHeight: { xs: "min(70dvh, 42rem)", md: height },
+              overflow: "hidden",
+              display: "flex",
+              flexDirection: "column",
+              flexWrap: "nowrap",
+            }
+          : {}),
+      }}
+    >
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", justifyContent: "space-between", alignItems: "center", mb: "1rem", flexShrink: 0, minWidth: 0 }}>
         <Box sx={{ maxWidth: "100%", overflowX: "auto", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }}>
           <Tabs tabs={TABS} activeTab={tab} setActiveTab={setTab} isPathProvided={false} />
@@ -1004,13 +1020,13 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
         />
       )}
       {tab === "perps" && (
-        <Box sx={height ? { flex: { md: 1 }, minHeight: 0, overflowY: { xs: "visible", md: "auto" }, scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } } : undefined}>
-          <PerpsPositions addresses={portfolio.addresses} />
+        <Box sx={height ? { flex: "1 1 0%", minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column" } : undefined}>
+          <PerpsPositions addresses={portfolio.addresses} fill={!!height} />
         </Box>
       )}
       {PREDICT_ENABLED && tab === "predict" && (
-        <Box sx={height ? { flex: { md: 1 }, minHeight: 0, overflowY: { xs: "visible", md: "auto" }, scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } } : undefined}>
-          <PredictPositions addresses={portfolio.addresses} />
+        <Box sx={height ? { flex: "1 1 0%", minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column" } : undefined}>
+          <PredictPositions addresses={portfolio.addresses} fill={!!height} />
         </Box>
       )}
     </Root>

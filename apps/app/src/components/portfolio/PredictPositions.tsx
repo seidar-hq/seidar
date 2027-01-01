@@ -19,7 +19,7 @@ const T = ({ children, color = "common.black" }: { children: React.ReactNode; co
 const pnlColor = (v: number) => (v > 0 ? "green.main" : v < 0 ? "error.main" : "common.black");
 
 /** Prediction market positions for the wallets Portfolio covers. */
-export default function PredictPositions({ addresses }: { addresses: string[] }) {
+export default function PredictPositions({ addresses, fill = false }: { addresses: string[]; fill?: boolean }) {
   const router = useRouter();
   const { wallets } = useWallet();
   const { byAddress, loading } = usePredictPortfolios(addresses);
@@ -88,6 +88,7 @@ export default function PredictPositions({ addresses }: { addresses: string[] })
     <DataTable
       skeletonId="portfolio-predict"
       from="portfolio"
+      fill={fill}
       columns={cols}
       rows={rows}
       isLoading={loading && rows.length === 0}

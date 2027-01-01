@@ -405,20 +405,6 @@ function SearchDialogBody({
     return out;
   }, [assets, swapTokens]);
 
-  // Best lending APY per token code so token rows that also have yield can display the Lend chip & APY.
-  const bestLendByCode = useMemo(() => {
-    const map = new Map<string, { apy: number; tvl: number }>();
-    for (const m of lendMarkets) {
-      if (m.supplyApy == null) continue;
-      const code = m.code.toUpperCase();
-      const prev = map.get(code);
-      if (!prev || m.supplyApy > prev.apy) {
-        map.set(code, { apy: m.supplyApy, tvl: m.suppliedUsd });
-      }
-    }
-    return map;
-  }, [lendMarkets]);
-
   const trendingTokens = useMemo(() => {
     return allTokens
       .filter((t) => t.price != null)
@@ -482,11 +468,11 @@ function SearchDialogBody({
     const mktMatches = (q
       ? lendMarkets.filter((m) => m.code.toLowerCase().includes(q) || m.poolName.toLowerCase().includes(q) || m.protocol.toLowerCase().includes(q))
       : [...lendMarkets].sort((a, b) => b.suppliedUsd - a.suppliedUsd)
-    ).slice(0, tab === "lend" ? 12 : 3);
+    ).slice(0, tab === "lend" ? 12 : 2);
     const vMatches = (q
       ? vaultRows.filter((v) => v.name.toLowerCase().includes(q) || v.assetCode.toLowerCase().includes(q) || v.protocol.toLowerCase().includes(q))
       : [...vaultRows].sort((a, b) => b.tvlUsd - a.tvlUsd)
-    ).slice(0, tab === "lend" ? 8 : 2);
+    ).slice(0, tab === "lend" ? 8 : 1);
     return { markets: mktMatches, vaults: vMatches };
   }, [lendMarkets, vaultRows, term, tab]);
 
@@ -557,15 +543,13 @@ function SearchDialogBody({
     }
 
     if (showTokens) {
-      const limit = tab === "all" && !term ? 6 : matchedTokens.length;
+      const limit = tab === "all" && !term ? 8 : matchedTokens.length;
       for (const t of matchedTokens.slice(0, limit)) {
         const route = assetHref({ code: t.code, issuer: t.issuer, contract: t.contract });
-        const lendHit = bestLendByCode.get(t.code.toUpperCase());
         const isNative = t.code.toUpperCase() === "XLM" && !t.issuer;
         const pills: StatPill[] = [];
         if (t.volume24h > 0) pills.push({ lbl: "24h Vol", val: fmtCompactStat(t.volume24h) });
         if (t.marketCap > 0) pills.push({ lbl: "M/Cap", val: fmtCompactStat(t.marketCap) });
-        else if (lendHit && lendHit.tvl > 0) pills.push({ lbl: "TVL", val: fmtCompactStat(lendHit.tvl) });
         if (t.change24h != null && Number.isFinite(t.change24h)) {
           pills.push({
             lbl: "24h",
@@ -579,14 +563,9 @@ function SearchDialogBody({
           name: t.name ?? (isNative ? "Stellar Lumens" : t.code),
           ticker: t.code.toUpperCase(),
           icon: <TokenLogo code={t.code} issuer={t.issuer} contract={t.contract} src={t.icon} size="28px" />,
-          tags: lendHit
-            ? [
-                { label: "Token", kind: "token" },
-                { label: "Lend", kind: "lend" },
-              ]
-            : [{ label: "Token", kind: "token" }],
-          topSub: lendHit && t.price != null ? priceText(t.price) : isNative ? "Native" : "Spot",
-          topMain: lendHit ? `${lendHit.apy.toFixed(2)}% APY` : t.price != null ? priceText(t.price) : "—",
+          tags: [{ label: "Token", kind: "token" }],
+          topSub: isNative ? "Native" : "Spot",
+          topMain: t.price != null ? priceText(t.price) : "—",
           pills,
         });
       }
@@ -697,7 +676,7 @@ function SearchDialogBody({
     }
 
     return rows;
-  }, [tab, term, directAddressMatch, people, followLabels, matchedTokens, bestLendByCode, matchedLend, perpsMatches, perpsMarket, matchedPredict, matchedPages]);
+  }, [tab, term, directAddressMatch, people, followLabels, matchedTokens, matchedLend, perpsMatches, perpsMarket, matchedPredict, matchedPages]);
 
   // Keep selectedIndex within bounds
   useEffect(() => {
