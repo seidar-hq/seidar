@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hygiene:
+    name: Repo hygiene & brand checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check no forbidden secrets or legacy brand strings
+        run: |
+          if git ls-files | grep -E '(^|/)\.env.*\.local$|services/api/\.dev\.vars$|apps/app/work\.md$|(^|/)\.wrangler/'; then
+            echo "ERROR: Forbidden local/secret file is tracked in git!"
+            exit 1
+          fi
+          if git grep -i "cropr" -- apps/ services/ packages/ contracts/ ':!HANDOFF.md' ':!AGENTS.md'; then
+            echo "ERROR: Forbidden legacy brand text found!"
+            exit 1
+          fi
+
+  api-and-packages:
+    name: Packages & API typecheck + tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build:packages
+      - run: npm test --workspace @seidar/cache
+      - run: npx tsc --noEmit -p services/api/tsconfig.json
+      - run: npm test --workspace @seidar/api
+
+  app:
+    name: App typecheck, lint & static export
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/app/package-lock.json
+
+      - name: Install app dependencies
+        working-directory: apps/app
+        run: npm ci
+
+      - name: Typecheck
+        working-directory: apps/app
+        run: npm run typecheck
+
+      - name: Lint
+        working-directory: apps/app
+        run: npm run lint
+
+      - name: Verify production static export build
+        working-directory: apps/app
+        run: npm run build
