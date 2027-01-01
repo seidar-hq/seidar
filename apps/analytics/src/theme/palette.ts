@@ -298,14 +298,16 @@ export const lightColors = {
 
 export const darkColors = {
     surfaceBg: {
-      main: "#141414",
-      section: "rgba(255, 255, 255, 0.05)",
-      tableHeader: "#1F1F1F",
-      softInset: "rgba(255, 255, 255, 0.04)",
-      softInsetStrong: "rgba(255, 255, 255, 0.08)",
-      wallet: "rgba(255, 255, 255, 0.04)",
-      pill: "rgba(255, 255, 255, 0.05)",
-      analysis: "rgba(255, 255, 255, 0.10)",
+      // Neutral obsidian canvas (#0A0A0A) + Mercuryo obsidian cards (#080808 -> #090909)
+      // with stepped dark neutral insets (#111111 < #171717 < #1B1B1B).
+      main: "#0A0A0A",
+      section: "#090909",
+      tableHeader: "#0E0E0E",
+      softInset: "#111111",
+      softInsetStrong: "#1B1B1B",
+      wallet: "#111111",
+      pill: "#171717",
+      analysis: "#1D1D1D",
       radioIdle: "rgba(255, 255, 255, 0.2)",
     },
     sidebar: {
@@ -380,14 +382,14 @@ export const darkColors = {
       main700: "rgba(255, 255, 255, 0.15)",
       main800: "#AEBFFF",
       main900: "rgba(255, 255, 255, 0.12)",
-      main1000: "rgba(255, 255, 255, 0.08)",
+      main1000: "rgba(255, 255, 255, 0.055)",
       main1100: "#E4E7EC",
       main1200: "rgba(91, 91, 91, 0.80)",
       main1300: "rgba(91, 91, 91, 0.10)",
-      row: "#141414",
+      row: "#090909",
       field: "#4C4C4C",
-      table: "rgba(91, 91, 91, 0.2)",
-      tableStrong: "rgba(91, 91, 91, 0.4)",
+      table: "rgba(255, 255, 255, 0.06)",
+      tableStrong: "rgba(255, 255, 255, 0.10)",
       tableHeader: "rgba(91, 91, 91, 0.6)",
       softMuted: "rgba(255, 255, 255, 0.04)",
       chipOutline: "rgba(255, 255, 255, 0.15)",

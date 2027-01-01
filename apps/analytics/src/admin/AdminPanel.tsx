@@ -107,7 +107,22 @@ export default function AdminPanel() {
         </Button>
       )}
 
-      <Dialog open={loginOpen} onClose={() => setLoginOpen(false)} slotProps={{ paper: { sx: { backgroundColor: "surfaceBg.main", backgroundImage: "none", borderRadius: "1.25rem", p: "0.5rem", width: "min(22rem, 100vw)" } } }}>
+      <Dialog
+        open={loginOpen}
+        onClose={() => setLoginOpen(false)}
+        slotProps={{
+          paper: {
+            sx: {
+              backgroundColor: "#0E0E0E",
+              backgroundImage: "none",
+              border: "1px solid rgba(255, 255, 255, 0.08)",
+              borderRadius: "1.25rem",
+              p: "0.5rem",
+              width: "min(22rem, 100vw)",
+            },
+          },
+        }}
+      >
         <Box sx={{ p: "0.75rem", display: "flex", flexDirection: "column", gap: "0.875rem" }}>
           <Box>
             <Typography variant="h6" color="common.black">
@@ -144,7 +159,15 @@ export default function AdminPanel() {
         anchor="right"
         open={open && unlocked}
         onClose={() => setOpen(false)}
-        sx={{ "& .MuiDrawer-paper": { width: "min(24rem, 100vw)", backgroundColor: "surfaceBg.main", backgroundImage: "none", p: "1.25rem" } }}
+        sx={{
+          "& .MuiDrawer-paper": {
+            width: "min(24rem, 100vw)",
+            backgroundColor: "#0A0A0A",
+            backgroundImage: "none",
+            borderLeft: "1px solid rgba(255, 255, 255, 0.08)",
+            p: "1.25rem",
+          },
+        }}
       >
         <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <Box>

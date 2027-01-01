@@ -26,12 +26,28 @@ export type Coverage = {
   lendTvlUsd: number | null;
   dexPools: number | null;
   dexTvlUsd: number | null;
+  dexVenues?: number;
   vaults: number | null;
   vaultTvlUsd: number | null;
   perpsMarkets: number | null;
 };
 
-export type RecentTx = { hash: string; kind: string; protocol: string; volumeUsd: number; at: string; account: string };
+export type RecentTx = {
+  hash: string;
+  kind: string;
+  protocol: string;
+  volumeUsd: number;
+  at: string;
+  account?: string;
+};
+
+export type WindowPrev = {
+  volumeUsd: number;
+  txs: number;
+  transactingWallets: number;
+  newWallets: number;
+  activeWallets: number;
+};
 
 export type Summary = {
   generatedAt: string;
@@ -56,4 +72,5 @@ export type WindowStats = {
   activeWallets: number;
   byKind: { kind: string; txs: number; volumeUsd: number }[];
   byProtocol: { protocol: string; txs: number; volumeUsd: number }[];
+  prev?: WindowPrev;
 };

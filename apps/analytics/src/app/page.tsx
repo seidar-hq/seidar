@@ -1,15 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Box from "@mui/material/Box";
 import Alert from "@mui/material/Alert";
+import Box from "@mui/material/Box";
 import Activity from "@/components/Activity";
-import { ByProduct, ByProtocol } from "@/components/Breakdown";
+import Breakdown from "@/components/Breakdown";
 import Coverage from "@/components/Coverage";
-import { Kpis, StatsBar } from "@/components/Overview";
+import { HeroBar, Kpis } from "@/components/Overview";
 import Recent from "@/components/Recent";
 import { Footer, Header } from "@/components/Shell";
-import { SectionHead } from "@/components/ui";
 import AdminPanel from "@/admin/AdminPanel";
 import { useAdmin } from "@/admin/AdminContext";
 import { fetchSummary } from "@/lib/api";
@@ -42,42 +41,55 @@ export default function Page() {
   }, [revision]);
 
   return (
-    <Box
-      sx={{
-        minHeight: "100vh",
-        backgroundColor: "surfaceBg.main",
-        backgroundImage: "url(/assets/page-bg.svg)",
-        backgroundRepeat: "no-repeat",
-        backgroundAttachment: "fixed",
-        backgroundSize: "100% 100%",
-      }}
-    >
+    <Box sx={{ minHeight: "100vh", backgroundColor: "#0A0A0A" }}>
       <Header />
-      <Box sx={{ maxWidth: "90rem", mx: "auto", px: { xs: "1rem", md: "2.375rem" }, pt: { xs: "4.5rem", sm: "4.75rem" }, pb: "1rem" }}>
+      <Box
+        sx={{
+          maxWidth: "82rem",
+          mx: "auto",
+          px: { xs: "1rem", sm: "1.75rem", md: "2.375rem" },
+          pt: { xs: "5rem", sm: "5.75rem" },
+          pb: "1.5rem",
+        }}
+      >
+        <HeroBar data={data} error={error} win={win} onWin={setWin} />
+
         {error && !data && (
-          <Alert severity="error" sx={{ mt: "1.25rem" }}>
+          <Alert
+            severity="error"
+            sx={{
+              mb: "1rem",
+              borderRadius: "1rem",
+              backgroundColor: "rgba(232, 91, 91, 0.1)",
+              border: "1px solid rgba(232, 91, 91, 0.25)",
+              color: "#FFD4D4",
+            }}
+          >
             {error}
           </Alert>
         )}
 
-        <SectionHead id="coverage" eyebrow="Coverage" title="What Seidar connects to" sub="Live protocol data available through one Seidar interface: markets, pools, vaults and perps across Stellar DeFi." />
-        <Coverage data={data} />
-
-        <SectionHead id="usage" eyebrow="Usage" title="Seidar activity" sub="Transactions submitted through Seidar and confirmed on Stellar mainnet." />
-        <StatsBar data={data} error={error} win={win} onWin={setWin} />
         <Kpis data={data} win={win} />
 
-        <SectionHead id="activity" eyebrow="Activity" title="Growth over time" />
-        <Activity data={data} win={win} />
-
-        <SectionHead id="breakdown" eyebrow="Breakdown" title="Products and protocols" sub="How Seidar is used and where its transactions go on Stellar." />
-        <Box sx={{ display: "grid", gap: "1rem", gridTemplateColumns: { xs: "1fr", lg: "1fr 1.25fr" } }}>
-          <ByProduct data={data} win={win} />
-          <ByProtocol data={data} win={win} />
+        <Box
+          sx={{
+            mt: "0.875rem",
+            display: "grid",
+            gap: "0.875rem",
+            gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 1.85fr) minmax(0, 1fr)" },
+            alignItems: "stretch",
+          }}
+        >
+          <Activity data={data} win={win} />
+          <Breakdown data={data} win={win} />
         </Box>
 
-        <Box sx={{ mt: { xs: "2rem", md: "3rem" } }}>
+        <Box sx={{ mt: "0.875rem" }}>
           <Recent data={data} />
+        </Box>
+
+        <Box sx={{ mt: "0.875rem" }}>
+          <Coverage data={data} />
         </Box>
 
         <Footer />

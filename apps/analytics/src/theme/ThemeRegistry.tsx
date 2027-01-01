@@ -10,6 +10,7 @@ import { createAppTheme } from "./theme";
 export default function ThemeRegistry({ children }: { children: React.ReactNode }) {
   const theme = useMemo(() => createAppTheme("dark"), []);
   useEffect(() => {
+    document.documentElement.dataset.theme = "dark";
     document.documentElement.style.setProperty("--app-bg", theme.palette.surfaceBg.main);
     document.documentElement.style.setProperty("--scrollbar-thumb", theme.palette.scrollbar.thumb);
   }, [theme]);

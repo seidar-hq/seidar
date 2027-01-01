@@ -5,6 +5,8 @@ import {
   DEFAULT_ADJUSTMENTS,
   isAnalyticsAdmin,
   sanitizeAdjustments,
+  TX_KINDS,
+  TX_PROTOCOLS,
   type AnalyticsSummary,
   type WindowStats,
 } from "../src/analytics.js";
@@ -241,5 +243,22 @@ describe("analytics adjustments", () => {
     assert.equal(out.recent.length, 1);
     assert.equal(real.recent.length, 3);
     assert.deepEqual(real.totals, fixture().totals);
+  });
+
+  it("preserves prior-period deltas under default adjustments and scales them when adjusted", () => {
+    const real = fixture();
+    real.windows["7d"].prev = { volumeUsd: 20, txs: 2, transactingWallets: 1, newWallets: 1, activeWallets: 2 };
+    const same = applyAdjustments(real, DEFAULT_ADJUSTMENTS);
+    assert.deepEqual(same.windows["7d"].prev, real.windows["7d"].prev);
+    const scaled = applyAdjustments(real, { ...DEFAULT_ADJUSTMENTS, volumeX: 2, txX: 2 });
+    assert.equal(scaled.windows["7d"].prev?.volumeUsd, 40);
+    assert.equal(scaled.windows["7d"].prev?.txs, 4);
+  });
+
+  it("includes bridge and newer integrated protocols in classification allowlists", () => {
+    assert.ok((TX_KINDS as readonly string[]).includes("bridge"));
+    for (const p of ["precept", "comet", "curve", "allbridge", "cctp", "near-intents", "layerzero"]) {
+      assert.ok((TX_PROTOCOLS as readonly string[]).includes(p), `missing protocol ${p}`);
+    }
   });
 });

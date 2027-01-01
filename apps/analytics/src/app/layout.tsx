@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://analytics.seidar.xyz"),
   title: "Seidar Analytics",
   description: "Live, on-chain-verifiable usage of Seidar, the non-custodial DeFi workspace for Stellar.",
-  icons: { icon: "/assets/favicon.svg" },
+  icons: { icon: "/assets/favicon.png" },
   openGraph: {
     type: "website",
     siteName: "Seidar Analytics",
@@ -24,11 +24,11 @@ export const metadata: Metadata = {
   },
 };
 
-export const viewport: Viewport = { themeColor: "#141414", width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { themeColor: "#0A0A0A", width: "device-width", initialScale: 1 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
+    <html lang="en" data-theme="dark">
       <body>
         <ThemeRegistry>
           <AdminProvider>{children}</AdminProvider>

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="16" fill="#0F111A"/>
+  <defs>
+    <linearGradient id="cometTail" x1="12" y1="52" x2="48" y2="16" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.15"/>
+      <stop offset="50%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#C084FC"/>
+    </linearGradient>
+    <radialGradient id="cometCore" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#A78BFA"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </radialGradient>
+  </defs>
+  <path d="M13 50C21 44 33 34 45 19" stroke="url(#cometTail)" stroke-width="10" stroke-linecap="round"/>
+  <path d="M19 36C25 32 33 25 41 16" stroke="url(#cometTail)" stroke-width="4" stroke-linecap="round" opacity="0.65"/>
+  <path d="M27 49C33 43 40 35 47 24" stroke="url(#cometTail)" stroke-width="4" stroke-linecap="round" opacity="0.55"/>
+  <circle cx="44" cy="20" r="10.5" fill="url(#cometCore)"/>
+</svg>

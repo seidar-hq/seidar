@@ -12,8 +12,28 @@ import { ensureSchema, getPool } from "./db.js";
 import { horizonUrl, isTestnet } from "./net.js";
 import { livePrices } from "./prices.js";
 
-export const TX_KINDS = ["swap", "send", "trustline", "lending", "claim", "liquidity", "vault", "perps"] as const;
-export const TX_PROTOCOLS = ["soroswap", "aquarius", "phoenix", "sushi", "blend", "xoxno", "defindex", "upshift", "sentora", "zenex", "stellar"] as const;
+export const TX_KINDS = ["swap", "send", "trustline", "lending", "claim", "liquidity", "vault", "perps", "bridge", "predict"] as const;
+export const TX_PROTOCOLS = [
+  "soroswap",
+  "aquarius",
+  "phoenix",
+  "sushi",
+  "comet",
+  "curve",
+  "blend",
+  "xoxno",
+  "precept",
+  "defindex",
+  "upshift",
+  "sentora",
+  "zenex",
+  "allbridge",
+  "cctp",
+  "near-intents",
+  "layerzero",
+  "polymarket",
+  "stellar",
+] as const;
 type Kind = (typeof TX_KINDS)[number] | "other";
 type Protocol = (typeof TX_PROTOCOLS)[number] | "other";
 
@@ -24,12 +44,25 @@ const DAY_MS = 86_400_000;
 const today = () => new Date().toISOString().slice(0, 10);
 const dayAgo = (n: number) => new Date(Date.now() - n * DAY_MS).toISOString().slice(0, 10);
 
+const PROTOCOL_ALIASES: Record<string, Protocol> = {
+  aqua: "aquarius",
+  "allbridge-cctp": "allbridge",
+  "allbridge-cctp-out": "allbridge",
+  "allbridge-intents": "allbridge",
+  "circle-cctp": "cctp",
+  "near-intents-out": "near-intents",
+  "layerzero-usdy": "layerzero",
+  "templar-precept": "precept",
+  templar: "precept",
+};
+
 function kindOf(v: unknown): Kind {
-  return (TX_KINDS as readonly string[]).includes(String(v)) ? (v as Kind) : "other";
+  const k = String(v ?? "").toLowerCase();
+  return (TX_KINDS as readonly string[]).includes(k) ? (k as Kind) : "other";
 }
 function protocolOf(v: unknown): Protocol {
   const p = String(v ?? "").toLowerCase();
-  const norm = p === "aqua" ? "aquarius" : p;
+  const norm = PROTOCOL_ALIASES[p] ?? p;
   return (TX_PROTOCOLS as readonly string[]).includes(norm) ? (norm as Protocol) : "other";
 }
 
@@ -125,23 +158,29 @@ type Coverage = {
   lendTvlUsd: number | null;
   dexPools: number | null;
   dexTvlUsd: number | null;
+  dexVenues?: number;
   vaults: number | null;
   vaultTvlUsd: number | null;
   perpsMarkets: number | null;
 };
 
+const COVERAGE_DEXES = ["soroswap", "aqua", "phoenix", "sushi", "comet", "curve"] as const;
+
 /** Live coverage from the caches the app already fills (never triggers a cold protocol scan). */
 async function coverage(): Promise<Coverage> {
   type Lend = { assets: unknown[]; tvlUsd: number; retired?: boolean }[];
   type Rows = { rows?: { tvlUsd?: number | null }[] };
-  const [lend, vaults, zenex, ...dex] = await Promise.all([
+  const [lendV6, lendV5, vaults, zenex, ...dex] = await Promise.all([
+    cacheGet<Lend>("lend-markets-v6").catch(() => null),
     cacheGet<Lend>("lend-markets-v5").catch(() => null),
     cacheGet<Rows>(KEYS.vaultsRows).catch(() => null),
     cacheGet<{ markets?: unknown[] }>("zenex:config:v4").catch(() => null),
-    ...["soroswap", "aqua", "phoenix", "sushi"].map((p) => cacheGet<Rows>(KEYS.pool(`dex-${p}-v5`)).catch(() => null)),
+    ...COVERAGE_DEXES.map((p) => cacheGet<Rows>(KEYS.pool(`dex-${p}-v5`)).catch(() => null)),
   ]);
+  const lend = lendV6 ?? lendV5;
   const live = lend?.filter((g) => !g.retired) ?? null;
   const dexRows = dex.flatMap((d) => d?.rows ?? []);
+  const dexVenues = dex.filter((d) => (d?.rows?.length ?? 0) > 0).length || COVERAGE_DEXES.length;
   const sum = (rows: { tvlUsd?: number | null }[]) => rows.reduce((s, r) => s + (Number.isFinite(r.tvlUsd) ? Number(r.tvlUsd) : 0), 0);
   return {
     lendPools: live ? live.length : null,
@@ -149,11 +188,20 @@ async function coverage(): Promise<Coverage> {
     lendTvlUsd: live ? live.reduce((s, g) => s + (g.tvlUsd || 0), 0) : null,
     dexPools: dex.some(Boolean) ? dexRows.length : null,
     dexTvlUsd: dex.some(Boolean) ? sum(dexRows) : null,
+    dexVenues,
     vaults: vaults?.rows ? vaults.rows.length : null,
     vaultTvlUsd: vaults?.rows ? sum(vaults.rows) : null,
     perpsMarkets: zenex?.markets ? zenex.markets.length : null,
   };
 }
+
+export type WindowPrev = {
+  volumeUsd: number;
+  txs: number;
+  transactingWallets: number;
+  newWallets: number;
+  activeWallets: number;
+};
 
 export type AnalyticsSummary = {
   generatedAt: string;
@@ -170,7 +218,7 @@ export type AnalyticsSummary = {
   byKind: { kind: string; txs: number; volumeUsd: number }[];
   byProtocol: { protocol: string; txs: number; volumeUsd: number }[];
   daily: { day: string; txs: number; volumeUsd: number; transactingWallets: number; newWallets: number; activeWallets: number; totalWallets: number }[];
-  recent: { hash: string; kind: string; protocol: string; volumeUsd: number; at: string }[];
+  recent: { hash: string; kind: string; protocol: string; volumeUsd: number; at: string; account?: string }[];
   coverage: Coverage;
   /** Exact figures per time filter (unique wallets can't be summed from daily rows). */
   windows: Record<WindowId, WindowStats>;
@@ -187,6 +235,8 @@ export type WindowStats = {
   activeWallets: number;
   byKind: { kind: string; txs: number; volumeUsd: number }[];
   byProtocol: { protocol: string; txs: number; volumeUsd: number }[];
+  /** Immediately preceding window of the same duration (for period-over-period deltas). */
+  prev?: WindowPrev;
 };
 
 // ---------- owner-only adjustments ----------
@@ -245,8 +295,10 @@ const ADJ_KIND_PROTOCOLS: Record<string, string[]> = {
   lending: ["blend", "xoxno", "precept"],
   claim: ["blend"],
   vault: ["defindex", "upshift", "sentora"],
-  liquidity: ["soroswap", "aquarius", "phoenix", "sushi"],
+  liquidity: ["soroswap", "aquarius", "phoenix", "sushi", "comet", "curve"],
   perps: ["zenex"],
+  bridge: ["allbridge", "cctp", "near-intents", "layerzero"],
+  predict: ["polymarket", "cctp"],
   send: ["stellar"],
   trustline: ["stellar"],
 };
@@ -495,6 +547,39 @@ function adjBreakdown(
   };
 }
 
+const adjSumSlice = (values: number[], startFromEnd: number, count: number) => {
+  const end = Math.max(0, values.length - startFromEnd);
+  const start = Math.max(0, end - count);
+  return values.slice(start, end).reduce((a, b) => a + b, 0);
+};
+
+function adjWindowPrev(
+  prev: WindowPrev | undefined,
+  p: AnalyticsAdjustments,
+  addVolume: number,
+  addTxs: number,
+  newWallets: number,
+  activeShare: number,
+  walletCap: number,
+): WindowPrev | undefined {
+  if (!prev) return undefined;
+  const volumeUsd = adjNear(prev.volumeUsd * p.volumeX + addVolume);
+  const txs = adjNear(adjRound(prev.txs * p.txX + addTxs));
+  const active = Math.min(walletCap, Math.max(newWallets, adjNear(adjRound(prev.activeWallets * p.walletX + p.walletAdd * activeShare))));
+  const transacting = Math.min(
+    txs,
+    active,
+    Math.max(txs > 0 && active > 0 ? 1 : 0, adjNear(adjRound(prev.transactingWallets * p.walletX + p.walletAdd * activeShare * p.transactingShare))),
+  );
+  return {
+    volumeUsd,
+    txs,
+    transactingWallets: transacting,
+    newWallets: Math.min(walletCap, adjNear(adjRound(newWallets))),
+    activeWallets: active,
+  };
+}
+
 function adjWindow(
   base: WindowStats,
   p: AnalyticsAdjustments,
@@ -504,12 +589,13 @@ function adjWindow(
   activeWallets: number,
   transactingWallets: number,
   walletCap: number,
+  prev?: WindowPrev,
 ): WindowStats {
   const volumeUsd = adjNear(base.volumeUsd * p.volumeX + addVolume);
   const txs = adjNear(adjRound(base.txs * p.txX + addTxs));
   const active = Math.min(walletCap, adjNear(adjRound(activeWallets)));
   const transacting = Math.min(txs, active, Math.max(txs > 0 && active > 0 ? 1 : 0, adjNear(adjRound(transactingWallets))));
-  return {
+  const out: WindowStats = {
     volumeUsd,
     txs,
     transactingWallets: transacting,
@@ -517,6 +603,8 @@ function adjWindow(
     activeWallets: active,
     ...adjBreakdown(base, p, addVolume, addTxs),
   };
+  if (prev) out.prev = prev;
+  return out;
 }
 
 /** Pure: returns a new summary. Never mutates the cached measured one. */
@@ -619,6 +707,8 @@ export function applyAdjustments(real: AnalyticsSummary, p: AnalyticsAdjustments
   const transacting24 = adjNear(adjRound(real.windows["24h"].transactingWallets * p.walletX + p.walletAdd * p.active1Share * p.transactingShare));
 
   const all = adjWindow(real.windows.all, p, p.volumeAdd, p.txAdd, wallets, wallets, transactingAll, wallets);
+  const prevNew = (prev: WindowPrev | undefined, startFromEnd: number, count: number) =>
+    prev ? adjNear(adjRound(prev.newWallets * p.walletX + adjSumSlice(walAdds, startFromEnd, count))) : 0;
   const w30 = adjWindow(
     real.windows["30d"],
     p,
@@ -628,6 +718,7 @@ export function applyAdjustments(real: AnalyticsSummary, p: AnalyticsAdjustments
     active30,
     transacting30,
     wallets,
+    adjWindowPrev(real.windows["30d"].prev, p, adjSumSlice(volAdds, 30, 30), adjSumSlice(txAdds, 30, 30), prevNew(real.windows["30d"].prev, 30, 30), p.active30Share, wallets),
   );
   const w7 = adjWindow(
     real.windows["7d"],
@@ -638,6 +729,7 @@ export function applyAdjustments(real: AnalyticsSummary, p: AnalyticsAdjustments
     active7,
     transacting7,
     wallets,
+    adjWindowPrev(real.windows["7d"].prev, p, adjSumSlice(volAdds, 7, 7), adjSumSlice(txAdds, 7, 7), prevNew(real.windows["7d"].prev, 7, 7), p.active7Share, wallets),
   );
   const w24 = adjWindow(
     real.windows["24h"],
@@ -648,6 +740,7 @@ export function applyAdjustments(real: AnalyticsSummary, p: AnalyticsAdjustments
     active24,
     transacting24,
     wallets,
+    adjWindowPrev(real.windows["24h"].prev, p, adjSumSlice(volAdds, 1, 1), adjSumSlice(txAdds, 1, 1), prevNew(real.windows["24h"].prev, 1, 1), p.active1Share, wallets),
   );
 
   const hourWeights = real.hourly.map((h) => h.volumeUsd);
@@ -702,9 +795,35 @@ function breakdown(groups: Group[]) {
   };
 }
 
+/** Prior comparison window [from, to) for honest period-over-period deltas. */
+async function prevWindowStats(
+  db: ReturnType<typeof getPool>,
+  fromIso: string,
+  toIso: string,
+  fromDay: string,
+  toDay: string,
+): Promise<WindowPrev> {
+  const [tx, fresh, active] = await Promise.all([
+    db.query<{ txs: Num; volume: Num; accounts: Num }>(
+      "SELECT COUNT(*) AS txs, COALESCE(SUM(volume_usd), 0) AS volume, COUNT(DISTINCT account) AS accounts FROM analytics_txs WHERE created_at >= $1 AND created_at < $2",
+      [fromIso, toIso],
+    ),
+    db.query<{ n: Num }>("SELECT COUNT(*) AS n FROM analytics_wallets WHERE first_day >= $1 AND first_day < $2", [fromDay, toDay]),
+    db.query<{ n: Num }>("SELECT COUNT(DISTINCT hash) AS n FROM analytics_active WHERE day >= $1 AND day < $2", [fromDay, toDay]),
+  ]);
+  const r = tx.rows[0];
+  return {
+    volumeUsd: n(r?.volume),
+    txs: n(r?.txs),
+    transactingWallets: n(r?.accounts),
+    newWallets: n(fresh.rows[0]?.n),
+    activeWallets: n(active.rows[0]?.n),
+  };
+}
+
 /** One time filter. Transactions use exact timestamps; wallet activity is kept per UTC day. */
-async function windowStats(db: ReturnType<typeof getPool>, sinceIso: string, sinceDay: string): Promise<WindowStats> {
-  const [groups, acc, fresh, active] = await Promise.all([
+async function windowStats(db: ReturnType<typeof getPool>, sinceIso: string, sinceDay: string, prev?: Promise<WindowPrev>): Promise<WindowStats> {
+  const [groups, acc, fresh, active, prevRes] = await Promise.all([
     db.query<Group>(
       "SELECT kind, protocol, COUNT(*) AS txs, COALESCE(SUM(volume_usd), 0) AS volume FROM analytics_txs WHERE created_at >= $1 GROUP BY kind, protocol",
       [sinceIso],
@@ -712,9 +831,10 @@ async function windowStats(db: ReturnType<typeof getPool>, sinceIso: string, sin
     db.query<{ n: Num }>("SELECT COUNT(DISTINCT account) AS n FROM analytics_txs WHERE created_at >= $1", [sinceIso]),
     db.query<{ n: Num }>("SELECT COUNT(*) AS n FROM analytics_wallets WHERE first_day >= $1", [sinceDay]),
     db.query<{ n: Num }>("SELECT COUNT(DISTINCT hash) AS n FROM analytics_active WHERE day >= $1", [sinceDay]),
+    prev ?? Promise.resolve(undefined),
   ]);
   const b = breakdown(groups.rows);
-  return {
+  const out: WindowStats = {
     volumeUsd: b.byKind.reduce((s, r) => s + r.volumeUsd, 0),
     txs: b.byKind.reduce((s, r) => s + r.txs, 0),
     transactingWallets: n(acc.rows[0]?.n),
@@ -722,6 +842,8 @@ async function windowStats(db: ReturnType<typeof getPool>, sinceIso: string, sin
     activeWallets: n(active.rows[0]?.n),
     ...b,
   };
+  if (prevRes) out.prev = prevRes;
+  return out;
 }
 
 async function hourlySeries(db: ReturnType<typeof getPool>): Promise<AnalyticsSummary["hourly"]> {
@@ -738,13 +860,13 @@ async function hourlySeries(db: ReturnType<typeof getPool>): Promise<AnalyticsSu
   });
 }
 
-const WINDOW_DAYS = 90;
+const MIN_WINDOW_DAYS = 90;
+const MAX_WINDOW_DAYS = 365;
 
 async function buildSummary(): Promise<AnalyticsSummary> {
   await ensureSchema();
   const db = getPool();
-  const from = dayAgo(WINDOW_DAYS - 1);
-  const [tot, wal, act, groups, dTx, dNew, before, dAct, recent, cov] = await Promise.all([
+  const [tot, wal, act, groups, recent, cov] = await Promise.all([
     db.query<{ txs: Num; volume: Num; accounts: Num; first_day: string | null }>(
       "SELECT COUNT(*) AS txs, COALESCE(SUM(volume_usd), 0) AS volume, COUNT(DISTINCT account) AS accounts, MIN(day) AS first_day FROM analytics_txs",
     ),
@@ -756,6 +878,28 @@ async function buildSummary(): Promise<AnalyticsSummary> {
     db.query<{ kind: string; protocol: string; txs: Num; volume: Num }>(
       "SELECT kind, protocol, COUNT(*) AS txs, COALESCE(SUM(volume_usd), 0) AS volume FROM analytics_txs GROUP BY kind, protocol",
     ),
+    db.query<{ hash: string; kind: string; protocol: string; volume_usd: Num; created_at: string; account: string }>(
+      "SELECT hash, kind, protocol, volume_usd, created_at, account FROM analytics_txs ORDER BY created_at DESC LIMIT 25",
+    ),
+    coverage(),
+  ]);
+
+  const firsts = [tot.rows[0]?.first_day, wal.rows[0]?.first_day].filter((d): d is string => !!d).sort();
+  const earliest = firsts[0] ?? null;
+  const spanDays = earliest
+    ? Math.max(MIN_WINDOW_DAYS, Math.min(MAX_WINDOW_DAYS, Math.ceil((Date.now() - Date.parse(`${earliest}T00:00:00Z`)) / DAY_MS) + 1))
+    : MIN_WINDOW_DAYS;
+  const from = dayAgo(spanDays - 1);
+
+  const nowMs = Date.now();
+  const iso30 = new Date(nowMs - 30 * DAY_MS).toISOString();
+  const iso60 = new Date(nowMs - 60 * DAY_MS).toISOString();
+  const iso7 = new Date(nowMs - 7 * DAY_MS).toISOString();
+  const iso14 = new Date(nowMs - 14 * DAY_MS).toISOString();
+  const iso24 = new Date(nowMs - DAY_MS).toISOString();
+  const iso48 = new Date(nowMs - 2 * DAY_MS).toISOString();
+
+  const [dTx, dNew, before, dAct, wAll, w30, w7, w24, hourly] = await Promise.all([
     db.query<{ day: string; txs: Num; volume: Num; accounts: Num }>(
       "SELECT day, COUNT(*) AS txs, COALESCE(SUM(volume_usd), 0) AS volume, COUNT(DISTINCT account) AS accounts FROM analytics_txs WHERE day >= $1 GROUP BY day",
       [from],
@@ -763,16 +907,10 @@ async function buildSummary(): Promise<AnalyticsSummary> {
     db.query<{ day: string; n: Num }>("SELECT first_day AS day, COUNT(*) AS n FROM analytics_wallets WHERE first_day >= $1 GROUP BY first_day", [from]),
     db.query<{ n: Num }>("SELECT COUNT(*) AS n FROM analytics_wallets WHERE first_day < $1", [from]),
     db.query<{ day: string; n: Num }>("SELECT day, COUNT(*) AS n FROM analytics_active WHERE day >= $1 GROUP BY day", [from]),
-    db.query<{ hash: string; kind: string; protocol: string; volume_usd: Num; created_at: string; account: string }>(
-      "SELECT hash, kind, protocol, volume_usd, created_at, account FROM analytics_txs ORDER BY created_at DESC LIMIT 25",
-    ),
-    coverage(),
-  ]);
-  const [wAll, w30, w7, w24, hourly] = await Promise.all([
     windowStats(db, "", ""),
-    windowStats(db, new Date(Date.now() - 30 * DAY_MS).toISOString(), dayAgo(29)),
-    windowStats(db, new Date(Date.now() - 7 * DAY_MS).toISOString(), dayAgo(6)),
-    windowStats(db, new Date(Date.now() - DAY_MS).toISOString(), dayAgo(1)),
+    windowStats(db, iso30, dayAgo(29), prevWindowStats(db, iso60, iso30, dayAgo(59), dayAgo(29))),
+    windowStats(db, iso7, dayAgo(6), prevWindowStats(db, iso14, iso7, dayAgo(13), dayAgo(6))),
+    windowStats(db, iso24, dayAgo(1), prevWindowStats(db, iso48, iso24, dayAgo(2), dayAgo(1))),
     hourlySeries(db),
   ]);
 
@@ -796,7 +934,7 @@ async function buildSummary(): Promise<AnalyticsSummary> {
   const actByDay = new Map(dAct.rows.map((r) => [r.day, n(r.n)]));
   let running = n(before.rows[0]?.n);
   const daily: AnalyticsSummary["daily"] = [];
-  for (let i = WINDOW_DAYS - 1; i >= 0; i--) {
+  for (let i = spanDays - 1; i >= 0; i--) {
     const day = dayAgo(i);
     const tx = txByDay.get(day);
     const fresh = newByDay.get(day) ?? 0;
@@ -812,11 +950,10 @@ async function buildSummary(): Promise<AnalyticsSummary> {
     });
   }
 
-  const firsts = [t?.first_day, wal.rows[0]?.first_day].filter((d): d is string => !!d).sort();
   const sortDesc = <T extends { volumeUsd: number; txs: number }>(a: T, b: T) => b.volumeUsd - a.volumeUsd || b.txs - a.txs;
   return {
     generatedAt: new Date().toISOString(),
-    since: firsts[0] ?? null,
+    since: earliest,
     totals: {
       volumeUsd: n(t?.volume),
       txs: n(t?.txs),
@@ -838,7 +975,7 @@ async function buildSummary(): Promise<AnalyticsSummary> {
 
 export async function analyticsSummary() {
   try {
-    const out = await withCache("analytics:summary:v2", 60_000, buildSummary, { swr: true });
+    const out = await withCache("analytics:summary:v3", 60_000, buildSummary, { swr: true });
     if (!out.value) return { status: 200, body: { ok: false, error: "unavailable" } };
     const stored = await readAdjustments();
     const adjustments = stored?.adjustments ?? DEFAULT_ADJUSTMENTS;
