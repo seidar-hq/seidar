@@ -148,6 +148,127 @@ export default function ActivityTable({
       ),
     },
   ];
+  const renderMobileRow = (i: ActivityItem, _idx: number, isLast: boolean) => {
+    const protocolLabel = i.protocol ?? (i.kind === "transfer" ? "Stellar" : "—");
+    return (
+      <Box
+        sx={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "12px",
+          px: "6px",
+          py: "14px",
+          minWidth: 0,
+          borderBottom: isLast ? "none" : "1px solid rgba(255, 255, 255, 0.07)",
+        }}
+      >
+        {/* Top row: action icon + title/date left, protocol badge right */}
+        <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "10px", minWidth: 0 }}>
+          <Box sx={{ minWidth: 0, flex: 1 }}>
+            <TypeCell i={i} />
+          </Box>
+          <Box
+            component="span"
+            sx={{
+              display: "inline-flex",
+              alignItems: "center",
+              px: "8px",
+              py: "2px",
+              borderRadius: "9999px",
+              border: "1px solid rgba(255, 255, 255, 0.12)",
+              backgroundColor: "rgba(255, 255, 255, 0.03)",
+              fontSize: "11.5px",
+              lineHeight: "15px",
+              fontWeight: 500,
+              color: "grey.200",
+              flexShrink: 0,
+              maxWidth: "42%",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {protocolLabel}
+          </Box>
+        </Box>
+
+        {/* Assets moved */}
+        {i.legs.length > 0 && (
+          <Box
+            sx={{
+              px: "10px",
+              py: "8px",
+              borderRadius: "12px",
+              backgroundColor: "rgba(255, 255, 255, 0.025)",
+              border: "1px solid rgba(255, 255, 255, 0.06)",
+            }}
+          >
+            <Legs i={i} />
+          </Box>
+        )}
+
+        {/* Metric strip — zero horizontal scroll */}
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: multi ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 0.95fr)",
+            columnGap: "8px",
+            rowGap: "10px",
+            minWidth: 0,
+          }}
+        >
+          <Box sx={{ minWidth: 0 }}>
+            <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "3px" }} noWrap>
+              Counterparty
+            </Typography>
+            <Typography
+              sx={{
+                fontSize: "12.5px",
+                lineHeight: "17px",
+                fontWeight: 500,
+                color: i.counterparty ? "primary.main" : "grey.200",
+                fontVariantNumeric: "tabular-nums",
+              }}
+              noWrap
+            >
+              {i.counterparty ? shortAddress(i.counterparty, 4, 3) : "—"}
+            </Typography>
+          </Box>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "3px" }} noWrap>
+              Fee
+            </Typography>
+            <Typography sx={{ fontSize: "12.5px", lineHeight: "17px", fontWeight: 500, color: "common.black", fontVariantNumeric: "tabular-nums" }} noWrap>
+              {i.feeXlm != null ? `${formatAmount(i.feeXlm, 5)} XLM` : "—"}
+            </Typography>
+          </Box>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "3px" }} noWrap>
+              Transaction
+            </Typography>
+            <Link
+              href={explorerTx(i.hash)}
+              target="_blank"
+              rel="noopener"
+              sx={{ fontSize: "12.5px", lineHeight: "17px", fontWeight: 500, fontVariantNumeric: "tabular-nums", display: "block" }}
+              noWrap
+            >
+              {shortAddress(i.hash, 4, 4)}
+            </Link>
+          </Box>
+          {multi && (
+            <Box sx={{ minWidth: 0 }}>
+              <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "3px" }} noWrap>
+                Wallet
+              </Typography>
+              <WalletName address={i.wallet} />
+            </Box>
+          )}
+        </Box>
+      </Box>
+    );
+  };
+
   return (
     <DataTable
       skeletonId="activity"
@@ -157,6 +278,7 @@ export default function ActivityTable({
       emptyDataText={emptyDataText}
       fill={fill}
       getRowId={(i) => `${i.wallet}:${i.id}`}
+      renderMobileRow={renderMobileRow}
     />
   );
 }

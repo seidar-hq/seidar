@@ -850,8 +850,416 @@ export default function EarnActivityTable({
   const safePage = Math.min(page, totalPages - 1);
   const pageRows = enriched.items.slice(safePage * pageSize, (safePage + 1) * pageSize);
 
+  const renderTypePill = (action: NormalizedAction, rawType: string, swapSide: "buy" | "sell" | null) => {
+    if (action === "deposit" || action === "supply") {
+      return (
+        <Box
+          sx={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "6px",
+            px: "10px",
+            py: "3px",
+            borderRadius: "9999px",
+            backgroundColor: POSITIVE_BG,
+            color: POSITIVE,
+            ...BODY_S,
+            fontSize: { xs: "13.5px", md: "15px" },
+            whiteSpace: "nowrap",
+          }}
+        >
+          <ArrowDownToLineIcon />
+          <span>{mode === "lending" || action === "supply" ? "Supply" : "Deposit"}</span>
+        </Box>
+      );
+    }
+    if (action === "withdraw") {
+      return (
+        <Box
+          sx={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "6px",
+            px: "10px",
+            py: "3px",
+            borderRadius: "9999px",
+            backgroundColor: NEGATIVE_BG,
+            color: NEGATIVE,
+            ...BODY_S,
+            fontSize: { xs: "13.5px", md: "15px" },
+            whiteSpace: "nowrap",
+          }}
+        >
+          <ArrowUpFromLineIcon />
+          <span>Withdraw</span>
+        </Box>
+      );
+    }
+    if (action === "borrow" || action === "repay" || action === "multiply" || action === "liquidate") {
+      return (
+        <Box
+          sx={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "6px",
+            pl: "10px",
+            pr: "3px",
+            py: "2px",
+            borderRadius: "9999px",
+            backgroundColor: "rgba(212, 134, 85, 0.10)",
+            whiteSpace: "nowrap",
+          }}
+        >
+          <Typography component="span" sx={{ ...BODY_S, fontSize: { xs: "13.5px", md: "15px" }, color: IMPORTANT }}>
+            Loan
+          </Typography>
+          <Box
+            component="span"
+            sx={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "5px",
+              px: "8px",
+              py: "2px",
+              borderRadius: "9999px",
+              ...BODY_S,
+              fontSize: { xs: "13px", md: "14px" },
+              backgroundColor: action === "borrow" || action === "multiply" ? POSITIVE_BG : NEGATIVE_BG,
+              color: action === "borrow" || action === "multiply" ? POSITIVE : NEGATIVE,
+            }}
+          >
+            {action === "borrow" ? (
+              <LandmarkIcon />
+            ) : action === "repay" ? (
+              <WalletRepayIcon />
+            ) : action === "multiply" ? (
+              <ZapIcon />
+            ) : (
+              <ArrowUpFromLineIcon />
+            )}
+            <span>
+              {action === "borrow"
+                ? "Borrow"
+                : action === "repay"
+                  ? "Repay"
+                  : action === "multiply"
+                    ? "Multiply"
+                    : "Liquidate"}
+            </span>
+          </Box>
+        </Box>
+      );
+    }
+    if (action === "swap") {
+      return (
+        <Box
+          sx={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "6px",
+            pl: "10px",
+            pr: swapSide ? "3px" : "10px",
+            py: "2px",
+            borderRadius: "9999px",
+            backgroundColor: "rgba(255, 255, 255, 0.05)",
+            whiteSpace: "nowrap",
+          }}
+        >
+          <Typography component="span" sx={{ ...BODY_S, fontSize: { xs: "13.5px", md: "15px" }, color: INFORMATIVE }}>
+            Swap
+          </Typography>
+          {swapSide && (
+            <Box
+              component="span"
+              sx={{
+                display: "inline-flex",
+                alignItems: "center",
+                px: "8px",
+                py: "2px",
+                borderRadius: "9999px",
+                ...BODY_S,
+                fontSize: { xs: "13px", md: "14px" },
+                backgroundColor: swapSide === "buy" ? POSITIVE_BG : NEGATIVE_BG,
+                color: swapSide === "buy" ? POSITIVE : NEGATIVE,
+              }}
+            >
+              {swapSide === "buy" ? "+ Buy" : "− Sell"}
+            </Box>
+          )}
+        </Box>
+      );
+    }
+    return (
+      <Box
+        sx={{
+          display: "inline-flex",
+          alignItems: "center",
+          px: "10px",
+          py: "3px",
+          borderRadius: "9999px",
+          backgroundColor: "rgba(255,255,255,0.06)",
+          color: TEXT_SECONDARY,
+          ...BODY_S,
+          fontSize: { xs: "13.5px", md: "15px" },
+          textTransform: "capitalize",
+        }}
+      >
+        {rawType.replace(/_/g, " ")}
+      </Box>
+    );
+  };
+
   return (
     <Box sx={{ width: "100%" }}>
+      {/* Mobile stacked activity cards — zero horizontal scrolling */}
+      <Box sx={{ display: { xs: "flex", md: "none" }, flexDirection: "column", width: "100%", minWidth: 0 }}>
+        {loading && rows.length === 0 ? (
+          Array.from({ length: 5 }).map((_, i, arr) => (
+            <Box
+              key={`msk-${i}`}
+              sx={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "10px",
+                px: "4px",
+                py: "14px",
+                borderBottom: i < arr.length - 1 ? "1px solid rgba(255,255,255,0.07)" : "none",
+              }}
+            >
+              <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+                <Skeleton variant="rounded" width={92} height={26} sx={{ borderRadius: "9999px", bgcolor: "rgba(255,255,255,0.06)" }} />
+                <Skeleton variant="rounded" width={76} height={20} sx={{ bgcolor: "rgba(255,255,255,0.06)" }} />
+              </Box>
+              <Skeleton variant="rounded" width="60%" height={14} sx={{ bgcolor: "rgba(255,255,255,0.06)" }} />
+              <Skeleton variant="rounded" width="100%" height={36} sx={{ borderRadius: "10px", bgcolor: "rgba(255,255,255,0.05)" }} />
+              <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "8px" }}>
+                {[0, 1, 2].map((c) => (
+                  <Box key={c} sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                    <Skeleton variant="rounded" width="48%" height={11} sx={{ bgcolor: "rgba(255,255,255,0.06)" }} />
+                    <Skeleton variant="rounded" width="80%" height={15} sx={{ bgcolor: "rgba(255,255,255,0.06)" }} />
+                  </Box>
+                ))}
+              </Box>
+            </Box>
+          ))
+        ) : pageRows.length === 0 ? (
+          <Box sx={{ py: "2.75rem", textAlign: "center" }}>
+            <Typography sx={{ ...BODY_S, color: TEXT_TERTIARY }}>{emptyText}</Typography>
+          </Box>
+        ) : (
+          pageRows.map(({ row, action, usd, swapSide, soldLeg, boughtLeg, execPrice, execPairLabel }, idx) => {
+            const tm = describeTime(row.time, now);
+            const sizePct = usd != null && tvlUsd != null && tvlUsd > 0 ? (usd / tvlUsd) * 100 : null;
+            const volPct =
+              usd != null
+                ? enriched.vol24 != null && enriched.vol24 > 0
+                  ? (usd / enriched.vol24) * 100
+                  : 0
+                : null;
+            const avgMult = usd != null && enriched.avgUsd != null && enriched.avgUsd > 0 ? usd / enriched.avgUsd : null;
+
+            const valueSign: "+" | "-" | "" =
+              action === "deposit" || action === "supply" || action === "borrow" || action === "multiply" || swapSide === "buy"
+                ? "+"
+                : action === "withdraw" || action === "repay" || action === "liquidate" || swapSide === "sell"
+                  ? "-"
+                  : "";
+            const valueColor =
+              valueSign === "+" ? POSITIVE : valueSign === "-" ? NEGATIVE : TEXT_PRIMARY;
+
+            const nonZeroLegs = row.legs.filter((l) => Math.abs(l.amount) > 0);
+            const displayLegs = nonZeroLegs.length > 0 ? nonZeroLegs : row.legs;
+            const isLast = idx === pageRows.length - 1;
+
+            return (
+              <Box
+                key={`m-${row.id}`}
+                sx={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "10px",
+                  px: "4px",
+                  py: "14px",
+                  minWidth: 0,
+                  borderBottom: isLast ? "none" : "1px solid rgba(255,255,255,0.07)",
+                }}
+              >
+                {/* Row 1: Type badge + signed USD value */}
+                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", minWidth: 0 }}>
+                  <Box sx={{ minWidth: 0 }}>{renderTypePill(action, row.type, swapSide)}</Box>
+                  <Typography sx={{ fontSize: "15px", lineHeight: "20px", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: valueColor, flexShrink: 0 }} noWrap>
+                    {fmtUsdSigned(usd, valueSign)}
+                  </Typography>
+                </Box>
+
+                {/* Row 2: Time badge + relative / exact time + explorer link */}
+                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", minWidth: 0 }}>
+                  <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "6px", minWidth: 0 }}>
+                    {tm.badge && (
+                      <Box
+                        sx={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          fontSize: "12px",
+                          lineHeight: "15px",
+                          fontWeight: 600,
+                          color:
+                            tm.badge === "recent"
+                              ? POSITIVE
+                              : tm.badge === "yesterday"
+                                ? IMPORTANT
+                                : TEXT_SECONDARY,
+                        }}
+                      >
+                        {tm.badge === "recent" ? <ZapIcon /> : <CalendarIcon />}
+                        <span>{tm.badgeLabel}</span>
+                      </Box>
+                    )}
+                    <Typography sx={{ fontSize: "12.5px", lineHeight: "16px", fontWeight: 500, color: TEXT_PRIMARY }} noWrap>
+                      {tm.relative}
+                    </Typography>
+                    {tm.exact && (
+                      <Typography sx={{ fontSize: "11.5px", lineHeight: "15px", color: TEXT_TERTIARY }} noWrap>
+                        · {tm.exact}
+                      </Typography>
+                    )}
+                  </Box>
+                  {row.tx && (
+                    <Box
+                      component="a"
+                      href={explorerTx(row.tx)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="View transaction on explorer"
+                      sx={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        width: "26px",
+                        height: "26px",
+                        borderRadius: "8px",
+                        border: "1px solid rgba(255,255,255,0.08)",
+                        backgroundColor: "rgba(255,255,255,0.03)",
+                        color: INFORMATIVE,
+                        flexShrink: 0,
+                      }}
+                    >
+                      <ExternalLinkIcon />
+                    </Box>
+                  )}
+                </Box>
+
+                {/* Row 3: Tokens moved */}
+                <Box
+                  sx={{
+                    px: "10px",
+                    py: "8px",
+                    borderRadius: "12px",
+                    backgroundColor: "rgba(255,255,255,0.025)",
+                    border: "1px solid rgba(255,255,255,0.06)",
+                  }}
+                >
+                  {action === "swap" && soldLeg && boughtLeg ? (
+                    <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "6px" }}>
+                      <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                        <TokenLogo code={soldLeg.code} issuer={soldLeg.issuer} contract={soldLeg.contract} size="18px" />
+                        <Typography component="span" sx={{ fontSize: "13.5px", fontWeight: 600, color: TEXT_PRIMARY, fontVariantNumeric: "tabular-nums" }}>
+                          <FormattedAmount value={soldLeg.amount} />
+                        </Typography>
+                        <Typography component="span" sx={{ fontSize: "12.5px", color: TEXT_SECONDARY }}>
+                          <TokenName code={soldLeg.code} />
+                        </Typography>
+                      </Box>
+                      <Typography component="span" sx={{ fontSize: "12px", color: TEXT_TERTIARY, px: "2px" }}>
+                        →
+                      </Typography>
+                      <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                        <TokenLogo code={boughtLeg.code} issuer={boughtLeg.issuer} contract={boughtLeg.contract} size="18px" />
+                        <Typography component="span" sx={{ fontSize: "13.5px", fontWeight: 600, color: TEXT_PRIMARY, fontVariantNumeric: "tabular-nums" }}>
+                          <FormattedAmount value={boughtLeg.amount} />
+                        </Typography>
+                        <Typography component="span" sx={{ fontSize: "12.5px", color: TEXT_SECONDARY }}>
+                          <TokenName code={boughtLeg.code} />
+                        </Typography>
+                      </Box>
+                    </Box>
+                  ) : displayLegs.length > 0 ? (
+                    <Box sx={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "center" }}>
+                      {displayLegs.map((leg, i) => (
+                        <Box key={`ml:${leg.code}:${i}`} sx={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                          <TokenLogo code={leg.code} issuer={leg.issuer} contract={leg.contract} size="18px" />
+                          <Typography component="span" sx={{ fontSize: "13.5px", fontWeight: 600, color: TEXT_PRIMARY, fontVariantNumeric: "tabular-nums" }}>
+                            <FormattedAmount value={leg.amount} />
+                          </Typography>
+                          <Typography component="span" sx={{ fontSize: "12.5px", color: TEXT_SECONDARY }}>
+                            <TokenName code={leg.code} />
+                          </Typography>
+                        </Box>
+                      ))}
+                    </Box>
+                  ) : (
+                    <Typography sx={{ fontSize: "13px", color: TEXT_TERTIARY }}>—</Typography>
+                  )}
+                </Box>
+
+                {/* Row 4: 3-column metric strip (Price / Size / Impact) */}
+                <Box sx={{ display: "grid", gridTemplateColumns: "minmax(0, 1.05fr) minmax(0, 0.85fr) minmax(0, 1.1fr)", gap: "8px", minWidth: 0 }}>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: TEXT_TERTIARY, mb: "3px" }} noWrap>
+                      Price
+                    </Typography>
+                    {action === "swap" && execPrice != null ? (
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography sx={{ fontSize: "13px", lineHeight: "17px", fontWeight: 600, color: TEXT_PRIMARY, fontVariantNumeric: "tabular-nums" }} noWrap>
+                          {fmtExecPrice(execPrice)}
+                        </Typography>
+                        <Typography sx={{ fontSize: "11px", lineHeight: "14px", color: TEXT_SECONDARY }} noWrap>
+                          {execPairLabel || (effQuote && effBase ? `${effQuote} / ${effBase}` : "")}
+                        </Typography>
+                      </Box>
+                    ) : (
+                      <Typography sx={{ fontSize: "13px", lineHeight: "17px", fontWeight: 600, color: displayLegs[0]?.priceUsd != null ? TEXT_PRIMARY : TEXT_TERTIARY, fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {fmtTokenPrice(displayLegs[0]?.priceUsd)}
+                      </Typography>
+                    )}
+                  </Box>
+
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: TEXT_TERTIARY, mb: "3px" }} noWrap>
+                      Size
+                    </Typography>
+                    <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", maxWidth: "100%" }}>
+                      <SizePie pct={sizePct} />
+                      <Typography sx={{ fontSize: "13px", lineHeight: "17px", fontWeight: 600, color: TEXT_SECONDARY, fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {fmtSizePct(sizePct)}
+                      </Typography>
+                    </Box>
+                  </Box>
+
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: TEXT_TERTIARY, mb: "3px" }} noWrap>
+                      Impact
+                    </Typography>
+                    <Typography sx={{ fontSize: "12.5px", lineHeight: "16px", fontWeight: 600, color: TEXT_PRIMARY, fontVariantNumeric: "tabular-nums" }} noWrap>
+                      {fmtVolPct(volPct)}
+                    </Typography>
+                    <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px", mt: "2px", maxWidth: "100%" }}>
+                      <ImpactSignalBadge mult={avgMult} />
+                      <Typography sx={{ fontSize: "11.5px", lineHeight: "15px", color: TEXT_SECONDARY, fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {fmtAvgMult(avgMult)}
+                      </Typography>
+                    </Box>
+                  </Box>
+                </Box>
+              </Box>
+            );
+          })
+        )}
+      </Box>
+
+      {/* Desktop multi-column table */}
+      <Box sx={{ display: { xs: "none", md: "block" }, width: "100%", overflowX: "auto" }}>
       <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", minWidth: "880px" }}>
         <Box component="thead">
           <Box component="tr">
@@ -1019,148 +1427,7 @@ export default function EarnActivityTable({
 
                   {/* 2. Type — Portals `tag__root` glow & stacked pills */}
                   <Box component="td" sx={TD_SX}>
-                    {action === "deposit" || action === "supply" ? (
-                      <Box
-                        sx={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "6px",
-                          px: "10px",
-                          py: "3px",
-                          borderRadius: "9999px",
-                          backgroundColor: POSITIVE_BG,
-                          color: POSITIVE,
-                          ...BODY_S,
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        <ArrowDownToLineIcon />
-                        <span>{mode === "lending" || action === "supply" ? "Supply" : "Deposit"}</span>
-                      </Box>
-                    ) : action === "withdraw" ? (
-                      <Box
-                        sx={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "6px",
-                          px: "10px",
-                          py: "3px",
-                          borderRadius: "9999px",
-                          backgroundColor: NEGATIVE_BG,
-                          color: NEGATIVE,
-                          ...BODY_S,
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        <ArrowUpFromLineIcon />
-                        <span>Withdraw</span>
-                      </Box>
-                    ) : action === "borrow" || action === "repay" || action === "multiply" || action === "liquidate" ? (
-                      <Box
-                        sx={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "6px",
-                          pl: "10px",
-                          pr: "3px",
-                          py: "2px",
-                          borderRadius: "9999px",
-                          backgroundColor: "rgba(212, 134, 85, 0.10)",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        <Typography component="span" sx={{ ...BODY_S, color: IMPORTANT }}>
-                          Loan
-                        </Typography>
-                        <Box
-                          component="span"
-                          sx={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "5px",
-                            px: "8px",
-                            py: "2px",
-                            borderRadius: "9999px",
-                            ...BODY_S,
-                            fontSize: "14px",
-                            backgroundColor:
-                              action === "borrow" || action === "multiply" ? POSITIVE_BG : NEGATIVE_BG,
-                            color: action === "borrow" || action === "multiply" ? POSITIVE : NEGATIVE,
-                          }}
-                        >
-                          {action === "borrow" ? (
-                            <LandmarkIcon />
-                          ) : action === "repay" ? (
-                            <WalletRepayIcon />
-                          ) : action === "multiply" ? (
-                            <ZapIcon />
-                          ) : (
-                            <ArrowUpFromLineIcon />
-                          )}
-                          <span>
-                            {action === "borrow"
-                              ? "Borrow"
-                              : action === "repay"
-                                ? "Repay"
-                                : action === "multiply"
-                                  ? "Multiply"
-                                  : "Liquidate"}
-                          </span>
-                        </Box>
-                      </Box>
-                    ) : action === "swap" ? (
-                      <Box
-                        sx={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "6px",
-                          pl: "10px",
-                          pr: swapSide ? "3px" : "10px",
-                          py: "2px",
-                          borderRadius: "9999px",
-                          backgroundColor: "rgba(255, 255, 255, 0.05)",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        <Typography component="span" sx={{ ...BODY_S, color: INFORMATIVE }}>
-                          Swap
-                        </Typography>
-                        {swapSide && (
-                          <Box
-                            component="span"
-                            sx={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              px: "8px",
-                              py: "2px",
-                              borderRadius: "9999px",
-                              ...BODY_S,
-                              fontSize: "14px",
-                              backgroundColor: swapSide === "buy" ? POSITIVE_BG : NEGATIVE_BG,
-                              color: swapSide === "buy" ? POSITIVE : NEGATIVE,
-                            }}
-                          >
-                            {swapSide === "buy" ? "+ Buy" : "− Sell"}
-                          </Box>
-                        )}
-                      </Box>
-                    ) : (
-                      <Box
-                        sx={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          px: "10px",
-                          py: "3px",
-                          borderRadius: "9999px",
-                          backgroundColor: "rgba(255,255,255,0.06)",
-                          color: TEXT_SECONDARY,
-                          ...BODY_S,
-                          textTransform: "capitalize",
-                        }}
-                      >
-                        {row.type.replace(/_/g, " ")}
-                      </Box>
-                    )}
+                    {renderTypePill(action, row.type, swapSide)}
                   </Box>
 
                   {/* 3. Value */}
@@ -1304,6 +1571,7 @@ export default function EarnActivityTable({
           )}
         </Box>
       </Box>
+      </Box>
 
       {totalPages > 1 && (
         <Box
@@ -1311,6 +1579,8 @@ export default function EarnActivityTable({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: "8px",
             pt: "14px",
             px: "4px",
             borderTop: "1px solid rgba(255,255,255,0.06)",

@@ -384,13 +384,88 @@ const PillBtn = ({
   </ButtonBase>
 );
 
-function TableSkeleton({ rows = 6 }: { rows?: number }) {
+function MobilePnl({ usd, pct }: { usd: number; pct: number }) {
+  if (!Number.isFinite(usd) || Math.abs(usd) < 0.005) {
+    return (
+      <Box sx={{ display: "flex", flexDirection: "column", lineHeight: 1.25 }}>
+        <Typography sx={{ fontSize: "13px", fontWeight: 500, color: "grey.200", fontVariantNumeric: "tabular-nums" }} noWrap>
+          $0.00
+        </Typography>
+        <Typography sx={{ fontSize: "11px", fontWeight: 500, color: "grey.200", fontVariantNumeric: "tabular-nums" }} noWrap>
+          0.00%
+        </Typography>
+      </Box>
+    );
+  }
+  const pos = usd > 0;
+  const tone = pos ? UP : DOWN;
+  const cleanPct = Number.isFinite(pct) ? Math.abs(pct) : 0;
   return (
-    <Box sx={{ p: "1.125rem", display: "grid", gap: "0.75rem" }}>
-      {Array.from({ length: rows }, (_, i) => (
-        <Shimmer key={i} on width="100%" height="2.625rem" />
-      ))}
+    <Box sx={{ display: "flex", flexDirection: "column", lineHeight: 1.25 }}>
+      <Typography sx={{ fontSize: "13px", fontWeight: 600, color: tone, fontVariantNumeric: "tabular-nums" }} noWrap>
+        {pos ? "" : "-"}
+        {fmtTableUsd(usd)}
+      </Typography>
+      <Typography sx={{ fontSize: "11px", fontWeight: 500, color: tone, fontVariantNumeric: "tabular-nums" }} noWrap>
+        {pos ? "▲" : "▼"} {cleanPct.toFixed(2)}%
+      </Typography>
     </Box>
+  );
+}
+
+const MOBILE_CARD_LABEL_SX = {
+  fontSize: "11.5px",
+  lineHeight: "14px",
+  fontWeight: 500,
+  color: "grey.200",
+  mb: "3px",
+} as const;
+
+const MOBILE_ICON_BTN_SX = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "26px",
+  height: "26px",
+  borderRadius: "8px",
+  border: "1px solid rgba(255,255,255,0.08)",
+  backgroundColor: "rgba(255,255,255,0.03)",
+  color: "grey.200",
+  flexShrink: 0,
+  textDecoration: "none",
+} as const;
+
+function TableSkeleton({ rows = 6 }: { rows?: number }) {
+  const mobileCount = Math.min(rows, 5);
+  return (
+    <>
+      <Box sx={{ display: { xs: "flex", md: "none" }, flexDirection: "column", width: "100%" }}>
+        {Array.from({ length: mobileCount }, (_, i) => (
+          <Box
+            key={i}
+            sx={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "10px",
+              px: "14px",
+              py: "14px",
+              borderBottom: i < mobileCount - 1 ? "1px solid rgba(255,255,255,0.07)" : "none",
+            }}
+          >
+            <Box sx={{ display: "flex", justifyContent: "space-between", gap: "10px" }}>
+              <Shimmer on width="52%" height="1.75rem" />
+              <Shimmer on width="28%" height="1.75rem" />
+            </Box>
+            <Shimmer on width="100%" height="2rem" />
+          </Box>
+        ))}
+      </Box>
+      <Box sx={{ display: { xs: "none", md: "grid" }, p: "1.125rem", gap: "0.75rem" }}>
+        {Array.from({ length: rows }, (_, i) => (
+          <Shimmer key={i} on width="100%" height="2.625rem" />
+        ))}
+      </Box>
+    </>
   );
 }
 
@@ -525,8 +600,122 @@ export const HoldersTab = memo(function HoldersTab({
           </Typography>
         </Box>
       ) : (
-        <Box onScroll={closeNow} sx={TABLE_WRAP_SX}>
-          <table style={{ minWidth: "46rem" }}>
+        <>
+          {/* Mobile stacked holder cards — zero horizontal scrolling */}
+          <Box sx={{ display: { xs: "flex", md: "none" }, flexDirection: "column", width: "100%", maxHeight: "40rem", overflowY: "auto", overscrollBehaviorY: "contain", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }}>
+            {rows.map((h, idx) => {
+              const usd = priceUsd != null ? h.balance * priceUsd : null;
+              const pct = h.pct ?? (supplyDenom && supplyDenom > 0 ? (h.balance / supplyDenom) * 100 : null);
+              const barPct = maxBal > 0 ? Math.max(4, Math.min(100, (h.balance / maxBal) * 100)) : 0;
+              const tInfo = tradersByAddress.get(h.address);
+              const pnl = computePnlMetrics(h.balance, tInfo, priceUsd);
+              const hasBought = !!(tInfo && tInfo.boughtUsd > 0);
+              const hasEntry = !!tInfo?.avgEntry;
+              const isLast = idx === rows.length - 1;
+              return (
+                <Box
+                  key={`mh-${h.address}`}
+                  onClick={() => {
+                    closeNow();
+                    onSelectWallet(h.address);
+                  }}
+                  sx={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "10px",
+                    px: "14px",
+                    py: "14px",
+                    cursor: "pointer",
+                    borderBottom: isLast ? "none" : "1px solid rgba(255,255,255,0.07)",
+                    "&:active": { backgroundColor: "rgba(255,255,255,0.035)" },
+                  }}
+                >
+                  <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", minWidth: 0 }}>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0, flex: 1 }}>
+                      <Box sx={{ position: "relative", display: "inline-flex", flexShrink: 0 }}>
+                        <ProfileAvatar address={h.address} size="32px" animated={false} />
+                        <Box
+                          component="span"
+                          sx={{
+                            position: "absolute",
+                            bottom: -2,
+                            right: -4,
+                            px: "4px",
+                            borderRadius: "999px",
+                            backgroundColor: "#1C1C1C",
+                            border: "1px solid rgba(255,255,255,0.16)",
+                            fontSize: "10px",
+                            fontWeight: 700,
+                            lineHeight: 1.3,
+                            color: "#FFFFFF",
+                          }}
+                        >
+                          {h.rank}
+                        </Box>
+                      </Box>
+                      <Typography sx={{ fontSize: "14px", fontWeight: 600, color: h.label ? "common.black" : "grey.100", minWidth: 0 }} noWrap>
+                        {h.label ?? shortAddress(h.address, 4, 4)}
+                      </Typography>
+                      <ButtonBase
+                        type="button"
+                        aria-label="Filter trades by holder"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          closeNow();
+                          onFilterTrades(h.address);
+                        }}
+                        sx={MOBILE_ICON_BTN_SX}
+                      >
+                        <FilterAltOutlinedIcon sx={{ fontSize: "14px" }} />
+                      </ButtonBase>
+                    </Box>
+                    <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "3px", flexShrink: 0 }}>
+                      <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                        <Typography sx={{ fontSize: "14px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }} noWrap>
+                          {usd != null ? fmtTableUsd(usd) : `${compactNum(h.balance)} ${code}`}
+                        </Typography>
+                        {pct != null && (
+                          <Box component="span" sx={{ px: "6px", py: "1px", borderRadius: "999px", backgroundColor: "overlay.white08", fontSize: "11px", color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
+                            {pct < 0.01 ? "<0.01%" : `${pct.toFixed(2)}%`}
+                          </Box>
+                        )}
+                      </Box>
+                      <Box sx={{ width: "84px", height: "3px", borderRadius: "999px", backgroundColor: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
+                        <Box sx={{ width: `${barPct}%`, height: "100%", borderRadius: "999px", backgroundColor: "rgba(255,255,255,0.58)" }} />
+                      </Box>
+                    </Box>
+                  </Box>
+
+                  <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", columnGap: "12px", rowGap: "8px" }}>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={MOBILE_CARD_LABEL_SX} noWrap>PnL</Typography>
+                      <MobilePnl usd={pnl.totalPnlUsd} pct={pnl.totalPnlPct} />
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={MOBILE_CARD_LABEL_SX} noWrap>Unrealized</Typography>
+                      <MobilePnl usd={pnl.unrealizedUsd} pct={pnl.unrealizedPct} />
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={MOBILE_CARD_LABEL_SX} noWrap>Bought</Typography>
+                      <Typography sx={{ fontSize: "13px", fontWeight: 600, color: hasBought ? "common.black" : "grey.200", fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {hasBought ? fmtTableUsd(tInfo!.boughtUsd) : "$0.00"}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={MOBILE_CARD_LABEL_SX} noWrap>Avg entry</Typography>
+                      <Typography sx={{ fontSize: "13px", fontWeight: 600, color: hasEntry ? "common.black" : "grey.200", fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {hasEntry ? fmtPrice(tInfo!.avgEntry) : "$0.00"}
+                      </Typography>
+                    </Box>
+                  </Box>
+                </Box>
+              );
+            })}
+          </Box>
+
+          {/* Desktop table */}
+          <Box onScroll={closeNow} sx={{ ...TABLE_WRAP_SX, display: { xs: "none", md: "block" } }}>
+            <table style={{ minWidth: "46rem" }}>
             <thead>
               <tr>
                 <th style={{ textAlign: "left" }}>Holder</th>
@@ -623,6 +812,7 @@ export const HoldersTab = memo(function HoldersTab({
             </tbody>
           </table>
         </Box>
+        </>
       )}
 
       <WalletHoverCard
@@ -751,8 +941,124 @@ export const TradersTab = memo(function TradersTab({
           </Typography>
         </Box>
       ) : (
-        <Box onScroll={closeNow} sx={TABLE_WRAP_SX}>
-          <table style={{ minWidth: "48rem" }}>
+        <>
+          {/* Mobile stacked trader cards — zero horizontal scrolling */}
+          <Box sx={{ display: { xs: "flex", md: "none" }, flexDirection: "column", width: "100%", maxHeight: "40rem", overflowY: "auto", overscrollBehaviorY: "contain", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }}>
+            {rows.map((t, i) => {
+              const holder = holdersByAddress.get(t.address);
+              const holdAmt = holder ? holder.balance : null;
+              const holdUsd = holder && priceUsd != null ? holder.balance * priceUsd : null;
+              const dLabel = directory[t.address]?.label ?? holder?.label ?? null;
+              const pnl = computePnlMetrics(holdAmt, t, priceUsd);
+              const hasBought = t.boughtUsd > 0;
+              const hasSold = t.soldUsd > 0;
+              const hasEntry = !!t.avgEntry;
+              const isLast = i === rows.length - 1;
+              return (
+                <Box
+                  key={`mt-${t.address}`}
+                  onClick={() => {
+                    closeNow();
+                    onSelectWallet(t.address);
+                  }}
+                  sx={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "10px",
+                    px: "14px",
+                    py: "14px",
+                    cursor: "pointer",
+                    borderBottom: isLast ? "none" : "1px solid rgba(255,255,255,0.07)",
+                    "&:active": { backgroundColor: "rgba(255,255,255,0.035)" },
+                  }}
+                >
+                  <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", minWidth: 0 }}>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0, flex: 1 }}>
+                      <Box sx={{ position: "relative", display: "inline-flex", flexShrink: 0 }}>
+                        <ProfileAvatar address={t.address} size="32px" animated={false} />
+                        <Box
+                          component="span"
+                          sx={{
+                            position: "absolute",
+                            bottom: -2,
+                            right: -4,
+                            px: "4px",
+                            borderRadius: "999px",
+                            backgroundColor: "#1C1C1C",
+                            border: "1px solid rgba(255,255,255,0.16)",
+                            fontSize: "10px",
+                            fontWeight: 700,
+                            lineHeight: 1.3,
+                            color: "#FFFFFF",
+                          }}
+                        >
+                          {i + 1}
+                        </Box>
+                      </Box>
+                      <Typography sx={{ fontSize: "14px", fontWeight: 600, color: dLabel ? "common.black" : "grey.100", minWidth: 0 }} noWrap>
+                        {dLabel ?? shortAddress(t.address, 4, 4)}
+                      </Typography>
+                      <ButtonBase
+                        type="button"
+                        aria-label="Filter trades by trader"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          closeNow();
+                          onFilterTrades(t.address);
+                        }}
+                        sx={MOBILE_ICON_BTN_SX}
+                      >
+                        <FilterAltOutlinedIcon sx={{ fontSize: "14px" }} />
+                      </ButtonBase>
+                    </Box>
+                    <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px", flexShrink: 0 }}>
+                      <Typography sx={{ fontSize: "14px", fontWeight: 600, color: holdUsd != null && holdUsd > 0 ? "common.black" : "grey.200", fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {holdUsd != null && holdUsd > 0 ? fmtTableUsd(holdUsd) : "$0.00"}
+                      </Typography>
+                      {holdUsd != null && holdUsd > 0 && holder?.pct != null && (
+                        <Box component="span" sx={{ px: "6px", py: "1px", borderRadius: "999px", backgroundColor: "overlay.white08", fontSize: "11px", color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
+                          {holder.pct < 0.01 ? "<0.01%" : `${holder.pct.toFixed(2)}%`}
+                        </Box>
+                      )}
+                    </Box>
+                  </Box>
+
+                  <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", columnGap: "8px", rowGap: "10px" }}>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={MOBILE_CARD_LABEL_SX} noWrap>PnL</Typography>
+                      <MobilePnl usd={pnl.totalPnlUsd} pct={pnl.totalPnlPct} />
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={MOBILE_CARD_LABEL_SX} noWrap>Unrealized</Typography>
+                      <MobilePnl usd={pnl.unrealizedUsd} pct={pnl.unrealizedPct} />
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={MOBILE_CARD_LABEL_SX} noWrap>Avg entry</Typography>
+                      <Typography sx={{ fontSize: "13px", fontWeight: 600, color: hasEntry ? "common.black" : "grey.200", fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {hasEntry ? fmtPrice(t.avgEntry) : "$0.00"}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={MOBILE_CARD_LABEL_SX} noWrap>Bought</Typography>
+                      <Typography sx={{ fontSize: "13px", fontWeight: 600, color: hasBought ? "common.black" : "grey.200", fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {hasBought ? fmtTableUsd(t.boughtUsd) : "$0.00"}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={MOBILE_CARD_LABEL_SX} noWrap>Sold</Typography>
+                      <Typography sx={{ fontSize: "13px", fontWeight: 600, color: hasSold ? "common.black" : "grey.200", fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {hasSold ? fmtTableUsd(t.soldUsd) : "$0.00"}
+                      </Typography>
+                    </Box>
+                  </Box>
+                </Box>
+              );
+            })}
+          </Box>
+
+          {/* Desktop table */}
+          <Box onScroll={closeNow} sx={{ ...TABLE_WRAP_SX, display: { xs: "none", md: "block" } }}>
+            <table style={{ minWidth: "48rem" }}>
             <thead>
               <tr>
                 <th style={{ textAlign: "left" }}>Trader</th>
@@ -851,6 +1157,7 @@ export const TradersTab = memo(function TradersTab({
             </tbody>
           </table>
         </Box>
+        </>
       )}
 
       <WalletHoverCard
@@ -1074,21 +1381,161 @@ export const TradesTab = memo(function TradesTab({
           </Typography>
         </Box>
       ) : (
-        <Box
-          ref={scrollRef}
-          onScroll={(e) => {
-            closeNow();
-            const top = e.currentTarget.scrollTop;
-            const down = top > 60;
-            if (down !== scrolledDownRef.current) {
-              scrolledDownRef.current = down;
-              setScrolledDown(down);
-            }
-            if (top <= 16 && pendingNew > 0) setPendingNew(0);
-          }}
-          sx={TABLE_WRAP_SX}
-        >
-          <table style={{ minWidth: "42rem" }}>
+        <>
+          {/* Mobile stacked trade cards — zero horizontal scrolling */}
+          <Box
+            onScroll={(e) => {
+              closeNow();
+              const top = e.currentTarget.scrollTop;
+              const down = top > 60;
+              if (down !== scrolledDownRef.current) {
+                scrolledDownRef.current = down;
+                setScrolledDown(down);
+              }
+              if (top <= 16 && pendingNew > 0) setPendingNew(0);
+            }}
+            sx={{ display: { xs: "flex", md: "none" }, flexDirection: "column", width: "100%", maxHeight: "40rem", overflowY: "auto", overscrollBehaviorY: "contain", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }}
+          >
+            {rows.map((t, idx) => {
+              const isBuy = t.side === "buy";
+              const pxUsd = tradeUsdPrice(t, xlmUsd);
+              const volUsd = pxUsd != null ? t.amount * pxUsd : null;
+              const actor = tradeActor(t);
+              const isPool = !!actor && actor.startsWith("pool:");
+              const walletActor = actor && !isPool && /^G[A-Z2-7]{55}$/.test(actor) ? actor : null;
+              const dLabel = walletActor ? directory[walletActor]?.label ?? holdersByAddress.get(walletActor)?.label ?? null : null;
+              const actorLabel = walletActor ? dLabel ?? shortAddress(walletActor, 3, 3) : "AMM Pool";
+              const isLast = idx === rows.length - 1;
+              return (
+                <Box
+                  key={`mtr-${t.id}`}
+                  onClick={() => {
+                    if (!walletActor) return;
+                    closeNow();
+                    onSelectWallet(walletActor);
+                  }}
+                  sx={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "10px",
+                    px: "14px",
+                    py: "12px",
+                    cursor: walletActor ? "pointer" : "default",
+                    borderBottom: isLast ? "none" : "1px solid rgba(255,255,255,0.07)",
+                    ...(walletActor && { "&:active": { backgroundColor: "rgba(255,255,255,0.035)" } }),
+                  }}
+                >
+                  <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+                    <Box sx={{ display: "inline-flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
+                      <Box
+                        component="span"
+                        sx={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          px: "9px",
+                          py: "2px",
+                          borderRadius: "6px",
+                          fontSize: "12.5px",
+                          fontWeight: 600,
+                          color: isBuy ? UP : DOWN,
+                          backgroundColor: isBuy ? "rgba(1, 186, 100, 0.14)" : "rgba(255, 45, 85, 0.14)",
+                        }}
+                      >
+                        {isBuy ? "Buy" : "Sell"}
+                      </Box>
+                      <ButtonBase
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setShowDate((v) => !v);
+                        }}
+                        sx={{ fontSize: "12.5px", color: "grey.200", fontVariantNumeric: "tabular-nums" }}
+                      >
+                        {showDate ? fmtDateTime(t.time) : fmtAge(t.time)}
+                      </ButtonBase>
+                    </Box>
+                    <Typography sx={{ fontSize: "14.5px", fontWeight: 600, color: isBuy ? UP : DOWN, fontVariantNumeric: "tabular-nums", flexShrink: 0 }} noWrap>
+                      {volUsd != null
+                        ? volUsd >= 1000
+                          ? `$${volUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+                          : `$${volUsd.toFixed(volUsd >= 1 ? 2 : 4)}`
+                        : `${compactNum(t.amount * t.price)} ${t.counter}`}
+                    </Typography>
+                  </Box>
+
+                  <Box sx={{ display: "grid", gridTemplateColumns: "minmax(0, 0.9fr) minmax(0, 0.65fr) minmax(0, 1.45fr)", gap: "8px", alignItems: "center" }}>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={MOBILE_CARD_LABEL_SX} noWrap>Price</Typography>
+                      <Typography sx={{ fontSize: "13px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {pxUsd != null ? fmtPrice(pxUsd) : `${t.price.toPrecision(4)} ${t.counter}`}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={MOBILE_CARD_LABEL_SX} noWrap>{code}</Typography>
+                      <Typography sx={{ fontSize: "13px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {compactNum(t.amount)}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={MOBILE_CARD_LABEL_SX} noWrap>Trader</Typography>
+                      <Box sx={{ display: "flex", alignItems: "center", gap: "5px", minWidth: 0 }}>
+                        <Typography sx={{ fontSize: "12.5px", fontWeight: 600, color: walletActor ? (dLabel ? "common.black" : "grey.100") : "grey.200", minWidth: 0, flex: 1 }} noWrap>
+                          {actorLabel}
+                        </Typography>
+                        {walletActor && (
+                          <ButtonBase
+                            type="button"
+                            aria-label="Filter by trader"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onWalletFilter(walletFilter === walletActor ? null : walletActor);
+                            }}
+                            sx={{
+                              ...MOBILE_ICON_BTN_SX,
+                              width: "22px",
+                              height: "22px",
+                              color: walletFilter === walletActor ? "common.black" : "grey.200",
+                            }}
+                          >
+                            <FilterAltOutlinedIcon sx={{ fontSize: "13px" }} />
+                          </ButtonBase>
+                        )}
+                        <Box
+                          component="a"
+                          href={explorerOp(t.opId)}
+                          target="_blank"
+                          rel="noreferrer"
+                          aria-label="View operation on Stellar Expert"
+                          onClick={(e) => e.stopPropagation()}
+                          sx={{ ...MOBILE_ICON_BTN_SX, width: "22px", height: "22px" }}
+                        >
+                          <OpenInNewIcon sx={{ fontSize: "12px" }} />
+                        </Box>
+                      </Box>
+                    </Box>
+                  </Box>
+                </Box>
+              );
+            })}
+          </Box>
+
+          {/* Desktop table */}
+          <Box
+            ref={scrollRef}
+            onScroll={(e) => {
+              closeNow();
+              const top = e.currentTarget.scrollTop;
+              const down = top > 60;
+              if (down !== scrolledDownRef.current) {
+                scrolledDownRef.current = down;
+                setScrolledDown(down);
+              }
+              if (top <= 16 && pendingNew > 0) setPendingNew(0);
+            }}
+            sx={{ ...TABLE_WRAP_SX, display: { xs: "none", md: "block" } }}
+          >
+            <table style={{ minWidth: "42rem" }}>
             <thead>
               <tr>
                 <th style={{ textAlign: "left" }}>
@@ -1231,6 +1678,7 @@ export const TradesTab = memo(function TradesTab({
             </tbody>
           </table>
         </Box>
+        </>
       )}
 
       <WalletHoverCard
@@ -1333,8 +1781,89 @@ export const MyOrdersTab = memo(function MyOrdersTab({
   }
 
   return (
-    <Box sx={TABLE_WRAP_SX}>
-      <table style={{ minWidth: "38rem" }}>
+    <>
+      {/* Mobile stacked order cards — zero horizontal scrolling */}
+      <Box sx={{ display: { xs: "flex", md: "none" }, flexDirection: "column", width: "100%" }}>
+        {offers.map((o, idx) => {
+          const isBuy = matchesOfferAsset(o.buying, code, issuer);
+          const sellCode = o.selling.asset_type === "native" ? "XLM" : (o.selling.asset_code ?? "Asset");
+          const buyCode = o.buying.asset_type === "native" ? "XLM" : (o.buying.asset_code ?? "Asset");
+          const amt = Number(o.amount);
+          const px = Number(o.price);
+          const tokenAmt = isBuy && px > 0 ? amt * px : amt;
+          const isLast = idx === offers.length - 1;
+          return (
+            <Box
+              key={`mo-${o.id}`}
+              sx={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "10px",
+                px: "14px",
+                py: "14px",
+                borderBottom: isLast ? "none" : "1px solid rgba(255,255,255,0.07)",
+              }}
+            >
+              <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                  <Box
+                    component="span"
+                    sx={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      px: "9px",
+                      py: "2px",
+                      borderRadius: "6px",
+                      fontSize: "12.5px",
+                      fontWeight: 600,
+                      color: isBuy ? UP : DOWN,
+                      backgroundColor: isBuy ? "rgba(1, 186, 100, 0.14)" : "rgba(255, 45, 85, 0.14)",
+                    }}
+                  >
+                    {isBuy ? "Buy" : "Sell"}
+                  </Box>
+                  <Typography sx={{ fontSize: "14px", fontWeight: 600, color: "common.black" }}>
+                    {code} / {isBuy ? sellCode : buyCode}
+                  </Typography>
+                </Box>
+                <Box sx={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                  <Typography sx={{ fontSize: "12px", color: "grey.200", fontVariantNumeric: "tabular-nums" }}>
+                    {o.last_modified_time ? fmtAge(Date.parse(o.last_modified_time)) : "—"}
+                  </Typography>
+                  <Box
+                    component="a"
+                    href={explorerAccount(address!)}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label="View account offers on Stellar Expert"
+                    sx={MOBILE_ICON_BTN_SX}
+                  >
+                    <OpenInNewIcon sx={{ fontSize: "13px" }} />
+                  </Box>
+                </Box>
+              </Box>
+              <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "10px" }}>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography sx={MOBILE_CARD_LABEL_SX} noWrap>Amount</Typography>
+                  <Typography sx={{ fontSize: "13.5px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }} noWrap>
+                    {Number.isFinite(tokenAmt) ? `${compactNum(tokenAmt)} ${code}` : "—"}
+                  </Typography>
+                </Box>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography sx={MOBILE_CARD_LABEL_SX} noWrap>Offer Price</Typography>
+                  <Typography sx={{ fontSize: "13.5px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }} noWrap>
+                    {Number.isFinite(px) && px > 0 ? `${(isBuy ? 1 / px : px).toPrecision(4)} ${isBuy ? sellCode : buyCode}` : "—"}
+                  </Typography>
+                </Box>
+              </Box>
+            </Box>
+          );
+        })}
+      </Box>
+
+      {/* Desktop table */}
+      <Box sx={{ ...TABLE_WRAP_SX, display: { xs: "none", md: "block" } }}>
+        <table style={{ minWidth: "38rem" }}>
         <thead>
           <tr>
             <th style={{ textAlign: "left" }}>Side</th>
@@ -1390,5 +1919,6 @@ export const MyOrdersTab = memo(function MyOrdersTab({
         </tbody>
       </table>
     </Box>
+    </>
   );
 });

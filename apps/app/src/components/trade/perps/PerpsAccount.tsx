@@ -409,7 +409,7 @@ const PerpsTables = memo(function PerpsTables({
   const busy = loading && !a;
 
   return (
-    <Box sx={{ ...cardSx, height: { xs: "34rem", md: "32rem" }, minHeight: 0, boxSizing: "border-box", overflowAnchor: "none" }}>
+    <Box sx={{ ...cardSx, height: { xs: "auto", md: "32rem" }, minHeight: { xs: "16rem", md: 0 }, boxSizing: "border-box", overflowAnchor: "none" }}>
       <Box sx={{ alignSelf: "flex-start", maxWidth: "100%", overflowX: "auto", overflowY: "hidden", flexShrink: 0 }}>
         <Tabs tabs={tabs} activeTab={tab} setActiveTab={setTab} isPathProvided={false} />
       </Box>

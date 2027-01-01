@@ -785,32 +785,43 @@ export default function Header() {
         <MobileDrawerList>
           {NAV.map((item) => {
             if (item.value === "/trade") {
-              const tradeParentActive = pathname === "/trade";
               return (
-                <Box key={item.value} sx={{ display: "flex", flexDirection: "column", flex: "0 0 auto", mt: "4px" }}>
-                  <MobileNavItem disableRipple active={tradeParentActive} onClick={() => navigate("/trade/dex")}>
-                    <MobileNavIconSlot sx={{ opacity: tradeParentActive ? 1 : 0.78 }}>{navIcon(item, tradeParentActive, "20px")}</MobileNavIconSlot>
-                    <Typography
-                      sx={{
-                        fontSize: "16px",
-                        fontWeight: tradeParentActive ? 500 : 400,
-                        lineHeight: "22px",
-                        color: tradeParentActive ? "#FFFFFF" : "rgba(255, 255, 255, 0.78)",
-                      }}
-                    >
-                      {item.title}
-                    </Typography>
-                  </MobileNavItem>
+                <Box key={item.value} sx={{ display: "flex", flexDirection: "column", flex: "0 0 auto", mt: "22px" }}>
+                  <Typography
+                    sx={{
+                      px: "28px",
+                      pb: "8px",
+                      fontSize: "12px",
+                      fontWeight: 500,
+                      letterSpacing: "0.14em",
+                      textTransform: "uppercase",
+                      color: "rgba(255, 255, 255, 0.48)",
+                    }}
+                  >
+                    {item.title}
+                  </Typography>
                   {TRADE_ITEMS.map((sub) => {
+                    const SubIcon = sub.Icon;
                     const active = pathname === sub.path || pathname.startsWith(`${sub.path}/`) || pathname.startsWith(`${sub.path}?`);
                     return (
                       <MobileNavItem key={sub.path} disableRipple active={active} indented onClick={() => navigate(sub.path)}>
+                        <MobileNavIconSlot>
+                          <SubIcon
+                            sx={{
+                              fontSize: "20px",
+                              width: "20px",
+                              height: "20px",
+                              color: active ? "#FFFFFF" : "rgba(255, 255, 255, 0.72)",
+                              ...(sub.Icon === BridgeDropdownIcon ? { opacity: active ? 1 : 0.72 } : {}),
+                            }}
+                          />
+                        </MobileNavIconSlot>
                         <Typography
                           sx={{
                             fontSize: "16px",
                             fontWeight: active ? 500 : 400,
                             lineHeight: "22px",
-                            color: active ? "#FFFFFF" : "rgba(255, 255, 255, 0.72)",
+                            color: active ? "#FFFFFF" : "rgba(255, 255, 255, 0.78)",
                           }}
                         >
                           {sub.title}
@@ -841,11 +852,13 @@ export default function Header() {
                     const SubIcon = sub.Icon;
                     const active = pathname === sub.path || pathname.startsWith(`${sub.path}/`) || pathname.startsWith(`${sub.path}?`);
                     return (
-                      <MobileNavItem key={sub.path} disableRipple active={active} onClick={() => navigate(sub.path)}>
+                      <MobileNavItem key={sub.path} disableRipple active={active} indented onClick={() => navigate(sub.path)}>
                         <MobileNavIconSlot>
                           <SubIcon
                             sx={{
                               fontSize: "20px",
+                              width: "20px",
+                              height: "20px",
                               color: active ? "#FFFFFF" : "rgba(255, 255, 255, 0.72)",
                             }}
                           />

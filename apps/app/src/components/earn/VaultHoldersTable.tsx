@@ -448,8 +448,198 @@ export default function VaultHoldersTable({
         </Box>
       )}
 
-      {/* Holders Table */}
-      <Box sx={{ width: "100%", overflowX: "auto" }}>
+      {/* Mobile stacked holder cards — zero horizontal scrolling */}
+      <Box sx={{ display: { xs: "flex", md: "none" }, flexDirection: "column", width: "100%", minWidth: 0 }}>
+        {loading && !data ? (
+          Array.from({ length: 5 }).map((_, i, arr) => (
+            <Box
+              key={`mhsk-${i}`}
+              sx={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "10px",
+                px: "4px",
+                py: "14px",
+                borderBottom: i < arr.length - 1 ? "1px solid rgba(255,255,255,0.07)" : "none",
+              }}
+            >
+              <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+                <Skeleton variant="rounded" width="58%" height={26} sx={{ bgcolor: "rgba(255,255,255,0.06)" }} />
+                <Skeleton variant="rounded" width={72} height={20} sx={{ bgcolor: "rgba(255,255,255,0.06)" }} />
+              </Box>
+              <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "8px" }}>
+                {[0, 1, 2].map((c) => (
+                  <Box key={c} sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                    <Skeleton variant="rounded" width="50%" height={11} sx={{ bgcolor: "rgba(255,255,255,0.06)" }} />
+                    <Skeleton variant="rounded" width="80%" height={15} sx={{ bgcolor: "rgba(255,255,255,0.06)" }} />
+                  </Box>
+                ))}
+              </Box>
+            </Box>
+          ))
+        ) : pageRows.length === 0 ? (
+          <Box sx={{ py: "2.75rem", textAlign: "center" }}>
+            <Typography sx={{ ...BODY_S, color: TEXT_TERTIARY }}>
+              {query ? "No holders match that search" : "No active holder data available for this vault yet"}
+            </Typography>
+          </Box>
+        ) : (
+          pageRows.map((h, idx) => {
+            const isMe = me != null && h.address === me;
+            const displayName = h.username ? `@${h.username}` : h.label ?? shortAddr(h.address);
+            const showSubAddr = Boolean(h.username || h.label);
+            const explorerHref = h.isContract
+              ? `https://stellar.expert/explorer/public/contract/${h.address}`
+              : `https://stellar.expert/explorer/public/account/${h.address}`;
+            const isLast = idx === pageRows.length - 1;
+
+            return (
+              <Box
+                key={`mh-${h.address}`}
+                sx={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "12px",
+                  px: "6px",
+                  py: "14px",
+                  minWidth: 0,
+                  borderRadius: isMe ? "12px" : 0,
+                  backgroundColor: isMe ? "rgba(55, 174, 127, 0.05)" : "transparent",
+                  borderBottom: isLast ? "none" : "1px solid rgba(255,255,255,0.07)",
+                }}
+              >
+                {/* Row 1: Rank + Avatar + Name + Value */}
+                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", minWidth: 0 }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0, flex: 1 }}>
+                    <RankBadge rank={h.rank} />
+                    {h.isContract ? <ContractGlyph /> : <ProfileAvatar address={h.address} size="28px" />}
+                    <Box sx={{ minWidth: 0, flex: 1 }}>
+                      <Box sx={{ display: "flex", alignItems: "center", gap: "5px", minWidth: 0 }}>
+                        {h.isContract ? (
+                          <Box
+                            component="a"
+                            href={explorerHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            sx={{ fontSize: "14px", fontWeight: 600, color: TEXT_PRIMARY, textDecoration: "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                          >
+                            {displayName}
+                          </Box>
+                        ) : (
+                          <Box
+                            component={Link}
+                            href={`/profile?address=${h.address}`}
+                            sx={{ fontSize: "14px", fontWeight: 600, color: TEXT_PRIMARY, textDecoration: "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                          >
+                            {displayName}
+                          </Box>
+                        )}
+                        {isMe && (
+                          <Box component="span" sx={{ px: "5px", py: "1px", borderRadius: "6px", backgroundColor: POSITIVE_BG, color: POSITIVE, fontSize: "10.5px", fontWeight: 600, flexShrink: 0 }}>
+                            You
+                          </Box>
+                        )}
+                        {h.isContract && (
+                          <Box component="span" sx={{ px: "5px", py: "1px", borderRadius: "6px", backgroundColor: "rgba(117, 165, 255, 0.12)", color: BLUE, fontSize: "10.5px", fontWeight: 600, flexShrink: 0 }}>
+                            Contract
+                          </Box>
+                        )}
+                        <ButtonBase
+                          type="button"
+                          onClick={() => copyAddress(h.address)}
+                          aria-label="Copy holder address"
+                          sx={{ width: "22px", height: "22px", borderRadius: "6px", color: TEXT_TERTIARY, flexShrink: 0 }}
+                        >
+                          {copiedAddr === h.address ? <CheckRoundedIcon sx={{ fontSize: "13px", color: POSITIVE }} /> : <ContentCopyOutlinedIcon sx={{ fontSize: "12px" }} />}
+                        </ButtonBase>
+                      </Box>
+                      {showSubAddr && (
+                        <Typography sx={{ fontSize: "11.5px", color: TEXT_TERTIARY, fontVariantNumeric: "tabular-nums" }} noWrap>
+                          {shortAddr(h.address)}
+                          {h.domain ? ` · ${h.domain}` : ""}
+                        </Typography>
+                      )}
+                    </Box>
+                  </Box>
+                  <Typography sx={{ fontSize: "14.5px", lineHeight: "19px", fontWeight: 600, color: TEXT_PRIMARY, fontVariantNumeric: "tabular-nums", flexShrink: 0 }} noWrap>
+                    {fmtUsdCell(h.valueUsd)}
+                  </Typography>
+                </Box>
+
+                {/* Row 2: 3-column metric strip (Position / Share / Activity) */}
+                <Box sx={{ display: "grid", gridTemplateColumns: "minmax(0, 1.15fr) minmax(0, 0.95fr) minmax(0, 0.95fr)", gap: "8px", minWidth: 0, alignItems: "center" }}>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: TEXT_TERTIARY, mb: "3px" }} noWrap>
+                      Position
+                    </Typography>
+                    <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px", maxWidth: "100%" }}>
+                      <TokenLogo code={assetCode} issuer={assetIssuer} contract={assetContract} size="16px" />
+                      <Typography sx={{ fontSize: "13px", lineHeight: "17px", fontWeight: 600, color: TEXT_PRIMARY, fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {fmtAssetQty(h.assetAmount)} {assetCode}
+                      </Typography>
+                    </Box>
+                  </Box>
+
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: TEXT_TERTIARY, mb: "3px" }} noWrap>
+                      Share
+                    </Typography>
+                    <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                      <Box sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                        <SharePie pct={h.pct} />
+                        <Typography sx={{ fontSize: "13px", lineHeight: "17px", fontWeight: 600, color: TEXT_PRIMARY, fontVariantNumeric: "tabular-nums" }} noWrap>
+                          {fmtPct(h.pct)}
+                        </Typography>
+                      </Box>
+                      <Box sx={{ width: "100%", maxWidth: "74px", height: "3.5px", borderRadius: "9999px", backgroundColor: "rgba(255,255,255,0.08)", overflow: "hidden" }}>
+                        <Box sx={{ width: `${Math.min(100, Math.max(2, h.pct))}%`, height: "100%", borderRadius: "9999px", backgroundColor: POSITIVE }} />
+                      </Box>
+                    </Box>
+                  </Box>
+
+                  <Box sx={{ minWidth: 0, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: TEXT_TERTIARY, mb: "3px" }} noWrap>
+                        Activity
+                      </Typography>
+                      <Typography sx={{ fontSize: "12.5px", lineHeight: "16px", fontWeight: 600, color: TEXT_PRIMARY }} noWrap>
+                        {h.txCount} {h.txCount === 1 ? "tx" : "txs"}
+                      </Typography>
+                      <Typography sx={{ fontSize: "11px", lineHeight: "14px", color: TEXT_TERTIARY }} noWrap>
+                        {relativeAgo(h.lastActiveAt, now)}
+                      </Typography>
+                    </Box>
+                    <Box
+                      component="a"
+                      href={explorerHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="View holder on Stellar Expert"
+                      sx={{
+                        width: "26px",
+                        height: "26px",
+                        borderRadius: "8px",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        color: TEXT_TERTIARY,
+                        border: "1px solid rgba(255,255,255,0.08)",
+                        backgroundColor: "rgba(255,255,255,0.03)",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <OpenInNewRoundedIcon sx={{ fontSize: "13px" }} />
+                    </Box>
+                  </Box>
+                </Box>
+              </Box>
+            );
+          })
+        )}
+      </Box>
+
+      {/* Desktop Holders Table */}
+      <Box sx={{ display: { xs: "none", md: "block" }, width: "100%", overflowX: "auto" }}>
         <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", minWidth: "780px" }}>
           <Box component="thead">
             <Box component="tr">
@@ -734,6 +924,8 @@ export default function VaultHoldersTable({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: "8px",
             pt: "14px",
             px: "4px",
             borderTop: "1px solid rgba(255,255,255,0.06)",

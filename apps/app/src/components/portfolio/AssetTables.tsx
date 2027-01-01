@@ -155,6 +155,82 @@ const KIND_COLOR: Record<AllRow["kind"], string> = {
   Predict: "primary.main",
 };
 
+const MOBILE_LABEL_SX = {
+  fontSize: "11.5px",
+  lineHeight: "14px",
+  fontWeight: 500,
+  color: "grey.200",
+  mb: "3px",
+} as const;
+
+const MOBILE_VAL_SX = {
+  fontSize: "13px",
+  lineHeight: "18px",
+  fontWeight: 600,
+  fontVariantNumeric: "tabular-nums",
+} as const;
+
+function MobileBadge({ label, color }: { label: string; color: string }) {
+  return (
+    <Box
+      component="span"
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        px: "7px",
+        py: "1.5px",
+        borderRadius: "9999px",
+        border: "1px solid rgba(255, 255, 255, 0.12)",
+        backgroundColor: "rgba(255, 255, 255, 0.03)",
+        fontSize: "11px",
+        lineHeight: "14px",
+        fontWeight: 600,
+        color,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {label}
+    </Box>
+  );
+}
+
+function MobileProtocol({ id, name, apps }: { id?: string; name: string; apps?: ReturnType<typeof walletApps> }) {
+  if (apps && apps.length > 0) {
+    return (
+      <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", maxWidth: "100%", minWidth: 0 }}>
+        <Box sx={{ display: "inline-flex", flexShrink: 0, "& > *:not(:first-of-type)": { ml: "-4px" } }}>
+          {apps.map((a) => (
+            <WalletAvatar key={a.name} walletId={a.wallet.walletId} peer={a.wallet.peer} size="16px" />
+          ))}
+        </Box>
+        <Typography sx={{ ...MOBILE_VAL_SX, color: "common.black" }} noWrap>
+          Wallet
+        </Typography>
+      </Box>
+    );
+  }
+  const logo = id ? protocolLogo(id) : null;
+  return (
+    <Box sx={{ display: "inline-flex", alignItems: "center", gap: "6px", maxWidth: "100%", minWidth: 0 }}>
+      {logo && <Box component="img" src={logo} alt="" sx={{ width: "16px", height: "16px", borderRadius: "50%", objectFit: "cover", flexShrink: 0 }} />}
+      <Typography sx={{ ...MOBILE_VAL_SX, color: "common.black" }} noWrap>
+        {name}
+      </Typography>
+    </Box>
+  );
+}
+
+function MobileMetric({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
+      <Typography sx={MOBILE_LABEL_SX} noWrap>
+        {label}
+      </Typography>
+      <Box sx={{ minWidth: 0, overflow: "hidden" }}>{children}</Box>
+    </Box>
+  );
+}
+
 export default function AssetTables({ portfolio, height, readOnly }: { portfolio: Portfolio; /** Fixed card height; tables scroll inside. */ height?: string; /** Someone else's portfolio: show the rows, no actions. */ readOnly?: boolean }) {
   const [tab, setTab] = useState("all");
   const router = useRouter();
@@ -517,10 +593,337 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
       perps.loading ||
       (PREDICT_ENABLED && predict.loading));
 
+  const cardSx = (isLast: boolean, clickable: boolean) => ({
+    display: "flex",
+    flexDirection: "column",
+    gap: "12px",
+    px: "6px",
+    py: "14px",
+    minWidth: 0,
+    cursor: clickable ? "pointer" : "default",
+    borderBottom: isLast ? "none" : "1px solid rgba(255, 255, 255, 0.07)",
+    transition: "background-color 120ms ease",
+    ...(clickable && { "&:active": { backgroundColor: "rgba(255, 255, 255, 0.035)" } }),
+  });
+
+  const renderAllMobile = (r: AllRow, _i: number, isLast: boolean) => {
+    const busy = busyOf(r.kind);
+    const p = allocPct(r.usd);
+    const clickable = !readOnly && !!r.href;
+    return (
+      <Box onClick={clickable ? () => open(r.href) : undefined} sx={cardSx(isLast, clickable)}>
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", minWidth: 0 }}>
+          <Box sx={{ minWidth: 0, flex: 1, overflow: "hidden" }}>{r.asset}</Box>
+          <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "4px", flexShrink: 0 }}>
+            {busy ? (
+              <Shimmer on width="4rem" />
+            ) : (
+              <Typography sx={{ fontSize: "14.5px", lineHeight: "19px", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: r.usd != null && r.usd < 0 ? "error.main" : "common.black" }} noWrap>
+                {r.usd == null ? "—" : r.usd < 0 ? `-${formatUsd(-r.usd)}` : formatUsd(r.usd)}
+              </Typography>
+            )}
+            <MobileBadge label={r.kind} color={KIND_COLOR[r.kind]} />
+          </Box>
+        </Box>
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: multi ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 0.85fr) minmax(0, 1.45fr) minmax(0, 0.7fr)",
+            columnGap: "10px",
+            rowGap: "10px",
+          }}
+        >
+          <MobileMetric label="Protocol">
+            <MobileProtocol id={r.protocolId} name={r.protocol} apps={r.apps} />
+          </MobileMetric>
+          <MobileMetric label="Amount">
+            {busy ? (
+              <Shimmer on width="4rem" />
+            ) : (
+              <Typography sx={{ ...MOBILE_VAL_SX, color: "common.black" }} noWrap title={r.amountTip ?? r.amount}>
+                {r.amount}
+              </Typography>
+            )}
+          </MobileMetric>
+          <MobileMetric label="Allocation">
+            {busy ? (
+              <Shimmer on width="3rem" />
+            ) : (
+              <Typography sx={{ ...MOBILE_VAL_SX, color: r.usd != null && r.usd < 0 ? "error.main" : "common.black" }} noWrap>
+                {p == null ? "—" : pctText(p)}
+              </Typography>
+            )}
+          </MobileMetric>
+          {multi && (
+            <MobileMetric label="Wallet">
+              {r.wallet ? <WalletCell address={r.wallet} /> : <Typography sx={{ ...MOBILE_VAL_SX, color: "grey.200" }} noWrap>All wallets</Typography>}
+            </MobileMetric>
+          )}
+        </Box>
+      </Box>
+    );
+  };
+
+  const renderAssetMobile = (r: TokenBalance & { wallet: string }, _i: number, isLast: boolean) => {
+    const c = changes[!r.issuer && r.code === "XLM" ? "native" : `${r.code}:${r.issuer}`];
+    const p = allocPct(r.listed && r.price != null ? r.usd : null);
+    return (
+      <Box sx={cardSx(isLast, false)}>
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", minWidth: 0 }}>
+          <Box sx={{ minWidth: 0, flex: 1, overflow: "hidden" }}>{token(r.code, r.issuer)}</Box>
+          <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "2px", flexShrink: 0 }}>
+            {portfolio.assetsRefreshing ? (
+              <Shimmer on width="4rem" />
+            ) : (
+              <Typography sx={{ fontSize: "14.5px", lineHeight: "19px", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "common.black" }} noWrap>
+                {r.listed && r.price != null ? formatUsd(r.usd) : "—"}
+              </Typography>
+            )}
+            <Typography
+              sx={{
+                fontSize: "12px",
+                lineHeight: "16px",
+                fontWeight: 500,
+                fontVariantNumeric: "tabular-nums",
+                color: c == null ? "grey.200" : c >= 0 ? "green.main" : "error.main",
+              }}
+              noWrap
+            >
+              {c == null ? "—" : `${c > 0 ? "+" : ""}${pctText(c)}`}
+            </Typography>
+          </Box>
+        </Box>
+        <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "10px" }}>
+          <MobileMetric label="Balance">
+            {portfolio.assetsRefreshing ? (
+              <Shimmer on width="3.5rem" />
+            ) : (
+              <Typography sx={{ ...MOBILE_VAL_SX, color: "common.black" }} noWrap>
+                {formatAmount(r.amount)}
+              </Typography>
+            )}
+          </MobileMetric>
+          <MobileMetric label="Change 24h">
+            <Typography sx={{ ...MOBILE_VAL_SX, color: c == null ? "grey.200" : c >= 0 ? "green.main" : "error.main" }} noWrap>
+              {c == null ? "—" : `${c > 0 ? "+" : ""}${pctText(c)}`}
+            </Typography>
+          </MobileMetric>
+          <MobileMetric label="Allocation">
+            {portfolio.assetsRefreshing ? (
+              <Shimmer on width="3rem" />
+            ) : (
+              <Typography sx={{ ...MOBILE_VAL_SX, color: "common.black" }} noWrap>
+                {p == null ? "—" : pctText(p)}
+              </Typography>
+            )}
+          </MobileMetric>
+        </Box>
+      </Box>
+    );
+  };
+
+  const renderSupplyMobile = (r: SupplyRow, _i: number, isLast: boolean) => {
+    const busy = r.kind === "lp" ? portfolio.lpRefreshing : portfolio.lendingRefreshing;
+    const p = allocPct(r.usd);
+    const href = supplyLink(r);
+    const clickable = !readOnly && !!href;
+    return (
+      <Box onClick={clickable ? () => open(href) : undefined} sx={cardSx(isLast, clickable)}>
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", minWidth: 0 }}>
+          <Box sx={{ minWidth: 0, flex: 1, overflow: "hidden" }}>{supplyAssetCell(r)}</Box>
+          <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "4px", flexShrink: 0 }}>
+            {busy ? (
+              <Shimmer on width="4rem" />
+            ) : (
+              <Typography sx={{ fontSize: "14.5px", lineHeight: "19px", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "common.black" }} noWrap>
+                {formatUsd(r.usd)}
+              </Typography>
+            )}
+            <MobileBadge label={r.kind === "lp" ? "Liquidity" : "Supplied"} color="green.main" />
+          </Box>
+        </Box>
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: multi ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 0.85fr) minmax(0, 1.45fr) minmax(0, 0.7fr)",
+            columnGap: "10px",
+            rowGap: "10px",
+          }}
+        >
+          <MobileMetric label="Protocol">
+            <MobileProtocol id={r.protocol} name={r.kind === "lp" ? `${r.label} pool` : r.label} />
+          </MobileMetric>
+          <MobileMetric label="Amount">
+            {busy ? (
+              <Shimmer on width="4rem" />
+            ) : (
+              <Typography sx={{ ...MOBILE_VAL_SX, color: "common.black" }} noWrap>
+                {r.kind === "lp"
+                  ? (r.legs ?? []).map((l) => `${formatAmount(l.amount, 4)} ${l.code}`).join(" + ")
+                  : r.amount != null
+                    ? (
+                      <>
+                        {formatAmount(r.amount)} <TokenName code={r.code} issuer={r.issuer} contract={r.contract} />
+                      </>
+                    )
+                    : "—"}
+              </Typography>
+            )}
+          </MobileMetric>
+          <MobileMetric label="Allocation">
+            {busy ? (
+              <Shimmer on width="3rem" />
+            ) : (
+              <Typography sx={{ ...MOBILE_VAL_SX, color: "common.black" }} noWrap>
+                {p == null ? "—" : pctText(p)}
+              </Typography>
+            )}
+          </MobileMetric>
+          {multi && (
+            <MobileMetric label="Wallet">
+              <WalletCell address={r.wallet} />
+            </MobileMetric>
+          )}
+        </Box>
+      </Box>
+    );
+  };
+
+  const renderBorrowMobile = (r: BorrowRow, _i: number, isLast: boolean) => {
+    const busy = portfolio.lendingRefreshing;
+    const p = allocPct(r.usd);
+    const href = lendLink(r, "repay");
+    const clickable = !readOnly && !!href;
+    const protoName = r.protocol === "blend" ? "Blend" : r.protocol === "precept" ? "Precept" : "XOXNO";
+    return (
+      <Box onClick={clickable ? () => open(href) : undefined} sx={cardSx(isLast, clickable)}>
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", minWidth: 0 }}>
+          <Box sx={{ minWidth: 0, flex: 1, overflow: "hidden" }}>{token(r.code, r.issuer)}</Box>
+          <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "4px", flexShrink: 0 }}>
+            {busy ? (
+              <Shimmer on width="4rem" />
+            ) : (
+              <Typography sx={{ fontSize: "14.5px", lineHeight: "19px", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "error.main" }} noWrap>
+                {formatUsd(r.usd)}
+              </Typography>
+            )}
+            <MobileBadge label="Borrowed" color="error.main" />
+          </Box>
+        </Box>
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: multi ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 0.85fr) minmax(0, 1.45fr) minmax(0, 0.7fr)",
+            columnGap: "10px",
+            rowGap: "10px",
+          }}
+        >
+          <MobileMetric label="Protocol">
+            <MobileProtocol id={r.protocol} name={protoName} />
+          </MobileMetric>
+          <MobileMetric label="Debt">
+            {busy ? (
+              <Shimmer on width="4rem" />
+            ) : (
+              <Typography sx={{ ...MOBILE_VAL_SX, color: "common.black" }} noWrap>
+                {r.amount != null ? `${formatAmount(r.amount)} ${r.code}` : "—"}
+              </Typography>
+            )}
+          </MobileMetric>
+          <MobileMetric label="Allocation">
+            {busy ? (
+              <Shimmer on width="3rem" />
+            ) : (
+              <Typography sx={{ ...MOBILE_VAL_SX, color: "error.main" }} noWrap>
+                {p == null ? "—" : pctText(p)}
+              </Typography>
+            )}
+          </MobileMetric>
+          {multi && (
+            <MobileMetric label="Wallet">
+              <WalletCell address={r.wallet} />
+            </MobileMetric>
+          )}
+        </Box>
+      </Box>
+    );
+  };
+
+  const renderVaultMobile = (r: VaultRow, _i: number, isLast: boolean) => {
+    const busy = portfolio.vaultsRefreshing;
+    const p = allocPct(r.usd);
+    const href = vaultHref(r.vault, "withdraw");
+    const clickable = !readOnly;
+    return (
+      <Box onClick={clickable ? () => open(href) : undefined} sx={cardSx(isLast, clickable)}>
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", minWidth: 0 }}>
+          <Box sx={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0, flex: 1 }}>
+            <TokenLogo code={r.underlying[0]?.code ?? "V"} issuer={r.underlying[0]?.issuer ?? null} size="36px" />
+            <Box sx={{ minWidth: 0, flex: 1 }}>
+              <Typography sx={{ fontSize: "14.5px", lineHeight: "19px", fontWeight: 600, color: "common.black" }} noWrap>
+                {r.name}
+              </Typography>
+              <Typography sx={{ fontSize: "12px", lineHeight: "16px", color: "grey.200" }} noWrap>
+                {vaultProtocol(r.protocol).name}
+              </Typography>
+            </Box>
+          </Box>
+          <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "4px", flexShrink: 0 }}>
+            {busy ? (
+              <Shimmer on width="4rem" />
+            ) : (
+              <Typography sx={{ fontSize: "14.5px", lineHeight: "19px", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "common.black" }} noWrap>
+                {formatUsd(r.usd)}
+              </Typography>
+            )}
+            <MobileBadge label="Vault" color="green.main" />
+          </Box>
+        </Box>
+        <Box
+          sx={{
+            display: "grid",
+            gridTemplateColumns: multi ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 0.85fr) minmax(0, 1.45fr) minmax(0, 0.7fr)",
+            columnGap: "10px",
+            rowGap: "10px",
+          }}
+        >
+          <MobileMetric label="Protocol">
+            <MobileProtocol id={r.protocol} name={vaultProtocol(r.protocol).name} />
+          </MobileMetric>
+          <MobileMetric label="Underlying">
+            {busy ? (
+              <Shimmer on width="4rem" />
+            ) : (
+              <Typography sx={{ ...MOBILE_VAL_SX, color: "common.black" }} noWrap>
+                {r.underlying.map((u) => `${formatAmount(u.amount, 4)} ${u.code}`).join(" + ") || "—"}
+              </Typography>
+            )}
+          </MobileMetric>
+          <MobileMetric label="Allocation">
+            {busy ? (
+              <Shimmer on width="3rem" />
+            ) : (
+              <Typography sx={{ ...MOBILE_VAL_SX, color: "common.black" }} noWrap>
+                {p == null ? "—" : pctText(p)}
+              </Typography>
+            )}
+          </MobileMetric>
+          {multi && (
+            <MobileMetric label="Wallet">
+              <WalletCell address={r.wallet} />
+            </MobileMetric>
+          )}
+        </Box>
+      </Box>
+    );
+  };
+
   return (
-    <Root padding={2} mt="1rem" width="100%" sx={{ ...(height ? { height, display: "flex", flexDirection: "column", flexWrap: "nowrap" } : {}) }}>
-      <Box sx={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", justifyContent: "space-between", alignItems: "center", mb: "1rem", flexShrink: 0 }}>
-        <Tabs tabs={TABS} activeTab={tab} setActiveTab={setTab} isPathProvided={false} />
+    <Root padding={2} mt="1rem" width="100%" sx={{ ...(height ? { height: { xs: "auto", md: height }, display: "flex", flexDirection: "column", flexWrap: "nowrap" } : {}) }}>
+      <Box sx={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", justifyContent: "space-between", alignItems: "center", mb: "1rem", flexShrink: 0, minWidth: 0 }}>
+        <Box sx={{ maxWidth: "100%", overflowX: "auto", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }}>
+          <Tabs tabs={TABS} activeTab={tab} setActiveTab={setTab} isPathProvided={false} />
+        </Box>
         {portfolio.healthFactor != null && (tab === "borrowed" || (tab === "all" && portfolio.borrowed.length > 0)) && (
           <Typography variant="subtitle1" color="grey.200">
             Health factor{" "}
@@ -542,6 +945,7 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
           getRowId={(r) => r.id}
           onRowClick={readOnly ? undefined : (r) => open(r.href)}
           defaultSort={{ id: "usd", dir: "desc" }}
+          renderMobileRow={renderAllMobile}
         />
       )}
       {tab === "assets" && (
@@ -554,6 +958,7 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
           from="portfolio"
           fill={!!height}
           getRowId={(r) => `${r.code}:${r.issuer}`}
+          renderMobileRow={renderAssetMobile}
         />
       )}
       {tab === "supplied" && (
@@ -567,6 +972,7 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
           fill={!!height}
           onRowClick={readOnly ? undefined : (r) => open(supplyLink(r))}
           getRowId={(r, i) => `${r.wallet}:${r.pool}:${r.code}:${i}`}
+          renderMobileRow={renderSupplyMobile}
         />
       )}
       {tab === "borrowed" && (
@@ -580,6 +986,7 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
           fill={!!height}
           onRowClick={readOnly ? undefined : (r) => open(lendLink(r, "repay"))}
           getRowId={(r, i) => `${r.wallet}:${r.pool}:${r.code}:${i}`}
+          renderMobileRow={renderBorrowMobile}
         />
       )}
       {tab === "vaults" && (
@@ -593,15 +1000,16 @@ export default function AssetTables({ portfolio, height, readOnly }: { portfolio
           fill={!!height}
           onRowClick={readOnly ? undefined : (r) => open(vaultHref(r.vault, "withdraw"))}
           getRowId={(r) => `${r.wallet}:${r.vault}`}
+          renderMobileRow={renderVaultMobile}
         />
       )}
       {tab === "perps" && (
-        <Box sx={height ? { flex: 1, minHeight: 0, overflowY: "auto", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } } : undefined}>
+        <Box sx={height ? { flex: { md: 1 }, minHeight: 0, overflowY: { xs: "visible", md: "auto" }, scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } } : undefined}>
           <PerpsPositions addresses={portfolio.addresses} />
         </Box>
       )}
       {PREDICT_ENABLED && tab === "predict" && (
-        <Box sx={height ? { flex: 1, minHeight: 0, overflowY: "auto", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } } : undefined}>
+        <Box sx={height ? { flex: { md: 1 }, minHeight: 0, overflowY: { xs: "visible", md: "auto" }, scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } } : undefined}>
           <PredictPositions addresses={portfolio.addresses} />
         </Box>
       )}

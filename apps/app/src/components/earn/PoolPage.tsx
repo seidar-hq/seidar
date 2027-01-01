@@ -814,7 +814,7 @@ export default function PoolPage() {
             <ActivityScopeToggle scope={me ? activityScope : "all"} onChange={setActivityScope} disabled={!me} />
           </Box>
         </Box>
-        <Box sx={{ px: "16px", pb: "16px", width: "100%", overflowX: "auto" }}>
+        <Box sx={{ px: { xs: "12px", sm: "16px" }, pb: "16px", width: "100%", overflowX: { xs: "visible", md: "auto" } }}>
           <EarnActivityTable
             key={activityScope}
             mode="pool"

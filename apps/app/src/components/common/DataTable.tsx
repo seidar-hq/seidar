@@ -164,6 +164,8 @@ type Props<Row> = {
   fill?: boolean;
   /** Remembers the table's shape under this key, so the next load's skeleton matches it exactly. */
   skeletonId?: string;
+  /** Optional custom mobile card renderer (replaces horizontal-scroll table below `md`). */
+  renderMobileRow?: (row: Row, index: number, isLast: boolean) => React.ReactNode;
 };
 
 // Table styled after the material-react-table setup the original app used.
@@ -183,7 +185,9 @@ export default function DataTable<Row>({
   emptyMinHeight,
   fill = false,
   skeletonId,
+  renderMobileRow,
 }: Props<Row>) {
+  void skeletonId;
   const theme = useTheme();
   const line = `0.0625rem solid ${theme.palette.border.table}`;
   const [sort, setSort] = useState<{ id: string; dir: "asc" | "desc" } | null>(defaultSort ?? null);
@@ -233,112 +237,244 @@ export default function DataTable<Row>({
     </Box>
   );
 
-  // Loading with nothing on screen yet: rounded skeletal cards matching Vaults/Pools/Lending tables.
+  // Loading with nothing on screen yet: stacked Vault-style skeleton cards on mobile, rounded bars on desktop.
   const showSkeleton = isLoading && rows.length === 0;
   const skeletonCount = Math.min(perPage || (emptyMinHeight ? 4 : 6), 8);
+
+  const renderAutoMobileCard = (row: Row, i: number, isLast: boolean) => {
+    const primaryCol = columns[0];
+    const actionCol = columns.find((c, idx) => idx > 0 && (!c.header || c.header === ""));
+    const detailCols = columns.filter((c, idx) => idx > 0 && c !== actionCol);
+    const cellOf = (c: Column<Row>) => (c.cell ? c.cell(row) : c.accessor ? String(row[c.accessor] ?? "") : null);
+    const colCount = detailCols.length === 3 ? 3 : 2;
+    return (
+      <Box
+        key={getRowId ? getRowId(row, i) : i}
+        onClick={onRowClick ? () => onRowClick(row) : undefined}
+        sx={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "12px",
+          px: "12px",
+          py: "14px",
+          cursor: onRowClick ? "pointer" : "default",
+          borderBottom: isLast ? "none" : "1px solid rgba(255, 255, 255, 0.07)",
+          transition: "background-color 120ms ease",
+          ...(onRowClick && { "&:active": { backgroundColor: "rgba(255, 255, 255, 0.035)" } }),
+        }}
+      >
+        {/* Top row: primary identity + optional trailing action button(s) */}
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", minWidth: 0 }}>
+          <Box sx={{ minWidth: 0, flex: 1 }}>{primaryCol ? cellOf(primaryCol) : null}</Box>
+          {actionCol && <Box sx={{ flexShrink: 0 }}>{cellOf(actionCol)}</Box>}
+        </Box>
+
+        {/* Detail metric grid — zero horizontal scroll */}
+        {detailCols.length > 0 && (
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: `repeat(${colCount}, minmax(0, 1fr))`,
+              columnGap: "12px",
+              rowGap: "10px",
+              minWidth: 0,
+            }}
+          >
+            {detailCols.map((c) => (
+              <Box key={c.id} sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "3px" }}>
+                <Typography
+                  component="div"
+                  sx={{ fontSize: "11.5px", lineHeight: "14px", fontWeight: 500, color: "grey.200" }}
+                  noWrap
+                >
+                  {c.header}
+                </Typography>
+                <Box
+                  sx={{
+                    minWidth: 0,
+                    overflow: "hidden",
+                    "& > *": { maxWidth: "100%" },
+                  }}
+                >
+                  {cellOf(c)}
+                </Box>
+              </Box>
+            ))}
+          </Box>
+        )}
+      </Box>
+    );
+  };
+
   const body = (
     <>
       {showSkeleton ? (
-        <Box sx={{ p: from === "portfolio" || inset ? "12px 4px" : "12px 16px", display: "flex", flexDirection: "column", gap: "10px" }}>
-          {Array.from({ length: skeletonCount }).map((_, i) => (
-            <Skeleton
-              key={`sk-${i}`}
-              variant="rounded"
-              height={58}
-              sx={{ borderRadius: "12px", bgcolor: "rgba(255, 255, 255, 0.06)" }}
-            />
-          ))}
-        </Box>
+        <>
+          {/* Mobile card-shaped loading skeleton (matches VaultsDirectory) */}
+          <Box sx={{ display: { xs: "flex", md: "none" }, flexDirection: "column", width: "100%" }}>
+            {Array.from({ length: Math.min(skeletonCount, 5) }).map((_, i, arr) => (
+              <Box
+                key={`msk-${i}`}
+                sx={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "12px",
+                  px: "12px",
+                  py: "14px",
+                  borderBottom: i < arr.length - 1 ? "1px solid rgba(255, 255, 255, 0.07)" : "none",
+                }}
+              >
+                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: "10px", flex: 1 }}>
+                    <Skeleton variant="circular" width={36} height={36} sx={{ flexShrink: 0, bgcolor: "rgba(255, 255, 255, 0.06)" }} />
+                    <Box sx={{ display: "flex", flexDirection: "column", gap: "5px", flex: 1 }}>
+                      <Skeleton variant="rounded" width="52%" height={16} sx={{ bgcolor: "rgba(255, 255, 255, 0.06)" }} />
+                      <Skeleton variant="rounded" width="34%" height={12} sx={{ bgcolor: "rgba(255, 255, 255, 0.06)" }} />
+                    </Box>
+                  </Box>
+                  <Skeleton variant="rounded" width={64} height={18} sx={{ bgcolor: "rgba(255, 255, 255, 0.06)" }} />
+                </Box>
+                <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "10px" }}>
+                  {[0, 1, 2].map((c) => (
+                    <Box key={c} sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                      <Skeleton variant="rounded" width="55%" height={11} sx={{ bgcolor: "rgba(255, 255, 255, 0.06)" }} />
+                      <Skeleton variant="rounded" width="80%" height={14} sx={{ bgcolor: "rgba(255, 255, 255, 0.06)" }} />
+                    </Box>
+                  ))}
+                </Box>
+              </Box>
+            ))}
+          </Box>
+          {/* Desktop row skeletons */}
+          <Box sx={{ display: { xs: "none", md: "flex" }, p: from === "portfolio" || inset ? "12px 4px" : "12px 16px", flexDirection: "column", gap: "10px" }}>
+            {Array.from({ length: skeletonCount }).map((_, i) => (
+              <Skeleton
+                key={`sk-${i}`}
+                variant="rounded"
+                height={58}
+                sx={{ borderRadius: "12px", bgcolor: "rgba(255, 255, 255, 0.06)" }}
+              />
+            ))}
+          </Box>
+        </>
       ) : (
-        <Paper
-          elevation={0}
-          sx={{
-            boxShadow: "none",
-            borderRadius: "1rem",
-            width: "100%",
-            minWidth: 0,
-            padding: from === "portfolio" || inset ? "0" : "1rem",
-            overflow: "visible",
-            backgroundColor: "transparent",
-            backgroundImage: "none",
-            border: "0px",
-            ...(fill ? { flex: "0 1 auto", minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" } : {}),
-          }}
-        >
-          <TableContainer
+        <>
+          {/* Mobile stacked cards — zero horizontal scrolling */}
+          {visible.length > 0 && (
+            <Box
+              sx={{
+                display: { xs: "flex", md: "none" },
+                flexDirection: "column",
+                width: "100%",
+                minWidth: 0,
+              }}
+            >
+              {visible.map((row, i) => {
+                const isLast = i === visible.length - 1;
+                if (renderMobileRow) {
+                  return (
+                    <Box key={getRowId ? getRowId(row, i) : i} sx={{ width: "100%", minWidth: 0 }}>
+                      {renderMobileRow(row, i, isLast)}
+                    </Box>
+                  );
+                }
+                return renderAutoMobileCard(row, i, isLast);
+              })}
+            </Box>
+          )}
+
+          {/* Desktop multi-column table */}
+          <Paper
+            elevation={0}
             sx={{
-              border: "none",
+              display: { xs: "none", md: fill ? "flex" : "block" },
+              boxShadow: "none",
               borderRadius: "1rem",
-              maxHeight: "none",
-              overflowY: fill ? "auto" : "visible",
-              overflowX: "auto",
-              position: "relative",
               width: "100%",
+              minWidth: 0,
+              padding: from === "portfolio" || inset ? "0" : "1rem",
+              overflow: "visible",
               backgroundColor: "transparent",
-              ...(fill
-                ? { flex: "1 1 auto", minHeight: 0, overscrollBehaviorY: "contain", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }
-                : {}),
+              backgroundImage: "none",
+              border: "0px",
+              ...(fill ? { flex: "0 1 auto", minHeight: 0, flexDirection: "column", overflow: "hidden" } : {}),
             }}
           >
-            <Table sx={{ border: "none", borderRadius: "1rem", width: "100%", tableLayout: "auto", backgroundColor: "transparent" }}>
-              <TableHead>
-                <TableRow sx={{ boxShadow: "none", backgroundColor: "transparent", borderBottom: line }}>
-                  {columns.map((c) => {
-                    const dir = sort?.id === c.id ? sort.dir : null;
-                    return (
-                      <TableCell
-                        key={c.id}
-                        align={c.align}
-                        onClick={() => toggleSort(c)}
-                        sx={{
-                          border: "none",
-                          borderBottom: line,
-                          fontWeight: 500,
-                          fontSize: "0.9375rem",
-                          color: theme.palette.common.black,
-                          height: "3.5rem",
-                          padding: "1rem 0.75rem",
-                          backgroundColor: fill ? theme.palette.surfaceBg.section : "transparent",
-                          ...(fill ? { position: "sticky", top: 0, zIndex: 1 } : {}),
-                          whiteSpace: "nowrap",
-                          width: c.width,
-                          cursor: c.sortValue ? "pointer" : "default",
-                          userSelect: "none",
-                        }}
-                      >
-                        {c.header}
-                        {c.sortValue && <SortIcon dir={dir} />}
-                      </TableCell>
-                    );
-                  })}
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {visible.map((row, i) => (
-                  <TableRow
-                    key={getRowId ? getRowId(row, i) : i}
-                    onClick={onRowClick ? () => onRowClick(row) : undefined}
-                    hover={!!onRowClick}
-                    sx={{
-                      backgroundColor: "transparent",
-                      cursor: onRowClick ? "pointer" : "default",
-                      transition: "background-color 120ms ease",
-                      "& td": { border: "none", borderBottom: line },
-                      "&.MuiTableRow-hover:hover": { backgroundColor: theme.palette.surfaceBg.softInset },
-                      "&:last-of-type td": inset ? { borderBottom: "none" } : {},
-                    }}
-                  >
-                    {columns.map((c) => (
-                      <TableCell key={c.id} align={c.align} sx={{ height: "5.25rem", padding: "0.875rem 0.75rem", whiteSpace: "nowrap", backgroundColor: "transparent" }}>
-                        {c.cell ? c.cell(row) : c.accessor ? String(row[c.accessor] ?? "") : null}
-                      </TableCell>
-                    ))}
+            <TableContainer
+              sx={{
+                border: "none",
+                borderRadius: "1rem",
+                maxHeight: "none",
+                overflowY: fill ? "auto" : "visible",
+                overflowX: "auto",
+                position: "relative",
+                width: "100%",
+                backgroundColor: "transparent",
+                ...(fill
+                  ? { flex: "1 1 auto", minHeight: 0, overscrollBehaviorY: "contain", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }
+                  : {}),
+              }}
+            >
+              <Table sx={{ border: "none", borderRadius: "1rem", width: "100%", tableLayout: "auto", backgroundColor: "transparent" }}>
+                <TableHead>
+                  <TableRow sx={{ boxShadow: "none", backgroundColor: "transparent", borderBottom: line }}>
+                    {columns.map((c) => {
+                      const dir = sort?.id === c.id ? sort.dir : null;
+                      return (
+                        <TableCell
+                          key={c.id}
+                          align={c.align}
+                          onClick={() => toggleSort(c)}
+                          sx={{
+                            border: "none",
+                            borderBottom: line,
+                            fontWeight: 500,
+                            fontSize: "0.9375rem",
+                            color: theme.palette.common.black,
+                            height: "3.5rem",
+                            padding: "1rem 0.75rem",
+                            backgroundColor: fill ? theme.palette.surfaceBg.section : "transparent",
+                            ...(fill ? { position: "sticky", top: 0, zIndex: 1 } : {}),
+                            whiteSpace: "nowrap",
+                            width: c.width,
+                            cursor: c.sortValue ? "pointer" : "default",
+                            userSelect: "none",
+                          }}
+                        >
+                          {c.header}
+                          {c.sortValue && <SortIcon dir={dir} />}
+                        </TableCell>
+                      );
+                    })}
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </Paper>
+                </TableHead>
+                <TableBody>
+                  {visible.map((row, i) => (
+                    <TableRow
+                      key={getRowId ? getRowId(row, i) : i}
+                      onClick={onRowClick ? () => onRowClick(row) : undefined}
+                      hover={!!onRowClick}
+                      sx={{
+                        backgroundColor: "transparent",
+                        cursor: onRowClick ? "pointer" : "default",
+                        transition: "background-color 120ms ease",
+                        "& td": { border: "none", borderBottom: line },
+                        "&.MuiTableRow-hover:hover": { backgroundColor: theme.palette.surfaceBg.softInset },
+                        "&:last-of-type td": inset ? { borderBottom: "none" } : {},
+                      }}
+                    >
+                      {columns.map((c) => (
+                        <TableCell key={c.id} align={c.align} sx={{ height: "5.25rem", padding: "0.875rem 0.75rem", whiteSpace: "nowrap", backgroundColor: "transparent" }}>
+                          {c.cell ? c.cell(row) : c.accessor ? String(row[c.accessor] ?? "") : null}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </Paper>
+        </>
       )}
       {empty && (
         <Box sx={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -362,7 +498,7 @@ export default function DataTable<Row>({
               backgroundColor: theme.palette.surfaceBg.section,
               border: `0.0625rem solid ${theme.palette.border.main1000}`,
               borderRadius: "1.25rem",
-              padding: "1.25rem",
+              padding: { xs: "0.75rem", md: "1.25rem" },
             }
           : {}),
       }}

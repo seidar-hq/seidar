@@ -59,7 +59,7 @@ function ConnectedHistory({ filter, showDust, fill, addresses }: { filter: strin
   );
 
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: "1rem", ...(fill ? { height: "100%", minHeight: 0 } : {}) }}>
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "1rem", ...(fill ? { height: { xs: "auto", md: "100%" }, minHeight: 0 } : {}) }}>
       <ActivityTable items={rows} loading={act.loading} multi={list.length > 1} fill={fill} />
       {act.error && (
         <Typography variant="subtitle3" color="error.main" sx={{ textAlign: "center" }}>
@@ -107,7 +107,7 @@ export function HistoryCard({ height, addresses }: { height?: string; /** Wallet
         backgroundColor: theme.palette.surfaceBg.section,
         border: (t) => `1px solid ${t.palette.border.main1000}`,
         borderRadius: "24px",
-        ...(fill ? { height, display: "flex", flexDirection: "column" } : {}),
+        ...(fill ? { height: { xs: "auto", md: height }, display: "flex", flexDirection: "column" } : {}),
       }}
       padding="1rem"
       width="100%"
@@ -139,7 +139,7 @@ export function HistoryCard({ height, addresses }: { height?: string; /** Wallet
           </Box>
         )}
       </Box>
-      <Box sx={{ width: "100%", ...(fill ? { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" } : { minHeight: "630px" }) }}>
+      <Box sx={{ width: "100%", ...(fill ? { flex: { md: 1 }, minHeight: 0, display: "flex", flexDirection: "column" } : { minHeight: { xs: "auto", md: "630px" } }) }}>
         {viewable ? (
           <ConnectedHistory filter={filter} showDust={showDust} fill={fill} addresses={addresses} />
         ) : (

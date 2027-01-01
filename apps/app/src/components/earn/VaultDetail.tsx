@@ -992,7 +992,7 @@ export default function VaultDetail() {
             </Box>
           ) : null}
         </Box>
-        <Box sx={{ px: "16px", pb: "16px", width: "100%", overflowX: "auto" }}>
+        <Box sx={{ px: { xs: "12px", sm: "16px" }, pb: "16px", width: "100%", overflowX: { xs: "visible", md: "auto" } }}>
           {bottomTab === "activity" ? (
             <EarnActivityTable
               key={activityScope}

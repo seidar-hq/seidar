@@ -278,8 +278,147 @@ export default function Watchlist({ height }: { /** Fixed section height; the ta
   );
 
   const table = (
-    <Box sx={{ minWidth: 0, overflow: "auto", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" }, ...(height ? { height: "100%" } : {}) }}>
-      <Box sx={{ minWidth: "44rem", ...(height ? { minHeight: "100%", display: "flex", flexDirection: "column" } : {}) }}>
+    <>
+      {/* Mobile stacked cards — zero horizontal scrolling */}
+      <Box sx={{ display: { xs: "flex", md: "none" }, flexDirection: "column", width: "100%", minWidth: 0 }}>
+        {loading && !assets.length && ids.length ? (
+          <Box sx={{ display: "flex", flexDirection: "column", width: "100%" }}>
+            {ids.slice(0, 5).map((id, idx, arr) => (
+              <Box
+                key={`mwsk-${id}`}
+                sx={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "12px",
+                  px: "12px",
+                  py: "14px",
+                  borderBottom: idx < arr.length - 1 ? "1px solid rgba(255, 255, 255, 0.07)" : "none",
+                }}
+              >
+                <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+                  <Shimmer on width="52%" height="2.25rem" />
+                  <Shimmer on width="28%" height="2.25rem" />
+                </Box>
+                <Shimmer on width="100%" height="2rem" />
+              </Box>
+            ))}
+          </Box>
+        ) : !rows.length ? (
+          <Box sx={{ minHeight: "16rem", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", py: "2.25rem", px: "1rem", textAlign: "center" }}>
+            <Typography sx={{ fontSize: "1rem", fontWeight: 600, color: "common.black" }}>{group ? `${group.name} is empty` : "No starred tokens yet"}</Typography>
+            <Typography sx={{ mt: "0.25rem", mb: "1rem", fontSize: "0.875rem", color: "grey.200" }}>
+              {group ? "Add the tokens you want to follow together." : "Star tokens anywhere in Seidar, or add them here."}
+            </Typography>
+            {addAssetBtn}
+          </Box>
+        ) : (
+          <>
+            {rows.map(({ id, a }, i) => {
+              const active = newsOn && a && newsToken && tokenWatchId(newsToken) === id;
+              const last = i === rows.length - 1;
+              const chg = a ? change(a) : null;
+              const vol = a ? volumeOf(a) : null;
+              return (
+                <Box
+                  key={`m-${id}`}
+                  role="link"
+                  tabIndex={0}
+                  onClick={() => {
+                    if (!a) return;
+                    if (newsOn) setNewsId(id);
+                    else router.push(assetHref(a));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && a) router.push(assetHref(a));
+                  }}
+                  sx={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "12px",
+                    px: "10px",
+                    py: "14px",
+                    minWidth: 0,
+                    cursor: a ? "pointer" : "default",
+                    borderBottom: last ? "none" : "1px solid rgba(255, 255, 255, 0.07)",
+                    backgroundColor: active ? "overlay.white08" : "transparent",
+                    "&:active": a ? { backgroundColor: "rgba(255, 255, 255, 0.035)" } : undefined,
+                  }}
+                >
+                  {/* Top row: star + logo + code/name left, price + change right */}
+                  <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", minWidth: 0 }}>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0, flex: 1 }}>
+                      <IconButton
+                        size="small"
+                        aria-label={`Remove from ${listName}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          watch.remove(listKey, id);
+                        }}
+                        sx={{ ml: "-4px", p: "4px", color: "#F5B83D", "&:hover": { color: "grey.200" } }}
+                      >
+                        <StarRoundedIcon sx={{ fontSize: "18px" }} />
+                      </IconButton>
+                      <TokenLogo code={a?.code ?? id.split(":")[0]} issuer={a?.issuer ?? null} contract={a?.contract ?? null} src={a?.icon} size="34px" />
+                      <Box sx={{ minWidth: 0, flex: 1 }}>
+                        <Typography sx={{ fontSize: "15px", lineHeight: "20px", fontWeight: 700, color: "common.black" }} noWrap onClick={(e) => e.stopPropagation()}>
+                          {a ? <TokenName code={a.code} issuer={a.issuer} contract={a.contract} /> : id.split(":")[0]}
+                        </Typography>
+                        <Typography sx={{ fontSize: "12px", lineHeight: "16px", color: "grey.200" }} noWrap>
+                          {a ? (a.name !== a.code ? a.name : (a.domain ?? "")) : "Not in Seidar's market list"}
+                        </Typography>
+                      </Box>
+                    </Box>
+                    <Box sx={{ textAlign: "right", flexShrink: 0 }}>
+                      <Typography sx={{ fontSize: "14.5px", lineHeight: "19px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {a ? priceText(a.price) : "—"}
+                      </Typography>
+                      <Typography sx={{ fontSize: "12.5px", lineHeight: "16px", fontWeight: 500, color: pctColor(chg), fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {a ? pctText(chg) : ""}
+                      </Typography>
+                    </Box>
+                  </Box>
+
+                  {/* 4-column metric + trend strip */}
+                  <Box sx={{ display: "grid", gridTemplateColumns: "minmax(0, 1.05fr) minmax(0, 0.9fr) minmax(0, 0.95fr) auto", gap: "6px", alignItems: "center" }}>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={{ fontSize: "11px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "3px" }} noWrap>
+                        Mkt Cap
+                      </Typography>
+                      <Typography sx={{ fontSize: "12.5px", lineHeight: "17px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {a?.marketCap != null ? compactUsd(a.marketCap) : "—"}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={{ fontSize: "11px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "3px" }} noWrap>
+                        Vol {period}
+                      </Typography>
+                      <Typography sx={{ fontSize: "12.5px", lineHeight: "17px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {vol != null ? compactUsd(vol) : "—"}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography sx={{ fontSize: "11px", lineHeight: "14px", fontWeight: 500, color: "grey.200", mb: "3px" }} noWrap>
+                        Holders
+                      </Typography>
+                      <Typography sx={{ fontSize: "12.5px", lineHeight: "17px", fontWeight: 600, color: "common.black", fontVariantNumeric: "tabular-nums" }} noWrap>
+                        {a?.holders != null ? compactNum(a.holders) : "—"}
+                      </Typography>
+                    </Box>
+                    <Box sx={{ display: "flex", justifyContent: "flex-end", flexShrink: 0 }}>
+                      {a ? <TrendChart values={pathOf(a)} width={56} height={24} /> : null}
+                    </Box>
+                  </Box>
+                </Box>
+              );
+            })}
+            <Box sx={{ display: "flex", justifyContent: "center", py: "0.75rem" }}>{addAssetBtn}</Box>
+          </>
+        )}
+      </Box>
+
+      {/* Desktop multi-column table */}
+      <Box sx={{ display: { xs: "none", md: "block" }, minWidth: 0, overflow: "auto", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" }, ...(height ? { height: "100%" } : {}) }}>
+        <Box sx={{ minWidth: "44rem", ...(height ? { minHeight: "100%", display: "flex", flexDirection: "column" } : {}) }}>
         {/* Column titles stay in view while the rows scroll. */}
         <Box sx={{ position: "sticky", top: 0, zIndex: 1, backgroundColor: "surfaceBg.section", display: "grid", gridTemplateColumns: COLS, gap: "0.75rem", alignItems: "center", px: "1rem", py: "0.75rem", borderBottom: (t) => `0.0625rem solid ${t.palette.overlay.white08}` }}>
           <Head>Token</Head>
@@ -379,16 +518,17 @@ export default function Watchlist({ height }: { /** Fixed section height; the ta
           </>
         )}
       </Box>
-    </Box>
+      </Box>
+    </>
   );
 
   const canAddGroup = watch.groups.length < GROUP_MAX;
 
   return (
-    <Box sx={{ mt: "1.25rem", containerType: "inline-size", ...(height ? { height, display: "flex", flexDirection: "column" } : {}) }}>
+    <Box sx={{ mt: "1.25rem", containerType: "inline-size", ...(height ? { height: { xs: "auto", md: height }, display: "flex", flexDirection: "column" } : {}) }}>
       {/* Lists on the left; news, period, add and the list menu on the right. */}
       <Box sx={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", mb: "1rem", flexShrink: 0 }}>
-        <Box sx={{ display: "flex", alignItems: "center", gap: "0.25rem", flex: 1, minWidth: 0, overflowX: "auto", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: "0.25rem", flex: { xs: "1 0 100%", sm: "1 1 0%" }, minWidth: 0, overflowX: "auto", scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }}>
           <ButtonBase onClick={() => setList(STARRED)} aria-pressed={!group} sx={pill(!group)}>
             <StarRoundedIcon sx={{ fontSize: "1.0625rem", color: !group ? "#F5B83D" : "inherit" }} />
             Starred
@@ -419,7 +559,7 @@ export default function Watchlist({ height }: { /** Fixed section height; the ta
           </Tooltip>
         </Box>
 
-        <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", maxWidth: "100%" }}>
           <ButtonBase
             onClick={toggleNews}
             aria-pressed={newsOn}
