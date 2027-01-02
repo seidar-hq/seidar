@@ -32,9 +32,21 @@ export const DEFAULT_WATCHLIST_TOKENS = [
 
 export type WatchGroup = { id: string; name: string; tokens: string[] };
 
-/** A token's watchlist id: its contract for Soroban-only tokens, else CODE:ISSUER (XLM for native). */
-export const tokenWatchId = (t: { code: string; issuer?: string | null; contract?: string | null }) =>
-  t.contract && !t.issuer ? t.contract : t.issuer ? `${t.code}:${t.issuer}` : t.code === "XLM" ? "XLM" : t.code;
+const XLM_SAC = "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA";
+
+/** Normalize legacy/SAC native XLM watchlist IDs to canonical "XLM". */
+const normalizeWatchId = (id: string) =>
+  id === XLM_SAC || id.toUpperCase() === `XLM:${XLM_SAC}` || id.toUpperCase() === "XLM" ? "XLM" : id;
+
+const normalizeIdList = (ids: string[]) => [...new Set(ids.map(normalizeWatchId))];
+
+/** A token's watchlist id: XLM for native (even when carrying XLM's SAC), CODE:ISSUER for classic, contract for Soroban-only. */
+export const tokenWatchId = (t: { code: string; issuer?: string | null; contract?: string | null }) => {
+  if (t.contract === XLM_SAC || (!t.issuer && t.code.toUpperCase() === "XLM")) return "XLM";
+  if (t.issuer) return `${t.code}:${t.issuer}`;
+  if (t.contract) return t.contract;
+  return t.code;
+};
 
 type Store = { stars: string[]; groups: WatchGroup[] };
 
@@ -60,8 +72,8 @@ function read(scope: string): Store {
   if (hit) return hit;
   if (typeof window === "undefined") return EMPTY;
   const [starsKey, groupsKey] = storageKeys(scope);
-  let stars = readJson(starsKey, isStrings, []);
-  const groups = readJson(groupsKey, isGroups, []);
+  let stars = normalizeIdList(readJson(starsKey, isStrings, []));
+  const groups = readJson(groupsKey, isGroups, []).map((g) => ({ ...g, tokens: normalizeIdList(g.tokens) }));
   if (scope !== "guest") {
     const [seededKey] = markerKeys(scope);
     try {

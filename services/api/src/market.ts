@@ -8,14 +8,16 @@
 //                   daily network throughput (Stellar Expert now charges for single assets and stats)
 //   DefiLlama       api.llama.fi                          Stellar DeFi TVL history, protocols
 //                   stablecoins.llama.fi                  stablecoin market cap on Stellar
-//   CoinGecko       XLM market cap only (Stellar Expert's XLM supply is the total, not circulating)
+//                   coins.llama.fi                        Soroban RWA 1d/7d price change
+//   SDF Dashboard   dashboard.stellar.org/api/v2/lumens/  live XLM circulating & post-burn total supply
+//   CoinPaprika/CG  fallback XLM market cap if SDF dashboard is unavailable
 //
 // Asset codes are not unique on Stellar and look-alike issuers are common (USDC, BTC, SOL, SHX…), so
 // categories come from a registry of verified issuers (home domains checked on Stellar Expert,
 // 2026-10-30). Anything else is listed under "other" only when Stellar Expert rates it well, it has
 // a home domain and it does not reuse a registered code.
 
-import { withCache } from "@seidar/cache";
+import { cacheGetEntry, cacheSet, withCache } from "@seidar/cache";
 
 export const CATEGORIES = ["stable", "rwa", "yield", "defi", "major", "other"] as const;
 export type Category = (typeof CATEGORIES)[number];
@@ -146,8 +148,16 @@ function cleanSeries(points: [number, number][] | null | undefined): number[] {
   return vals.filter((v) => v > mid / 3 && v < mid * 3);
 }
 
+export type BuildAssetsOpts = {
+  xlmMarketCap?: number | null;
+  xlmCirculatingSupply?: number | null;
+  xlmTotalSupply?: number | null;
+  xlmPrice?: number | null;
+  xlmChange24h?: number | null;
+};
+
 /** Normalise Stellar Expert records into Home's asset rows (pure; tested with a fixture). */
-export function buildAssets(records: SeAsset[], opts: { xlmMarketCap?: number | null } = {}): MarketAsset[] {
+export function buildAssets(records: SeAsset[], opts: BuildAssetsOpts = {}): MarketAsset[] {
   const seen = new Set<string>();
   const out: MarketAsset[] = [];
   const others: MarketAsset[] = [];
@@ -158,15 +168,29 @@ export function buildAssets(records: SeAsset[], opts: { xlmMarketCap?: number | 
     seen.add(id);
     const reg = REG.get(id);
     const rating = a.rating?.average ?? 0;
-    const marketPrice = a.price && a.price > 0 ? a.price : null;
+    const isXlm = id === "XLM";
+    const sePrice = a.price && a.price > 0 ? a.price : null;
+    const marketPrice = isXlm && opts.xlmPrice && opts.xlmPrice > 0 ? opts.xlmPrice : sePrice;
     if (!reg) {
       // Look-alikes of registered codes and unrated / anonymous / unpriced assets stay out.
       if (REG_CODES.has(code.toUpperCase()) || rating < OTHER_MIN_RATING || !a.domain || !marketPrice) continue;
     }
     const price = marketPrice ?? reg?.navUsd ?? null;
     const series = cleanSeries(a.price7d);
-    const supply = Number(a.supply ?? 0) / 1e7;
+    const rawSupply = Number(a.supply ?? 0) / 1e7;
+    const supply = isXlm && opts.xlmTotalSupply && opts.xlmTotalSupply > 0 ? opts.xlmTotalSupply : rawSupply;
     const toml = a.tomlInfo ?? a.toml_info ?? null;
+    const seChange24h = series.length >= 2 ? pct(series[series.length - 2], series[series.length - 1]) : reg?.navUsd ? 0 : null;
+    const change24h =
+      isXlm && opts.xlmChange24h != null && Number.isFinite(opts.xlmChange24h)
+        ? opts.xlmChange24h
+        : seChange24h;
+    const xlmCap =
+      opts.xlmMarketCap != null && Number.isFinite(opts.xlmMarketCap) && opts.xlmMarketCap > 0
+        ? opts.xlmMarketCap
+        : opts.xlmCirculatingSupply && opts.xlmCirculatingSupply > 0 && price != null && price > 0
+          ? opts.xlmCirculatingSupply * price
+          : null;
     const row: MarketAsset = {
       id,
       code,
@@ -179,11 +203,11 @@ export function buildAssets(records: SeAsset[], opts: { xlmMarketCap?: number | 
       cats: reg?.cats ?? ["other"],
       price,
       priceSource: marketPrice ? "market" : price ? "nav" : null,
-      change24h: series.length >= 2 ? pct(series[series.length - 2], series[series.length - 1]) : reg?.navUsd ? 0 : null,
+      change24h,
       change7d: series.length >= 2 ? pct(series[0], series[series.length - 1]) : reg?.navUsd ? 0 : null,
       spark: series,
       supply,
-      marketCap: id === "XLM" ? (opts.xlmMarketCap ?? null) : price ? supply * price : null,
+      marketCap: isXlm ? xlmCap : price ? supply * price : null,
       volume24h: null,
       volume7d: a.volume7d != null ? a.volume7d / 1e7 : null,
       holders: a.trustlines?.funded ?? 0,
@@ -227,19 +251,129 @@ async function indexAsset(code: string, issuer: string | null): Promise<SeAsset 
   };
 }
 
-async function xlmMarketCap(): Promise<number | null> {
-  const j = await getJson<{ stellar?: { usd_market_cap?: number } }>(
-    "https://api.coingecko.com/api/v3/simple/price?ids=stellar&vs_currencies=usd&include_market_cap=true",
-    12_000,
-  ).catch(() => null);
-  return j?.stellar?.usd_market_cap ?? null;
+type XlmMetrics = {
+  circulatingSupply: number | null;
+  totalSupply: number | null;
+  marketCap: number | null;
+  price: number | null;
+  change24h: number | null;
+};
+
+const XLM_SUPPLY_CACHE_KEY = "market:xlm-supply:v1";
+const XLM_SUPPLY_TTL_MS = 60 * 60_000;
+const XLM_SUPPLY_RETAIN_MS = 24 * 60 * 60_000;
+
+/**
+ * Live XLM circulating & post-burn total supply + fallback market cap/price/24h change.
+ * Primary: official Stellar Development Foundation dashboard (`dashboard.stellar.org/api/v2/lumens/`),
+ * which never rate-limits Cloudflare Workers. Fallbacks: CoinPaprika, then CoinGecko, then last-known
+ * cached supply in KV/Redis so XLM market cap never drops to null.
+ */
+async function xlmMetrics(): Promise<XlmMetrics> {
+  const [sdf, live] = await Promise.all([
+    getJson<{ circulatingSupply?: string | number; totalSupply?: string | number }>(
+      "https://dashboard.stellar.org/api/v2/lumens/",
+      8_000,
+    ).catch(() => null),
+    import("./prices.js")
+      .then((m) => m.livePrices(["XLM"], { skipMarket: true }).catch(() => null))
+      .catch(() => null),
+  ]);
+
+  let circulatingSupply = Number(sdf?.circulatingSupply);
+  if (!Number.isFinite(circulatingSupply) || circulatingSupply <= 0) circulatingSupply = 0;
+  let totalSupply = Number(sdf?.totalSupply);
+  if (!Number.isFinite(totalSupply) || totalSupply <= 0) totalSupply = 0;
+
+  let price: number | null = live?.prices?.XLM && live.prices.XLM > 0 ? live.prices.XLM : null;
+  let change24h: number | null =
+    typeof live?.changes?.XLM === "number" && Number.isFinite(live.changes.XLM) ? live.changes.XLM : null;
+  let marketCap: number | null = circulatingSupply > 0 && price != null ? circulatingSupply * price : null;
+
+  // Fallback 1: CoinPaprika (no API key, Worker-friendly) if supply, marketCap, price, or 24h change is missing.
+  if (marketCap == null || price == null || change24h == null) {
+    const cp = await getJson<{
+      circulating_supply?: number | null;
+      total_supply?: number | null;
+      quotes?: { USD?: { price?: number; market_cap?: number; percent_change_24h?: number } };
+    }>("https://api.coinpaprika.com/v1/tickers/xlm-stellar", 8_000).catch(() => null);
+    const usd = cp?.quotes?.USD;
+    if (price == null && typeof usd?.price === "number" && usd.price > 0) price = usd.price;
+    if (change24h == null && typeof usd?.percent_change_24h === "number" && Number.isFinite(usd.percent_change_24h)) {
+      change24h = usd.percent_change_24h;
+    }
+    if (totalSupply <= 0 && typeof cp?.total_supply === "number" && cp.total_supply > 0) totalSupply = cp.total_supply;
+    if (circulatingSupply <= 0 && typeof cp?.circulating_supply === "number" && cp.circulating_supply > 0) {
+      circulatingSupply = cp.circulating_supply;
+    }
+    if (marketCap == null) {
+      if (circulatingSupply > 0 && price != null) marketCap = circulatingSupply * price;
+      else if (typeof usd?.market_cap === "number" && usd.market_cap > 0) marketCap = usd.market_cap;
+    }
+  }
+
+  // Fallback 2: CoinGecko if marketCap is still missing.
+  if (marketCap == null || price == null || change24h == null) {
+    const cg = await getJson<{
+      stellar?: { usd?: number; usd_market_cap?: number; usd_24h_change?: number };
+    }>(
+      "https://api.coingecko.com/api/v3/simple/price?ids=stellar&vs_currencies=usd&include_market_cap=true&include_24hr_change=true",
+      8_000,
+    ).catch(() => null);
+    const st = cg?.stellar;
+    if (price == null && typeof st?.usd === "number" && st.usd > 0) price = st.usd;
+    if (change24h == null && typeof st?.usd_24h_change === "number" && Number.isFinite(st.usd_24h_change)) {
+      change24h = st.usd_24h_change;
+    }
+    if (marketCap == null) {
+      if (circulatingSupply > 0 && price != null) marketCap = circulatingSupply * price;
+      else if (typeof st?.usd_market_cap === "number" && st.usd_market_cap > 0) marketCap = st.usd_market_cap;
+    }
+  }
+
+  // Persist / hydrate last-known XLM circulating & total supply so a transient upstream outage never nulls MC.
+  if (circulatingSupply > 0 || totalSupply > 0 || marketCap != null) {
+    const inferredCirc = circulatingSupply > 0 ? circulatingSupply : marketCap != null && price ? marketCap / price : null;
+    await cacheSet(
+      XLM_SUPPLY_CACHE_KEY,
+      { circulatingSupply: inferredCirc, totalSupply: totalSupply > 0 ? totalSupply : null },
+      XLM_SUPPLY_TTL_MS,
+      XLM_SUPPLY_RETAIN_MS,
+    ).catch(() => {});
+  } else {
+    const cached = await cacheGetEntry<{ circulatingSupply?: number | null; totalSupply?: number | null }>(
+      XLM_SUPPLY_CACHE_KEY,
+    ).catch(() => null);
+    if (cached && Date.now() - cached.at < XLM_SUPPLY_RETAIN_MS) {
+      if (cached.value?.circulatingSupply && cached.value.circulatingSupply > 0) {
+        circulatingSupply = cached.value.circulatingSupply;
+      }
+      if (cached.value?.totalSupply && cached.value.totalSupply > 0) {
+        totalSupply = cached.value.totalSupply;
+      }
+      if (circulatingSupply > 0 && price != null) marketCap = circulatingSupply * price;
+    }
+  }
+
+  return {
+    circulatingSupply: circulatingSupply > 0 ? circulatingSupply : null,
+    totalSupply: totalSupply > 0 ? totalSupply : null,
+    marketCap,
+    price,
+    change24h,
+  };
 }
 
-/** The Soroban-only tokens above, priced by XOXNO's oracle (skipped while XOXNO has no valid price). */
+/** The Soroban-only tokens above, priced by XOXNO's oracle (with DefiLlama 1d/7d % moves). */
 async function sorobanAssets(): Promise<MarketAsset[]> {
   const { xoxnoMarkets } = await import("./lending.js");
   const { sorobanView } = await import("./rpc.js");
-  const r = await xoxnoMarkets().catch(() => null);
+  const keys = SOROBAN.map((t) => `stellar:${t.contract}`).join(",");
+  const [r, pct1d, pct7d] = await Promise.all([
+    xoxnoMarkets().catch(() => null),
+    getJson<{ coins?: Record<string, number> }>(`https://coins.llama.fi/percentage/${encodeURIComponent(keys)}?period=1d`, 6_000).catch(() => null),
+    getJson<{ coins?: Record<string, number> }>(`https://coins.llama.fi/percentage/${encodeURIComponent(keys)}?period=7d`, 6_000).catch(() => null),
+  ]);
   type X = { sac?: string; name?: string; logoUrl?: string; priceUsd?: number; priceStatus?: { valid?: boolean } };
   const markets = ((r?.body as { assets?: X[] } | undefined)?.assets ?? []) as X[];
   const out: MarketAsset[] = [];
@@ -249,6 +383,9 @@ async function sorobanAssets(): Promise<MarketAsset[]> {
     const raw = await sorobanView(t.contract, "total_supply", []).catch(() => null);
     const supply = raw != null ? Number(BigInt(String(raw)) / 10n ** BigInt(t.decimals - 6)) / 1e6 : 0;
     if (!price || !supply) continue;
+    const lk = `stellar:${t.contract}`;
+    const c24 = pct1d?.coins?.[lk];
+    const c7 = pct7d?.coins?.[lk];
     out.push({
       id: idOf(t.code, t.contract),
       code: t.code,
@@ -260,8 +397,8 @@ async function sorobanAssets(): Promise<MarketAsset[]> {
       cats: t.cats,
       price,
       priceSource: "market",
-      change24h: null,
-      change7d: null,
+      change24h: typeof c24 === "number" && Number.isFinite(c24) ? c24 : null,
+      change7d: typeof c7 === "number" && Number.isFinite(c7) ? c7 : null,
       spark: [],
       supply,
       marketCap: supply * price,
@@ -274,14 +411,24 @@ async function sorobanAssets(): Promise<MarketAsset[]> {
 }
 
 async function loadAssets(): Promise<{ assets: MarketAsset[]; counts: Record<string, number> }> {
-  const [byVolume, byRating, xlmCap, amm] = await Promise.all([
+  const [byVolume, byRating, xlm, amm] = await Promise.all([
     getJson<SeList>(`${SE}/asset?sort=volume7d&order=desc&limit=200`),
     getJson<SeList>(`${SE}/asset?sort=rating&order=desc&limit=200`),
-    xlmMarketCap(),
+    xlmMetrics(),
     import("./dex-volume.js").then((m) => m.ammVolumes24h().catch(() => ({} as Record<string, number>))),
   ]);
   const records = [...(byVolume._embedded?.records ?? []), ...(byRating._embedded?.records ?? [])];
   const have = new Set(records.map((a) => { const p = parseSe(a.asset); return idOf(p.code, p.issuer); }));
+  // Ensure native XLM is always present even if Stellar Expert omits it from a list page.
+  if (!have.has("XLM") && xlm.price != null) {
+    records.unshift({
+      asset: "XLM",
+      code: "XLM",
+      price: xlm.price,
+      supply: xlm.totalSupply != null ? String(Math.round(xlm.totalSupply * 1e7)) : null,
+    });
+    have.add("XLM");
+  }
   // Registered assets outside both top lists (e.g. BENJI: large but rarely traded): fetched one by one.
   const missing = REGISTRY.filter((r) => !have.has(idOf(r.code, r.issuer)));
   for (let i = 0; i < missing.length; i += 4) {
@@ -292,7 +439,16 @@ async function loadAssets(): Promise<{ assets: MarketAsset[]; counts: Record<str
   }
   if (!records.length) throw new Error("no asset data");
   const soroban = await sorobanAssets().catch(() => [] as MarketAsset[]);
-  const raw = [...buildAssets(records, { xlmMarketCap: xlmCap }), ...soroban];
+  const raw = [
+    ...buildAssets(records, {
+      xlmMarketCap: xlm.marketCap,
+      xlmCirculatingSupply: xlm.circulatingSupply,
+      xlmTotalSupply: xlm.totalSupply,
+      xlmPrice: xlm.price,
+      xlmChange24h: xlm.change24h,
+    }),
+    ...soroban,
+  ];
   const { assetSacContract } = await import("./dex-volume.js");
   const assets = await Promise.all(
     raw.map(async (row) => {
@@ -309,9 +465,9 @@ async function loadAssets(): Promise<{ assets: MarketAsset[]; counts: Record<str
 }
 
 export async function getMarketAssets() {
-  const out = await withCache("market:assets:v9", 10 * 60_000, loadAssets, { swr: true });
+  const out = await withCache("market:assets:v10", 10 * 60_000, loadAssets, { swr: true });
   if (!out.value) return { status: 502, body: { ok: false, error: "Market data is unavailable right now." } };
-  return { status: 200, body: { ok: true, ...out.value, source: "Stellar Expert" } };
+  return { status: 200, body: { ok: true, ...out.value, source: "Stellar Expert, SDF" } };
 }
 
 // ---- Overview: TVL, protocols, stablecoins, network activity ----------------------------------

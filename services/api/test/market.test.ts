@@ -59,4 +59,17 @@ describe("market assets", () => {
     assert.equal(xlm.marketCap, 5e9);
     assert.equal(xlm.name, "Stellar Lumens");
   });
+
+  it("derives XLM market cap from live circulating supply and post-burn total supply when provided", () => {
+    const [xlm] = buildAssets([rec("XLM", { supply: "1054439020873472865", price: 0.1 })], {
+      xlmCirculatingSupply: 35_000_000_000,
+      xlmTotalSupply: 50_000_000_000,
+      xlmPrice: 0.12,
+      xlmChange24h: -2.5,
+    });
+    assert.equal(xlm.price, 0.12);
+    assert.equal(xlm.supply, 50_000_000_000);
+    assert.equal(Math.round(xlm.marketCap ?? 0), 4_200_000_000);
+    assert.equal(xlm.change24h, -2.5);
+  });
 });

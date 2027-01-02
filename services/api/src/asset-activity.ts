@@ -34,10 +34,15 @@ export type AssetHoldersResponse = {
 
 type RawHolder = { account_id?: string; balance?: string | number };
 
+const XLM_SAC = "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA";
+
 function normalizeAssetParam(raw: string): string | null {
   const s = raw.trim();
   if (!s) return null;
-  if (s.toUpperCase() === "XLM" || s === "native") return "native";
+  const up = s.toUpperCase();
+  if (up === "XLM" || up === "NATIVE" || up === XLM_SAC || up === `XLM:${XLM_SAC}` || up === `XLM-${XLM_SAC}`) {
+    return "native";
+  }
   const normalized = s.includes(":") ? s.replace(":", "-") : s;
   return ASSET_ID_RE.test(normalized) ? normalized : null;
 }

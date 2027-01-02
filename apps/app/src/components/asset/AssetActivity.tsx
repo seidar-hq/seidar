@@ -19,7 +19,7 @@ import SwapVertRoundedIcon from "@mui/icons-material/SwapVertRounded";
 import TuneRoundedIcon from "@mui/icons-material/TuneRounded";
 import ConnectWalletButton from "@/components/common/ConnectWalletButton";
 import Shimmer from "@/components/common/Shimmer";
-import { compactNum, compactUsd, type MarketAsset } from "@/components/market/marketData";
+import { compactNum, compactUsd, isNativeXlmRef, type MarketAsset } from "@/components/market/marketData";
 import ProfileAvatar from "@/components/common/ProfileAvatar";
 import { apiJson } from "@/lib/api";
 import { useFollowing } from "@/lib/follows";
@@ -249,9 +249,9 @@ const TABLE_WRAP_SX = {
 /** Shared top holders fetch (cached 5m on client, 10m SWR on API). */
 export function useAssetHolders(code: string, issuer: string | null, contract: string | null) {
   const assetParam = useMemo(() => {
-    if (code === "XLM" && !issuer && !contract) return "native";
-    if (contract) return contract;
+    if (isNativeXlmRef({ code, issuer, contract })) return "native";
     if (issuer) return `${code}-${issuer}`;
+    if (contract) return contract;
     return null;
   }, [code, issuer, contract]);
 

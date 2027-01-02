@@ -12,6 +12,7 @@ export type AssetRef = { code: string; issuer: string | null };
 
 const USDC: AssetRef = { code: "USDC", issuer: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN" };
 const XLM: AssetRef = { code: "XLM", issuer: null };
+const XLM_SAC = "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA";
 
 // Horizon only accepts these resolutions; long ranges page through 200-bucket pages.
 const RANGES: Record<ChartRange, { res: number; buckets: number; ttl: number }> = {
@@ -34,7 +35,7 @@ const sameAsset = (a: AssetRef, b: AssetRef) =>
 export function parseAsset(s: string): AssetRef | null {
   const v = s.trim();
   if (!v) return null;
-  if (/^(native|xlm)$/i.test(v)) return XLM;
+  if (/^(native|xlm)$/i.test(v) || v === XLM_SAC || v.toUpperCase() === `XLM:${XLM_SAC}` || v.toUpperCase() === `XLM-${XLM_SAC}`) return XLM;
   const [code, issuer] = v.split(":");
   if (!/^[A-Za-z0-9]{1,12}$/.test(code ?? "") || !/^G[A-Z2-7]{55}$/.test(issuer ?? "")) return null;
   return { code, issuer };

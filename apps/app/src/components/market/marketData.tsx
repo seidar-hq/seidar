@@ -137,8 +137,21 @@ export function useMarketOverview() {
 }
 
 type AssetRef = { code: string; issuer: string | null; contract?: string | null };
+
+/** Canonical Soroban Stellar Asset Contract (SAC) address for native XLM on mainnet. */
+export const XLM_SAC = "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA";
+
+/** True whenever an asset reference identifies Stellar's native XLM (whether bare or via its SAC). */
+export const isNativeXlmRef = (a: { code?: string | null; issuer?: string | null; contract?: string | null }) =>
+  a.contract === XLM_SAC || (!a.issuer && (a.code ?? "").toUpperCase() === "XLM");
+
 /** CODE:ISSUER for classic assets, CODE:CONTRACT for Soroban-only tokens, XLM for lumens. */
-export const assetParam = (a: AssetRef) => (a.contract ? `${a.code}:${a.contract}` : a.issuer ? `${a.code}:${a.issuer}` : "XLM");
+export const assetParam = (a: AssetRef) => {
+  if (isNativeXlmRef(a)) return "XLM";
+  if (a.issuer) return `${a.code}:${a.issuer}`;
+  if (a.contract) return `${a.code}:${a.contract}`;
+  return a.code || "XLM";
+};
 
 /** Token detail page for a market row. */
 export const assetHref = (a: AssetRef) => `/token?token=${encodeURIComponent(assetParam(a))}`;

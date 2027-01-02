@@ -31,7 +31,7 @@ import type { TokenRef } from "@/lib/tokens";
 import { LEND_PROTOCOLS, marketHref, useLendMarkets } from "@/components/earn/lendData";
 import { poolHref, usePools, venueMeta } from "@/components/earn/poolData";
 import { useVaultList, vaultHref, vaultProtocol } from "@/components/earn/vaultData";
-import { categoryLabel, compactNum, compactUsd, priceText, useMarketAssets, type MarketAsset } from "@/components/market/marketData";
+import { categoryLabel, compactNum, compactUsd, isNativeXlmRef, priceText, useMarketAssets, XLM_SAC, type MarketAsset } from "@/components/market/marketData";
 import { apiJson } from "@/lib/api";
 import { formatAmount, formatUsd, shortAddress } from "@/lib/format";
 import { tokenWatchId, useTokenWatchlist } from "@/lib/tokenWatchlist";
@@ -49,23 +49,30 @@ import { aggregateTraders, tradeActor, useTrades } from "./useTrades";
 
 type Chart = { ok?: boolean; error?: string; points?: { t: number; px: number }[]; change?: number | null; volumeUsd?: number | null };
 
-/** ?token=CODE:ISSUER (or ?asset=), CODE:CONTRACT (Soroban-only token) or XLM. */
+/** ?token=CODE:ISSUER (or ?asset=), CODE:CONTRACT (Soroban-only token), bare CONTRACT, or XLM. */
 function useAssetParam() {
   const sp = useSearchParams();
   const codeQ = sp.get("code");
   const issuerQ = sp.get("issuer") ?? sp.get("contract");
-  const raw = sp.get("token") ?? sp.get("asset") ?? (codeQ ? (issuerQ ? `${codeQ}:${issuerQ}` : codeQ) : "XLM");
-  const [code, second] = raw.split(":");
-  const isXlm = !second && code.toUpperCase() === "XLM";
-  const contract = second && /^C[A-Z2-7]{55}$/.test(second) ? second : null;
-  const issuer = contract ? null : second || null;
+  const raw = (sp.get("token") ?? sp.get("asset") ?? (codeQ ? (issuerQ ? `${codeQ}:${issuerQ}` : codeQ) : "XLM")).trim();
+  if (/^C[A-Z2-7]{55}$/.test(raw)) {
+    if (raw === XLM_SAC) return { code: "XLM", issuer: null, contract: null, id: "XLM", chartKey: "native" as string | null };
+    return { code: raw, issuer: null, contract: raw, id: raw, chartKey: null as string | null };
+  }
+  const [rawCode, second] = raw.split(":");
+  const code = rawCode || "XLM";
+  const isXlm =
+    second === XLM_SAC ||
+    (!second && (code.toUpperCase() === "XLM" || code.toLowerCase() === "native"));
+  const contract = !isXlm && second && /^C[A-Z2-7]{55}$/.test(second) ? second : null;
+  const issuer = isXlm || contract ? null : second && /^G[A-Z2-7]{55}$/.test(second) ? second : null;
   return {
     code: isXlm ? "XLM" : code,
     issuer,
     contract,
-    id: isXlm ? "XLM" : `${code}:${second ?? ""}`,
+    id: isXlm ? "XLM" : issuer ? `${code}:${issuer}` : contract ? `${code}:${contract}` : code,
     /** /prices/chart key (none for Soroban-only tokens). */
-    chartKey: isXlm ? "native" : contract ? null : raw,
+    chartKey: isXlm ? "native" : issuer ? `${code}:${issuer}` : null,
   };
 }
 
@@ -319,6 +326,7 @@ const TokenHead = memo(function TokenHead({
   busy,
   price,
   ch24,
+  marketCap,
   liquidityUsd,
   vol24h,
 }: {
@@ -329,6 +337,7 @@ const TokenHead = memo(function TokenHead({
   busy: boolean;
   price: number | null;
   ch24: number | null;
+  marketCap: number | null;
   liquidityUsd: number | null;
   vol24h: number | null;
 }) {
@@ -407,7 +416,7 @@ const TokenHead = memo(function TokenHead({
                 width: "fit-content",
               }}
             >
-              {compactStatUsd(a?.marketCap ?? null)}
+              {compactStatUsd(marketCap)}
             </Typography>
           </Box>
 
@@ -523,7 +532,9 @@ const OverviewTab = memo(function OverviewTab({
   contract,
   a,
   today,
-  dayChange,
+  headPrice,
+  ch24,
+  marketCap,
   vol24h,
 }: {
   code: string;
@@ -531,18 +542,19 @@ const OverviewTab = memo(function OverviewTab({
   contract: string | null;
   a: MarketAsset | null;
   today: { low: number; high: number } | null;
-  dayChange: number | null;
+  headPrice: number | null;
+  ch24: number | null;
+  marketCap: number | null;
   vol24h: number | null;
 }) {
   const expert = contract
     ? `https://stellar.expert/explorer/public/contract/${contract}`
     : `https://stellar.expert/explorer/public/asset/${issuer ? `${code}-${issuer}` : "XLM"}`;
   const text = about(code, a, issuer, contract);
-  const price = a?.price ?? null;
+  const price = headPrice ?? a?.price ?? null;
   const spark = a?.spark ?? [];
   const high7d = spark.length ? Math.max(...spark) : null;
   const low7d = spark.length ? Math.min(...spark) : null;
-  const ch24 = a?.change24h ?? dayChange;
 
   const pos = today && price != null && today.high > today.low ? (price - today.low) / (today.high - today.low) : null;
   const posLabel = pos == null ? "Live Stellar price" : pos >= 0.7 ? "Near day high" : pos <= 0.3 ? "Near day low" : "Near midpoint";
@@ -568,7 +580,7 @@ const OverviewTab = memo(function OverviewTab({
             <Typography sx={{ fontSize: { xs: "13px", md: "0.875rem" }, color: "grey.200", mt: "0.1875rem" }}>Live market data</Typography>
           </Box>
           <Box>
-            <InfoRow label="Market cap" tip="Circulating supply multiplied by current USD price." value={compactUsd(a?.marketCap)} />
+            <InfoRow label="Market cap" tip="Circulating supply multiplied by current USD price." value={compactUsd(marketCap)} />
             <InfoRow label="24h volume" tip="24-hour trading volume across Stellar markets." value={compactUsd(vol24h ?? a?.volume24h)} />
             <InfoRow label="7d DEX volume" tip="7-day Stellar DEX and pool trading volume." value={compactUsd(a?.volume7d)} />
             <InfoRow label="Holders" tip="Funded accounts holding this asset." value={a?.holders == null ? "—" : compactNum(a.holders)} />
@@ -881,7 +893,8 @@ const AssetLowerSection = memo(function AssetLowerSection({
   contract,
   a,
   today,
-  dayChange,
+  ch24,
+  marketCap,
   vol24h,
   headPrice,
   xlmUsd,
@@ -909,7 +922,8 @@ const AssetLowerSection = memo(function AssetLowerSection({
   contract: string | null;
   a: MarketAsset | null;
   today: { low: number; high: number } | null;
-  dayChange: number | null;
+  ch24: number | null;
+  marketCap: number | null;
   vol24h: number | null;
   headPrice: number | null;
   xlmUsd: number | null;
@@ -1088,7 +1102,7 @@ const AssetLowerSection = memo(function AssetLowerSection({
         </Box>
         {visited.has("overview") && (
           <Box sx={{ display: tab === "overview" ? "block" : "none", ...(tab === "overview" ? TAB_IN : {}) }}>
-            <OverviewTab code={code} issuer={issuer} contract={contract} a={a} today={today} dayChange={dayChange} vol24h={vol24h} />
+            <OverviewTab code={code} issuer={issuer} contract={contract} a={a} today={today} headPrice={headPrice} ch24={ch24} marketCap={marketCap} vol24h={vol24h} />
           </Box>
         )}
         {visited.has("holders") && (
@@ -1228,13 +1242,76 @@ const TWO_COL = "(min-width: 56.25rem)";
 
 /** One Stellar asset, two columns: the token, its chart, activity and details · trade and news. */
 export default function Asset() {
-  const { code, issuer, contract, id, chartKey } = useAssetParam();
+  const rawParam = useAssetParam();
   const { assets, loading } = useMarketAssets();
+  const { byContract } = useTokenCatalogue();
   const { pools } = usePools();
   const { markets } = useLendMarkets();
   const { rows: vaults } = useVaultList();
-  const a = assets.find((x) => x.id === id) ?? null;
-  const busy = loading && !a;
+
+  // Resolve SAC contract URLs (e.g. USDC:CCW67... or bare contract) and unambiguous bare symbols
+  // back to their canonical Stellar asset so market stats, charts, trades, and holders all work.
+  const resolved = useMemo(() => {
+    let { code, issuer, contract, id, chartKey } = rawParam;
+    if (contract) {
+      const cat = byContract.get(contract);
+      if (cat) {
+        if (isNativeXlmRef({ code: cat.code, issuer: cat.issuer, contract })) {
+          return { code: "XLM", issuer: null, contract: null, id: "XLM", chartKey: "native" as string | null };
+        }
+        if (cat.issuer) {
+          code = cat.code;
+          issuer = cat.issuer;
+          contract = null;
+          id = `${code}:${issuer}`;
+          chartKey = `${code}:${issuer}`;
+        } else if (code === contract && cat.code) {
+          code = cat.code;
+          id = `${code}:${contract}`;
+        }
+      }
+    } else if (!issuer && code.toUpperCase() !== "XLM") {
+      const matches = assets.filter((x) => x.code.toUpperCase() === code.toUpperCase());
+      const m =
+        matches.length === 1
+          ? matches[0]
+          : matches.find(
+              (x) => x.marketCap != null && matches.every((b) => b === x || (b.marketCap ?? 0) * 100 < (x.marketCap ?? 0)),
+            );
+      if (m) {
+        code = m.code;
+        issuer = m.issuer;
+        contract = m.contract;
+        id = m.id;
+        chartKey = m.id === "XLM" ? "native" : m.issuer ? `${m.code}:${m.issuer}` : null;
+      }
+    }
+    return { code, issuer, contract, id, chartKey };
+  }, [rawParam, byContract, assets]);
+
+  const { code, issuer, contract, id, chartKey } = resolved;
+  const isXlm = id === "XLM";
+  const a = useMemo(
+    () =>
+      assets.find((x) => x.id === id) ??
+      (isXlm ? assets.find((x) => x.id === "XLM" || (x.code.toUpperCase() === "XLM" && !x.issuer)) : undefined) ??
+      (issuer ? assets.find((x) => x.issuer === issuer && x.code.toUpperCase() === code.toUpperCase()) : undefined) ??
+      (contract ? assets.find((x) => x.contract === contract) : undefined) ??
+      null,
+    [assets, id, isXlm, issuer, code, contract],
+  );
+
+  // Live spot + 24h fallback from /api/prices for tokens outside /market/assets or when a field is missing.
+  const priceCode = code && !/^C[A-Z2-7]{55}$/.test(code) ? code.toUpperCase() : null;
+  const needLivePrice = !!priceCode && (!a || a.price == null || a.change24h == null);
+  const priceResp = useShared<{ ok?: boolean; prices?: Record<string, number | null>; changes?: Record<string, number | null> } | null>(
+    needLivePrice ? `prices:token:${priceCode}` : null,
+    () => apiJson(`/api/prices?codes=${encodeURIComponent(priceCode!)}`),
+    60_000,
+  );
+  const liveSpot = priceCode ? (priceResp.value?.prices?.[priceCode] ?? null) : null;
+  const liveChange = priceCode ? (priceResp.value?.changes?.[priceCode] ?? null) : null;
+
   const xlmUsd = assets.find((x) => x.id === "XLM")?.price ?? null;
   const trades = useTrades(code, issuer, contract);
   const holdersState = useAssetHolders(code, issuer, contract);
@@ -1262,8 +1339,12 @@ export default function Asset() {
     () => (day.points.length >= 2 ? { low: Math.min(...day.points.map((p) => p.px)), high: Math.max(...day.points.map((p) => p.px)) } : null),
     [day.points],
   );
-  const headPrice = a?.price ?? (day.points.length ? day.points[day.points.length - 1].px : null);
-  const ch24 = a?.change24h ?? day.change;
+  const dayLast = day.points.length ? day.points[day.points.length - 1].px : null;
+  const headPrice = a?.price ?? liveSpot ?? dayLast;
+  const ch24 = day.change ?? a?.change24h ?? liveChange;
+  const headMarketCap =
+    a?.marketCap ?? (a?.supply && headPrice != null && !isXlm ? a.supply * headPrice : null);
+  const busy = (loading && !a) || (needLivePrice && priceResp.loading && headPrice == null);
   const target = useMemo(() => ({ code, issuer, contract }), [code, issuer, contract]);
   const tradesVol24h = useMemo(() => {
     if (!trades.trades.length || !headPrice) return 0;
@@ -1278,10 +1359,16 @@ export default function Asset() {
     );
     const lendVaultTvl =
       markets.reduce((s, m) => (assetMatches(target, m.code, m.issuer, m.contract) ? s + (m.suppliedUsd ?? 0) : s), 0) +
-      vaults.reduce(
-        (s, v) => (!v.paused && (contract ? v.asset === contract : v.assetCode === code && !issuer) ? s + (v.tvlUsd ?? 0) : s),
-        0,
-      );
+      vaults.reduce((s, v) => {
+        if (v.paused) return s;
+        const vt = byContract.get(v.asset);
+        const hit = contract
+          ? v.asset === contract
+          : vt
+            ? assetMatches(target, vt.code, vt.issuer, v.asset)
+            : v.assetCode === code && !issuer;
+        return hit ? s + (v.tvlUsd ?? 0) : s;
+      }, 0);
     const poolVol = pools.reduce(
       (s, p) => (p.legs.some((l) => assetMatches(target, l.code, l.issuer, l.contract)) ? s + (p.volume24hUsd ?? 0) : s),
       0,
@@ -1293,7 +1380,7 @@ export default function Asset() {
       liquidityUsd: dexTvl > 0 ? dexTvl : lendVaultTvl > 0 ? lendVaultTvl : null,
       vol24h: totalVol > 0 ? totalVol : a?.volume7d != null && a.volume7d > 0 ? a.volume7d / 7 : null,
     };
-  }, [pools, markets, vaults, target, contract, code, issuer, a?.volume24h, a?.volume7d, day.volumeUsd, tradesVol24h]);
+  }, [pools, markets, vaults, byContract, target, contract, code, issuer, a?.volume24h, a?.volume7d, day.volumeUsd, tradesVol24h]);
 
   useEffect(() => {
     setWalletFilter(null);
@@ -1328,7 +1415,7 @@ export default function Asset() {
       >
         {/* Main column: scrolls naturally with the page (matching PortfolioColumns). */}
         <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem" }}>
-          <TokenHead code={code} issuer={issuer} contract={contract} a={a} busy={busy} price={headPrice} ch24={ch24} liquidityUsd={liquidityUsd} vol24h={vol24h} />
+          <TokenHead code={code} issuer={issuer} contract={contract} a={a} busy={busy} price={headPrice} ch24={ch24} marketCap={headMarketCap} liquidityUsd={liquidityUsd} vol24h={vol24h} />
           <ChartCard code={code} chartKey={chartKey} price={headPrice} spark={a?.spark} trades={trades} orderLines={orderLines} />
           <AssetLowerSection
             id={id}
@@ -1337,7 +1424,8 @@ export default function Asset() {
             contract={contract}
             a={a}
             today={today}
-            dayChange={day.change}
+            ch24={ch24}
+            marketCap={headMarketCap}
             vol24h={vol24h}
             headPrice={headPrice}
             xlmUsd={xlmUsd}

@@ -377,7 +377,7 @@ const isRefreshing = (c: string) => Date.now() - (refreshing.get(c) ?? 0) < REFR
 
 export async function livePrices(
   codes: string[],
-  opts: { refresh?: boolean } = {},
+  opts: { refresh?: boolean; skipMarket?: boolean } = {},
 ): Promise<PriceResult> {
   const uniq = [...new Set(codes.map((c) => c.trim().toUpperCase()).filter(Boolean))].slice(0, 40);
   const prices: Record<string, number | null> = {};
@@ -499,7 +499,7 @@ export async function livePrices(
   }
 
   // 5c. Market catalog fallback (Stellar Expert / NAV / XOXNO oracle) for assets with wide/illiquid SDEX books (e.g. GYEN).
-  const mktNeed = uncached.filter((c) => prices[c] == null);
+  const mktNeed = opts.skipMarket ? [] : uncached.filter((c) => prices[c] == null);
   if (mktNeed.length > 0) {
     try {
       const { getMarketAssets } = await import("./market.js");
@@ -595,7 +595,8 @@ export async function livePrices(
   }
 
   // 7. 24h change: own snapshots first (true 24h windows), Coinbase
-  // candles while history accumulates, stables 0. Cached 10min.
+  // candles while history accumulates, stables 0, then market catalog fallback. Cached 10min.
+  const chgMissing: string[] = [];
   for (const c of uniq) {
     if (changes[c] != null) continue;
     const hit = await cacheGet<number>(KEYS.priceChange(c)).catch(() => null);
@@ -605,8 +606,33 @@ export async function livePrices(
     }
     const chg = (await snapshotChange(c, prices[c] ?? null)) ?? (await coinbaseChange(c));
     changes[c] = chg;
-    if (typeof chg === "number")
+    if (typeof chg === "number") {
       await cacheSet(KEYS.priceChange(c), chg, TTL_MS.pricesChange).catch(() => {});
+    } else if (!opts.skipMarket) {
+      chgMissing.push(c);
+    }
+  }
+  if (chgMissing.length > 0) {
+    try {
+      const { getMarketAssets } = await import("./market.js");
+      const mkt = await Promise.race([
+        getMarketAssets(),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+      ]).catch(() => null);
+      const assets =
+        mkt && mkt.body.ok && Array.isArray((mkt.body as { assets?: unknown[] }).assets)
+          ? (mkt.body as { assets: { code?: string; change24h?: number | null }[] }).assets
+          : [];
+      for (const c of chgMissing) {
+        const match = assets.find((a) => a.code?.toUpperCase() === c && typeof a.change24h === "number" && Number.isFinite(a.change24h));
+        if (match?.change24h != null) {
+          changes[c] = match.change24h;
+          await cacheSet(KEYS.priceChange(c), match.change24h, TTL_MS.pricesChange).catch(() => {});
+        }
+      }
+    } catch {
+      /* best-effort market 24h fallback */
+    }
   }
 
   return { prices, changes, sources, updatedAt: Date.now() };

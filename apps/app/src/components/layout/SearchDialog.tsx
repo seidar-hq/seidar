@@ -28,7 +28,7 @@ import ProfileAvatar from "@/components/common/ProfileAvatar";
 import TokenLogo from "@/components/common/TokenLogo";
 import { marketHref, useLendMarkets } from "@/components/earn/lendData";
 import { apyText, useVaultList, vaultHref, vaultProtocol } from "@/components/earn/vaultData";
-import { assetHref, priceText, useMarketAssets } from "@/components/market/marketData";
+import { assetHref, isNativeXlmRef, priceText, useMarketAssets } from "@/components/market/marketData";
 import { fmtCents, fmtCompactUsd, usePredictMarkets, type PredictEvent } from "@/components/predict/usePredict";
 import { fmtPx, usePerpsMarket } from "@/components/trade/perps/usePerps";
 import { apiJson } from "@/lib/api";
@@ -36,6 +36,7 @@ import { AUTOMATIONS_ENABLED, DISCOVER_ENABLED, PREDICT_ENABLED } from "@/lib/fe
 import { useFollowLabels } from "@/lib/followLabels";
 import { shortAddress } from "@/lib/format";
 import { publicJson } from "@/lib/session";
+import { useShared } from "@/lib/useShared";
 import { cleanProfileUsername } from "@/lib/walletName";
 import { isStellarAddress } from "@/lib/wallets";
 import { useTokenCatalogue } from "@/portfolio/usePortfolio";
@@ -364,7 +365,11 @@ function SearchDialogBody({
     const out: SearchToken[] = [];
     const seen = new Set<string>();
     const keyOf = (code: string, issuer: string | null, contract: string | null) =>
-      `${code.toUpperCase()}:${issuer ?? contract ?? "native"}`;
+      isNativeXlmRef({ code, issuer, contract })
+        ? "XLM:native"
+        : issuer
+          ? `${code.toUpperCase()}:${issuer}`
+          : `${code.toUpperCase()}:${contract ?? "native"}`;
     for (const a of assets) {
       const k = keyOf(a.code, a.issuer, a.contract);
       if (seen.has(k)) continue;
@@ -387,14 +392,15 @@ function SearchDialogBody({
       const k = keyOf(t.code, t.issuer, t.contract);
       if (seen.has(k)) continue;
       seen.add(k);
-      const id = t.code.toUpperCase() === "XLM" && !t.issuer ? "XLM" : `${t.code}:${t.issuer ?? t.contract}`;
+      const isNative = isNativeXlmRef(t);
+      const id = isNative ? "XLM" : `${t.code}:${t.issuer ?? t.contract}`;
       out.push({
         id,
-        code: t.code,
+        code: isNative ? "XLM" : t.code,
         name: t.name && t.name !== t.code ? t.name : null,
         domain: null,
-        issuer: t.issuer,
-        contract: t.contract,
+        issuer: isNative ? null : t.issuer,
+        contract: isNative ? null : t.contract,
         icon: t.icon ?? null,
         price: null,
         change24h: null,
@@ -427,10 +433,29 @@ function SearchDialogBody({
     return allTokens
       .map((t) => ({ t, s: score(t) }))
       .filter((x) => x.s < 99)
-      .sort((a, b) => a.s - b.s || b.t.volume24h - a.t.volume24h)
+      .sort((a, b) => a.s - b.s || b.t.marketCap - a.t.marketCap || b.t.volume24h - a.t.volume24h)
       .slice(0, tab === "tokens" ? 16 : 8)
       .map((x) => x.t);
   }, [allTokens, trendingTokens, term, tab]);
+
+  // Hydrate live spot prices & 24h changes for swap-only tokens missing from /market/assets.
+  const unpricedCodes = useMemo(
+    () =>
+      [...new Set(matchedTokens.filter((t) => t.price == null).map((t) => t.code.toUpperCase()))]
+        .sort()
+        .slice(0, 16),
+    [matchedTokens],
+  );
+  const unpricedKey = unpricedCodes.join(",");
+  const { value: extraPrices } = useShared<{
+    ok?: boolean;
+    prices?: Record<string, number | null>;
+    changes?: Record<string, number | null>;
+  } | null>(
+    unpricedKey ? `prices:search:${unpricedKey}` : null,
+    () => apiJson(`/api/prices?codes=${encodeURIComponent(unpricedKey)}`),
+    60_000,
+  );
 
   const matchedPredict = useMemo(() => {
     if (!PREDICT_ENABLED) return [];
@@ -546,26 +571,29 @@ function SearchDialogBody({
       const limit = tab === "all" && !term ? 8 : matchedTokens.length;
       for (const t of matchedTokens.slice(0, limit)) {
         const route = assetHref({ code: t.code, issuer: t.issuer, contract: t.contract });
-        const isNative = t.code.toUpperCase() === "XLM" && !t.issuer;
+        const isNative = isNativeXlmRef(t);
+        const codeUpper = t.code.toUpperCase();
+        const livePrice = t.price ?? extraPrices?.prices?.[codeUpper] ?? null;
+        const liveChange = t.change24h ?? extraPrices?.changes?.[codeUpper] ?? null;
         const pills: StatPill[] = [];
         if (t.volume24h > 0) pills.push({ lbl: "24h Vol", val: fmtCompactStat(t.volume24h) });
         if (t.marketCap > 0) pills.push({ lbl: "M/Cap", val: fmtCompactStat(t.marketCap) });
-        if (t.change24h != null && Number.isFinite(t.change24h)) {
+        if (liveChange != null && Number.isFinite(liveChange)) {
           pills.push({
             lbl: "24h",
-            val: `${Math.abs(t.change24h).toFixed(2)}%`,
-            tone: t.change24h >= 0 ? "up" : "down",
+            val: `${Math.abs(liveChange).toFixed(2)}%`,
+            tone: liveChange >= 0 ? "up" : "down",
           });
         }
         rows.push({
           id: `token:${t.id}`,
           route,
           name: t.name ?? (isNative ? "Stellar Lumens" : t.code),
-          ticker: t.code.toUpperCase(),
+          ticker: codeUpper,
           icon: <TokenLogo code={t.code} issuer={t.issuer} contract={t.contract} src={t.icon} size="28px" />,
           tags: [{ label: "Token", kind: "token" }],
           topSub: isNative ? "Native" : "Spot",
-          topMain: t.price != null ? priceText(t.price) : "—",
+          topMain: livePrice != null ? priceText(livePrice) : "—",
           pills,
         });
       }
@@ -676,7 +704,7 @@ function SearchDialogBody({
     }
 
     return rows;
-  }, [tab, term, directAddressMatch, people, followLabels, matchedTokens, matchedLend, perpsMatches, perpsMarket, matchedPredict, matchedPages]);
+  }, [tab, term, directAddressMatch, people, followLabels, matchedTokens, extraPrices, matchedLend, perpsMatches, perpsMarket, matchedPredict, matchedPages]);
 
   // Keep selectedIndex within bounds
   useEffect(() => {
