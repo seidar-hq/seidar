@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import Box from "@mui/material/Box";
+import { EarnDetailMobileBar } from "@/components/earn/EarnMobileChrome";
 import { useWallet } from "@/wallet/WalletContext";
-import OrderEntry from "./perps/OrderEntry";
+import OrderEntry, { type PerpsSide } from "./perps/OrderEntry";
 import PerpsTables, { AccountCard } from "./perps/PerpsAccount";
 import PerpsChart from "./perps/PerpsChart";
 import { usePerpsAccounts, usePerpsMarket, usePerpsMarkets, zenexAcctKey } from "./perps/usePerps";
@@ -12,6 +13,8 @@ import { usePerpsAccounts, usePerpsMarket, usePerpsMarkets, zenexAcctKey } from 
 export default function Perps() {
   const { activeWallet } = useWallet();
   const [selectedMarketId, setSelectedMarketId] = useState<string | null>(null);
+  const [side, setSide] = useState<PerpsSide>("long");
+  const [mobileOrderOpen, setMobileOrderOpen] = useState(false);
   const { markets, loading: marketsLoading } = usePerpsMarkets();
   const { market } = usePerpsMarket(selectedMarketId);
   const me = activeWallet?.address ?? null;
@@ -20,7 +23,7 @@ export default function Perps() {
   const acct = account?.ok ? account : null;
   const marketId = selectedMarketId ?? market?.market.id ?? null;
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+    <Box sx={{ display: "flex", flexDirection: "column", gap: "1rem", pb: { xs: "6rem", md: 0 } }}>
       <Box
         sx={{
           display: "grid",
@@ -39,11 +42,45 @@ export default function Perps() {
           />
         </Box>
         <Box sx={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "1rem" }}>
-          <OrderEntry market={market} marketId={marketId} account={acct} />
+          <Box sx={{ display: { xs: "none", md: "block" } }}>
+            <OrderEntry
+              market={market}
+              marketId={marketId}
+              account={acct}
+              side={side}
+              onSideChange={setSide}
+            />
+          </Box>
           <AccountCard account={acct} marketId={marketId} loading={!!me && loading} />
         </Box>
       </Box>
       <PerpsTables account={acct} market={market} marketId={marketId} loading={!!me && loading} />
+
+      {/* Mobile floating bottom Search + Long / Short bar (matching Token / Vault / Pool / Lending detail pages) */}
+      <EarnDetailMobileBar
+        primaryLabel="Long"
+        secondaryLabel="Short"
+        onPrimary={() => {
+          setSide("long");
+          setMobileOrderOpen(true);
+        }}
+        onSecondary={() => {
+          setSide("short");
+          setMobileOrderOpen(true);
+        }}
+        sheetOpen={mobileOrderOpen}
+        onCloseSheet={() => setMobileOrderOpen(false)}
+      >
+        {mobileOrderOpen && (
+          <OrderEntry
+            market={market}
+            marketId={marketId}
+            account={acct}
+            side={side}
+            onSideChange={setSide}
+          />
+        )}
+      </EarnDetailMobileBar>
     </Box>
   );
 }

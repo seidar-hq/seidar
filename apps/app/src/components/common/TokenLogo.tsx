@@ -104,8 +104,19 @@ export function useTokenIcon(t: TokenRef | null, override?: string | string[] | 
   };
 }
 
+export type LogoSize = string | Partial<Record<"xs" | "sm" | "md" | "lg" | "xl", string>>;
+
+function badgeFontSize(size: LogoSize): LogoSize {
+  if (typeof size === "string") return `calc(${size} * 0.42)`;
+  const out: Partial<Record<"xs" | "sm" | "md" | "lg" | "xl", string>> = {};
+  for (const [k, v] of Object.entries(size)) {
+    if (v) out[k as "xs" | "sm" | "md" | "lg" | "xl"] = `calc(${v} * 0.42)`;
+  }
+  return out;
+}
+
 /** Letter badge used when a token has no published icon. */
-export function LetterBadge({ code, size }: { code: string; size: string }) {
+export function LetterBadge({ code, size }: { code: string; size: LogoSize }) {
   return (
     <Box
       aria-label={code}
@@ -119,7 +130,7 @@ export function LetterBadge({ code, size }: { code: string; size: string }) {
         justifyContent: "center",
         background: `hsl(${fallbackHue(code || "?")} 55% 30%)`,
         color: "#FFFFFF",
-        fontSize: `calc(${size} * 0.42)`,
+        fontSize: badgeFontSize(size),
         fontWeight: 600,
         lineHeight: 1,
         userSelect: "none",
@@ -142,7 +153,7 @@ export default function TokenLogo({
   issuer?: string | null;
   contract?: string | null;
   src?: string | string[] | null;
-  size?: string;
+  size?: LogoSize;
 }) {
   const icon = useTokenIcon({ code, issuer, contract }, src);
   if (!icon.src) return <LetterBadge code={code} size={size} />;

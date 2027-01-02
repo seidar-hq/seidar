@@ -247,7 +247,21 @@ function buildLevMarks(maxLev: number): { value: number }[] {
   return stops.map((value) => ({ value }));
 }
 
-export default function OrderEntry({ market, marketId, account }: { market: PerpsMarket | null; marketId?: string | null; account: PerpsAccount | null }) {
+export type PerpsSide = "long" | "short";
+
+export default function OrderEntry({
+  market,
+  marketId,
+  account,
+  side: controlledSide,
+  onSideChange,
+}: {
+  market: PerpsMarket | null;
+  marketId?: string | null;
+  account: PerpsAccount | null;
+  side?: PerpsSide;
+  onSideChange?: (next: PerpsSide) => void;
+}) {
   const { isConnected, openConnectModal, activeWallet } = useWallet();
   const me = activeWallet?.address ?? null;
   const { byAddress, refreshing: balRefreshing } = useBalances(me ? [me] : []);
@@ -255,7 +269,12 @@ export default function OrderEntry({ market, marketId, account }: { market: Perp
   const usdcBal = me ? (byAddress[me]?.tokens.find((t) => t.code === "USDC" && t.issuer === USDC_ISSUER)?.amount ?? 0) : 0;
   const swapTokens = useSwapTokens(me);
 
-  const [side, setSide] = useState<"long" | "short">("long");
+  const [internalSide, setInternalSide] = useState<PerpsSide>(controlledSide ?? "long");
+  const side = controlledSide ?? internalSide;
+  const setSide = (next: PerpsSide) => {
+    setInternalSide(next);
+    onSideChange?.(next);
+  };
   const [type, setType] = useState<OrderType>("market");
   const [amountStr, setAmountStr] = useState("");
   const [payContract, setPayContract] = useState<string>(market?.market.collateral || USDC_CONTRACT);

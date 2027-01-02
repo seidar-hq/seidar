@@ -91,11 +91,12 @@ export default function PerpsMarketSelect({
         sx={{
           display: "inline-flex",
           alignItems: "center",
-          gap: "0.5rem",
-          height: "2.5rem",
-          pl: "0.5rem",
-          pr: "0.625rem",
-          borderRadius: "0.875rem",
+          gap: { xs: "12px", sm: "0.5rem" },
+          height: { xs: "auto", sm: "2.5rem" },
+          py: { xs: "6px", sm: 0 },
+          pl: { xs: "6px", sm: "0.5rem" },
+          pr: { xs: "12px", sm: "0.625rem" },
+          borderRadius: { xs: "20px", sm: "0.875rem" },
           backgroundColor: dark ? "#1B1B1B" : theme.palette.surfaceBg.softInset,
           border: `0.0625rem solid ${dark ? "rgba(255,255,255,0.08)" : theme.palette.border.main1000}`,
           color: "common.black",
@@ -103,23 +104,24 @@ export default function PerpsMarketSelect({
           "&:hover": { backgroundColor: dark ? "#222222" : theme.palette.surfaceBg.softInsetStrong },
         }}
       >
-        <TokenLogo code={baseCode} size="1.75rem" />
+        <TokenLogo code={baseCode} size={{ xs: "64px", sm: "1.75rem" }} />
         <Typography
           component="span"
           sx={{
-            fontSize: "0.9375rem",
-            fontWeight: 600,
+            fontSize: { xs: "24px", sm: "0.9375rem" },
+            fontWeight: { xs: 500, sm: 600 },
+            letterSpacing: { xs: "-0.03em", sm: "normal" },
             color: "common.black",
-            lineHeight: 1.2,
+            lineHeight: { xs: "28px", sm: 1.2 },
             whiteSpace: "nowrap",
-            pl: "0.125rem",
+            pl: { xs: 0, sm: "0.125rem" },
           }}
         >
           {symbol}
         </Typography>
         <KeyboardArrowDownRoundedIcon
           sx={{
-            fontSize: "1.25rem",
+            fontSize: { xs: "24px", sm: "1.25rem" },
             color: dark ? "rgba(255,255,255,0.7)" : theme.palette.grey[600],
             transform: open ? "rotate(180deg)" : "none",
             transition: "transform 150ms ease",

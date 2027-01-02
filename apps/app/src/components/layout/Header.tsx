@@ -548,7 +548,8 @@ export default function Header() {
     pathname.startsWith("/dashboard") ||
     pathname.startsWith("/profile") ||
     pathname.startsWith("/earn") ||
-    pathname.startsWith("/token");
+    pathname.startsWith("/token") ||
+    pathname.startsWith("/trade/perps");
 
   return (
     <>

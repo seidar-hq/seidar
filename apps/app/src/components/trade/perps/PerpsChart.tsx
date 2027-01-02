@@ -1299,7 +1299,7 @@ function StatCell({
     <Typography
       component="span"
       sx={{
-        fontSize: "0.6875rem",
+        fontSize: { xs: "12px", sm: "0.6875rem" },
         fontWeight: 500,
         lineHeight: 1.2,
         color: "grey.200",
@@ -1525,14 +1525,15 @@ const PerpsChart = memo(function PerpsChart({
             display: "flex",
             flexWrap: "wrap",
             alignItems: "center",
-            gap: { xs: "0.875rem 1.25rem", lg: "0.75rem 1.75rem" },
+            width: { xs: "100%", sm: "auto" },
+            gap: { xs: "12px 18px", sm: "0.875rem 1.25rem", lg: "0.75rem 1.75rem" },
           }}
         >
           {/* Mark Price */}
           <StatCell label="Mark Price">
             <Typography
               sx={{
-                fontSize: "0.9375rem",
+                fontSize: { xs: "15px", sm: "0.9375rem" },
                 fontWeight: 700,
                 color: "common.black",
                 fontVariantNumeric: "tabular-nums",
@@ -1550,7 +1551,7 @@ const PerpsChart = memo(function PerpsChart({
                 display: "inline-flex",
                 alignItems: "center",
                 gap: "0.25rem",
-                fontSize: "0.8125rem",
+                fontSize: { xs: "13.5px", sm: "0.8125rem" },
                 fontWeight: 600,
                 color: changePct == null ? "grey.200" : changePositive ? "green.main" : "error.main",
                 fontVariantNumeric: "tabular-nums",
@@ -1560,7 +1561,7 @@ const PerpsChart = memo(function PerpsChart({
             >
               {changePct != null ? (
                 <>
-                  <Box component="span" sx={{ fontSize: "0.625rem", lineHeight: 1 }}>
+                  <Box component="span" sx={{ fontSize: { xs: "10px", sm: "0.625rem" }, lineHeight: 1 }}>
                     {changePositive ? "▲" : "▼"}
                   </Box>
                   {`${Math.abs(changePct).toFixed(2)}%`}
@@ -1579,7 +1580,7 @@ const PerpsChart = memo(function PerpsChart({
                   display: "flex",
                   alignItems: "center",
                   gap: "0.3rem",
-                  fontSize: "0.8125rem",
+                  fontSize: { xs: "13.5px", sm: "0.8125rem" },
                   fontWeight: 600,
                   fontVariantNumeric: "tabular-nums",
                   lineHeight: 1.25,
@@ -1587,12 +1588,12 @@ const PerpsChart = memo(function PerpsChart({
                 }}
               >
                 <Box component="span" sx={{ color: "green.main", display: "inline-flex", alignItems: "center" }}>
-                  <Box component="span" sx={{ fontSize: "0.625rem", mr: "0.2rem" }}>▲</Box>
+                  <Box component="span" sx={{ fontSize: { xs: "10px", sm: "0.625rem" }, mr: "0.2rem" }}>▲</Box>
                   {market ? compactUsd2(oiLong) : "--"}
                 </Box>
                 <Box component="span" sx={{ color: "rgba(158, 158, 158, 0.55)" }}>/</Box>
                 <Box component="span" sx={{ color: "error.main", display: "inline-flex", alignItems: "center" }}>
-                  <Box component="span" sx={{ fontSize: "0.625rem", mr: "0.2rem" }}>▼</Box>
+                  <Box component="span" sx={{ fontSize: { xs: "10px", sm: "0.625rem" }, mr: "0.2rem" }}>▼</Box>
                   {market ? compactUsd2(oiShort) : "--"}
                 </Box>
               </Box>
@@ -1620,7 +1621,7 @@ const PerpsChart = memo(function PerpsChart({
                 display: "flex",
                 alignItems: "center",
                 gap: "0.3rem",
-                fontSize: "0.8125rem",
+                fontSize: { xs: "13.5px", sm: "0.8125rem" },
                 fontWeight: 600,
                 fontVariantNumeric: "tabular-nums",
                 lineHeight: 1.25,
@@ -1628,12 +1629,12 @@ const PerpsChart = memo(function PerpsChart({
               }}
             >
               <Box component="span" sx={{ color: "green.main", display: "inline-flex", alignItems: "center" }}>
-                <Box component="span" sx={{ fontSize: "0.625rem", mr: "0.2rem" }}>▲</Box>
+                <Box component="span" sx={{ fontSize: { xs: "10px", sm: "0.625rem" }, mr: "0.2rem" }}>▲</Box>
                 {market ? compactUsd2(availLong) : "--"}
               </Box>
               <Box component="span" sx={{ color: "rgba(158, 158, 158, 0.55)" }}>/</Box>
               <Box component="span" sx={{ color: "error.main", display: "inline-flex", alignItems: "center" }}>
-                <Box component="span" sx={{ fontSize: "0.625rem", mr: "0.2rem" }}>▼</Box>
+                <Box component="span" sx={{ fontSize: { xs: "10px", sm: "0.625rem" }, mr: "0.2rem" }}>▼</Box>
                 {market ? compactUsd2(availShort) : "--"}
               </Box>
             </Box>
@@ -1646,7 +1647,7 @@ const PerpsChart = memo(function PerpsChart({
                 display: "flex",
                 alignItems: "center",
                 gap: "0.3rem",
-                fontSize: "0.8125rem",
+                fontSize: { xs: "13.5px", sm: "0.8125rem" },
                 fontWeight: 600,
                 fontVariantNumeric: "tabular-nums",
                 lineHeight: 1.25,
@@ -1654,12 +1655,12 @@ const PerpsChart = memo(function PerpsChart({
               }}
             >
               <Box component="span" sx={{ color: market ? rateColor(longNet1h) : "grey.200", display: "inline-flex", alignItems: "center" }}>
-                <Box component="span" sx={{ fontSize: "0.625rem", mr: "0.2rem" }}>▲</Box>
+                <Box component="span" sx={{ fontSize: { xs: "10px", sm: "0.625rem" }, mr: "0.2rem" }}>▲</Box>
                 {market ? signedPct(longNet1h, 4) : "--"}
               </Box>
               <Box component="span" sx={{ color: "rgba(158, 158, 158, 0.55)" }}>/</Box>
               <Box component="span" sx={{ color: market ? rateColor(shortNet1h) : "grey.200", display: "inline-flex", alignItems: "center" }}>
-                <Box component="span" sx={{ fontSize: "0.625rem", mr: "0.2rem" }}>▼</Box>
+                <Box component="span" sx={{ fontSize: { xs: "10px", sm: "0.625rem" }, mr: "0.2rem" }}>▼</Box>
                 {market ? signedPct(shortNet1h, 4) : "--"}
               </Box>
             </Box>
